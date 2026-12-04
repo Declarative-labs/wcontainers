@@ -1029,6 +1029,71 @@ proof fn the_model_meets_the_test_binding_not_zero()
     assert(bound_test_with(the_models_step(ops), TBNZ_X1_35, 8, rt(RegisterWidth::Bits64), bit_number(), label(5, 14), BranchWhen::NonZero));
 }
 
+/// `b.ne .+8`, `cbz x0, .-8` and `tbz x1, #35, .-8`: each family in its other direction, so that a binding narrowed to
+/// one direction has a witness that fails it.
+pub const B_NE_FORWARD: u32 = 0x5400_0041;
+pub const CBZ_X0_BACK: u32 = 0xb4ff_ffc0;
+pub const TBZ_X1_35_BACK: u32 = 0xb61f_ffc1;
+
+/// Arm's decode of those words, and their offsets.
+proof fn lemma_other_direction_words()
+    ensures
+        decoded_branch(word_bits(B_NE_FORWARD)) == Some(BranchOperation::BranchConditionally),
+        decoded_branch(word_bits(CBZ_X0_BACK)) == Some(BranchOperation::CompareAndBranch(BranchWhen::Zero)),
+        decoded_branch(word_bits(TBZ_X1_35_BACK)) == Some(BranchOperation::TestBitAndBranch(BranchWhen::Zero)),
+        offset_in(B_NE_FORWARD, 5, 19) == 8,
+        offset_in(CBZ_X0_BACK, 5, 19) == -8,
+        offset_in(TBZ_X1_35_BACK, 5, 14) == -8,
+{
+    reveal(decoded_branch);
+    assert(decoded_branch(word_bits(B_NE_FORWARD)) == Some(BranchOperation::BranchConditionally)) by (compute_only);
+    assert(decoded_branch(word_bits(CBZ_X0_BACK)) == Some(BranchOperation::CompareAndBranch(BranchWhen::Zero))) by (compute_only);
+    assert(decoded_branch(word_bits(TBZ_X1_35_BACK)) == Some(BranchOperation::TestBitAndBranch(BranchWhen::Zero))) by (compute_only);
+    vstd::arithmetic::power2::lemma2_to64();
+    assert(B_NE_FORWARD as int / 32 % 0x8_0000 == 2);
+    assert(CBZ_X0_BACK as int / 32 % 0x8_0000 == 0x7_fffe);
+    assert(TBZ_X1_35_BACK as int / 32 % 0x4000 == 0x3ffe);
+}
+
+/// THE MODEL MEETS EACH BINDING IN THE OTHER DIRECTION: `b.ne .+8` forward.
+proof fn the_model_meets_the_conditional_binding_forward()
+    ensures
+        bound_either(the_models_step(seq![condition(), label(5, 19)]), B_NE_FORWARD, 8),
+{
+    lemma_other_direction_words();
+    lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    let c = seq![condition(), label(5, 19)];
+    lemma_the_model_follows(B_NE_FORWARD, c);
+    assert(bound_conditional_with(the_models_step(c), B_NE_FORWARD, 8, condition(), label(5, 19)));
+}
+
+/// The same for `cbz x0, .-8` backward.
+proof fn the_model_meets_the_compare_binding_backward()
+    ensures
+        bound_either(the_models_step(seq![rt(RegisterWidth::Bits64), label(5, 19)]), CBZ_X0_BACK, -8),
+{
+    lemma_other_direction_words();
+    lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    let z = seq![rt(RegisterWidth::Bits64), label(5, 19)];
+    lemma_the_model_follows(CBZ_X0_BACK, z);
+    assert(is_offset(label(5, 19), 5, 19) && is_rt_read(rt(RegisterWidth::Bits64)));
+    assert(bound_compare_with(the_models_step(z), CBZ_X0_BACK, -8, rt(RegisterWidth::Bits64), label(5, 19), BranchWhen::Zero));
+}
+
+/// The same for `tbz x1, #35, .-8` backward.
+proof fn the_model_meets_the_test_binding_backward()
+    ensures
+        bound_either(the_models_step(seq![rt(RegisterWidth::Bits64), bit_number(), label(5, 14)]), TBZ_X1_35_BACK, -8),
+{
+    lemma_other_direction_words();
+    lemma_fields(Field { lowest_bit: 5, width: 14 }, Field { lowest_bit: 5, width: 14 });
+    lemma_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 });
+    let b = seq![rt(RegisterWidth::Bits64), bit_number(), label(5, 14)];
+    lemma_the_model_follows(TBZ_X1_35_BACK, b);
+    assert(is_offset(label(5, 14), 5, 14) && is_rt_read(rt(RegisterWidth::Bits64)) && is_bit_number(bit_number()));
+    assert(bound_test_with(the_models_step(b), TBZ_X1_35_BACK, -8, rt(RegisterWidth::Bits64), bit_number(), label(5, 14), BranchWhen::Zero));
+}
+
 /// THE MODEL MEETS THE DESCRIPTIONS THAT TAKE THE BINDINGS: a block of `cbz x0, .+8` and one of `b .-4`, in either way
 /// of composing (compose.rs `meant`, process_compose.rs `process_meant`).
 proof fn the_model_meets_the_branch_descriptions(a: Allowed)

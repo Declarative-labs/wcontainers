@@ -1,7 +1,10 @@
 //! EVERY DESCRIPTION CAN HOLD: what a block's words do ([`meant`], [`process_meant`]) is a hypothesis of the proofs,
 //! and one that no step meets would prove nothing. For each kind of block, a step that does what the Arm ARM says of
-//! its words (and ends the run at a memory access, which every meaning allows) meets it for one block of that kind.
-//! The `b` and two-way branch blocks are met by Arm's model itself (model.rs `the_model_meets_the_branch_descriptions`).
+//! its words meets it for one block of that kind, each memory access Arm's model's (met_access.rs `model_access`),
+//! which completes in its window and ends the run outside it, so that both ways of every access meaning are met. The
+//! `b` and two-way branch blocks are met by Arm's model itself (model.rs `the_model_meets_the_branch_descriptions`)
+//! and by a hand-written step ([`hand_branch_blocks_can_hold`]); every flag of a meaning (`store`, `link`, `sp`,
+//! `moves`) is met both ways.
 
 use super::*;
 use super::meaning::*;
@@ -17,6 +20,9 @@ use super::rest::*;
 use super::offset::*;
 use super::displaced::*;
 use super::look_ahead::*;
+use super::model::{CBZ_X0, B_BACK};
+use super::access_model::*;
+use super::met_access::*;
 use super::indexed::B_BACK_52;
 use super::process_compose::{ProcessDesc, process_meant, process_floor_toy_step, process_floor_and_resume_meanings_can_hold, ubfiz44};
 
@@ -103,7 +109,8 @@ pub proof fn exit_meaning_can_hold()
 }
 
 /// The table jump's words as the Arm ARM has them (`ubfiz`, `bfxil`, `eor`, `br x23`; `ubfiz x23, x1` for the displaced
-/// way, the process way's `ubfiz x23, x1, #2, #44` writing 0); any other word ends the run.
+/// way, the process way's `ubfiz x23, x1, #2, #44` writing 0), and a register-only word 1 keeping every register (the
+/// three words of a link); any other word ends the run.
 pub open spec fn table_toy_step(m: Machine, w: u32) -> Stepped {
     if w == UBFIZ_X23 {
         wrote(m, 23, (m.x[23] & 0xfff_ffff_ffffu64) << 2u64)
@@ -117,13 +124,15 @@ pub open spec fn table_toy_step(m: Machine, w: u32) -> Stepped {
         wrote(m, 23, m.x[23] ^ 0x4000_0000_0000u64)
     } else if w == BR_X23 {
         jumped(m, 23)
+    } else if w == 1 {
+        next(m)
     } else {
         ended(m, Seq::empty())
     }
 }
 
-/// The byte switch's words (`ldrb wT` at x[3] plus w1, faulting; a register-only word 1 keeping every register;
-/// `adr x23, #12`; `add x23, x23, x2, uxtx #2`; `br x23`): xT is 2, the load the word 0.
+/// The byte switch's words (a register-only word 1 keeping every register; `adr x23, #12`; `add x23, x23, x2, uxtx #2`;
+/// `br x23`), and its load (`ldrb w2, [x3, w1, uxtw]`, any other word) the model's.
 pub open spec fn switch_toy_step(m: Machine, w: u32) -> Stepped {
     if w == 1 {
         next(m)
@@ -134,11 +143,12 @@ pub open spec fn switch_toy_step(m: Machine, w: u32) -> Stepped {
     } else if w == BR_X23 {
         jumped(m, 23)
     } else {
-        ended(m, seq![((m.x[3] + (m.x[1] & 0xffff_ffffu64)) % two_to_64(), 1nat)])
+        model_access(window_lo(), window_hi(), m, w)
     }
 }
 
-/// The probes through x2 of the one byte at x[3] (or the stack pointer) plus 8: the moves, then a load that faults.
+/// The probes through x2 of the one byte at x[3] (or the stack pointer) plus 8: the moves, the store's `add x2, x2, #0`,
+/// then the probes (any other word) the model's.
 pub open spec fn probes_toy_step(m: Machine, w: u32) -> Stepped {
     if w == movx_c(2, 8) {
         wrote(m, 2, wide(8) as u64)
@@ -146,13 +156,15 @@ pub open spec fn probes_toy_step(m: Machine, w: u32) -> Stepped {
         wrote(m, 2, ((from_value(m, 3) + m.x[2]) % two_to_64()) as u64)
     } else if w == mov_c_sp(2) {
         wrote(m, 2, m.sp)
+    } else if w == add_c_c(2, 0) {
+        wrote(m, 2, ((m.x[2] + 0) % two_to_64()) as u64)
     } else {
-        ended(m, seq![((m.x[2] + 0) % two_to_64(), 1nat)])
+        model_access(window_lo(), window_hi(), m, w)
     }
 }
 
 /// The words before a stack access through x23 (`mov x23, sp`; `movz x23, #8`, `add x23, sp, x23`) and before an
-/// access through x2 (`add x2, x2, #8`); the access (any other word) faults at x23 or x2.
+/// access through x2 (`add x2, x2, #8`); the access (any other word) the model's.
 pub open spec fn via_toy_step(m: Machine, w: u32) -> Stepped {
     if w == STACK_TO_X23 {
         wrote(m, 23, m.sp)
@@ -162,22 +174,34 @@ pub open spec fn via_toy_step(m: Machine, w: u32) -> Stepped {
         wrote(m, 23, ((m.sp + m.x[23]) % two_to_64()) as u64)
     } else if w == shift_word(2, 8) {
         wrote(m, 2, ((m.x[2] + 8) % two_to_64()) as u64)
-    } else if w == 0 {
-        ended(m, seq![(m.x[23] as int, 8nat)])
     } else {
-        ended(m, seq![(m.x[2] as int, 8nat)])
+        model_access(window_lo(), window_hi(), m, w)
     }
 }
 
-/// The mark through x2 with the base in x3: `eor x2, x3, #2^32`, `ldrb wzr, [x2, #4095]` faulting, `udf`.
+/// The mark through x2 with the base in x3: `eor x2, x3, #2^32`, `ldrb wzr, [x2, #4095]` the model's, `udf`.
 pub open spec fn mark_toy_step(m: Machine, w: u32) -> Stepped {
     if w == eor_c(2, 3) {
         wrote(m, 2, m.x[3] ^ 0x1_0000_0000u64)
     } else if w == mark_load_c(2) {
-        ended(m, seq![((m.x[2] + 4095) % two_to_64(), 1nat)])
+        model_access(window_lo(), window_hi(), m, w)
     } else {
         ended(m, Seq::empty())
     }
+}
+
+/// A conditional branch going either way: to `by` bytes on where x0 is zero, else on to the next word (compose.rs
+/// `goes_either`, both its ways); and a `b` going `by` bytes on (meaning.rs `branches`).
+pub open spec fn either_step(m: Machine, by: int) -> Stepped {
+    Stepped {
+        after: Machine { pc: if m.x[0] == 0 { branch_to((m.pc + by) as u64) } else { (m.pc + 4) as u64 }, ..m },
+        accesses: Seq::empty(),
+        system_call: false,
+    }
+}
+
+pub open spec fn to_step(m: Machine, by: int) -> Stepped {
+    Stepped { after: Machine { pc: branch_to((m.pc + by) as u64), ..m }, accesses: Seq::empty(), system_call: false }
 }
 
 /// The words of those steps that must differ do.
@@ -186,88 +210,138 @@ proof fn lemma_toy_words()
         UBFIZ_X23 != ubfiz_x23(1u32) && UBFIZ_X23 != ubfiz44(1) && ubfiz_x23(1u32) != ubfiz44(1),
         ubfiz_x23(1u32) != BFXIL_X23 && ubfiz_x23(1u32) != EOR_X23_TABLE && ubfiz_x23(1u32) != BR_X23,
         ubfiz44(1) != BFXIL_X23 && ubfiz44(1) != EOR_X23_TABLE && ubfiz44(1) != BR_X23,
-        add_x23_index(2) != ADR_X23_12 && add_x23_index(2) != BR_X23 && add_x23_index(2) != 0 && add_x23_index(2) != 1,
-        movx_c(2, 8) != add_from_c(2, 3) && movx_c(2, 8) != mov_c_sp(2) && movx_c(2, 8) != probe_load_c(2, 0),
-        add_from_c(2, 3) != mov_c_sp(2) && add_from_c(2, 3) != probe_load_c(2, 0) && mov_c_sp(2) != probe_load_c(2, 0),
+        UBFIZ_X23 != 1 && ubfiz_x23(1u32) != 1 && ubfiz44(1) != 1 && BFXIL_X23 != 1 && EOR_X23_TABLE != 1 && BR_X23 != 1,
+        add_x23_index(2) != ADR_X23_12 && add_x23_index(2) != BR_X23 && add_x23_index(2) != 1,
+        SWITCH_BYTE != 1 && SWITCH_BYTE != ADR_X23_12 && SWITCH_BYTE != add_x23_index(2) && SWITCH_BYTE != BR_X23,
+        movx_c(2, 8) != add_from_c(2, 3) && movx_c(2, 8) != mov_c_sp(2) && add_from_c(2, 3) != mov_c_sp(2),
+        add_c_c(2, 0) != movx_c(2, 8) && add_c_c(2, 0) != add_from_c(2, 3) && add_c_c(2, 0) != mov_c_sp(2),
+        probe_load_c(2, 0) != movx_c(2, 8) && probe_load_c(2, 0) != add_from_c(2, 3) && probe_load_c(2, 0) != mov_c_sp(2) && probe_load_c(2, 0) != add_c_c(2, 0),
+        probe_store_c(2) != movx_c(2, 8) && probe_store_c(2) != add_from_c(2, 3) && probe_store_c(2) != mov_c_sp(2) && probe_store_c(2) != add_c_c(2, 0),
         STACK_TO_X23 != movx_c(23, 8) && STACK_TO_X23 != add_from_c(23, 31) && movx_c(23, 8) != add_from_c(23, 31),
-        STACK_TO_X23 != 0 && movx_c(23, 8) != 0 && add_from_c(23, 31) != 0 && shift_word(2, 8) != 0,
-        STACK_TO_X23 != 1 && movx_c(23, 8) != 1 && add_from_c(23, 31) != 1 && shift_word(2, 8) != 1,
         shift_word(2, 8) != STACK_TO_X23 && shift_word(2, 8) != movx_c(23, 8) && shift_word(2, 8) != add_from_c(23, 31),
+        VIA_X23 != STACK_TO_X23 && VIA_X23 != movx_c(23, 8) && VIA_X23 != add_from_c(23, 31) && VIA_X23 != shift_word(2, 8),
+        SHIFT_X2 != STACK_TO_X23 && SHIFT_X2 != movx_c(23, 8) && SHIFT_X2 != add_from_c(23, 31) && SHIFT_X2 != shift_word(2, 8),
         eor_c(2, 3) != mark_load_c(2) && eor_c(2, 3) != UDF && mark_load_c(2) != UDF,
+        PROBE_SP != 1,
 {
     assert(UBFIZ_X23 != ubfiz_x23(1u32) && UBFIZ_X23 != ubfiz44(1) && ubfiz_x23(1u32) != ubfiz44(1)) by (compute);
     assert(ubfiz_x23(1u32) != BFXIL_X23 && ubfiz_x23(1u32) != EOR_X23_TABLE && ubfiz_x23(1u32) != BR_X23) by (compute);
     assert(ubfiz44(1) != BFXIL_X23 && ubfiz44(1) != EOR_X23_TABLE && ubfiz44(1) != BR_X23) by (compute);
-    assert(add_x23_index(2) != ADR_X23_12 && add_x23_index(2) != BR_X23 && add_x23_index(2) != 0 && add_x23_index(2) != 1) by (compute);
-    assert(movx_c(2, 8) != add_from_c(2, 3) && movx_c(2, 8) != mov_c_sp(2) && movx_c(2, 8) != probe_load_c(2, 0)) by (compute);
-    assert(add_from_c(2, 3) != mov_c_sp(2) && add_from_c(2, 3) != probe_load_c(2, 0) && mov_c_sp(2) != probe_load_c(2, 0)) by (compute);
+    assert(UBFIZ_X23 != 1 && ubfiz_x23(1u32) != 1 && ubfiz44(1) != 1 && BFXIL_X23 != 1 && EOR_X23_TABLE != 1 && BR_X23 != 1) by (compute);
+    assert(add_x23_index(2) != ADR_X23_12 && add_x23_index(2) != BR_X23 && add_x23_index(2) != 1) by (compute);
+    assert(SWITCH_BYTE != 1 && SWITCH_BYTE != ADR_X23_12 && SWITCH_BYTE != add_x23_index(2) && SWITCH_BYTE != BR_X23) by (compute);
+    assert(movx_c(2, 8) != add_from_c(2, 3) && movx_c(2, 8) != mov_c_sp(2) && add_from_c(2, 3) != mov_c_sp(2)) by (compute);
+    assert(add_c_c(2, 0) != movx_c(2, 8) && add_c_c(2, 0) != add_from_c(2, 3) && add_c_c(2, 0) != mov_c_sp(2)) by (compute);
+    assert(probe_load_c(2, 0) != movx_c(2, 8) && probe_load_c(2, 0) != add_from_c(2, 3) && probe_load_c(2, 0) != mov_c_sp(2) && probe_load_c(2, 0) != add_c_c(2, 0)) by (compute);
+    assert(probe_store_c(2) != movx_c(2, 8) && probe_store_c(2) != add_from_c(2, 3) && probe_store_c(2) != mov_c_sp(2) && probe_store_c(2) != add_c_c(2, 0)) by (compute);
     assert(STACK_TO_X23 != movx_c(23, 8) && STACK_TO_X23 != add_from_c(23, 31) && movx_c(23, 8) != add_from_c(23, 31)) by (compute);
-    assert(STACK_TO_X23 != 0 && movx_c(23, 8) != 0 && add_from_c(23, 31) != 0 && shift_word(2, 8) != 0) by (compute);
-    assert(STACK_TO_X23 != 1 && movx_c(23, 8) != 1 && add_from_c(23, 31) != 1 && shift_word(2, 8) != 1) by (compute);
     assert(shift_word(2, 8) != STACK_TO_X23 && shift_word(2, 8) != movx_c(23, 8) && shift_word(2, 8) != add_from_c(23, 31)) by (compute);
+    assert(VIA_X23 != STACK_TO_X23 && VIA_X23 != movx_c(23, 8) && VIA_X23 != add_from_c(23, 31) && VIA_X23 != shift_word(2, 8)) by (compute);
+    assert(SHIFT_X2 != STACK_TO_X23 && SHIFT_X2 != movx_c(23, 8) && SHIFT_X2 != add_from_c(23, 31) && SHIFT_X2 != shift_word(2, 8)) by (compute);
     assert(eor_c(2, 3) != mark_load_c(2) && eor_c(2, 3) != UDF && mark_load_c(2) != UDF) by (compute);
+    assert(PROBE_SP != 1) by (compute);
 }
 
-/// THE SIMPLE BLOCKS' MEANINGS CAN HOLD: a register-only word, a cut, an access through a register or by its own
-/// addressing, a frame move, a stop, the stack pointer set by a cut or a move, a stack access.
+/// THE SIMPLE BLOCKS' MEANINGS CAN HOLD: a register-only word (one moving the stack pointer too), a cut, an access
+/// through a register or by its own addressing, a frame move and a frame access, a stop, the stack pointer set by a cut
+/// or a move, a stack access (one moving the stack pointer). Each access is Arm's model's in the window of `a`, so it
+/// completes there and ends the run outside it.
 proof fn simple_blocks_can_hold(a: Allowed)
+    requires
+        0 <= a.base,
+        a.base + WINDOW_BYTES <= 0x1_0000_0000_0000,
     ensures
         meant(|m: Machine, w: u32| next(m), seq![0u32], a, Desc::Register { j: 0, rd: 31, sp: false, bb: 0, cut: 0 }),
+        meant(|m: Machine, w: u32| Stepped { after: Machine { sp: ((m.sp + 16) % two_to_64()) as u64, pc: (m.pc + 4) as u64, ended: false, ..m }, accesses: Seq::empty(), system_call: false },
+            seq![0u32], a, Desc::Register { j: 0, rd: 31, sp: true, bb: 0, cut: 0 }),
         meant(|m: Machine, w: u32| wrote(m, 2, ((m.x[3] + low_of(m, 1)) % two_to_64()) as u64), seq![0u32], a,
             Desc::Cut { j: 0, n: 1, c: 2, bb: 3 }),
-        meant(|m: Machine, w: u32| ended(m, seq![((m.x[2] + 8) % two_to_64(), 8nat)]), seq![0u32], a,
+        meant(the_models_access(a.base, a.base + WINDOW_BYTES), seq![THROUGH], a,
             Desc::Through { j: 0, rt: 1, rt2: 31, back: false, off: 8, bytes: 8, bb: 3, cut: 2 }),
-        meant(|m: Machine, w: u32| ended(m, seq![((m.x[3] + (m.x[1] & 0xffff_ffffu64)) % two_to_64(), 4nat)]), seq![0u32], a,
+        meant(the_models_access(a.base, a.base + WINDOW_BYTES), seq![OWN], a,
             Desc::Own { j: 0, n: 1, rt: 4, rt2: 31, bytes: 4, bb: 3 }),
         meant(|m: Machine, w: u32| wrote(m, 1, m.x[2]), seq![0u32], a,
             Desc::Frame { j: 0, f: FrameAccess { word: 0, rt: 1, off: 2, moves: true }, bb: 0, bb2: 0, cut: 0 }),
+        meant(the_models_access(a.base, a.base + WINDOW_BYTES), seq![FRAME_16], a,
+            Desc::Frame { j: 0, f: FrameAccess { word: FRAME_16, rt: 1, off: 16, moves: false }, bb: 0, bb2: 0, cut: 0 }),
         meant(|m: Machine, w: u32| ended(m, Seq::empty()), seq![0u32], a, Desc::Stop { j: 0 }),
         meant(|m: Machine, w: u32| sp_set(m, ((m.x[3] + (m.x[1] & 0xffff_ffffu64)) % two_to_64()) as u64), seq![0u32], a,
             Desc::StackCut { j: 0, n: 1, bb: 3, cut: 0 }),
         meant(|m: Machine, w: u32| sp_set(m, m.x[2]), seq![0u32], a, Desc::StackMove { j: 0, bb: 0, cut: 2 }),
-        meant(|m: Machine, w: u32| ended(m, seq![((m.sp + 8) % two_to_64(), 8nat)]), seq![0u32], a,
+        meant(the_models_access(a.base, a.base + WINDOW_BYTES), seq![STACK_8], a,
             Desc::StackAccess { j: 0, rt: 1, rt2: 31, off: 8, moves: 0, bytes: 8, bb: 0 }),
-        meant(|m: Machine, w: u32| if w == 1 { sp_set(m, ((m.sp + 16) % two_to_64()) as u64) } else { ended(m, seq![((m.sp + 0) % two_to_64(), 4nat)]) },
-            seq![1u32, 2u32], a, Desc::StackStep { j: 0, k: 16, off: 0, bb: 0, cut: 0 }),
+        meant(the_models_access(a.base, a.base + WINDOW_BYTES), seq![STACK_POST], a,
+            Desc::StackAccess { j: 0, rt: 1, rt2: 31, off: 0, moves: 16, bytes: 8, bb: 0 }),
+        meant(|m: Machine, w: u32| if w == 1 { sp_set(m, ((m.sp + 16) % two_to_64()) as u64) } else { model_access(a.base, a.base + WINDOW_BYTES, m, w) },
+            seq![1u32, PROBE_SP], a, Desc::StackStep { j: 0, k: 16, off: 0, bb: 0, cut: 0 }),
 {
-    assert(seq![1u32, 2u32][1] == 2u32);
+    lemma_access_words();
+    lemma_toy_words();
+    let lo = a.base;
+    let hi = a.base + WINDOW_BYTES;
+    lemma_model_through(lo, hi);
+    lemma_model_own(lo, hi);
+    lemma_model_frame_16(lo, hi);
+    lemma_model_stack_8(lo, hi);
+    lemma_model_stack_post(lo, hi);
+    lemma_model_probe_sp(lo, hi);
+    assert(seq![1u32, PROBE_SP][1] == PROBE_SP && seq![1u32, PROBE_SP][0] == 1u32);
+    assert(seq![THROUGH][0] == THROUGH && seq![OWN][0] == OWN && seq![FRAME_16][0] == FRAME_16);
+    assert(seq![STACK_8][0] == STACK_8 && seq![STACK_POST][0] == STACK_POST);
 }
 
-/// THE MARK, THE PROBES AND THE ACCESSES AFTER A MOVE CAN HOLD.
+/// THE MARK, THE PROBES (loads and stores) AND THE ACCESSES AFTER A MOVE CAN HOLD, each access the model's.
 proof fn moved_blocks_can_hold(a: Allowed)
     ensures
         meant(|m: Machine, w: u32| mark_toy_step(m, w), seq![0u32], a, Desc::Mark { j: 0, bb: 3, c: 2 }),
         meant(|m: Machine, w: u32| probes_toy_step(m, w), seq![0u32], a,
             Desc::Probes { j: 0, c: 2, from: 3, off: 8, bytes: 1, store: false, bb: 4 }),
         meant(|m: Machine, w: u32| probes_toy_step(m, w), seq![0u32], a,
+            Desc::Probes { j: 0, c: 2, from: 3, off: 8, bytes: 1, store: true, bb: 4 }),
+        meant(|m: Machine, w: u32| probes_toy_step(m, w), seq![0u32], a,
             Desc::StackProbes { j: 0, c: 2, bytes: 1, store: false, bb: 4 }),
-        meant(|m: Machine, w: u32| via_toy_step(m, w), seq![STACK_TO_X23, 0u32], a,
+        meant(|m: Machine, w: u32| probes_toy_step(m, w), seq![0u32], a,
+            Desc::StackProbes { j: 0, c: 2, bytes: 1, store: true, bb: 4 }),
+        meant(|m: Machine, w: u32| via_toy_step(m, w), seq![STACK_TO_X23, VIA_X23], a,
             Desc::StackVia { j: 0, rt: 1, rt2: 31, bytes: 8, bb: 0, cut: 0 }),
-        meant(|m: Machine, w: u32| via_toy_step(m, w), seq![0u32, 0u32, 0u32], a,
+        meant(|m: Machine, w: u32| via_toy_step(m, w), seq![0u32, 0u32, VIA_X23], a,
             Desc::StackAt { j: 0, off: 8, rt: 1, rt2: 31, bytes: 8, bb: 0, cut: 0 }),
-        meant(|m: Machine, w: u32| via_toy_step(m, w), seq![shift_word(2, 8), 1u32], a,
+        meant(|m: Machine, w: u32| via_toy_step(m, w), seq![shift_word(2, 8), SHIFT_X2], a,
             Desc::ShiftThrough { j: 0, k: 8, rt: 1, rt2: 31, bytes: 8, bb: 0, cut: 2 }),
 {
+    lemma_access_words();
     lemma_toy_words();
-    assert(seq![STACK_TO_X23, 0u32][1] == 0u32);
-    assert(seq![0u32, 0u32, 0u32][2] == 0u32);
-    assert(seq![shift_word(2, 8), 1u32][1] == 1u32);
+    lemma_model_mark_load_2(window_lo(), window_hi());
+    lemma_model_probe_load_2_0(window_lo(), window_hi());
+    lemma_model_probe_store_2(window_lo(), window_hi());
+    lemma_model_via_x23(window_lo(), window_hi());
+    lemma_model_shift_x2(window_lo(), window_hi());
+    assert(seq![STACK_TO_X23, VIA_X23][1] == VIA_X23);
+    assert(seq![0u32, 0u32, VIA_X23][2] == VIA_X23);
+    assert(seq![shift_word(2, 8), SHIFT_X2][1] == SHIFT_X2);
 }
 
-/// THE EXIT, THE FLOOR CALLS, THE TABLE JUMPS AND THE BYTE SWITCH CAN HOLD.
+/// THE EXIT, THE FLOOR CALLS, THE TABLE JUMPS (with and without a link) AND THE BYTE SWITCH CAN HOLD.
 proof fn jumping_blocks_can_hold(a: Allowed)
     ensures
         meant(|m: Machine, w: u32| exit_toy_step(m, w), seq![0u32], a, Desc::Exit { j: 0, guest: 0 }),
         meant(floor_toy(), seq![0u32], a, Desc::Call { j: 0, code: 0 }),
         meant(floor_toy(), seq![0u32], a, Desc::Resume { j: 0, code: 3, bb: 0, cut: 0 }),
         meant(|m: Machine, w: u32| table_toy_step(m, w), seq![0u32], a, Desc::TableJump { j: 0, link: false }),
+        meant(|m: Machine, w: u32| table_toy_step(m, w), seq![0u32, 0u32, 0u32, 1u32, 1u32, 1u32], a, Desc::TableJump { j: 0, link: true }),
         meant(|m: Machine, w: u32| table_toy_step(m, w), seq![0u32], a, Desc::DisplacedTableJump { j: 0, n: 1, link: false }),
-        meant(|m: Machine, w: u32| switch_toy_step(m, w), seq![0u32, 1u32], a, Desc::ByteSwitch { j: 0, n: 1, t: 2, k: 1, bb: 3 }),
+        meant(|m: Machine, w: u32| table_toy_step(m, w), seq![0u32, 0u32, 0u32, 1u32, 1u32, 1u32], a,
+            Desc::DisplacedTableJump { j: 0, n: 1, link: true }),
+        meant(|m: Machine, w: u32| switch_toy_step(m, w), seq![SWITCH_BYTE, 1u32], a, Desc::ByteSwitch { j: 0, n: 1, t: 2, k: 1, bb: 3 }),
 {
+    lemma_access_words();
     lemma_toy_words();
     exit_meaning_can_hold();
     floor_and_resume_meanings_can_hold();
-    assert(seq![0u32, 1u32][1] == 1u32 && seq![0u32, 1u32][0] == 0u32);
+    lemma_model_switch_byte(window_lo(), window_hi());
+    assert(seq![SWITCH_BYTE, 1u32][1] == 1u32 && seq![SWITCH_BYTE, 1u32][0] == SWITCH_BYTE);
+    let six = seq![0u32, 0u32, 0u32, 1u32, 1u32, 1u32];
+    assert(six[3] == 1u32 && six[4] == 1u32 && six[5] == 1u32);
 }
 
 /// THE PROCESS WAY'S BLOCKS CAN HOLD.
@@ -279,18 +353,37 @@ proof fn process_blocks_can_hold()
         process_meant(|m: Machine, w: u32| process_floor_toy_step(m, w), seq![0u32], ProcessDesc::Call { j: 0, e: 0 }),
         process_meant(|m: Machine, w: u32| process_floor_toy_step(m, w), seq![0u32], ProcessDesc::Resume { j: 0, e: 3 }),
         process_meant(|m: Machine, w: u32| table_toy_step(m, w), seq![0u32], ProcessDesc::Jump { j: 0, n: 1, link: false }),
-        process_meant(|m: Machine, w: u32| switch_toy_step(m, w), seq![0u32, 1u32], ProcessDesc::Switch { j: 0, t: 2, k: 1 }),
+        process_meant(|m: Machine, w: u32| table_toy_step(m, w), seq![0u32, 0u32, 0u32, 1u32, 1u32, 1u32], ProcessDesc::Jump { j: 0, n: 1, link: true }),
+        process_meant(|m: Machine, w: u32| switch_toy_step(m, w), seq![SWITCH_BYTE, 1u32], ProcessDesc::Switch { j: 0, t: 2, k: 1 }),
+        process_meant(|m: Machine, w: u32| either_step(m, 8), seq![CBZ_X0], ProcessDesc::Either { j: 0, by: 8 }),
+        process_meant(|m: Machine, w: u32| to_step(m, -4), seq![B_BACK], ProcessDesc::Branch { j: 0, by: -4 }),
 {
+    lemma_access_words();
     lemma_toy_words();
     exit_meaning_can_hold();
     process_floor_and_resume_meanings_can_hold();
-    assert(seq![0u32, 1u32][1] == 1u32 && seq![0u32, 1u32][0] == 0u32);
+    lemma_model_switch_byte(window_lo(), window_hi());
+    assert(seq![SWITCH_BYTE, 1u32][1] == 1u32 && seq![SWITCH_BYTE, 1u32][0] == SWITCH_BYTE);
+    let six = seq![0u32, 0u32, 0u32, 1u32, 1u32, 1u32];
+    assert(six[3] == 1u32 && six[4] == 1u32 && six[5] == 1u32);
+    assert(seq![CBZ_X0][0] == CBZ_X0 && seq![B_BACK][0] == B_BACK);
+}
+
+/// THE HAND-WRITTEN BRANCH DISJUNCTS OF A BLOCK CAN HOLD: a block of a branch going either way meets `goes_either` (not
+/// the model's binding), one of a `b` meets `branches`.
+proof fn hand_branch_blocks_can_hold(a: Allowed)
+    ensures
+        meant(|m: Machine, w: u32| either_step(m, 8), seq![CBZ_X0], a, Desc::Either { j: 0, by: 8, bb: 0, cut: 0 }),
+        meant(|m: Machine, w: u32| to_step(m, -4), seq![B_BACK], a, Desc::Branch { j: 0, by: -4, bb: 0, cut: 0 }),
+{
+    assert(seq![CBZ_X0][0] == CBZ_X0 && seq![B_BACK][0] == B_BACK);
 }
 
 /// THE PER-SHAPE MEANINGS CAN HOLD: one step does what the Arm ARM says of every word the per-shape pieces' meanings
 /// name (access.rs, branch.rs, indexed.rs, stack.rs, rest.rs, offset.rs, displaced.rs, withheld_access.rs,
-/// look_ahead.rs), at the parameters below, and ends the run at each memory access. That one step meets them all also
-/// shows they agree wherever two name the same word.
+/// look_ahead.rs), at the parameters below; at each memory access it is Arm's model (met_access.rs `model_access`),
+/// which completes the access in its window and ends the run outside it. That one step meets them all also shows they
+/// agree wherever two name the same word.
 ///
 /// The moves of the exit and of a floor call (`movz/movk x23` and `x30`, any half and shift); any other word ends the
 /// run.
@@ -310,8 +403,8 @@ pub open spec fn move_toy_step(m: Machine, w: u32) -> Stepped {
     }
 }
 
-/// The other words, by value (the names in the comments; [`lemma_shape_words`] gives each name's value). `PAIR_WORD`
-/// is `stp x29, x30, [sp]` (a 32-byte stack access at the stack pointer), `REGISTER_WORD` `add x1, x1, x2`.
+/// The other words, by value (the names in the comments; [`lemma_shape_words`] gives each name's value). `QUAD_PAIR`
+/// is `stp q0, q1, [sp]` (a 32-byte stack access at the stack pointer), `REGISTER_WORD` `add x1, x1, x2`.
 pub open spec fn shape_toy_step(m: Machine, w: u32) -> Stepped {
     if w == 0xd360dc2f {
         // check_word(1u32)
@@ -321,10 +414,10 @@ pub open spec fn shape_toy_step(m: Machine, w: u32) -> Stepped {
         wrote(m, 15, (m.x[23] >> 32u64) & 0xff_ffffu64)
     } else if w == 0x38614b02 {
         // cut_byte(1u32, 2u32, false)
-        ended(m, seq![((m.x[24] + (m.x[1] & 0xffff_ffffu64)) % two_to_64(), 1nat)])
+        model_access(window_lo(), window_hi(), m, 0x38614b02u32)
     } else if w == 0x38774b02 {
         // cut_byte(23u32, 2u32, false)
-        ended(m, seq![((m.x[24] + (m.x[23] & 0xffff_ffffu64)) % two_to_64(), 1nat)])
+        model_access(window_lo(), window_hi(), m, 0x38774b02u32)
     } else if w == 0x8b214317 {
         // add_cut(1u32)
         wrote(m, 23, ((m.x[24] + (m.x[1] & 0xffff_ffffu64)) % two_to_64()) as u64)
@@ -336,7 +429,7 @@ pub open spec fn shape_toy_step(m: Machine, w: u32) -> Stepped {
         wrote(m, 15, m.x[1] & 7u64)
     } else if w == 0xf94002e2 {
         // wide_word(2u32, false)
-        ended(m, seq![(m.x[23] as int, 8nat)])
+        model_access(window_lo(), window_hi(), m, 0xf94002e2u32)
     } else if w == 0xd360dc37 {
         // check_x23(1u32)
         wrote(m, 23, (m.x[1] >> 32u64) & 0xff_ffffu64)
@@ -348,10 +441,10 @@ pub open spec fn shape_toy_step(m: Machine, w: u32) -> Stepped {
         wrote(m, 15, ((m.x[1] + 1) % two_to_64()) as u64)
     } else if w == 0xf8408ee2 {
         // indexed_word(2u32, false, true, 8)
-        ended(m, seq![((m.x[23] + 8) % two_to_64(), 8nat)])
+        model_access(window_lo(), window_hi(), m, 0xf8408ee2u32)
     } else if w == 0xf8401ee2 {
         // indexed_word(2u32, false, true, 1)
-        ended(m, seq![((m.x[23] + 1) % two_to_64(), 8nat)])
+        model_access(window_lo(), window_hi(), m, 0xf8401ee2u32)
     } else if w == 0xaa0f03e1 {
         // move_base(1u32)
         wrote(m, 1, m.x[15])
@@ -390,7 +483,7 @@ pub open spec fn shape_toy_step(m: Machine, w: u32) -> Stepped {
         wrote(m, 15, m.x[15] & 0xff8u64)
     } else if w == 0x39401dff {
         // PROBE_LOAD_LAST
-        ended(m, seq![((m.x[15] + 7) % two_to_64(), 1nat)])
+        model_access(window_lo(), window_hi(), m, 0x39401dffu32)
     } else if w == 0xd10043ff {
         // stack_step(16)
         Stepped { after: Machine { sp: ((m.sp - 16) % 0x1_0000_0000_0000_0000int) as u64, pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
@@ -414,7 +507,7 @@ pub open spec fn shape_toy_step(m: Machine, w: u32) -> Stepped {
         wrote(m, 4, m.x[24] ^ 0x1_0000_0000u64)
     } else if w == 0x397ffc9f {
         // mark_load_c(4)
-        ended(m, seq![((m.x[4] + 4095) % two_to_64(), 1nat)])
+        model_access(window_lo(), window_hi(), m, 0x397ffc9fu32)
     } else if w == 0x91001ee4 {
         // add_c_x23(4, 7)
         wrote(m, 4, ((m.x[23] + 0 + 7) % two_to_64()) as u64)
@@ -432,10 +525,10 @@ pub open spec fn shape_toy_step(m: Machine, w: u32) -> Stepped {
         wrote(m, 4, ((m.x[23] + m.x[4]) % two_to_64()) as u64)
     } else if w == 0x3940009f {
         // probe_load_c(4, 0)
-        ended(m, seq![(m.x[4] as int, 1nat)])
+        model_access(window_lo(), window_hi(), m, 0x3940009fu32)
     } else if w == 0x39401c9f {
         // probe_load_c(4, 7)
-        ended(m, seq![((m.x[4] + 7) % two_to_64(), 1nat)])
+        model_access(window_lo(), window_hi(), m, 0x39401c9fu32)
     } else if w == 0xd37e7c37 {
         // ubfiz_x23(1u32)
         wrote(m, 23, (m.x[1] & 0xffff_ffffu64) << 2u64)
@@ -531,7 +624,7 @@ pub open spec fn shape_toy_step(m: Machine, w: u32) -> Stepped {
         wrote(m, 23, m.x[23] ^ 0x4000_0000_0000u64)
     } else if w == 0x397ffdff {
         // LDRB_MARK
-        ended(m, seq![((m.x[15] + 4095) % two_to_64(), 1nat)])
+        model_access(window_lo(), window_hi(), m, 0x397ffdffu32)
     } else if w == 0xd280000f {
         // MOVZ_X15_0
         wrote(m, 15, 0u64)
@@ -540,28 +633,82 @@ pub open spec fn shape_toy_step(m: Machine, w: u32) -> Stepped {
         wrote(m, 23, m.sp)
     } else if w == 0x394001ff {
         // PROBE_LOAD_FIRST
-        ended(m, seq![(m.x[15] as int, 1nat)])
+        model_access(window_lo(), window_hi(), m, 0x394001ffu32)
     } else if w == 0x394002ff {
         // PROBE_LOAD_X23
-        ended(m, seq![(m.x[23] as int, 1nat)])
+        model_access(window_lo(), window_hi(), m, 0x394002ffu32)
     } else if w == 0x39407eff {
         // PROBE_LOAD_X23_31
-        ended(m, seq![((m.x[23] + 31) % 0x1_0000_0000_0000_0000int, 1nat)])
+        model_access(window_lo(), window_hi(), m, 0x39407effu32)
     } else if w == 0xb94003ff {
         // PROBE_SP
-        ended(m, seq![((m.sp + 0) % 0x1_0000_0000_0000_0000int, 4nat)])
+        model_access(window_lo(), window_hi(), m, 0xb94003ffu32)
     } else if w == 0xb85fc3ff {
         // PROBE_SP_BELOW
-        ended(m, seq![((m.sp + -4) % 0x1_0000_0000_0000_0000int, 4nat)])
+        model_access(window_lo(), window_hi(), m, 0xb85fc3ffu32)
     } else if w == 0xf9002f9e {
         // STR_X30_FRAME
-        ended(m, seq![((m.x[28] + 88) % two_to_64(), 8nat)])
+        model_access(window_lo(), window_hi(), m, 0xf9002f9eu32)
     } else if w == 0xd37eaef7 {
         // UBFIZ_X23
         wrote(m, 23, (m.x[23] & 0xfff_ffff_ffffu64) << 2u64)
-    } else if w == 0xa9007bfd {
-        // PAIR_WORD
-        ended(m, seq![((m.sp + 0) % 0x1_0000_0000_0000_0000int, 32nat)])
+    } else if w == 0xad0007e0 {
+        // QUAD_PAIR
+        model_access(window_lo(), window_hi(), m, 0xad0007e0u32)
+    } else if w == 0x38214b02 {
+        // cut_byte(1u32, 2u32, true)
+        model_access(window_lo(), window_hi(), m, 0x38214b02u32)
+    } else if w == 0x38374b02 {
+        // cut_byte(23u32, 2u32, true)
+        model_access(window_lo(), window_hi(), m, 0x38374b02u32)
+    } else if w == 0xf90002e2 {
+        // wide_word(2u32, true)
+        model_access(window_lo(), window_hi(), m, 0xf90002e2u32)
+    } else if w == 0xf8008ee2 {
+        // indexed_word(2u32, true, true, 8)
+        model_access(window_lo(), window_hi(), m, 0xf8008ee2u32)
+    } else if w == 0xf8001ee2 {
+        // indexed_word(2u32, true, true, 1)
+        model_access(window_lo(), window_hi(), m, 0xf8001ee2u32)
+    } else if w == 0x383f01ff {
+        // PROBE_STORE
+        model_access(window_lo(), window_hi(), m, 0x383f01ffu32)
+    } else if w == 0x383f02ff {
+        // PROBE_STORE_X23
+        model_access(window_lo(), window_hi(), m, 0x383f02ffu32)
+    } else if w == 0x383f009f {
+        // probe_store_c(4)
+        model_access(window_lo(), window_hi(), m, 0x383f009fu32)
+    } else if w == 0x91001def {
+        // ADD_X15_X15_7
+        wrote(m, 15, ((m.x[15] + 7) % two_to_64()) as u64)
+    } else if w == 0x91007ef7 {
+        // ADD_X23_31
+        wrote(m, 23, ((m.x[23] + 31) % two_to_64()) as u64)
+    } else if w == 0x91001c84 {
+        // add_c_c(4, 7)
+        wrote(m, 4, ((m.x[4] + 7) % two_to_64()) as u64)
+    } else if w == 0x17ffffef {
+        // B_BACK_68
+        Stepped { after: Machine { pc: branch_to((m.pc + -68) as u64), ..m }, accesses: Seq::empty(), system_call: false }
+    } else if w == 0x17ffffed {
+        // B_BACK_76
+        Stepped { after: Machine { pc: branch_to((m.pc + -76) as u64), ..m }, accesses: Seq::empty(), system_call: false }
+    } else if w == 0x17fffff1 {
+        // B_BACK_60
+        Stepped { after: Machine { pc: branch_to((m.pc + -60) as u64), ..m }, accesses: Seq::empty(), system_call: false }
+    } else if w == 0xf9400b81 {
+        // =FRAME_16
+        model_access(window_lo(), window_hi(), m, 0xf9400b81u32)
+    } else if w == 0xb5000197 {
+        // cbnz_x23(48)
+        Stepped { after: Machine { pc: if (m.x[23] != 0) == true { branch_to((m.pc + 48) as u64) } else { (m.pc + 4) as u64 }, ..m }, accesses: Seq::empty(), system_call: false }
+    } else if w == 0x910001ff {
+        // MOV_SP_X15
+        Stepped { after: Machine { sp: m.x[15], pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+    } else if w == 0xd10043ef {
+        // =SUB_X15_SP_16
+        wrote(m, 15, ((m.sp - 16) % 0x1_0000_0000_0000_0000int) as u64)
     } else if w == 0x8b020021 {
         // REGISTER_WORD
         next(m)
@@ -581,15 +728,6 @@ pub open spec fn shape_toy_step(m: Machine, w: u32) -> Stepped {
 
 proof fn lemma_shape_words()
     ensures
-        cut_byte_by(1u32, 2u32, false, 24) == 0x38614b02u32,
-        add_cut_by(1u32, 24) == 0x8b214317u32,
-        wide_at(2u32, false, 0) == 0xf94002e2u32,
-        b_back(44) == 0x17fffff5u32,
-        b_back(64) == 0x17fffff0u32,
-        add_x15_x23(7) == 0x91001eefu32,
-        and_x15_page(8) == 0x927d21efu32,
-        probe_x15_at(7) == 0x39401dffu32,
-        WIDE_WORD == 0xf94002e2u32,
         check_word(1u32) == 0xd360dc2fu32,
         check_word(23u32) == 0xd360deefu32,
         cut_byte(1u32, 2u32, false) == 0x38614b02u32,
@@ -672,16 +810,37 @@ proof fn lemma_shape_words()
         PROBE_SP_BELOW == 0xb85fc3ffu32,
         STR_X30_FRAME == 0xf9002f9eu32,
         UBFIZ_X23 == 0xd37eaef7u32,
+        cut_byte(1u32, 2u32, true) == 0x38214b02u32,
+        cut_byte(23u32, 2u32, true) == 0x38374b02u32,
+        wide_word(2u32, true) == 0xf90002e2u32,
+        indexed_word(2u32, true, true, 8) == 0xf8008ee2u32,
+        indexed_word(2u32, true, true, 1) == 0xf8001ee2u32,
+        PROBE_STORE == 0x383f01ffu32,
+        PROBE_STORE_X23 == 0x383f02ffu32,
+        probe_store_c(4) == 0x383f009fu32,
+        ADD_X15_X15_7 == 0x91001defu32,
+        ADD_X23_31 == 0x91007ef7u32,
+        add_c_c(4, 7) == 0x91001c84u32,
+        B_BACK_68 == 0x17ffffefu32,
+        B_BACK_76 == 0x17ffffedu32,
+        B_BACK_60 == 0x17fffff1u32,
+        cbnz_x23(48) == 0xb5000197u32,
+        MOV_SP_X15 == 0x910001ffu32,
+        WIDE_WORD == 0xf94002e2u32,
+        add_cut_by(1u32, 24) == 0x8b214317u32,
+        add_x15_x23(7) == 0x91001eefu32,
+        and_x15_page(8) == 0x927d21efu32,
+        b_back(44) == 0x17fffff5u32,
+        b_back(64) == 0x17fffff0u32,
+        b_back(68) == 0x17ffffefu32,
+        cut_byte_by(1u32, 2u32, false, 24) == 0x38614b02u32,
+        cut_byte_by(1u32, 2u32, true, 24) == 0x38214b02u32,
+        probe_x15_at(7) == 0x39401dffu32,
+        wide_at(2u32, false, 0) == 0xf94002e2u32,
+        wide_at(2u32, true, 0) == 0xf90002e2u32,
+        add_x15_x15(7) == 0x91001defu32,
+        cbnz_x15(40) == 0xb500014fu32,
 {
-    assert(cut_byte_by(1u32, 2u32, false, 24) == 0x38614b02u32) by (compute);
-    assert(add_cut_by(1u32, 24) == 0x8b214317u32) by (compute);
-    assert(wide_at(2u32, false, 0) == 0xf94002e2u32) by (compute);
-    assert(b_back(44) == 0x17fffff5u32) by (compute);
-    assert(b_back(64) == 0x17fffff0u32) by (compute);
-    assert(add_x15_x23(7) == 0x91001eefu32) by (compute);
-    assert(and_x15_page(8) == 0x927d21efu32) by (compute);
-    assert(probe_x15_at(7) == 0x39401dffu32) by (compute);
-    assert(WIDE_WORD == 0xf94002e2u32) by (compute);
     assert(check_word(1u32) == 0xd360dc2fu32) by (compute);
     assert(check_word(23u32) == 0xd360deefu32) by (compute);
     assert(cut_byte(1u32, 2u32, false) == 0x38614b02u32) by (compute);
@@ -764,6 +923,36 @@ proof fn lemma_shape_words()
     assert(PROBE_SP_BELOW == 0xb85fc3ffu32) by (compute);
     assert(STR_X30_FRAME == 0xf9002f9eu32) by (compute);
     assert(UBFIZ_X23 == 0xd37eaef7u32) by (compute);
+    assert(cut_byte(1u32, 2u32, true) == 0x38214b02u32) by (compute);
+    assert(cut_byte(23u32, 2u32, true) == 0x38374b02u32) by (compute);
+    assert(wide_word(2u32, true) == 0xf90002e2u32) by (compute);
+    assert(indexed_word(2u32, true, true, 8) == 0xf8008ee2u32) by (compute);
+    assert(indexed_word(2u32, true, true, 1) == 0xf8001ee2u32) by (compute);
+    assert(PROBE_STORE == 0x383f01ffu32) by (compute);
+    assert(PROBE_STORE_X23 == 0x383f02ffu32) by (compute);
+    assert(probe_store_c(4) == 0x383f009fu32) by (compute);
+    assert(ADD_X15_X15_7 == 0x91001defu32) by (compute);
+    assert(ADD_X23_31 == 0x91007ef7u32) by (compute);
+    assert(add_c_c(4, 7) == 0x91001c84u32) by (compute);
+    assert(B_BACK_68 == 0x17ffffefu32) by (compute);
+    assert(B_BACK_76 == 0x17ffffedu32) by (compute);
+    assert(B_BACK_60 == 0x17fffff1u32) by (compute);
+    assert(cbnz_x23(48) == 0xb5000197u32) by (compute);
+    assert(MOV_SP_X15 == 0x910001ffu32) by (compute);
+    assert(WIDE_WORD == 0xf94002e2u32) by (compute);
+    assert(add_cut_by(1u32, 24) == 0x8b214317u32) by (compute);
+    assert(add_x15_x23(7) == 0x91001eefu32) by (compute);
+    assert(and_x15_page(8) == 0x927d21efu32) by (compute);
+    assert(b_back(44) == 0x17fffff5u32) by (compute);
+    assert(b_back(64) == 0x17fffff0u32) by (compute);
+    assert(b_back(68) == 0x17ffffefu32) by (compute);
+    assert(cut_byte_by(1u32, 2u32, false, 24) == 0x38614b02u32) by (compute);
+    assert(cut_byte_by(1u32, 2u32, true, 24) == 0x38214b02u32) by (compute);
+    assert(probe_x15_at(7) == 0x39401dffu32) by (compute);
+    assert(wide_at(2u32, false, 0) == 0xf94002e2u32) by (compute);
+    assert(wide_at(2u32, true, 0) == 0xf90002e2u32) by (compute);
+    assert(add_x15_x15(7) == 0x91001defu32) by (compute);
+    assert(cbnz_x15(40) == 0xb500014fu32) by (compute);
 }
 
 proof fn lemma_moves_are_none_of_the_words(half: u64, k: u64)
@@ -771,35 +960,34 @@ proof fn lemma_moves_are_none_of_the_words(half: u64, k: u64)
         half < 0x1_0000,
         k < 3,
     ensures
-        movz_x23(half, k) != 0xd360dc2fu32 && movz_x23(half, k) != 0xd360deefu32 && movz_x23(half, k) != 0x38614b02u32 && movz_x23(half, k) != 0x38774b02u32 && movz_x23(half, k) != 0x8b214317u32 && movz_x23(half, k) != 0x8b374317u32 && movz_x23(half, k) != 0x9240082fu32 && movz_x23(half, k) != 0xf94002e2u32 && movz_x23(half, k) != 0xd360dc37u32 && movz_x23(half, k) != 0x9100202fu32 && movz_x23(half, k) != 0x9100042fu32 && movz_x23(half, k) != 0xf8408ee2u32 && movz_x23(half, k) != 0xf8401ee2u32 && movz_x23(half, k) != 0xaa0f03e1u32 && movz_x23(half, k) != 0x91003eefu32 && movz_x23(half, k) != 0x910022efu32 && movz_x23(half, k) != 0xd280010fu32 && movz_x23(half, k) != 0xd280002fu32 && movz_x23(half, k) != 0x91007ff7u32 && movz_x23(half, k) != 0xb5000157u32 && movz_x23(half, k) != 0xb5000137u32 && movz_x23(half, k) != 0xb500010fu32 && movz_x23(half, k) != 0xb50000efu32 && movz_x23(half, k) != 0x91001eefu32 && movz_x23(half, k) != 0x927d21efu32 && movz_x23(half, k) != 0x39401dffu32 && movz_x23(half, k) != 0xd10043ffu32 && movz_x23(half, k) != 0x910043ffu32 && movz_x23(half, k) != 0xd360dc24u32 && movz_x23(half, k) != 0xb50000c4u32 && movz_x23(half, k) != 0xb5000124u32 && movz_x23(half, k) != 0x92400824u32 && movz_x23(half, k) != 0xd2600304u32 && movz_x23(half, k) != 0x397ffc9fu32 && movz_x23(half, k) != 0x91001ee4u32 && movz_x23(half, k) != 0x927d2084u32 && movz_x23(half, k) != 0xb4000044u32 && movz_x23(half, k) != 0xd2800004u32 && movz_x23(half, k) != 0x8b2462e4u32 && movz_x23(half, k) != 0x3940009fu32 && movz_x23(half, k) != 0x39401c9fu32 && movz_x23(half, k) != 0xd37e7c37u32 && movz_x23(half, k) != 0x8b2f62efu32 && movz_x23(half, k) != 0x8b3763f7u32 && movz_x23(half, k) != 0x92400ef7u32 && movz_x23(half, k) != 0x927b1af7u32 && movz_x23(half, k) != 0xb3420ef7u32 && movz_x23(half, k) != 0xd42000a0u32 && movz_x23(half, k) != 0xd61f02e0u32 && movz_x23(half, k) != 0x14000004u32 && movz_x23(half, k) != 0x14000001u32 && movz_x23(half, k) != 0x17fffff5u32 && movz_x23(half, k) != 0x17fffff4u32 && movz_x23(half, k) != 0x17fffff3u32 && movz_x23(half, k) != 0x17fffff2u32 && movz_x23(half, k) != 0x17fffff0u32 && movz_x23(half, k) != 0x17ffffeeu32 && movz_x23(half, k) != 0xb50000cfu32 && movz_x23(half, k) != 0xb500012fu32 && movz_x23(half, k) != 0xb500014fu32 && movz_x23(half, k) != 0xb500016fu32 && movz_x23(half, k) != 0xb500018fu32 && movz_x23(half, k) != 0xb50000b7u32 && movz_x23(half, k) != 0xb50000d7u32 && movz_x23(half, k) != 0xb400012fu32 && movz_x23(half, k) != 0xb400016fu32 && movz_x23(half, k) != 0xb400004fu32 && movz_x23(half, k) != 0xb40000d7u32 && movz_x23(half, k) != 0xb4000057u32 && movz_x23(half, k) != 0x91000652u32 && movz_x23(half, k) != 0xd260030fu32 && movz_x23(half, k) != 0xd25202f7u32 && movz_x23(half, k) != 0x397ffdffu32 && movz_x23(half, k) != 0xd280000fu32 && movz_x23(half, k) != 0x910003f7u32 && movz_x23(half, k) != 0x394001ffu32 && movz_x23(half, k) != 0x394002ffu32 && movz_x23(half, k) != 0x39407effu32 && movz_x23(half, k) != 0xb94003ffu32 && movz_x23(half, k) != 0xb85fc3ffu32 && movz_x23(half, k) != 0xf9002f9eu32 && movz_x23(half, k) != 0xd37eaef7u32 && movz_x23(half, k) != 0xa9007bfdu32 && movz_x23(half, k) != 0x8b020021u32 && movz_x23(half, k) != 0x00000000u32 && movz_x23(half, k) != 0xd63f03c0u32,
-        movk_x23(half, k) != 0xd360dc2fu32 && movk_x23(half, k) != 0xd360deefu32 && movk_x23(half, k) != 0x38614b02u32 && movk_x23(half, k) != 0x38774b02u32 && movk_x23(half, k) != 0x8b214317u32 && movk_x23(half, k) != 0x8b374317u32 && movk_x23(half, k) != 0x9240082fu32 && movk_x23(half, k) != 0xf94002e2u32 && movk_x23(half, k) != 0xd360dc37u32 && movk_x23(half, k) != 0x9100202fu32 && movk_x23(half, k) != 0x9100042fu32 && movk_x23(half, k) != 0xf8408ee2u32 && movk_x23(half, k) != 0xf8401ee2u32 && movk_x23(half, k) != 0xaa0f03e1u32 && movk_x23(half, k) != 0x91003eefu32 && movk_x23(half, k) != 0x910022efu32 && movk_x23(half, k) != 0xd280010fu32 && movk_x23(half, k) != 0xd280002fu32 && movk_x23(half, k) != 0x91007ff7u32 && movk_x23(half, k) != 0xb5000157u32 && movk_x23(half, k) != 0xb5000137u32 && movk_x23(half, k) != 0xb500010fu32 && movk_x23(half, k) != 0xb50000efu32 && movk_x23(half, k) != 0x91001eefu32 && movk_x23(half, k) != 0x927d21efu32 && movk_x23(half, k) != 0x39401dffu32 && movk_x23(half, k) != 0xd10043ffu32 && movk_x23(half, k) != 0x910043ffu32 && movk_x23(half, k) != 0xd360dc24u32 && movk_x23(half, k) != 0xb50000c4u32 && movk_x23(half, k) != 0xb5000124u32 && movk_x23(half, k) != 0x92400824u32 && movk_x23(half, k) != 0xd2600304u32 && movk_x23(half, k) != 0x397ffc9fu32 && movk_x23(half, k) != 0x91001ee4u32 && movk_x23(half, k) != 0x927d2084u32 && movk_x23(half, k) != 0xb4000044u32 && movk_x23(half, k) != 0xd2800004u32 && movk_x23(half, k) != 0x8b2462e4u32 && movk_x23(half, k) != 0x3940009fu32 && movk_x23(half, k) != 0x39401c9fu32 && movk_x23(half, k) != 0xd37e7c37u32 && movk_x23(half, k) != 0x8b2f62efu32 && movk_x23(half, k) != 0x8b3763f7u32 && movk_x23(half, k) != 0x92400ef7u32 && movk_x23(half, k) != 0x927b1af7u32 && movk_x23(half, k) != 0xb3420ef7u32 && movk_x23(half, k) != 0xd42000a0u32 && movk_x23(half, k) != 0xd61f02e0u32 && movk_x23(half, k) != 0x14000004u32 && movk_x23(half, k) != 0x14000001u32 && movk_x23(half, k) != 0x17fffff5u32 && movk_x23(half, k) != 0x17fffff4u32 && movk_x23(half, k) != 0x17fffff3u32 && movk_x23(half, k) != 0x17fffff2u32 && movk_x23(half, k) != 0x17fffff0u32 && movk_x23(half, k) != 0x17ffffeeu32 && movk_x23(half, k) != 0xb50000cfu32 && movk_x23(half, k) != 0xb500012fu32 && movk_x23(half, k) != 0xb500014fu32 && movk_x23(half, k) != 0xb500016fu32 && movk_x23(half, k) != 0xb500018fu32 && movk_x23(half, k) != 0xb50000b7u32 && movk_x23(half, k) != 0xb50000d7u32 && movk_x23(half, k) != 0xb400012fu32 && movk_x23(half, k) != 0xb400016fu32 && movk_x23(half, k) != 0xb400004fu32 && movk_x23(half, k) != 0xb40000d7u32 && movk_x23(half, k) != 0xb4000057u32 && movk_x23(half, k) != 0x91000652u32 && movk_x23(half, k) != 0xd260030fu32 && movk_x23(half, k) != 0xd25202f7u32 && movk_x23(half, k) != 0x397ffdffu32 && movk_x23(half, k) != 0xd280000fu32 && movk_x23(half, k) != 0x910003f7u32 && movk_x23(half, k) != 0x394001ffu32 && movk_x23(half, k) != 0x394002ffu32 && movk_x23(half, k) != 0x39407effu32 && movk_x23(half, k) != 0xb94003ffu32 && movk_x23(half, k) != 0xb85fc3ffu32 && movk_x23(half, k) != 0xf9002f9eu32 && movk_x23(half, k) != 0xd37eaef7u32 && movk_x23(half, k) != 0xa9007bfdu32 && movk_x23(half, k) != 0x8b020021u32 && movk_x23(half, k) != 0x00000000u32 && movk_x23(half, k) != 0xd63f03c0u32,
-        movz_x30(half, k) != 0xd360dc2fu32 && movz_x30(half, k) != 0xd360deefu32 && movz_x30(half, k) != 0x38614b02u32 && movz_x30(half, k) != 0x38774b02u32 && movz_x30(half, k) != 0x8b214317u32 && movz_x30(half, k) != 0x8b374317u32 && movz_x30(half, k) != 0x9240082fu32 && movz_x30(half, k) != 0xf94002e2u32 && movz_x30(half, k) != 0xd360dc37u32 && movz_x30(half, k) != 0x9100202fu32 && movz_x30(half, k) != 0x9100042fu32 && movz_x30(half, k) != 0xf8408ee2u32 && movz_x30(half, k) != 0xf8401ee2u32 && movz_x30(half, k) != 0xaa0f03e1u32 && movz_x30(half, k) != 0x91003eefu32 && movz_x30(half, k) != 0x910022efu32 && movz_x30(half, k) != 0xd280010fu32 && movz_x30(half, k) != 0xd280002fu32 && movz_x30(half, k) != 0x91007ff7u32 && movz_x30(half, k) != 0xb5000157u32 && movz_x30(half, k) != 0xb5000137u32 && movz_x30(half, k) != 0xb500010fu32 && movz_x30(half, k) != 0xb50000efu32 && movz_x30(half, k) != 0x91001eefu32 && movz_x30(half, k) != 0x927d21efu32 && movz_x30(half, k) != 0x39401dffu32 && movz_x30(half, k) != 0xd10043ffu32 && movz_x30(half, k) != 0x910043ffu32 && movz_x30(half, k) != 0xd360dc24u32 && movz_x30(half, k) != 0xb50000c4u32 && movz_x30(half, k) != 0xb5000124u32 && movz_x30(half, k) != 0x92400824u32 && movz_x30(half, k) != 0xd2600304u32 && movz_x30(half, k) != 0x397ffc9fu32 && movz_x30(half, k) != 0x91001ee4u32 && movz_x30(half, k) != 0x927d2084u32 && movz_x30(half, k) != 0xb4000044u32 && movz_x30(half, k) != 0xd2800004u32 && movz_x30(half, k) != 0x8b2462e4u32 && movz_x30(half, k) != 0x3940009fu32 && movz_x30(half, k) != 0x39401c9fu32 && movz_x30(half, k) != 0xd37e7c37u32 && movz_x30(half, k) != 0x8b2f62efu32 && movz_x30(half, k) != 0x8b3763f7u32 && movz_x30(half, k) != 0x92400ef7u32 && movz_x30(half, k) != 0x927b1af7u32 && movz_x30(half, k) != 0xb3420ef7u32 && movz_x30(half, k) != 0xd42000a0u32 && movz_x30(half, k) != 0xd61f02e0u32 && movz_x30(half, k) != 0x14000004u32 && movz_x30(half, k) != 0x14000001u32 && movz_x30(half, k) != 0x17fffff5u32 && movz_x30(half, k) != 0x17fffff4u32 && movz_x30(half, k) != 0x17fffff3u32 && movz_x30(half, k) != 0x17fffff2u32 && movz_x30(half, k) != 0x17fffff0u32 && movz_x30(half, k) != 0x17ffffeeu32 && movz_x30(half, k) != 0xb50000cfu32 && movz_x30(half, k) != 0xb500012fu32 && movz_x30(half, k) != 0xb500014fu32 && movz_x30(half, k) != 0xb500016fu32 && movz_x30(half, k) != 0xb500018fu32 && movz_x30(half, k) != 0xb50000b7u32 && movz_x30(half, k) != 0xb50000d7u32 && movz_x30(half, k) != 0xb400012fu32 && movz_x30(half, k) != 0xb400016fu32 && movz_x30(half, k) != 0xb400004fu32 && movz_x30(half, k) != 0xb40000d7u32 && movz_x30(half, k) != 0xb4000057u32 && movz_x30(half, k) != 0x91000652u32 && movz_x30(half, k) != 0xd260030fu32 && movz_x30(half, k) != 0xd25202f7u32 && movz_x30(half, k) != 0x397ffdffu32 && movz_x30(half, k) != 0xd280000fu32 && movz_x30(half, k) != 0x910003f7u32 && movz_x30(half, k) != 0x394001ffu32 && movz_x30(half, k) != 0x394002ffu32 && movz_x30(half, k) != 0x39407effu32 && movz_x30(half, k) != 0xb94003ffu32 && movz_x30(half, k) != 0xb85fc3ffu32 && movz_x30(half, k) != 0xf9002f9eu32 && movz_x30(half, k) != 0xd37eaef7u32 && movz_x30(half, k) != 0xa9007bfdu32 && movz_x30(half, k) != 0x8b020021u32 && movz_x30(half, k) != 0x00000000u32 && movz_x30(half, k) != 0xd63f03c0u32,
-        movk_x30(half, k) != 0xd360dc2fu32 && movk_x30(half, k) != 0xd360deefu32 && movk_x30(half, k) != 0x38614b02u32 && movk_x30(half, k) != 0x38774b02u32 && movk_x30(half, k) != 0x8b214317u32 && movk_x30(half, k) != 0x8b374317u32 && movk_x30(half, k) != 0x9240082fu32 && movk_x30(half, k) != 0xf94002e2u32 && movk_x30(half, k) != 0xd360dc37u32 && movk_x30(half, k) != 0x9100202fu32 && movk_x30(half, k) != 0x9100042fu32 && movk_x30(half, k) != 0xf8408ee2u32 && movk_x30(half, k) != 0xf8401ee2u32 && movk_x30(half, k) != 0xaa0f03e1u32 && movk_x30(half, k) != 0x91003eefu32 && movk_x30(half, k) != 0x910022efu32 && movk_x30(half, k) != 0xd280010fu32 && movk_x30(half, k) != 0xd280002fu32 && movk_x30(half, k) != 0x91007ff7u32 && movk_x30(half, k) != 0xb5000157u32 && movk_x30(half, k) != 0xb5000137u32 && movk_x30(half, k) != 0xb500010fu32 && movk_x30(half, k) != 0xb50000efu32 && movk_x30(half, k) != 0x91001eefu32 && movk_x30(half, k) != 0x927d21efu32 && movk_x30(half, k) != 0x39401dffu32 && movk_x30(half, k) != 0xd10043ffu32 && movk_x30(half, k) != 0x910043ffu32 && movk_x30(half, k) != 0xd360dc24u32 && movk_x30(half, k) != 0xb50000c4u32 && movk_x30(half, k) != 0xb5000124u32 && movk_x30(half, k) != 0x92400824u32 && movk_x30(half, k) != 0xd2600304u32 && movk_x30(half, k) != 0x397ffc9fu32 && movk_x30(half, k) != 0x91001ee4u32 && movk_x30(half, k) != 0x927d2084u32 && movk_x30(half, k) != 0xb4000044u32 && movk_x30(half, k) != 0xd2800004u32 && movk_x30(half, k) != 0x8b2462e4u32 && movk_x30(half, k) != 0x3940009fu32 && movk_x30(half, k) != 0x39401c9fu32 && movk_x30(half, k) != 0xd37e7c37u32 && movk_x30(half, k) != 0x8b2f62efu32 && movk_x30(half, k) != 0x8b3763f7u32 && movk_x30(half, k) != 0x92400ef7u32 && movk_x30(half, k) != 0x927b1af7u32 && movk_x30(half, k) != 0xb3420ef7u32 && movk_x30(half, k) != 0xd42000a0u32 && movk_x30(half, k) != 0xd61f02e0u32 && movk_x30(half, k) != 0x14000004u32 && movk_x30(half, k) != 0x14000001u32 && movk_x30(half, k) != 0x17fffff5u32 && movk_x30(half, k) != 0x17fffff4u32 && movk_x30(half, k) != 0x17fffff3u32 && movk_x30(half, k) != 0x17fffff2u32 && movk_x30(half, k) != 0x17fffff0u32 && movk_x30(half, k) != 0x17ffffeeu32 && movk_x30(half, k) != 0xb50000cfu32 && movk_x30(half, k) != 0xb500012fu32 && movk_x30(half, k) != 0xb500014fu32 && movk_x30(half, k) != 0xb500016fu32 && movk_x30(half, k) != 0xb500018fu32 && movk_x30(half, k) != 0xb50000b7u32 && movk_x30(half, k) != 0xb50000d7u32 && movk_x30(half, k) != 0xb400012fu32 && movk_x30(half, k) != 0xb400016fu32 && movk_x30(half, k) != 0xb400004fu32 && movk_x30(half, k) != 0xb40000d7u32 && movk_x30(half, k) != 0xb4000057u32 && movk_x30(half, k) != 0x91000652u32 && movk_x30(half, k) != 0xd260030fu32 && movk_x30(half, k) != 0xd25202f7u32 && movk_x30(half, k) != 0x397ffdffu32 && movk_x30(half, k) != 0xd280000fu32 && movk_x30(half, k) != 0x910003f7u32 && movk_x30(half, k) != 0x394001ffu32 && movk_x30(half, k) != 0x394002ffu32 && movk_x30(half, k) != 0x39407effu32 && movk_x30(half, k) != 0xb94003ffu32 && movk_x30(half, k) != 0xb85fc3ffu32 && movk_x30(half, k) != 0xf9002f9eu32 && movk_x30(half, k) != 0xd37eaef7u32 && movk_x30(half, k) != 0xa9007bfdu32 && movk_x30(half, k) != 0x8b020021u32 && movk_x30(half, k) != 0x00000000u32 && movk_x30(half, k) != 0xd63f03c0u32,
+        movz_x23(half, k) != 0xd360dc2fu32 && movz_x23(half, k) != 0xd360deefu32 && movz_x23(half, k) != 0x38614b02u32 && movz_x23(half, k) != 0x38774b02u32 && movz_x23(half, k) != 0x8b214317u32 && movz_x23(half, k) != 0x8b374317u32 && movz_x23(half, k) != 0x9240082fu32 && movz_x23(half, k) != 0xf94002e2u32 && movz_x23(half, k) != 0xd360dc37u32 && movz_x23(half, k) != 0x9100202fu32 && movz_x23(half, k) != 0x9100042fu32 && movz_x23(half, k) != 0xf8408ee2u32 && movz_x23(half, k) != 0xf8401ee2u32 && movz_x23(half, k) != 0xaa0f03e1u32 && movz_x23(half, k) != 0x91003eefu32 && movz_x23(half, k) != 0x910022efu32 && movz_x23(half, k) != 0xd280010fu32 && movz_x23(half, k) != 0xd280002fu32 && movz_x23(half, k) != 0x91007ff7u32 && movz_x23(half, k) != 0xb5000157u32 && movz_x23(half, k) != 0xb5000137u32 && movz_x23(half, k) != 0xb500010fu32 && movz_x23(half, k) != 0xb50000efu32 && movz_x23(half, k) != 0x91001eefu32 && movz_x23(half, k) != 0x927d21efu32 && movz_x23(half, k) != 0x39401dffu32 && movz_x23(half, k) != 0xd10043ffu32 && movz_x23(half, k) != 0x910043ffu32 && movz_x23(half, k) != 0xd360dc24u32 && movz_x23(half, k) != 0xb50000c4u32 && movz_x23(half, k) != 0xb5000124u32 && movz_x23(half, k) != 0x92400824u32 && movz_x23(half, k) != 0xd2600304u32 && movz_x23(half, k) != 0x397ffc9fu32 && movz_x23(half, k) != 0x91001ee4u32 && movz_x23(half, k) != 0x927d2084u32 && movz_x23(half, k) != 0xb4000044u32 && movz_x23(half, k) != 0xd2800004u32 && movz_x23(half, k) != 0x8b2462e4u32 && movz_x23(half, k) != 0x3940009fu32 && movz_x23(half, k) != 0x39401c9fu32 && movz_x23(half, k) != 0xd37e7c37u32 && movz_x23(half, k) != 0x8b2f62efu32 && movz_x23(half, k) != 0x8b3763f7u32 && movz_x23(half, k) != 0x92400ef7u32 && movz_x23(half, k) != 0x927b1af7u32 && movz_x23(half, k) != 0xb3420ef7u32 && movz_x23(half, k) != 0xd42000a0u32 && movz_x23(half, k) != 0xd61f02e0u32 && movz_x23(half, k) != 0x14000004u32 && movz_x23(half, k) != 0x14000001u32 && movz_x23(half, k) != 0x17fffff5u32 && movz_x23(half, k) != 0x17fffff4u32 && movz_x23(half, k) != 0x17fffff3u32 && movz_x23(half, k) != 0x17fffff2u32 && movz_x23(half, k) != 0x17fffff0u32 && movz_x23(half, k) != 0x17ffffeeu32 && movz_x23(half, k) != 0xb50000cfu32 && movz_x23(half, k) != 0xb500012fu32 && movz_x23(half, k) != 0xb500014fu32 && movz_x23(half, k) != 0xb500016fu32 && movz_x23(half, k) != 0xb500018fu32 && movz_x23(half, k) != 0xb50000b7u32 && movz_x23(half, k) != 0xb50000d7u32 && movz_x23(half, k) != 0xb400012fu32 && movz_x23(half, k) != 0xb400016fu32 && movz_x23(half, k) != 0xb400004fu32 && movz_x23(half, k) != 0xb40000d7u32 && movz_x23(half, k) != 0xb4000057u32 && movz_x23(half, k) != 0x91000652u32 && movz_x23(half, k) != 0xd260030fu32 && movz_x23(half, k) != 0xd25202f7u32 && movz_x23(half, k) != 0x397ffdffu32 && movz_x23(half, k) != 0xd280000fu32 && movz_x23(half, k) != 0x910003f7u32 && movz_x23(half, k) != 0x394001ffu32 && movz_x23(half, k) != 0x394002ffu32 && movz_x23(half, k) != 0x39407effu32 && movz_x23(half, k) != 0xb94003ffu32 && movz_x23(half, k) != 0xb85fc3ffu32 && movz_x23(half, k) != 0xf9002f9eu32 && movz_x23(half, k) != 0xd37eaef7u32 && movz_x23(half, k) != 0xad0007e0u32 && movz_x23(half, k) != 0x38214b02u32 && movz_x23(half, k) != 0x38374b02u32 && movz_x23(half, k) != 0xf90002e2u32 && movz_x23(half, k) != 0xf8008ee2u32 && movz_x23(half, k) != 0xf8001ee2u32 && movz_x23(half, k) != 0x383f01ffu32 && movz_x23(half, k) != 0x383f02ffu32 && movz_x23(half, k) != 0x383f009fu32 && movz_x23(half, k) != 0x91001defu32 && movz_x23(half, k) != 0x91007ef7u32 && movz_x23(half, k) != 0x91001c84u32 && movz_x23(half, k) != 0x17ffffefu32 && movz_x23(half, k) != 0x17ffffedu32 && movz_x23(half, k) != 0x17fffff1u32 && movz_x23(half, k) != 0xf9400b81u32 && movz_x23(half, k) != 0xb5000197u32 && movz_x23(half, k) != 0x910001ffu32 && movz_x23(half, k) != 0xd10043efu32 && movz_x23(half, k) != 0x8b020021u32 && movz_x23(half, k) != 0x00000000u32 && movz_x23(half, k) != 0xd63f03c0u32,
+        movk_x23(half, k) != 0xd360dc2fu32 && movk_x23(half, k) != 0xd360deefu32 && movk_x23(half, k) != 0x38614b02u32 && movk_x23(half, k) != 0x38774b02u32 && movk_x23(half, k) != 0x8b214317u32 && movk_x23(half, k) != 0x8b374317u32 && movk_x23(half, k) != 0x9240082fu32 && movk_x23(half, k) != 0xf94002e2u32 && movk_x23(half, k) != 0xd360dc37u32 && movk_x23(half, k) != 0x9100202fu32 && movk_x23(half, k) != 0x9100042fu32 && movk_x23(half, k) != 0xf8408ee2u32 && movk_x23(half, k) != 0xf8401ee2u32 && movk_x23(half, k) != 0xaa0f03e1u32 && movk_x23(half, k) != 0x91003eefu32 && movk_x23(half, k) != 0x910022efu32 && movk_x23(half, k) != 0xd280010fu32 && movk_x23(half, k) != 0xd280002fu32 && movk_x23(half, k) != 0x91007ff7u32 && movk_x23(half, k) != 0xb5000157u32 && movk_x23(half, k) != 0xb5000137u32 && movk_x23(half, k) != 0xb500010fu32 && movk_x23(half, k) != 0xb50000efu32 && movk_x23(half, k) != 0x91001eefu32 && movk_x23(half, k) != 0x927d21efu32 && movk_x23(half, k) != 0x39401dffu32 && movk_x23(half, k) != 0xd10043ffu32 && movk_x23(half, k) != 0x910043ffu32 && movk_x23(half, k) != 0xd360dc24u32 && movk_x23(half, k) != 0xb50000c4u32 && movk_x23(half, k) != 0xb5000124u32 && movk_x23(half, k) != 0x92400824u32 && movk_x23(half, k) != 0xd2600304u32 && movk_x23(half, k) != 0x397ffc9fu32 && movk_x23(half, k) != 0x91001ee4u32 && movk_x23(half, k) != 0x927d2084u32 && movk_x23(half, k) != 0xb4000044u32 && movk_x23(half, k) != 0xd2800004u32 && movk_x23(half, k) != 0x8b2462e4u32 && movk_x23(half, k) != 0x3940009fu32 && movk_x23(half, k) != 0x39401c9fu32 && movk_x23(half, k) != 0xd37e7c37u32 && movk_x23(half, k) != 0x8b2f62efu32 && movk_x23(half, k) != 0x8b3763f7u32 && movk_x23(half, k) != 0x92400ef7u32 && movk_x23(half, k) != 0x927b1af7u32 && movk_x23(half, k) != 0xb3420ef7u32 && movk_x23(half, k) != 0xd42000a0u32 && movk_x23(half, k) != 0xd61f02e0u32 && movk_x23(half, k) != 0x14000004u32 && movk_x23(half, k) != 0x14000001u32 && movk_x23(half, k) != 0x17fffff5u32 && movk_x23(half, k) != 0x17fffff4u32 && movk_x23(half, k) != 0x17fffff3u32 && movk_x23(half, k) != 0x17fffff2u32 && movk_x23(half, k) != 0x17fffff0u32 && movk_x23(half, k) != 0x17ffffeeu32 && movk_x23(half, k) != 0xb50000cfu32 && movk_x23(half, k) != 0xb500012fu32 && movk_x23(half, k) != 0xb500014fu32 && movk_x23(half, k) != 0xb500016fu32 && movk_x23(half, k) != 0xb500018fu32 && movk_x23(half, k) != 0xb50000b7u32 && movk_x23(half, k) != 0xb50000d7u32 && movk_x23(half, k) != 0xb400012fu32 && movk_x23(half, k) != 0xb400016fu32 && movk_x23(half, k) != 0xb400004fu32 && movk_x23(half, k) != 0xb40000d7u32 && movk_x23(half, k) != 0xb4000057u32 && movk_x23(half, k) != 0x91000652u32 && movk_x23(half, k) != 0xd260030fu32 && movk_x23(half, k) != 0xd25202f7u32 && movk_x23(half, k) != 0x397ffdffu32 && movk_x23(half, k) != 0xd280000fu32 && movk_x23(half, k) != 0x910003f7u32 && movk_x23(half, k) != 0x394001ffu32 && movk_x23(half, k) != 0x394002ffu32 && movk_x23(half, k) != 0x39407effu32 && movk_x23(half, k) != 0xb94003ffu32 && movk_x23(half, k) != 0xb85fc3ffu32 && movk_x23(half, k) != 0xf9002f9eu32 && movk_x23(half, k) != 0xd37eaef7u32 && movk_x23(half, k) != 0xad0007e0u32 && movk_x23(half, k) != 0x38214b02u32 && movk_x23(half, k) != 0x38374b02u32 && movk_x23(half, k) != 0xf90002e2u32 && movk_x23(half, k) != 0xf8008ee2u32 && movk_x23(half, k) != 0xf8001ee2u32 && movk_x23(half, k) != 0x383f01ffu32 && movk_x23(half, k) != 0x383f02ffu32 && movk_x23(half, k) != 0x383f009fu32 && movk_x23(half, k) != 0x91001defu32 && movk_x23(half, k) != 0x91007ef7u32 && movk_x23(half, k) != 0x91001c84u32 && movk_x23(half, k) != 0x17ffffefu32 && movk_x23(half, k) != 0x17ffffedu32 && movk_x23(half, k) != 0x17fffff1u32 && movk_x23(half, k) != 0xf9400b81u32 && movk_x23(half, k) != 0xb5000197u32 && movk_x23(half, k) != 0x910001ffu32 && movk_x23(half, k) != 0xd10043efu32 && movk_x23(half, k) != 0x8b020021u32 && movk_x23(half, k) != 0x00000000u32 && movk_x23(half, k) != 0xd63f03c0u32,
+        movz_x30(half, k) != 0xd360dc2fu32 && movz_x30(half, k) != 0xd360deefu32 && movz_x30(half, k) != 0x38614b02u32 && movz_x30(half, k) != 0x38774b02u32 && movz_x30(half, k) != 0x8b214317u32 && movz_x30(half, k) != 0x8b374317u32 && movz_x30(half, k) != 0x9240082fu32 && movz_x30(half, k) != 0xf94002e2u32 && movz_x30(half, k) != 0xd360dc37u32 && movz_x30(half, k) != 0x9100202fu32 && movz_x30(half, k) != 0x9100042fu32 && movz_x30(half, k) != 0xf8408ee2u32 && movz_x30(half, k) != 0xf8401ee2u32 && movz_x30(half, k) != 0xaa0f03e1u32 && movz_x30(half, k) != 0x91003eefu32 && movz_x30(half, k) != 0x910022efu32 && movz_x30(half, k) != 0xd280010fu32 && movz_x30(half, k) != 0xd280002fu32 && movz_x30(half, k) != 0x91007ff7u32 && movz_x30(half, k) != 0xb5000157u32 && movz_x30(half, k) != 0xb5000137u32 && movz_x30(half, k) != 0xb500010fu32 && movz_x30(half, k) != 0xb50000efu32 && movz_x30(half, k) != 0x91001eefu32 && movz_x30(half, k) != 0x927d21efu32 && movz_x30(half, k) != 0x39401dffu32 && movz_x30(half, k) != 0xd10043ffu32 && movz_x30(half, k) != 0x910043ffu32 && movz_x30(half, k) != 0xd360dc24u32 && movz_x30(half, k) != 0xb50000c4u32 && movz_x30(half, k) != 0xb5000124u32 && movz_x30(half, k) != 0x92400824u32 && movz_x30(half, k) != 0xd2600304u32 && movz_x30(half, k) != 0x397ffc9fu32 && movz_x30(half, k) != 0x91001ee4u32 && movz_x30(half, k) != 0x927d2084u32 && movz_x30(half, k) != 0xb4000044u32 && movz_x30(half, k) != 0xd2800004u32 && movz_x30(half, k) != 0x8b2462e4u32 && movz_x30(half, k) != 0x3940009fu32 && movz_x30(half, k) != 0x39401c9fu32 && movz_x30(half, k) != 0xd37e7c37u32 && movz_x30(half, k) != 0x8b2f62efu32 && movz_x30(half, k) != 0x8b3763f7u32 && movz_x30(half, k) != 0x92400ef7u32 && movz_x30(half, k) != 0x927b1af7u32 && movz_x30(half, k) != 0xb3420ef7u32 && movz_x30(half, k) != 0xd42000a0u32 && movz_x30(half, k) != 0xd61f02e0u32 && movz_x30(half, k) != 0x14000004u32 && movz_x30(half, k) != 0x14000001u32 && movz_x30(half, k) != 0x17fffff5u32 && movz_x30(half, k) != 0x17fffff4u32 && movz_x30(half, k) != 0x17fffff3u32 && movz_x30(half, k) != 0x17fffff2u32 && movz_x30(half, k) != 0x17fffff0u32 && movz_x30(half, k) != 0x17ffffeeu32 && movz_x30(half, k) != 0xb50000cfu32 && movz_x30(half, k) != 0xb500012fu32 && movz_x30(half, k) != 0xb500014fu32 && movz_x30(half, k) != 0xb500016fu32 && movz_x30(half, k) != 0xb500018fu32 && movz_x30(half, k) != 0xb50000b7u32 && movz_x30(half, k) != 0xb50000d7u32 && movz_x30(half, k) != 0xb400012fu32 && movz_x30(half, k) != 0xb400016fu32 && movz_x30(half, k) != 0xb400004fu32 && movz_x30(half, k) != 0xb40000d7u32 && movz_x30(half, k) != 0xb4000057u32 && movz_x30(half, k) != 0x91000652u32 && movz_x30(half, k) != 0xd260030fu32 && movz_x30(half, k) != 0xd25202f7u32 && movz_x30(half, k) != 0x397ffdffu32 && movz_x30(half, k) != 0xd280000fu32 && movz_x30(half, k) != 0x910003f7u32 && movz_x30(half, k) != 0x394001ffu32 && movz_x30(half, k) != 0x394002ffu32 && movz_x30(half, k) != 0x39407effu32 && movz_x30(half, k) != 0xb94003ffu32 && movz_x30(half, k) != 0xb85fc3ffu32 && movz_x30(half, k) != 0xf9002f9eu32 && movz_x30(half, k) != 0xd37eaef7u32 && movz_x30(half, k) != 0xad0007e0u32 && movz_x30(half, k) != 0x38214b02u32 && movz_x30(half, k) != 0x38374b02u32 && movz_x30(half, k) != 0xf90002e2u32 && movz_x30(half, k) != 0xf8008ee2u32 && movz_x30(half, k) != 0xf8001ee2u32 && movz_x30(half, k) != 0x383f01ffu32 && movz_x30(half, k) != 0x383f02ffu32 && movz_x30(half, k) != 0x383f009fu32 && movz_x30(half, k) != 0x91001defu32 && movz_x30(half, k) != 0x91007ef7u32 && movz_x30(half, k) != 0x91001c84u32 && movz_x30(half, k) != 0x17ffffefu32 && movz_x30(half, k) != 0x17ffffedu32 && movz_x30(half, k) != 0x17fffff1u32 && movz_x30(half, k) != 0xf9400b81u32 && movz_x30(half, k) != 0xb5000197u32 && movz_x30(half, k) != 0x910001ffu32 && movz_x30(half, k) != 0xd10043efu32 && movz_x30(half, k) != 0x8b020021u32 && movz_x30(half, k) != 0x00000000u32 && movz_x30(half, k) != 0xd63f03c0u32,
+        movk_x30(half, k) != 0xd360dc2fu32 && movk_x30(half, k) != 0xd360deefu32 && movk_x30(half, k) != 0x38614b02u32 && movk_x30(half, k) != 0x38774b02u32 && movk_x30(half, k) != 0x8b214317u32 && movk_x30(half, k) != 0x8b374317u32 && movk_x30(half, k) != 0x9240082fu32 && movk_x30(half, k) != 0xf94002e2u32 && movk_x30(half, k) != 0xd360dc37u32 && movk_x30(half, k) != 0x9100202fu32 && movk_x30(half, k) != 0x9100042fu32 && movk_x30(half, k) != 0xf8408ee2u32 && movk_x30(half, k) != 0xf8401ee2u32 && movk_x30(half, k) != 0xaa0f03e1u32 && movk_x30(half, k) != 0x91003eefu32 && movk_x30(half, k) != 0x910022efu32 && movk_x30(half, k) != 0xd280010fu32 && movk_x30(half, k) != 0xd280002fu32 && movk_x30(half, k) != 0x91007ff7u32 && movk_x30(half, k) != 0xb5000157u32 && movk_x30(half, k) != 0xb5000137u32 && movk_x30(half, k) != 0xb500010fu32 && movk_x30(half, k) != 0xb50000efu32 && movk_x30(half, k) != 0x91001eefu32 && movk_x30(half, k) != 0x927d21efu32 && movk_x30(half, k) != 0x39401dffu32 && movk_x30(half, k) != 0xd10043ffu32 && movk_x30(half, k) != 0x910043ffu32 && movk_x30(half, k) != 0xd360dc24u32 && movk_x30(half, k) != 0xb50000c4u32 && movk_x30(half, k) != 0xb5000124u32 && movk_x30(half, k) != 0x92400824u32 && movk_x30(half, k) != 0xd2600304u32 && movk_x30(half, k) != 0x397ffc9fu32 && movk_x30(half, k) != 0x91001ee4u32 && movk_x30(half, k) != 0x927d2084u32 && movk_x30(half, k) != 0xb4000044u32 && movk_x30(half, k) != 0xd2800004u32 && movk_x30(half, k) != 0x8b2462e4u32 && movk_x30(half, k) != 0x3940009fu32 && movk_x30(half, k) != 0x39401c9fu32 && movk_x30(half, k) != 0xd37e7c37u32 && movk_x30(half, k) != 0x8b2f62efu32 && movk_x30(half, k) != 0x8b3763f7u32 && movk_x30(half, k) != 0x92400ef7u32 && movk_x30(half, k) != 0x927b1af7u32 && movk_x30(half, k) != 0xb3420ef7u32 && movk_x30(half, k) != 0xd42000a0u32 && movk_x30(half, k) != 0xd61f02e0u32 && movk_x30(half, k) != 0x14000004u32 && movk_x30(half, k) != 0x14000001u32 && movk_x30(half, k) != 0x17fffff5u32 && movk_x30(half, k) != 0x17fffff4u32 && movk_x30(half, k) != 0x17fffff3u32 && movk_x30(half, k) != 0x17fffff2u32 && movk_x30(half, k) != 0x17fffff0u32 && movk_x30(half, k) != 0x17ffffeeu32 && movk_x30(half, k) != 0xb50000cfu32 && movk_x30(half, k) != 0xb500012fu32 && movk_x30(half, k) != 0xb500014fu32 && movk_x30(half, k) != 0xb500016fu32 && movk_x30(half, k) != 0xb500018fu32 && movk_x30(half, k) != 0xb50000b7u32 && movk_x30(half, k) != 0xb50000d7u32 && movk_x30(half, k) != 0xb400012fu32 && movk_x30(half, k) != 0xb400016fu32 && movk_x30(half, k) != 0xb400004fu32 && movk_x30(half, k) != 0xb40000d7u32 && movk_x30(half, k) != 0xb4000057u32 && movk_x30(half, k) != 0x91000652u32 && movk_x30(half, k) != 0xd260030fu32 && movk_x30(half, k) != 0xd25202f7u32 && movk_x30(half, k) != 0x397ffdffu32 && movk_x30(half, k) != 0xd280000fu32 && movk_x30(half, k) != 0x910003f7u32 && movk_x30(half, k) != 0x394001ffu32 && movk_x30(half, k) != 0x394002ffu32 && movk_x30(half, k) != 0x39407effu32 && movk_x30(half, k) != 0xb94003ffu32 && movk_x30(half, k) != 0xb85fc3ffu32 && movk_x30(half, k) != 0xf9002f9eu32 && movk_x30(half, k) != 0xd37eaef7u32 && movk_x30(half, k) != 0xad0007e0u32 && movk_x30(half, k) != 0x38214b02u32 && movk_x30(half, k) != 0x38374b02u32 && movk_x30(half, k) != 0xf90002e2u32 && movk_x30(half, k) != 0xf8008ee2u32 && movk_x30(half, k) != 0xf8001ee2u32 && movk_x30(half, k) != 0x383f01ffu32 && movk_x30(half, k) != 0x383f02ffu32 && movk_x30(half, k) != 0x383f009fu32 && movk_x30(half, k) != 0x91001defu32 && movk_x30(half, k) != 0x91007ef7u32 && movk_x30(half, k) != 0x91001c84u32 && movk_x30(half, k) != 0x17ffffefu32 && movk_x30(half, k) != 0x17ffffedu32 && movk_x30(half, k) != 0x17fffff1u32 && movk_x30(half, k) != 0xf9400b81u32 && movk_x30(half, k) != 0xb5000197u32 && movk_x30(half, k) != 0x910001ffu32 && movk_x30(half, k) != 0xd10043efu32 && movk_x30(half, k) != 0x8b020021u32 && movk_x30(half, k) != 0x00000000u32 && movk_x30(half, k) != 0xd63f03c0u32,
 {
     let h = half as u32;
     let kk = k as u32;
-    assert(h < 0x1_0000u32 && kk < 3u32 ==> { let w = 0xd280_0000u32 | (kk << 21u32) | (h << 5u32) | 23u32; w != 0xd360dc2fu32 && w != 0xd360deefu32 && w != 0x38614b02u32 && w != 0x38774b02u32 && w != 0x8b214317u32 && w != 0x8b374317u32 && w != 0x9240082fu32 && w != 0xf94002e2u32 && w != 0xd360dc37u32 && w != 0x9100202fu32 && w != 0x9100042fu32 && w != 0xf8408ee2u32 && w != 0xf8401ee2u32 && w != 0xaa0f03e1u32 && w != 0x91003eefu32 && w != 0x910022efu32 && w != 0xd280010fu32 && w != 0xd280002fu32 && w != 0x91007ff7u32 && w != 0xb5000157u32 && w != 0xb5000137u32 && w != 0xb500010fu32 && w != 0xb50000efu32 && w != 0x91001eefu32 && w != 0x927d21efu32 && w != 0x39401dffu32 && w != 0xd10043ffu32 && w != 0x910043ffu32 && w != 0xd360dc24u32 && w != 0xb50000c4u32 && w != 0xb5000124u32 && w != 0x92400824u32 && w != 0xd2600304u32 && w != 0x397ffc9fu32 && w != 0x91001ee4u32 && w != 0x927d2084u32 && w != 0xb4000044u32 && w != 0xd2800004u32 && w != 0x8b2462e4u32 && w != 0x3940009fu32 && w != 0x39401c9fu32 && w != 0xd37e7c37u32 && w != 0x8b2f62efu32 && w != 0x8b3763f7u32 && w != 0x92400ef7u32 && w != 0x927b1af7u32 && w != 0xb3420ef7u32 && w != 0xd42000a0u32 && w != 0xd61f02e0u32 && w != 0x14000004u32 && w != 0x14000001u32 && w != 0x17fffff5u32 && w != 0x17fffff4u32 && w != 0x17fffff3u32 && w != 0x17fffff2u32 && w != 0x17fffff0u32 && w != 0x17ffffeeu32 && w != 0xb50000cfu32 && w != 0xb500012fu32 && w != 0xb500014fu32 && w != 0xb500016fu32 && w != 0xb500018fu32 && w != 0xb50000b7u32 && w != 0xb50000d7u32 && w != 0xb400012fu32 && w != 0xb400016fu32 && w != 0xb400004fu32 && w != 0xb40000d7u32 && w != 0xb4000057u32 && w != 0x91000652u32 && w != 0xd260030fu32 && w != 0xd25202f7u32 && w != 0x397ffdffu32 && w != 0xd280000fu32 && w != 0x910003f7u32 && w != 0x394001ffu32 && w != 0x394002ffu32 && w != 0x39407effu32 && w != 0xb94003ffu32 && w != 0xb85fc3ffu32 && w != 0xf9002f9eu32 && w != 0xd37eaef7u32 && w != 0xa9007bfdu32 && w != 0x8b020021u32 && w != 0x00000000u32 && w != 0xd63f03c0u32 }) by (bit_vector);
-    assert(h < 0x1_0000u32 && kk < 3u32 ==> { let w = 0xf280_0000u32 | (kk << 21u32) | (h << 5u32) | 23u32; w != 0xd360dc2fu32 && w != 0xd360deefu32 && w != 0x38614b02u32 && w != 0x38774b02u32 && w != 0x8b214317u32 && w != 0x8b374317u32 && w != 0x9240082fu32 && w != 0xf94002e2u32 && w != 0xd360dc37u32 && w != 0x9100202fu32 && w != 0x9100042fu32 && w != 0xf8408ee2u32 && w != 0xf8401ee2u32 && w != 0xaa0f03e1u32 && w != 0x91003eefu32 && w != 0x910022efu32 && w != 0xd280010fu32 && w != 0xd280002fu32 && w != 0x91007ff7u32 && w != 0xb5000157u32 && w != 0xb5000137u32 && w != 0xb500010fu32 && w != 0xb50000efu32 && w != 0x91001eefu32 && w != 0x927d21efu32 && w != 0x39401dffu32 && w != 0xd10043ffu32 && w != 0x910043ffu32 && w != 0xd360dc24u32 && w != 0xb50000c4u32 && w != 0xb5000124u32 && w != 0x92400824u32 && w != 0xd2600304u32 && w != 0x397ffc9fu32 && w != 0x91001ee4u32 && w != 0x927d2084u32 && w != 0xb4000044u32 && w != 0xd2800004u32 && w != 0x8b2462e4u32 && w != 0x3940009fu32 && w != 0x39401c9fu32 && w != 0xd37e7c37u32 && w != 0x8b2f62efu32 && w != 0x8b3763f7u32 && w != 0x92400ef7u32 && w != 0x927b1af7u32 && w != 0xb3420ef7u32 && w != 0xd42000a0u32 && w != 0xd61f02e0u32 && w != 0x14000004u32 && w != 0x14000001u32 && w != 0x17fffff5u32 && w != 0x17fffff4u32 && w != 0x17fffff3u32 && w != 0x17fffff2u32 && w != 0x17fffff0u32 && w != 0x17ffffeeu32 && w != 0xb50000cfu32 && w != 0xb500012fu32 && w != 0xb500014fu32 && w != 0xb500016fu32 && w != 0xb500018fu32 && w != 0xb50000b7u32 && w != 0xb50000d7u32 && w != 0xb400012fu32 && w != 0xb400016fu32 && w != 0xb400004fu32 && w != 0xb40000d7u32 && w != 0xb4000057u32 && w != 0x91000652u32 && w != 0xd260030fu32 && w != 0xd25202f7u32 && w != 0x397ffdffu32 && w != 0xd280000fu32 && w != 0x910003f7u32 && w != 0x394001ffu32 && w != 0x394002ffu32 && w != 0x39407effu32 && w != 0xb94003ffu32 && w != 0xb85fc3ffu32 && w != 0xf9002f9eu32 && w != 0xd37eaef7u32 && w != 0xa9007bfdu32 && w != 0x8b020021u32 && w != 0x00000000u32 && w != 0xd63f03c0u32 }) by (bit_vector);
-    assert(h < 0x1_0000u32 && kk < 3u32 ==> { let w = 0xd280_001eu32 | (kk << 21u32) | (h << 5u32); w != 0xd360dc2fu32 && w != 0xd360deefu32 && w != 0x38614b02u32 && w != 0x38774b02u32 && w != 0x8b214317u32 && w != 0x8b374317u32 && w != 0x9240082fu32 && w != 0xf94002e2u32 && w != 0xd360dc37u32 && w != 0x9100202fu32 && w != 0x9100042fu32 && w != 0xf8408ee2u32 && w != 0xf8401ee2u32 && w != 0xaa0f03e1u32 && w != 0x91003eefu32 && w != 0x910022efu32 && w != 0xd280010fu32 && w != 0xd280002fu32 && w != 0x91007ff7u32 && w != 0xb5000157u32 && w != 0xb5000137u32 && w != 0xb500010fu32 && w != 0xb50000efu32 && w != 0x91001eefu32 && w != 0x927d21efu32 && w != 0x39401dffu32 && w != 0xd10043ffu32 && w != 0x910043ffu32 && w != 0xd360dc24u32 && w != 0xb50000c4u32 && w != 0xb5000124u32 && w != 0x92400824u32 && w != 0xd2600304u32 && w != 0x397ffc9fu32 && w != 0x91001ee4u32 && w != 0x927d2084u32 && w != 0xb4000044u32 && w != 0xd2800004u32 && w != 0x8b2462e4u32 && w != 0x3940009fu32 && w != 0x39401c9fu32 && w != 0xd37e7c37u32 && w != 0x8b2f62efu32 && w != 0x8b3763f7u32 && w != 0x92400ef7u32 && w != 0x927b1af7u32 && w != 0xb3420ef7u32 && w != 0xd42000a0u32 && w != 0xd61f02e0u32 && w != 0x14000004u32 && w != 0x14000001u32 && w != 0x17fffff5u32 && w != 0x17fffff4u32 && w != 0x17fffff3u32 && w != 0x17fffff2u32 && w != 0x17fffff0u32 && w != 0x17ffffeeu32 && w != 0xb50000cfu32 && w != 0xb500012fu32 && w != 0xb500014fu32 && w != 0xb500016fu32 && w != 0xb500018fu32 && w != 0xb50000b7u32 && w != 0xb50000d7u32 && w != 0xb400012fu32 && w != 0xb400016fu32 && w != 0xb400004fu32 && w != 0xb40000d7u32 && w != 0xb4000057u32 && w != 0x91000652u32 && w != 0xd260030fu32 && w != 0xd25202f7u32 && w != 0x397ffdffu32 && w != 0xd280000fu32 && w != 0x910003f7u32 && w != 0x394001ffu32 && w != 0x394002ffu32 && w != 0x39407effu32 && w != 0xb94003ffu32 && w != 0xb85fc3ffu32 && w != 0xf9002f9eu32 && w != 0xd37eaef7u32 && w != 0xa9007bfdu32 && w != 0x8b020021u32 && w != 0x00000000u32 && w != 0xd63f03c0u32 }) by (bit_vector);
-    assert(h < 0x1_0000u32 && kk < 3u32 ==> { let w = 0xf280_001eu32 | (kk << 21u32) | (h << 5u32); w != 0xd360dc2fu32 && w != 0xd360deefu32 && w != 0x38614b02u32 && w != 0x38774b02u32 && w != 0x8b214317u32 && w != 0x8b374317u32 && w != 0x9240082fu32 && w != 0xf94002e2u32 && w != 0xd360dc37u32 && w != 0x9100202fu32 && w != 0x9100042fu32 && w != 0xf8408ee2u32 && w != 0xf8401ee2u32 && w != 0xaa0f03e1u32 && w != 0x91003eefu32 && w != 0x910022efu32 && w != 0xd280010fu32 && w != 0xd280002fu32 && w != 0x91007ff7u32 && w != 0xb5000157u32 && w != 0xb5000137u32 && w != 0xb500010fu32 && w != 0xb50000efu32 && w != 0x91001eefu32 && w != 0x927d21efu32 && w != 0x39401dffu32 && w != 0xd10043ffu32 && w != 0x910043ffu32 && w != 0xd360dc24u32 && w != 0xb50000c4u32 && w != 0xb5000124u32 && w != 0x92400824u32 && w != 0xd2600304u32 && w != 0x397ffc9fu32 && w != 0x91001ee4u32 && w != 0x927d2084u32 && w != 0xb4000044u32 && w != 0xd2800004u32 && w != 0x8b2462e4u32 && w != 0x3940009fu32 && w != 0x39401c9fu32 && w != 0xd37e7c37u32 && w != 0x8b2f62efu32 && w != 0x8b3763f7u32 && w != 0x92400ef7u32 && w != 0x927b1af7u32 && w != 0xb3420ef7u32 && w != 0xd42000a0u32 && w != 0xd61f02e0u32 && w != 0x14000004u32 && w != 0x14000001u32 && w != 0x17fffff5u32 && w != 0x17fffff4u32 && w != 0x17fffff3u32 && w != 0x17fffff2u32 && w != 0x17fffff0u32 && w != 0x17ffffeeu32 && w != 0xb50000cfu32 && w != 0xb500012fu32 && w != 0xb500014fu32 && w != 0xb500016fu32 && w != 0xb500018fu32 && w != 0xb50000b7u32 && w != 0xb50000d7u32 && w != 0xb400012fu32 && w != 0xb400016fu32 && w != 0xb400004fu32 && w != 0xb40000d7u32 && w != 0xb4000057u32 && w != 0x91000652u32 && w != 0xd260030fu32 && w != 0xd25202f7u32 && w != 0x397ffdffu32 && w != 0xd280000fu32 && w != 0x910003f7u32 && w != 0x394001ffu32 && w != 0x394002ffu32 && w != 0x39407effu32 && w != 0xb94003ffu32 && w != 0xb85fc3ffu32 && w != 0xf9002f9eu32 && w != 0xd37eaef7u32 && w != 0xa9007bfdu32 && w != 0x8b020021u32 && w != 0x00000000u32 && w != 0xd63f03c0u32 }) by (bit_vector);
+    assert(h < 0x1_0000u32 && kk < 3u32 ==> { let w = 0xd280_0000u32 | (kk << 21u32) | (h << 5u32) | 23u32; w != 0xd360dc2fu32 && w != 0xd360deefu32 && w != 0x38614b02u32 && w != 0x38774b02u32 && w != 0x8b214317u32 && w != 0x8b374317u32 && w != 0x9240082fu32 && w != 0xf94002e2u32 && w != 0xd360dc37u32 && w != 0x9100202fu32 && w != 0x9100042fu32 && w != 0xf8408ee2u32 && w != 0xf8401ee2u32 && w != 0xaa0f03e1u32 && w != 0x91003eefu32 && w != 0x910022efu32 && w != 0xd280010fu32 && w != 0xd280002fu32 && w != 0x91007ff7u32 && w != 0xb5000157u32 && w != 0xb5000137u32 && w != 0xb500010fu32 && w != 0xb50000efu32 && w != 0x91001eefu32 && w != 0x927d21efu32 && w != 0x39401dffu32 && w != 0xd10043ffu32 && w != 0x910043ffu32 && w != 0xd360dc24u32 && w != 0xb50000c4u32 && w != 0xb5000124u32 && w != 0x92400824u32 && w != 0xd2600304u32 && w != 0x397ffc9fu32 && w != 0x91001ee4u32 && w != 0x927d2084u32 && w != 0xb4000044u32 && w != 0xd2800004u32 && w != 0x8b2462e4u32 && w != 0x3940009fu32 && w != 0x39401c9fu32 && w != 0xd37e7c37u32 && w != 0x8b2f62efu32 && w != 0x8b3763f7u32 && w != 0x92400ef7u32 && w != 0x927b1af7u32 && w != 0xb3420ef7u32 && w != 0xd42000a0u32 && w != 0xd61f02e0u32 && w != 0x14000004u32 && w != 0x14000001u32 && w != 0x17fffff5u32 && w != 0x17fffff4u32 && w != 0x17fffff3u32 && w != 0x17fffff2u32 && w != 0x17fffff0u32 && w != 0x17ffffeeu32 && w != 0xb50000cfu32 && w != 0xb500012fu32 && w != 0xb500014fu32 && w != 0xb500016fu32 && w != 0xb500018fu32 && w != 0xb50000b7u32 && w != 0xb50000d7u32 && w != 0xb400012fu32 && w != 0xb400016fu32 && w != 0xb400004fu32 && w != 0xb40000d7u32 && w != 0xb4000057u32 && w != 0x91000652u32 && w != 0xd260030fu32 && w != 0xd25202f7u32 && w != 0x397ffdffu32 && w != 0xd280000fu32 && w != 0x910003f7u32 && w != 0x394001ffu32 && w != 0x394002ffu32 && w != 0x39407effu32 && w != 0xb94003ffu32 && w != 0xb85fc3ffu32 && w != 0xf9002f9eu32 && w != 0xd37eaef7u32 && w != 0xad0007e0u32 && w != 0x38214b02u32 && w != 0x38374b02u32 && w != 0xf90002e2u32 && w != 0xf8008ee2u32 && w != 0xf8001ee2u32 && w != 0x383f01ffu32 && w != 0x383f02ffu32 && w != 0x383f009fu32 && w != 0x91001defu32 && w != 0x91007ef7u32 && w != 0x91001c84u32 && w != 0x17ffffefu32 && w != 0x17ffffedu32 && w != 0x17fffff1u32 && w != 0xf9400b81u32 && w != 0xb5000197u32 && w != 0x910001ffu32 && w != 0xd10043efu32 && w != 0x8b020021u32 && w != 0x00000000u32 && w != 0xd63f03c0u32 }) by (bit_vector);
+    assert(h < 0x1_0000u32 && kk < 3u32 ==> { let w = 0xf280_0000u32 | (kk << 21u32) | (h << 5u32) | 23u32; w != 0xd360dc2fu32 && w != 0xd360deefu32 && w != 0x38614b02u32 && w != 0x38774b02u32 && w != 0x8b214317u32 && w != 0x8b374317u32 && w != 0x9240082fu32 && w != 0xf94002e2u32 && w != 0xd360dc37u32 && w != 0x9100202fu32 && w != 0x9100042fu32 && w != 0xf8408ee2u32 && w != 0xf8401ee2u32 && w != 0xaa0f03e1u32 && w != 0x91003eefu32 && w != 0x910022efu32 && w != 0xd280010fu32 && w != 0xd280002fu32 && w != 0x91007ff7u32 && w != 0xb5000157u32 && w != 0xb5000137u32 && w != 0xb500010fu32 && w != 0xb50000efu32 && w != 0x91001eefu32 && w != 0x927d21efu32 && w != 0x39401dffu32 && w != 0xd10043ffu32 && w != 0x910043ffu32 && w != 0xd360dc24u32 && w != 0xb50000c4u32 && w != 0xb5000124u32 && w != 0x92400824u32 && w != 0xd2600304u32 && w != 0x397ffc9fu32 && w != 0x91001ee4u32 && w != 0x927d2084u32 && w != 0xb4000044u32 && w != 0xd2800004u32 && w != 0x8b2462e4u32 && w != 0x3940009fu32 && w != 0x39401c9fu32 && w != 0xd37e7c37u32 && w != 0x8b2f62efu32 && w != 0x8b3763f7u32 && w != 0x92400ef7u32 && w != 0x927b1af7u32 && w != 0xb3420ef7u32 && w != 0xd42000a0u32 && w != 0xd61f02e0u32 && w != 0x14000004u32 && w != 0x14000001u32 && w != 0x17fffff5u32 && w != 0x17fffff4u32 && w != 0x17fffff3u32 && w != 0x17fffff2u32 && w != 0x17fffff0u32 && w != 0x17ffffeeu32 && w != 0xb50000cfu32 && w != 0xb500012fu32 && w != 0xb500014fu32 && w != 0xb500016fu32 && w != 0xb500018fu32 && w != 0xb50000b7u32 && w != 0xb50000d7u32 && w != 0xb400012fu32 && w != 0xb400016fu32 && w != 0xb400004fu32 && w != 0xb40000d7u32 && w != 0xb4000057u32 && w != 0x91000652u32 && w != 0xd260030fu32 && w != 0xd25202f7u32 && w != 0x397ffdffu32 && w != 0xd280000fu32 && w != 0x910003f7u32 && w != 0x394001ffu32 && w != 0x394002ffu32 && w != 0x39407effu32 && w != 0xb94003ffu32 && w != 0xb85fc3ffu32 && w != 0xf9002f9eu32 && w != 0xd37eaef7u32 && w != 0xad0007e0u32 && w != 0x38214b02u32 && w != 0x38374b02u32 && w != 0xf90002e2u32 && w != 0xf8008ee2u32 && w != 0xf8001ee2u32 && w != 0x383f01ffu32 && w != 0x383f02ffu32 && w != 0x383f009fu32 && w != 0x91001defu32 && w != 0x91007ef7u32 && w != 0x91001c84u32 && w != 0x17ffffefu32 && w != 0x17ffffedu32 && w != 0x17fffff1u32 && w != 0xf9400b81u32 && w != 0xb5000197u32 && w != 0x910001ffu32 && w != 0xd10043efu32 && w != 0x8b020021u32 && w != 0x00000000u32 && w != 0xd63f03c0u32 }) by (bit_vector);
+    assert(h < 0x1_0000u32 && kk < 3u32 ==> { let w = 0xd280_001eu32 | (kk << 21u32) | (h << 5u32); w != 0xd360dc2fu32 && w != 0xd360deefu32 && w != 0x38614b02u32 && w != 0x38774b02u32 && w != 0x8b214317u32 && w != 0x8b374317u32 && w != 0x9240082fu32 && w != 0xf94002e2u32 && w != 0xd360dc37u32 && w != 0x9100202fu32 && w != 0x9100042fu32 && w != 0xf8408ee2u32 && w != 0xf8401ee2u32 && w != 0xaa0f03e1u32 && w != 0x91003eefu32 && w != 0x910022efu32 && w != 0xd280010fu32 && w != 0xd280002fu32 && w != 0x91007ff7u32 && w != 0xb5000157u32 && w != 0xb5000137u32 && w != 0xb500010fu32 && w != 0xb50000efu32 && w != 0x91001eefu32 && w != 0x927d21efu32 && w != 0x39401dffu32 && w != 0xd10043ffu32 && w != 0x910043ffu32 && w != 0xd360dc24u32 && w != 0xb50000c4u32 && w != 0xb5000124u32 && w != 0x92400824u32 && w != 0xd2600304u32 && w != 0x397ffc9fu32 && w != 0x91001ee4u32 && w != 0x927d2084u32 && w != 0xb4000044u32 && w != 0xd2800004u32 && w != 0x8b2462e4u32 && w != 0x3940009fu32 && w != 0x39401c9fu32 && w != 0xd37e7c37u32 && w != 0x8b2f62efu32 && w != 0x8b3763f7u32 && w != 0x92400ef7u32 && w != 0x927b1af7u32 && w != 0xb3420ef7u32 && w != 0xd42000a0u32 && w != 0xd61f02e0u32 && w != 0x14000004u32 && w != 0x14000001u32 && w != 0x17fffff5u32 && w != 0x17fffff4u32 && w != 0x17fffff3u32 && w != 0x17fffff2u32 && w != 0x17fffff0u32 && w != 0x17ffffeeu32 && w != 0xb50000cfu32 && w != 0xb500012fu32 && w != 0xb500014fu32 && w != 0xb500016fu32 && w != 0xb500018fu32 && w != 0xb50000b7u32 && w != 0xb50000d7u32 && w != 0xb400012fu32 && w != 0xb400016fu32 && w != 0xb400004fu32 && w != 0xb40000d7u32 && w != 0xb4000057u32 && w != 0x91000652u32 && w != 0xd260030fu32 && w != 0xd25202f7u32 && w != 0x397ffdffu32 && w != 0xd280000fu32 && w != 0x910003f7u32 && w != 0x394001ffu32 && w != 0x394002ffu32 && w != 0x39407effu32 && w != 0xb94003ffu32 && w != 0xb85fc3ffu32 && w != 0xf9002f9eu32 && w != 0xd37eaef7u32 && w != 0xad0007e0u32 && w != 0x38214b02u32 && w != 0x38374b02u32 && w != 0xf90002e2u32 && w != 0xf8008ee2u32 && w != 0xf8001ee2u32 && w != 0x383f01ffu32 && w != 0x383f02ffu32 && w != 0x383f009fu32 && w != 0x91001defu32 && w != 0x91007ef7u32 && w != 0x91001c84u32 && w != 0x17ffffefu32 && w != 0x17ffffedu32 && w != 0x17fffff1u32 && w != 0xf9400b81u32 && w != 0xb5000197u32 && w != 0x910001ffu32 && w != 0xd10043efu32 && w != 0x8b020021u32 && w != 0x00000000u32 && w != 0xd63f03c0u32 }) by (bit_vector);
+    assert(h < 0x1_0000u32 && kk < 3u32 ==> { let w = 0xf280_001eu32 | (kk << 21u32) | (h << 5u32); w != 0xd360dc2fu32 && w != 0xd360deefu32 && w != 0x38614b02u32 && w != 0x38774b02u32 && w != 0x8b214317u32 && w != 0x8b374317u32 && w != 0x9240082fu32 && w != 0xf94002e2u32 && w != 0xd360dc37u32 && w != 0x9100202fu32 && w != 0x9100042fu32 && w != 0xf8408ee2u32 && w != 0xf8401ee2u32 && w != 0xaa0f03e1u32 && w != 0x91003eefu32 && w != 0x910022efu32 && w != 0xd280010fu32 && w != 0xd280002fu32 && w != 0x91007ff7u32 && w != 0xb5000157u32 && w != 0xb5000137u32 && w != 0xb500010fu32 && w != 0xb50000efu32 && w != 0x91001eefu32 && w != 0x927d21efu32 && w != 0x39401dffu32 && w != 0xd10043ffu32 && w != 0x910043ffu32 && w != 0xd360dc24u32 && w != 0xb50000c4u32 && w != 0xb5000124u32 && w != 0x92400824u32 && w != 0xd2600304u32 && w != 0x397ffc9fu32 && w != 0x91001ee4u32 && w != 0x927d2084u32 && w != 0xb4000044u32 && w != 0xd2800004u32 && w != 0x8b2462e4u32 && w != 0x3940009fu32 && w != 0x39401c9fu32 && w != 0xd37e7c37u32 && w != 0x8b2f62efu32 && w != 0x8b3763f7u32 && w != 0x92400ef7u32 && w != 0x927b1af7u32 && w != 0xb3420ef7u32 && w != 0xd42000a0u32 && w != 0xd61f02e0u32 && w != 0x14000004u32 && w != 0x14000001u32 && w != 0x17fffff5u32 && w != 0x17fffff4u32 && w != 0x17fffff3u32 && w != 0x17fffff2u32 && w != 0x17fffff0u32 && w != 0x17ffffeeu32 && w != 0xb50000cfu32 && w != 0xb500012fu32 && w != 0xb500014fu32 && w != 0xb500016fu32 && w != 0xb500018fu32 && w != 0xb50000b7u32 && w != 0xb50000d7u32 && w != 0xb400012fu32 && w != 0xb400016fu32 && w != 0xb400004fu32 && w != 0xb40000d7u32 && w != 0xb4000057u32 && w != 0x91000652u32 && w != 0xd260030fu32 && w != 0xd25202f7u32 && w != 0x397ffdffu32 && w != 0xd280000fu32 && w != 0x910003f7u32 && w != 0x394001ffu32 && w != 0x394002ffu32 && w != 0x39407effu32 && w != 0xb94003ffu32 && w != 0xb85fc3ffu32 && w != 0xf9002f9eu32 && w != 0xd37eaef7u32 && w != 0xad0007e0u32 && w != 0x38214b02u32 && w != 0x38374b02u32 && w != 0xf90002e2u32 && w != 0xf8008ee2u32 && w != 0xf8001ee2u32 && w != 0x383f01ffu32 && w != 0x383f02ffu32 && w != 0x383f009fu32 && w != 0x91001defu32 && w != 0x91007ef7u32 && w != 0x91001c84u32 && w != 0x17ffffefu32 && w != 0x17ffffedu32 && w != 0x17fffff1u32 && w != 0xf9400b81u32 && w != 0xb5000197u32 && w != 0x910001ffu32 && w != 0xd10043efu32 && w != 0x8b020021u32 && w != 0x00000000u32 && w != 0xd63f03c0u32 }) by (bit_vector);
 }
 
-/// What the shape step does at each word, as facts, so that a witness can hide its long body.
 proof fn lemma_shape_toy_table_1()
     ensures
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xd360dc2fu32) == (wrote(m, 15, (m.x[1] >> 32u64) & 0xff_ffffu64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xd360deefu32) == (wrote(m, 15, (m.x[23] >> 32u64) & 0xff_ffffu64)),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0x38614b02u32) == (ended(m, seq![((m.x[24] + (m.x[1] & 0xffff_ffffu64)) % two_to_64(), 1nat)])),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0x38774b02u32) == (ended(m, seq![((m.x[24] + (m.x[23] & 0xffff_ffffu64)) % two_to_64(), 1nat)])),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x38614b02u32) == (model_access(window_lo(), window_hi(), m, 0x38614b02u32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x38774b02u32) == (model_access(window_lo(), window_hi(), m, 0x38774b02u32)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x8b214317u32) == (wrote(m, 23, ((m.x[24] + (m.x[1] & 0xffff_ffffu64)) % two_to_64()) as u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x8b374317u32) == (wrote(m, 23, ((m.x[24] + (m.x[23] & 0xffff_ffffu64)) % two_to_64()) as u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x9240082fu32) == (wrote(m, 15, m.x[1] & 7u64)),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0xf94002e2u32) == (ended(m, seq![(m.x[23] as int, 8nat)])),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xf94002e2u32) == (model_access(window_lo(), window_hi(), m, 0xf94002e2u32)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xd360dc37u32) == (wrote(m, 23, (m.x[1] >> 32u64) & 0xff_ffffu64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x9100202fu32) == (wrote(m, 15, ((m.x[1] + 8) % two_to_64()) as u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x9100042fu32) == (wrote(m, 15, ((m.x[1] + 1) % two_to_64()) as u64)),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0xf8408ee2u32) == (ended(m, seq![((m.x[23] + 8) % two_to_64(), 8nat)])),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0xf8401ee2u32) == (ended(m, seq![((m.x[23] + 1) % two_to_64(), 8nat)])),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xf8408ee2u32) == (model_access(window_lo(), window_hi(), m, 0xf8408ee2u32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xf8401ee2u32) == (model_access(window_lo(), window_hi(), m, 0xf8401ee2u32)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xaa0f03e1u32) == (wrote(m, 1, m.x[15])),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x91003eefu32) == (wrote(m, 15, ((m.x[23] + 15) % two_to_64()) as u64)),
 {
@@ -817,7 +1005,7 @@ proof fn lemma_shape_toy_table_2()
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xb50000efu32) == (Stepped { after: Machine { pc: if (m.x[15] != 0) == true { branch_to((m.pc + 28) as u64) } else { (m.pc + 4) as u64 }, ..m }, accesses: Seq::empty(), system_call: false }),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x91001eefu32) == (wrote(m, 15, ((m.x[23] + 7) % two_to_64()) as u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x927d21efu32) == (wrote(m, 15, m.x[15] & 0xff8u64)),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0x39401dffu32) == (ended(m, seq![((m.x[15] + 7) % two_to_64(), 1nat)])),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x39401dffu32) == (model_access(window_lo(), window_hi(), m, 0x39401dffu32)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xd10043ffu32) == (Stepped { after: Machine { sp: ((m.sp - 16) % 0x1_0000_0000_0000_0000int) as u64, pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x910043ffu32) == (Stepped { after: Machine { sp: ((m.sp + 16) % 0x1_0000_0000_0000_0000int) as u64, pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xd360dc24u32) == (wrote(m, 4, (m.x[1] >> 32u64) & 0xff_ffffu64)),
@@ -830,14 +1018,14 @@ proof fn lemma_shape_toy_table_3()
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xb5000124u32) == (Stepped { after: Machine { pc: if (m.x[4] != 0) == true { branch_to((m.pc + 36) as u64) } else { (m.pc + 4) as u64 }, ..m }, accesses: Seq::empty(), system_call: false }),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x92400824u32) == (wrote(m, 4, m.x[1] & 7u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xd2600304u32) == (wrote(m, 4, m.x[24] ^ 0x1_0000_0000u64)),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0x397ffc9fu32) == (ended(m, seq![((m.x[4] + 4095) % two_to_64(), 1nat)])),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x397ffc9fu32) == (model_access(window_lo(), window_hi(), m, 0x397ffc9fu32)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x91001ee4u32) == (wrote(m, 4, ((m.x[23] + 0 + 7) % two_to_64()) as u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x927d2084u32) == (wrote(m, 4, m.x[4] & 0xff8u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xb4000044u32) == (Stepped { after: Machine { pc: if (m.x[4] != 0) == false { branch_to((m.pc + 8) as u64) } else { (m.pc + 4) as u64 }, ..m }, accesses: Seq::empty(), system_call: false }),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xd2800004u32) == (wrote(m, 4, 0u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x8b2462e4u32) == (wrote(m, 4, ((m.x[23] + m.x[4]) % two_to_64()) as u64)),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0x3940009fu32) == (ended(m, seq![(m.x[4] as int, 1nat)])),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0x39401c9fu32) == (ended(m, seq![((m.x[4] + 7) % two_to_64(), 1nat)])),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x3940009fu32) == (model_access(window_lo(), window_hi(), m, 0x3940009fu32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x39401c9fu32) == (model_access(window_lo(), window_hi(), m, 0x39401c9fu32)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xd37e7c37u32) == (wrote(m, 23, (m.x[1] & 0xffff_ffffu64) << 2u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x8b2f62efu32) == (wrote(m, 15, ((m.x[23] + m.x[15]) % two_to_64()) as u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x8b3763f7u32) == (wrote(m, 23, ((m.sp + m.x[23]) % two_to_64()) as u64)),
@@ -879,7 +1067,7 @@ proof fn lemma_shape_toy_table_5()
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x91000652u32) == (wrote(m, 18, ((m.x[18] + 1) % two_to_64()) as u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xd260030fu32) == (wrote(m, 15, m.x[24] ^ 0x1_0000_0000u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xd25202f7u32) == (wrote(m, 23, m.x[23] ^ 0x4000_0000_0000u64)),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0x397ffdffu32) == (ended(m, seq![((m.x[15] + 4095) % two_to_64(), 1nat)])),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x397ffdffu32) == (model_access(window_lo(), window_hi(), m, 0x397ffdffu32)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xd280000fu32) == (wrote(m, 15, 0u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x910003f7u32) == (wrote(m, 23, m.sp)),
 {
@@ -887,20 +1075,42 @@ proof fn lemma_shape_toy_table_5()
 
 proof fn lemma_shape_toy_table_6()
     ensures
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0x394001ffu32) == (ended(m, seq![(m.x[15] as int, 1nat)])),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0x394002ffu32) == (ended(m, seq![(m.x[23] as int, 1nat)])),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0x39407effu32) == (ended(m, seq![((m.x[23] + 31) % 0x1_0000_0000_0000_0000int, 1nat)])),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0xb94003ffu32) == (ended(m, seq![((m.sp + 0) % 0x1_0000_0000_0000_0000int, 4nat)])),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0xb85fc3ffu32) == (ended(m, seq![((m.sp + -4) % 0x1_0000_0000_0000_0000int, 4nat)])),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0xf9002f9eu32) == (ended(m, seq![((m.x[28] + 88) % two_to_64(), 8nat)])),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x394001ffu32) == (model_access(window_lo(), window_hi(), m, 0x394001ffu32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x394002ffu32) == (model_access(window_lo(), window_hi(), m, 0x394002ffu32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x39407effu32) == (model_access(window_lo(), window_hi(), m, 0x39407effu32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xb94003ffu32) == (model_access(window_lo(), window_hi(), m, 0xb94003ffu32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xb85fc3ffu32) == (model_access(window_lo(), window_hi(), m, 0xb85fc3ffu32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xf9002f9eu32) == (model_access(window_lo(), window_hi(), m, 0xf9002f9eu32)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0xd37eaef7u32) == (wrote(m, 23, (m.x[23] & 0xfff_ffff_ffffu64) << 2u64)),
-        forall|m: Machine| #[trigger] shape_toy_step(m, 0xa9007bfdu32) == (ended(m, seq![((m.sp + 0) % 0x1_0000_0000_0000_0000int, 32nat)])),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xad0007e0u32) == (model_access(window_lo(), window_hi(), m, 0xad0007e0u32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x38214b02u32) == (model_access(window_lo(), window_hi(), m, 0x38214b02u32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x38374b02u32) == (model_access(window_lo(), window_hi(), m, 0x38374b02u32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xf90002e2u32) == (model_access(window_lo(), window_hi(), m, 0xf90002e2u32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xf8008ee2u32) == (model_access(window_lo(), window_hi(), m, 0xf8008ee2u32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xf8001ee2u32) == (model_access(window_lo(), window_hi(), m, 0xf8001ee2u32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x383f01ffu32) == (model_access(window_lo(), window_hi(), m, 0x383f01ffu32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x383f02ffu32) == (model_access(window_lo(), window_hi(), m, 0x383f02ffu32)),
+{
+}
+
+proof fn lemma_shape_toy_table_7()
+    ensures
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x383f009fu32) == (model_access(window_lo(), window_hi(), m, 0x383f009fu32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x91001defu32) == (wrote(m, 15, ((m.x[15] + 7) % two_to_64()) as u64)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x91007ef7u32) == (wrote(m, 23, ((m.x[23] + 31) % two_to_64()) as u64)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x91001c84u32) == (wrote(m, 4, ((m.x[4] + 7) % two_to_64()) as u64)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x17ffffefu32) == (Stepped { after: Machine { pc: branch_to((m.pc + -68) as u64), ..m }, accesses: Seq::empty(), system_call: false }),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x17ffffedu32) == (Stepped { after: Machine { pc: branch_to((m.pc + -76) as u64), ..m }, accesses: Seq::empty(), system_call: false }),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x17fffff1u32) == (Stepped { after: Machine { pc: branch_to((m.pc + -60) as u64), ..m }, accesses: Seq::empty(), system_call: false }),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xf9400b81u32) == (model_access(window_lo(), window_hi(), m, 0xf9400b81u32)),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xb5000197u32) == (Stepped { after: Machine { pc: if (m.x[23] != 0) == true { branch_to((m.pc + 48) as u64) } else { (m.pc + 4) as u64 }, ..m }, accesses: Seq::empty(), system_call: false }),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0x910001ffu32) == (Stepped { after: Machine { sp: m.x[15], pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }),
+        forall|m: Machine| #[trigger] shape_toy_step(m, 0xd10043efu32) == (wrote(m, 15, ((m.sp - 16) % 0x1_0000_0000_0000_0000int) as u64)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x8b020021u32) == (next(m)),
         forall|m: Machine| #[trigger] shape_toy_step(m, 0x00000000u32) == (ended(m, Seq::empty())),
 {
 }
 
-/// `movz x23, #0` (stack.rs `move_offset_x23(0)`), the one move a per-shape meaning names.
 proof fn lemma_shape_toy_movz_x23_0()
     ensures
         move_offset_x23(0) == 0xd280_0017u32,
@@ -915,7 +1125,6 @@ pub open spec fn shape_toy() -> spec_fn(Machine, u32) -> Stepped {
     |m: Machine, w: u32| shape_toy_step(m, w)
 }
 
-pub const PAIR_WORD: u32 = 0xa900_7bfd;
 pub const REGISTER_WORD: u32 = 0x8b02_0021;
 pub const WIDE_WORD: u32 = 0xf940_02e2;
 
@@ -981,6 +1190,8 @@ proof fn shape_toy_exits_and_calls()
         lemma_move_kinds_differ(half, k);
     }
     lemma_shape_words();
+    lemma_shape_toy_table_6();
+    lemma_model_str_x30_frame(window_lo(), window_hi());
     assert(accesses(step, STR_X30_FRAME, 31, |m: Machine| (m.x[28] + 88) % two_to_64(), 8));
 }
 
@@ -1001,6 +1212,32 @@ proof fn access_meanings_can_hold()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1019,6 +1256,32 @@ proof fn jump_meanings_can_hold()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1036,6 +1299,32 @@ proof fn indexed_meanings_can_hold()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1053,6 +1342,32 @@ proof fn indexed_meanings_can_hold_2()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1070,6 +1385,32 @@ proof fn indexed_meanings_can_hold_3()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1077,7 +1418,7 @@ proof fn indexed_meanings_can_hold_3()
 /// THE STACK PIECES' MEANINGS CAN HOLD (stack.rs, rest.rs `pair_post_means`).
 proof fn stack_meanings_can_hold()
     ensures
-        stack_means(shape_toy(), PAIR_WORD, 31, 31, 0, 32),
+        stack_means(shape_toy(), QUAD_PAIR, 31, 31, 0, 32),
 {
     hide(shape_toy_step);
     lemma_shape_words();
@@ -1087,6 +1428,32 @@ proof fn stack_meanings_can_hold()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1104,6 +1471,32 @@ proof fn stack_meanings_can_hold_2()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1121,6 +1514,32 @@ proof fn stack_meanings_can_hold_3()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1128,7 +1547,7 @@ proof fn stack_meanings_can_hold_3()
 /// [`stack_meanings_can_hold`], part 4.
 proof fn stack_meanings_can_hold_4()
     ensures
-        pair_means(shape_toy(), PAIR_WORD, 0, false),
+        pair_means(shape_toy(), QUAD_PAIR, 0, false),
 {
     hide(shape_toy_step);
     lemma_shape_words();
@@ -1138,6 +1557,32 @@ proof fn stack_meanings_can_hold_4()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1145,7 +1590,7 @@ proof fn stack_meanings_can_hold_4()
 /// [`stack_meanings_can_hold`], part 5.
 proof fn stack_meanings_can_hold_5()
     ensures
-        pair_post_means(shape_toy(), PAIR_WORD, false),
+        pair_post_means(shape_toy(), QUAD_PAIR, false),
 {
     hide(shape_toy_step);
     lemma_shape_words();
@@ -1155,6 +1600,32 @@ proof fn stack_meanings_can_hold_5()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
     assert(move_offset_x23(0) == 0xd280_0017u32 && movz_x23(0, 0) == 0xd280_0017u32) by (compute);
@@ -1175,6 +1646,32 @@ proof fn displaced_meanings_can_hold()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1192,6 +1689,32 @@ proof fn displaced_meanings_can_hold_2()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1209,6 +1732,32 @@ proof fn displaced_meanings_can_hold_3()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1226,6 +1775,32 @@ proof fn displaced_meanings_can_hold_4()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1243,6 +1818,32 @@ proof fn displaced_meanings_can_hold_5()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
 }
@@ -1261,6 +1862,32 @@ proof fn stand_in_meanings_can_hold()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
     assert(seq![REGISTER_WORD][0] == REGISTER_WORD && seq![1int][0] == 1);
@@ -1279,6 +1906,32 @@ proof fn stand_in_meanings_can_hold_2()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
     assert(seq![REGISTER_WORD][0] == REGISTER_WORD && seq![1int][0] == 1);
@@ -1297,6 +1950,32 @@ proof fn stand_in_meanings_can_hold_3()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
     assert(seq![REGISTER_WORD][0] == REGISTER_WORD && seq![1int][0] == 1);
@@ -1315,6 +1994,32 @@ proof fn stand_in_meanings_can_hold_4()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
     assert(seq![REGISTER_WORD][0] == REGISTER_WORD && seq![1int][0] == 1);
@@ -1333,6 +2038,32 @@ proof fn stand_in_meanings_can_hold_5()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
     assert(seq![REGISTER_WORD][0] == REGISTER_WORD && seq![1int][0] == 1);
@@ -1352,9 +2083,563 @@ proof fn stand_in_meanings_can_hold_6()
     lemma_shape_toy_table_4();
     lemma_shape_toy_table_5();
     lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
     lemma_shape_toy_movz_x23_0();
     shape_toy_exits_and_calls();
     assert(seq![REGISTER_WORD][0] == REGISTER_WORD && seq![1int][0] == 1);
+}
+
+/// THE STORE PIECES' MEANINGS CAN HOLD: each with `store`, so that every `store ==>` clause is met too.
+proof fn store_meanings_can_hold()
+    ensures
+        byte_means(shape_toy(), 1, 2, true),
+        wide_means(shape_toy(), 1, 2, true),
+{
+    hide(shape_toy_step);
+    lemma_shape_words();
+    lemma_shape_toy_table_1();
+    lemma_shape_toy_table_2();
+    lemma_shape_toy_table_3();
+    lemma_shape_toy_table_4();
+    lemma_shape_toy_table_5();
+    lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_shape_toy_movz_x23_0();
+    shape_toy_exits_and_calls();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
+}
+
+/// [`store_meanings_can_hold`], part 2.
+proof fn store_meanings_can_hold_2()
+    ensures
+        indexed_means(shape_toy(), 1, 2, true, true, 8),
+{
+    hide(shape_toy_step);
+    lemma_shape_words();
+    lemma_shape_toy_table_1();
+    lemma_shape_toy_table_2();
+    lemma_shape_toy_table_3();
+    lemma_shape_toy_table_4();
+    lemma_shape_toy_table_5();
+    lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_shape_toy_movz_x23_0();
+    shape_toy_exits_and_calls();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
+}
+
+/// [`store_meanings_can_hold`], part 3.
+proof fn store_meanings_can_hold_3()
+    ensures
+        unaligned_means(shape_toy(), 1, 2, true, 1),
+{
+    hide(shape_toy_step);
+    lemma_shape_words();
+    lemma_shape_toy_table_1();
+    lemma_shape_toy_table_2();
+    lemma_shape_toy_table_3();
+    lemma_shape_toy_table_4();
+    lemma_shape_toy_table_5();
+    lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_shape_toy_movz_x23_0();
+    shape_toy_exits_and_calls();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
+}
+
+/// [`store_meanings_can_hold`], part 4.
+proof fn store_meanings_can_hold_4()
+    ensures
+        pair_means(shape_toy(), QUAD_PAIR, 0, true),
+{
+    hide(shape_toy_step);
+    lemma_shape_words();
+    lemma_shape_toy_table_1();
+    lemma_shape_toy_table_2();
+    lemma_shape_toy_table_3();
+    lemma_shape_toy_table_4();
+    lemma_shape_toy_table_5();
+    lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_shape_toy_movz_x23_0();
+    shape_toy_exits_and_calls();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
+}
+
+/// [`store_meanings_can_hold`], part 5.
+proof fn store_meanings_can_hold_5()
+    ensures
+        pair_post_means(shape_toy(), QUAD_PAIR, true),
+{
+    hide(shape_toy_step);
+    lemma_shape_words();
+    lemma_shape_toy_table_1();
+    lemma_shape_toy_table_2();
+    lemma_shape_toy_table_3();
+    lemma_shape_toy_table_4();
+    lemma_shape_toy_table_5();
+    lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_shape_toy_movz_x23_0();
+    shape_toy_exits_and_calls();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
+}
+
+/// [`store_meanings_can_hold`], part 6.
+proof fn store_meanings_can_hold_6()
+    ensures
+        displaced_byte_means(shape_toy(), 2, true),
+{
+    hide(shape_toy_step);
+    lemma_shape_words();
+    lemma_shape_toy_table_1();
+    lemma_shape_toy_table_2();
+    lemma_shape_toy_table_3();
+    lemma_shape_toy_table_4();
+    lemma_shape_toy_table_5();
+    lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_shape_toy_movz_x23_0();
+    shape_toy_exits_and_calls();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
+}
+
+/// [`store_meanings_can_hold`], part 7.
+proof fn store_meanings_can_hold_7()
+    ensures
+        register_unscaled_means(shape_toy(), MOV_X23_SP, |m: Machine| m.sp, wide_word(2u32, true), 2, 8, true),
+{
+    hide(shape_toy_step);
+    lemma_shape_words();
+    lemma_shape_toy_table_1();
+    lemma_shape_toy_table_2();
+    lemma_shape_toy_table_3();
+    lemma_shape_toy_table_4();
+    lemma_shape_toy_table_5();
+    lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_shape_toy_movz_x23_0();
+    shape_toy_exits_and_calls();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
+}
+
+/// [`store_meanings_can_hold`], part 8.
+proof fn store_meanings_can_hold_8()
+    ensures
+        register_wide_means(shape_toy(), MOV_X23_SP, |m: Machine| m.sp, 1, wide_word(2u32, true), 2, true),
+{
+    hide(shape_toy_step);
+    lemma_shape_words();
+    lemma_shape_toy_table_1();
+    lemma_shape_toy_table_2();
+    lemma_shape_toy_table_3();
+    lemma_shape_toy_table_4();
+    lemma_shape_toy_table_5();
+    lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_shape_toy_movz_x23_0();
+    shape_toy_exits_and_calls();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
+}
+
+/// [`store_meanings_can_hold`], part 9.
+proof fn store_meanings_can_hold_9()
+    ensures
+        byte_stand_in_means(shape_toy(), 1, 2, true, 24, 4, 0),
+{
+    hide(shape_toy_step);
+    lemma_shape_words();
+    lemma_shape_toy_table_1();
+    lemma_shape_toy_table_2();
+    lemma_shape_toy_table_3();
+    lemma_shape_toy_table_4();
+    lemma_shape_toy_table_5();
+    lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_shape_toy_movz_x23_0();
+    shape_toy_exits_and_calls();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
+}
+
+/// [`store_meanings_can_hold`], part 10.
+proof fn store_meanings_can_hold_10()
+    ensures
+        wide_stand_in_means(shape_toy(), 1, 2, true, 0, 24, 4, 0),
+{
+    hide(shape_toy_step);
+    lemma_shape_words();
+    lemma_shape_toy_table_1();
+    lemma_shape_toy_table_2();
+    lemma_shape_toy_table_3();
+    lemma_shape_toy_table_4();
+    lemma_shape_toy_table_5();
+    lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_shape_toy_movz_x23_0();
+    shape_toy_exits_and_calls();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
+}
+
+/// THE WORDS AROUND A STAND-IN CAN HOLD, both ways of each after-word (a frame access, and a copied register-only
+/// word), and a frame access before (withheld_access.rs `around_means`).
+proof fn around_meanings_can_hold()
+    ensures
+        around_means(shape_toy(), seq![FrameAccess { word: FRAME_16, rt: 1, off: 16, moves: false }],
+            seq![FrameAccess { word: FRAME_16, rt: 1, off: 16, moves: false }, FrameAccess { word: REGISTER_WORD, rt: 1, off: 0, moves: false }]),
+{
+    hide(shape_toy_step);
+    lemma_shape_words();
+    lemma_shape_toy_table_1();
+    lemma_shape_toy_table_2();
+    lemma_shape_toy_table_3();
+    lemma_shape_toy_table_4();
+    lemma_shape_toy_table_5();
+    lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_shape_toy_movz_x23_0();
+    shape_toy_exits_and_calls();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
+    lemma_model_frame_16(window_lo(), window_hi());
+    let before = seq![FrameAccess { word: FRAME_16, rt: 1, off: 16, moves: false }];
+    let after = seq![FrameAccess { word: FRAME_16, rt: 1, off: 16, moves: false }, FrameAccess { word: REGISTER_WORD, rt: 1, off: 0, moves: false }];
+    assert(before[0] == FrameAccess { word: FRAME_16, rt: 1, off: 16, moves: false });
+    assert(after[0] == FrameAccess { word: FRAME_16, rt: 1, off: 16, moves: false });
+    assert(after[1] == FrameAccess { word: REGISTER_WORD, rt: 1, off: 0, moves: false });
+}
+
+/// THE DISPLACED STACK ACCESS WRITTEN BACK CAN HOLD: `sub x15, sp, #16` the new stack pointer, `mov sp, x15`
+/// (displaced.rs `displaced_stack_means` with `back`).
+proof fn displaced_back_can_hold()
+    ensures
+        displaced_stack_means(shape_toy(), WIDE_WORD, 2, 31, 0, 8, true, 0xd10043ef,
+            |m: Machine| ((m.sp - 16) % 0x1_0000_0000_0000_0000int) as u64),
+{
+    hide(shape_toy_step);
+    lemma_shape_words();
+    lemma_shape_toy_table_1();
+    lemma_shape_toy_table_2();
+    lemma_shape_toy_table_3();
+    lemma_shape_toy_table_4();
+    lemma_shape_toy_table_5();
+    lemma_shape_toy_table_6();
+    lemma_shape_toy_table_7();
+    lemma_shape_toy_movz_x23_0();
+    shape_toy_exits_and_calls();
+    lemma_model_cut_byte_1(window_lo(), window_hi());
+    lemma_model_cut_byte_23(window_lo(), window_hi());
+    lemma_model_wide_word(window_lo(), window_hi());
+    lemma_model_indexed_8(window_lo(), window_hi());
+    lemma_model_indexed_1(window_lo(), window_hi());
+    lemma_model_probe_load_last(window_lo(), window_hi());
+    lemma_model_mark_load_4(window_lo(), window_hi());
+    lemma_model_probe_load_4_0(window_lo(), window_hi());
+    lemma_model_probe_load_4_7(window_lo(), window_hi());
+    lemma_model_ldrb_mark(window_lo(), window_hi());
+    lemma_model_probe_load_first(window_lo(), window_hi());
+    lemma_model_probe_load_x23(window_lo(), window_hi());
+    lemma_model_probe_load_x23_31(window_lo(), window_hi());
+    lemma_model_probe_sp(window_lo(), window_hi());
+    lemma_model_probe_sp_below(window_lo(), window_hi());
+    lemma_model_str_x30_frame(window_lo(), window_hi());
+    lemma_model_quad_pair(window_lo(), window_hi());
+    lemma_model_probe_store(window_lo(), window_hi());
+    lemma_model_probe_store_x23(window_lo(), window_hi());
+    lemma_model_probe_store_4(window_lo(), window_hi());
+    lemma_model_cut_byte_store(window_lo(), window_hi());
+    lemma_model_cut_byte_23_store(window_lo(), window_hi());
+    lemma_model_wide_word_store(window_lo(), window_hi());
+    lemma_model_indexed_8_store(window_lo(), window_hi());
+    lemma_model_indexed_1_store(window_lo(), window_hi());
+    lemma_model_frame_16(window_lo(), window_hi());
 }
 
 } // verus!

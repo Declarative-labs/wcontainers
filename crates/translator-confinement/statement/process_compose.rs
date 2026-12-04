@@ -194,14 +194,19 @@ pub open spec fn process_resume_means(step: spec_fn(Machine, u32) -> Stepped) ->
     }
 }
 
-/// A step meeting both floor meanings: the floor call's words as the Arm ARM has them, a `blr x30` into the entry of a
-/// call the floor goes on from returning, and any other word going on to the next with nothing changed.
+/// A step meeting both floor meanings: the floor call's words as the Arm ARM has them (the frame's store Arm's model's),
+/// a `blr x30` into the entry of a call the floor goes on from returning, or, where x0 is odd, the floor ending the
+/// run, and any other word going on to the next with nothing changed.
 pub open spec fn process_floor_toy_step(m: Machine, w: u32) -> Stepped {
     let half = ((w >> 5u32) & 0xffff) as u64;
     let k = ((w >> 21u32) & 3) as u64;
-    if w == BLR_X30 {
-        if process_resumes_at(m.x[30]) {
+    if w == STR_X30_FRAME {
+        super::met_access::model_access(super::met_access::window_lo(), super::met_access::window_hi(), m, w)
+    } else if w == BLR_X30 {
+        if process_resumes_at(m.x[30]) && m.x[0] % 2 == 0 {
             Stepped { after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+        } else if process_resumes_at(m.x[30]) {
+            Stepped { after: Machine { ended: true, ..m }, accesses: Seq::empty(), system_call: false }
         } else {
             Stepped { after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: branch_to(m.x[30]), ..m }, accesses: Seq::empty(), system_call: false }
         }
@@ -240,6 +245,8 @@ pub proof fn process_floor_and_resume_meanings_can_hold()
     assert(STR_X30_FRAME != BLR_X30 && ((STR_X30_FRAME >> 5u32) & 0xffff) as u64 == 0x17c
         && ((STR_X30_FRAME >> 21u32) & 3) as u64 == 0 && STR_X30_FRAME != movz_x30(0x17c, 0)
         && STR_X30_FRAME != movk_x30(0x17c, 0)) by (compute);
+    super::met_access::lemma_access_words();
+    super::met_access::lemma_model_str_x30_frame(super::met_access::window_lo(), super::met_access::window_hi());
 }
 
 /// What block `d`'s words do (Arm ARM), as hypotheses on the free `step`.

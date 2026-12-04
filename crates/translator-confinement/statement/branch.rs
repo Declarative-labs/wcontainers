@@ -92,16 +92,19 @@ pub open spec fn resume_means(step: spec_fn(Machine, u32) -> Stepped) -> bool {
     }
 }
 
-/// A step meeting both [`floor_means`] and [`resume_means`]: the floor call's words as the Arm ARM has them, and a
-/// `blr x30` into one of the three resumed entries returning as the floor's answer does; any other word ends the run.
+/// A step meeting both [`floor_means`] and [`resume_means`]: the floor call's words as the Arm ARM has them (the frame's
+/// store Arm's model's), and a `blr x30` into one of the three resumed entries returning as the floor's answer does,
+/// or, where x0 is odd, the floor ending the run (both ways of `resume_means`); any other word ends the run.
 pub open spec fn floor_toy_step(m: Machine, w: u32) -> Stepped {
     let half = ((w >> 5u32) & 0xffff) as u64;
     let k = ((w >> 21u32) & 3) as u64;
     if w == STR_X30_FRAME {
-        Stepped { after: Machine { pc: (m.pc + 4) as u64, ..m }, accesses: seq![((m.x[28] + 88) % two_to_64(), 8nat)], system_call: false }
+        super::met_access::model_access(super::met_access::window_lo(), super::met_access::window_hi(), m, w)
     } else if w == BLR_X30 {
-        if resumes_at(m.x[30]) {
+        if resumes_at(m.x[30]) && m.x[0] % 2 == 0 {
             Stepped { after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+        } else if resumes_at(m.x[30]) {
+            Stepped { after: Machine { ended: true, ..m }, accesses: Seq::empty(), system_call: false }
         } else {
             Stepped { after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: branch_to(m.x[30]), ..m }, accesses: Seq::empty(), system_call: false }
         }
@@ -164,6 +167,8 @@ pub proof fn floor_and_resume_meanings_can_hold()
         lemma_move_words(half, k);
         assert(!(k < 3 && movk_x30(half, k) == movz_x30(half, k)));
     }
+    super::met_access::lemma_access_words();
+    super::met_access::lemma_model_str_x30_frame(super::met_access::window_lo(), super::met_access::window_hi());
     assert(accesses(step, STR_X30_FRAME, 31, |m: Machine| (m.x[28] + 88) % two_to_64(), 8));
 }
 
