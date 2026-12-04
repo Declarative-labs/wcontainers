@@ -692,6 +692,35 @@ fn lavapipe_named() -> bool {
         .any(|name| std::env::var(name).is_ok_and(|files| files.contains(LAVAPIPE_MANIFEST)))
 }
 
+/// Why the adapter `info` is not taken for `config`, if it is not: a software adapter is taken
+/// only where `config` asks for one, or for lavapipe where `config` allows it, the adapter is
+/// Vulkan's lavapipe, and the Vulkan loader is told to load it alone (`lavapipe_named`); where
+/// `config` asks for a software adapter, only one is taken.
+fn adapter_refusal(
+    config: &WebGpuConfig,
+    info: &wgpu::AdapterInfo,
+    lavapipe_named: bool,
+) -> Option<String> {
+    let lavapipe = config.lavapipe
+        && info.backend == wgpu::Backend::Vulkan
+        && info.name.contains(LAVAPIPE_DRIVER)
+        && lavapipe_named;
+    let cpu = info.device_type == wgpu::DeviceType::Cpu;
+    if config.software && !cpu {
+        return Some(format!(
+            "the software adapter was asked for, and {} is not one",
+            info.name
+        ));
+    }
+    if cpu && !lavapipe && !config.software {
+        return Some(format!(
+            "the adapter is the software {}, not a GPU (lavapipe is taken only where the Vulkan loader is told to load it alone)",
+            info.name
+        ));
+    }
+    None
+}
+
 impl StandaloneGpu for WebGpu {
     type Config = WebGpuConfig;
     type NewError = String;
@@ -708,22 +737,8 @@ impl StandaloneGpu for WebGpu {
         }))?
         .map_err(|e| e.to_string())?;
         let info = adapter.get_info();
-        let lavapipe = config.lavapipe
-            && info.backend == wgpu::Backend::Vulkan
-            && info.name.contains(LAVAPIPE_DRIVER)
-            && lavapipe_named();
-        let cpu = info.device_type == wgpu::DeviceType::Cpu;
-        if config.software && !cpu {
-            return Err(format!(
-                "the software adapter was asked for, and {} is not one",
-                info.name
-            ));
-        }
-        if cpu && !lavapipe && !config.software {
-            return Err(format!(
-                "the adapter is the software {}, not a GPU (lavapipe is taken only where the Vulkan loader is told to load it alone)",
-                info.name
-            ));
+        if let Some(refusal) = adapter_refusal(&config, &info, lavapipe_named()) {
+            return Err(refusal);
         }
         let lacking = config.required - adapter.features();
         if !lacking.is_empty() {
@@ -993,6 +1008,90 @@ fn raw_views(
 
 /// What the device can do, in the interface's words (plan section 4.11). Only what this back end
 /// carries out is declared.
+/// What a format of ours, held as `raw`, is declared to take from the texture usages `u` and the
+/// format feature flags `flags` the device gives it, and whether its resolves are made by a draw.
+fn format_uses(
+    format: Format,
+    raw: wgpu::TextureFormat,
+    u: wgpu::TextureUsages,
+    flags: wgpu::TextureFormatFeatureFlags,
+) -> (FormatUse, bool) {
+    let depth = FORMAT_FACTS[format as usize].depth_stencil;
+    // A resolve averages: integer formats never resolve, as in WebGPU and Direct3D, whatever
+    // the adapter's own flags allow. A float format drawn multisampled that WebGPU does not
+    // resolve (`r32float` without float32 resolves) is resolved by a draw averaging its samples.
+    let averaged = matches!(
+        raw.sample_type(None, None),
+        Some(wgpu::TextureSampleType::Float { .. })
+    );
+    // A resolve writes a texture drawn into, which some adapters' flags leave out.
+    let native_resolve = averaged
+        && u.contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+        && flags.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE);
+    // Depth formats sample as depth, never as floats, so none is averaged.
+    let drawn_resolve = averaged
+        && !native_resolve
+        && u.contains(
+            wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING),
+        )
+        && flags
+            .supported_sample_counts()
+            .iter()
+            .any(|&count| count > 1);
+    let pairs = [
+        (
+            u.contains(wgpu::TextureUsages::TEXTURE_BINDING),
+            FormatUse::SAMPLE,
+        ),
+        (
+            !depth && flags.contains(wgpu::TextureFormatFeatureFlags::FILTERABLE),
+            FormatUse::FILTER,
+        ),
+        (
+            !depth && u.contains(wgpu::TextureUsages::RENDER_ATTACHMENT),
+            FormatUse::RENDER,
+        ),
+        // wgpu marks every filterable float format blendable, renderable or not.
+        (
+            !depth
+                && u.contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+                && flags.contains(wgpu::TextureFormatFeatureFlags::BLENDABLE),
+            FormatUse::BLEND,
+        ),
+        (native_resolve || drawn_resolve, FormatUse::RESOLVE),
+        (
+            flags.contains(wgpu::TextureFormatFeatureFlags::STORAGE_READ_ONLY),
+            FormatUse::STORAGE_READ,
+        ),
+        (
+            flags.contains(wgpu::TextureFormatFeatureFlags::STORAGE_WRITE_ONLY),
+            FormatUse::STORAGE_WRITE,
+        ),
+        (
+            depth && u.contains(wgpu::TextureUsages::RENDER_ATTACHMENT),
+            FormatUse::DEPTH_STENCIL,
+        ),
+        (
+            u.contains(wgpu::TextureUsages::COPY_SRC),
+            FormatUse::COPY_OUT,
+        ),
+        (
+            matches!(
+                format,
+                Format::Bgra8Unorm | Format::Rgba8Unorm | Format::Rgba16Float
+            ),
+            FormatUse::PRESENT,
+        ),
+    ];
+    let mut uses = FormatUse::empty();
+    for (has, bit) in pairs {
+        if has {
+            uses.insert(bit);
+        }
+    }
+    (uses, drawn_resolve)
+}
+
 fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) {
     let f = device.features();
     let l = device.limits();
@@ -1096,80 +1195,8 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
                 .union(wgpu::TextureFormatFeatureFlags::STORAGE_ATOMIC);
         }
         *allowed = u;
-        let mut uses = FormatUse::empty();
-        let depth = FORMAT_FACTS[format as usize].depth_stencil;
-        // A resolve averages: integer formats never resolve, as in WebGPU and Direct3D, whatever
-        // the adapter's own flags allow. A float format drawn multisampled that WebGPU does not
-        // resolve (`r32float` without float32 resolves) is resolved by a draw averaging its samples.
-        let averaged = matches!(
-            raw.sample_type(None, None),
-            Some(wgpu::TextureSampleType::Float { .. })
-        );
-        // A resolve writes a texture drawn into, which some adapters' flags leave out.
-        let native_resolve = averaged
-            && u.contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
-            && flags.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE);
-        let drawn_resolve = averaged
-            && !native_resolve
-            && !depth
-            && u.contains(
-                wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING),
-            )
-            && flags
-                .supported_sample_counts()
-                .iter()
-                .any(|&count| count > 1);
+        let (mut uses, drawn_resolve) = format_uses(format, raw, u, flags);
         resolved_by_draw[i] = drawn_resolve;
-        let pairs = [
-            (
-                u.contains(wgpu::TextureUsages::TEXTURE_BINDING),
-                FormatUse::SAMPLE,
-            ),
-            (
-                !depth && flags.contains(wgpu::TextureFormatFeatureFlags::FILTERABLE),
-                FormatUse::FILTER,
-            ),
-            (
-                !depth && u.contains(wgpu::TextureUsages::RENDER_ATTACHMENT),
-                FormatUse::RENDER,
-            ),
-            // wgpu marks every filterable float format blendable, renderable or not.
-            (
-                !depth
-                    && u.contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
-                    && flags.contains(wgpu::TextureFormatFeatureFlags::BLENDABLE),
-                FormatUse::BLEND,
-            ),
-            (native_resolve || drawn_resolve, FormatUse::RESOLVE),
-            (
-                flags.contains(wgpu::TextureFormatFeatureFlags::STORAGE_READ_ONLY),
-                FormatUse::STORAGE_READ,
-            ),
-            (
-                flags.contains(wgpu::TextureFormatFeatureFlags::STORAGE_WRITE_ONLY),
-                FormatUse::STORAGE_WRITE,
-            ),
-            (
-                depth && u.contains(wgpu::TextureUsages::RENDER_ATTACHMENT),
-                FormatUse::DEPTH_STENCIL,
-            ),
-            (
-                u.contains(wgpu::TextureUsages::COPY_SRC),
-                FormatUse::COPY_OUT,
-            ),
-            (
-                matches!(
-                    format,
-                    Format::Bgra8Unorm | Format::Rgba8Unorm | Format::Rgba16Float
-                ),
-                FormatUse::PRESENT,
-            ),
-        ];
-        for (has, bit) in pairs {
-            if has {
-                uses.insert(bit);
-            }
-        }
         if decoded.is_some() {
             uses &= FormatUse::SAMPLE
                 .union(FormatUse::FILTER)
