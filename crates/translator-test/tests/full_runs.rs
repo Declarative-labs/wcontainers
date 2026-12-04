@@ -5186,8 +5186,10 @@ const MOV_ECX_IMM32_X86_64: [u8; 1] = [0xB9];
 /// The opcode bytes of `add ecx` with a 4-byte immediate.
 const ADD_ECX_IMM32_X86_64: [u8; 2] = [0x81, 0xC1];
 
-/// A loop counted by rcx: `start` sets it, then each turn loads at rdi and moves rdi up by 8, runs `step` and
-/// `compare`, and goes back under the 1-byte `jump`.
+/// A loop counted by rcx whose load at rdi moves rdi up by 8 each turn.
+///
+/// `start` sets rcx, then each turn loads at rdi and moves rdi up by 8, runs `step` and `compare`, and goes back under
+/// the 1-byte `jump`.
 fn counted_x86_64(start: &[u8], step: &[u8], compare: &[u8], jump: u8) -> Vec<u8> {
     let back = LOAD_RAX_AT_RDI_THEN_MOVE_RDI_X86_64.len()
         + step.len()

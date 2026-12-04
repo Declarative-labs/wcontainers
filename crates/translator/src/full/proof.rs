@@ -752,7 +752,8 @@ impl<G: Guest> FullEmitter<'_, G> {
                     within(&mut s, end, dmin, dmax, 0);
                 }
                 // The addresses of the first and last turns, then the lower and (their sum less it) the higher: the last
-                // turn is at least as many turns on as the first, so the lower is the first unless the step is negative.
+                // turn is at least as many turns on as the first, so the lower is the first unless the step is negative
+                // (its sign bit, `i64::MIN`, set).
                 let mut s = self.sink();
                 s.local_get(a0)
                     .i64_const(m.first)
@@ -775,11 +776,12 @@ impl<G: Guest> FullEmitter<'_, G> {
                     .local_get(low)
                     .local_get(high)
                     .i64_add()
-                    .local_get(high)
                     .local_get(low)
+                    .local_get(high)
                     .local_get(step)
-                    .i64_const(0)
-                    .i64_lt_s()
+                    .i64_const(i64::MIN)
+                    .i64_and()
+                    .i64_eqz()
                     .select()
                     .local_tee(low)
                     .i64_sub()
@@ -837,8 +839,10 @@ impl<G: Guest> FullEmitter<'_, G> {
         }
     }
 
-    /// Set i64 local `to` to an induction's step as `domain` reads its changes: all 64 bits, then, when only the
-    /// low 32 bits count, those sign extended (a 32-bit change is only ever read at 32 bits).
+    /// Sets i64 local `to` to an induction's step as `domain` reads its changes.
+    ///
+    /// All 64 bits, then, when only the low 32 bits count, those sign extended (a 32-bit change is only ever read at 32
+    /// bits).
     fn step_value(&mut self, i: &Induction, domain: Domain, to: u32) {
         self.read(i.step, Domain::U64, to);
         let mut s = self.sink();
