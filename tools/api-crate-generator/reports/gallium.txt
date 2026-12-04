@@ -4,4 +4,5 @@ PLANTS gallium-flags: 980 plants, FNV-1a f8b9b2a54c59c633
 PLANTS gallium-cleanup: 14 plants, FNV-1a a4c0fbde17b42ecb
 GALLIUM GLUE: 47 flat structures (37 with a flattening function), 683 fields; counted kinds Resource Fence SamplerView StreamOutputTarget
 GALLIUM SERVED: 77 pointers of the slice (of 100 planned)
-GALLIUM RECORDING: 97 methods
+PLANTS gallium-recording: 6 plants, FNV-1a 82d5d26150f8bcc0
+GALLIUM RECORDING: 97 methods, 1 lent client bytes

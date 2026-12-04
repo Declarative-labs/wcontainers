@@ -48,6 +48,7 @@ int wc_caller_fences(uintptr_t first, uintptr_t second);
 void wc_caller_fence_life(uintptr_t address);
 int wc_caller_subdata(uintptr_t first, uintptr_t second);
 void wc_caller_scribble(void);
+uint8_t wc_caller_subdata_client(unsigned at);
 void wc_gallium_refuse_allocation(int64_t count);
 int wc_caller_mixed_view(uintptr_t address);
 uintptr_t wc_caller_context(uintptr_t address);
@@ -1382,6 +1383,12 @@ static uint8_t wc_subdata_client[WC_SUBDATA_BYTES];
 void wc_caller_scribble(void)
 {
     memset(wc_subdata_client, 0xee, sizeof wc_subdata_client);
+}
+
+/* Byte `at` of the client's bytes wc_caller_subdata gives, as they are now; 0 past them. */
+uint8_t wc_caller_subdata_client(unsigned at)
+{
+    return at < WC_SUBDATA_BYTES ? wc_subdata_client[at] : 0;
 }
 
 /* Data of the first screen's resource set from client bytes (WC_SUBDATA_BYTES of them, byte i being i * 7 + 3) and

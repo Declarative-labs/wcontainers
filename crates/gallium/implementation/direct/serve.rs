@@ -1466,7 +1466,8 @@ mod tests {
         assert_eq!(format!("{:?}", caps::<Recording>(key, 0, 4096, 1)), format!("{defaults:?}"), "the screen's capabilities");
         let zero_compute = FlatComputeCaps::of(&wcontainers_gallium::ComputeCaps::default());
         assert_eq!(format!("{:?}", compute_caps::<Recording>(key, 0)), format!("{zero_compute:?}"), "the compute capabilities");
-        assert_eq!(log.calls().len(), 3, "each capability call reached the implementation (and panicked)");
+        assert_eq!(log.calls().len(), 3, "each capability call reached the implementation");
+        assert_eq!(log.panicked_calls(), 3, "each capability call panicked");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
 

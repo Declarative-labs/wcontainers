@@ -892,7 +892,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     let crate_folder = out.join("crates").join("gallium");
     std::fs::create_dir_all(&crate_folder).map_err(|error| error.to_string())?;
     let glue_report = crate::gallium_glue::generate(&header, &structures.written, &values, &crate_folder)?;
-    let recording_report = crate::gallium_recording::generate(&written, &header, &crate_folder)?;
+    let recording_report = crate::gallium_recording::generate(&written, &header, &crate_folder, &crate::gallium_serve::lending_client_bytes())?;
     std::fs::write(crate_folder.join("interface.rs"), &interface).map_err(|error| error.to_string())?;
     std::fs::write(crate_folder.join("values.rs"), crate::gallium_values::rust(&values, HEADER)).map_err(|error| error.to_string())?;
     std::fs::write(

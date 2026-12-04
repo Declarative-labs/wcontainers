@@ -53,6 +53,7 @@ unsafe extern "C" {
     fn wc_caller_fence_life(address: usize);
     fn wc_caller_subdata(first: usize, second: usize) -> i32;
     fn wc_caller_scribble();
+    fn wc_caller_subdata_client(at: u32) -> u8;
     fn wc_caller_mixed_view(address: usize) -> i32;
     fn wc_caller_context(address: usize) -> usize;
     fn wc_caller_context_destroy(context: usize);
@@ -87,6 +88,10 @@ const SCREEN_MADE: &[&str] = &["shader_caps", "shader_caps", "shader_caps", "sha
 
 /// How many of SCREEN_MADE are the names, last.
 const NAMES: usize = 3;
+
+/// How many readers the `readers` run calls after its context (is_format_supported, get_timestamp,
+/// get_device_reset_status), each panicking.
+const READERS: usize = 3;
 
 /// What each case must leave in the log after the screen is made: the methods that reached the implementation, in order.
 const EXPECTED: &[&[&str]] = &[
@@ -737,6 +742,7 @@ fn view_run(run: &str) -> Option<Result<(), String>> {
             }
             expected.extend(destroys());
             same(after(&log), Some(expected), "after the screen was made")?;
+            same(log.panicked_calls(), usize::from(run == "panicking view"), "the calls that panicked")?;
             same(log.alive(), 0, "values of the implementation alive")?;
             same(leaks_now(), false, "memory serve.c allocated is left")
         })(),
@@ -899,6 +905,7 @@ fn blit_run(run: &str) -> Option<Result<(), String>> {
         ];
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
+        same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
         same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
@@ -963,6 +970,7 @@ fn copy_run(run: &str) -> Option<Result<(), String>> {
         let expected = vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), RESOURCE_FILLED.to_string(), copy_call, flush_call, "destroy".to_string(), "destroy".to_string()];
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
+        same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
         same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
@@ -1061,7 +1069,7 @@ fn panicking_queries() -> Result<(), String> {
         #[expect(unsafe_code, reason = "caller.c: wc_caller_query_life takes the address serve returned (serve.c's live struct pipe_screen), lives queries' lives through a context of it and destroys it")]
         // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
         unsafe { wc_caller_query_life(address) };
-        same(log.calls().len() > panicking, true, &format!("the call panicking ({at}) reached"))?;
+        same(log.panicked_calls(), 1, &format!("the calls that panicked (the call {at} of the life)"))?;
         same(log.alive(), 0, &format!("values of the implementation alive (panicking at {at})"))?;
     }
     same(leaks_now(), false, "memory serve.c allocated is left")
@@ -1132,7 +1140,7 @@ fn panicking_fences() -> Result<(), String> {
         #[expect(unsafe_code, reason = "caller.c: wc_caller_fence_life takes the address serve returned (serve.c's live struct pipe_screen), lives a fence's life through a context of it and destroys it")]
         // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
         unsafe { wc_caller_fence_life(address) };
-        same(log.calls().len() > panicking, true, &format!("the call panicking ({at}) reached"))?;
+        same(log.panicked_calls(), 1, &format!("the calls that panicked (the call {at} of the life)"))?;
         same(log.alive(), 0, &format!("values of the implementation alive (panicking at {at})"))?;
     }
     same(leaks_now(), false, "memory serve.c allocated is left")
@@ -1197,15 +1205,48 @@ fn subdata_run(run: &str) -> Option<Result<(), String>> {
         let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
+        // (The hook runs as each of the three buffer_subdata calls reaching the implementation begins, before it is
+        // recorded: given the calls recorded before it. The client's bytes are then all SCRIBBLED.)
+        let hooked = if scribbled { vec![set, set + 1, set + 2] } else { Vec::new() };
+        same(scribbled_at(), hooked, "the calls the hook ran at, by the calls recorded before each")?;
+        let client = if scribbled { vec![SCRIBBLED; SUBDATA] } else { bytes };
+        same(client_bytes(), client, "the client's bytes after the calls")?;
+        same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
         same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
 
-/// The client's bytes changed as each of the implementation's calls begins (caller.c's `wc_caller_scribble`).
+/// The byte caller.c's `wc_caller_scribble` writes over each of the client's bytes.
+const SCRIBBLED: u8 = 0xee;
+
+/// The number of calls recorded before each call `scribble` ran at, in order.
+static SCRIBBLED_AT: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+
+/// The numbers `scribble` was given, in order.
+fn scribbled_at() -> Vec<usize> {
+    SCRIBBLED_AT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
+/// The client's bytes caller.c's `wc_caller_subdata` gives, as they are now.
+fn client_bytes() -> Vec<u8> {
+    (0..SUBDATA)
+        .map(|at| {
+            let at = u32::try_from(at).unwrap_or(u32::MAX);
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_subdata_client reads one of its own static bytes (0 past them) and nothing of ours")]
+            // SAFETY: a plain call of our own C function.
+            let byte = unsafe { wc_caller_subdata_client(at) };
+            byte
+        })
+        .collect()
+}
+
+/// The client's bytes changed as each method lent client bytes begins (caller.c's `wc_caller_scribble`).
 ///
-/// Only buffer_subdata's first call is given bytes after caller.c fills them, so it is the call whose bytes change.
-fn scribble() {
+/// `recorded`: the calls recorded before it, kept in order (`scribbled_at`). Only buffer_subdata's first call is given
+/// bytes after caller.c fills them, so it is the call whose bytes change.
+fn scribble(recorded: usize) {
+    SCRIBBLED_AT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(recorded);
     #[expect(unsafe_code, reason = "caller.c: wc_caller_scribble writes its own static bytes and reads nothing of ours")]
     // SAFETY: a plain call of our own C function, on this thread, while caller.c's subdata run is in its calls.
     unsafe { wc_caller_scribble() };
@@ -1773,6 +1814,7 @@ fn target_run(run: &str) -> Option<Result<(), String>> {
             same((target, count, held), (0, 1, 2), "the target, the resource's count, what serve.c holds")?;
             let asked = if allocation { Vec::new() } else { vec![format!("create_stream_output_target arg1 {} buffer_offset {} buffer_size {}", object("Resource", 0), TARGET_RANGE.0, TARGET_RANGE.1)] };
             same(made(&log), asked, "the targets reaching the implementation")?;
+            same(log.panicked_calls(), usize::from(run == "panicking target"), "the calls that panicked")?;
             #[expect(unsafe_code, reason = "caller.c: each call takes a live object made above and lets go of it or destroys it once")]
             // SAFETY: the resource, the context and the screen are live and each let go of or destroyed once, here.
             unsafe {
@@ -1999,6 +2041,7 @@ fn draw_run(run: &str) -> Option<Result<(), String>> {
             }
             let names: Vec<String> = log.calls().iter().skip(SCREEN_MADE.len()).map(|call| call.split(' ').next().unwrap_or_default().to_string()).collect();
             same(names, ["context_create", "draw_vbo", "destroy", "destroy"].map(str::to_string).to_vec(), "the calls after the screen was made (the draw's panicking)")?;
+            same(log.panicked_calls(), 1, "the calls that panicked (the draw)")?;
             same(log.alive(), 0, "values of the implementation alive")?;
             same(leaks_now(), false, "memory serve.c allocated is left")
         })(),
@@ -2220,6 +2263,8 @@ fn program_run(run: &str) -> Option<Result<(), String>> {
         expected.insert(0, PLAIN_CONTEXT.to_string());
         expected.extend(["destroy".to_string(), "destroy".to_string()]);
         same(log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec), Some(expected), "after the screen was made")?;
+        let panicked = if run == "panicking program" { PROGRAM_CALLS.len() } else { 0 };
+        same(log.panicked_calls(), panicked, "the calls that panicked (each maker's, where they panic)")?;
         same(log.alive(), 0, "values of the implementation alive")?;
         same(leaks_now(), false, "a program or memory serve.c allocated is left")
     })())
@@ -2394,6 +2439,9 @@ fn panicking_run(run: &str) -> Result<(), String> {
         if status != 0 || calls.get(SCREEN_MADE.len()..) != Some(&[RESOURCE_FILLED.to_string(), "destroy".to_string()][..]) {
             return Err(format!("{run}: status {status} (0 expected), log after the screen was made {:?}", calls.get(SCREEN_MADE.len()..)));
         }
+        if log.panicked_calls() != usize::from(run == "panicking resource") {
+            return Err(format!("{run}: {} calls panicked", log.panicked_calls()));
+        }
         if log.alive() != 0 || leaks_now() {
             return Err(format!("{run}: {} values of the implementation live, or memory is left", log.alive()));
         }
@@ -2429,6 +2477,15 @@ fn panicking_run(run: &str) -> Result<(), String> {
         if status != 0 || calls.get(SCREEN_MADE.len() - NAMES..) != Some(&answers_log()[..]) {
             return Err(format!("{run}: answer {status} differs (0 expected), log after the capabilities {:?}", calls.get(SCREEN_MADE.len() - NAMES..)));
         }
+        // (The names: each of the NAMES; the readers: the three after the context.)
+        let panicked = match run {
+            "names" => NAMES,
+            "readers" => READERS,
+            _ => 0,
+        };
+        if log.panicked_calls() != panicked {
+            return Err(format!("{run}: {} calls panicked ({panicked} expected)", log.panicked_calls()));
+        }
         if log.alive() != 0 || leaks_now() {
             return Err(format!("{run}: {} values of the implementation live, or memory is left", log.alive()));
         }
@@ -2462,6 +2519,9 @@ fn panicking_run(run: &str) -> Result<(), String> {
             if (status, &calls) != (2, &expected) {
                 return Err(format!("every: status {status} (2 expected), log {calls:?}, expected {expected:?}"));
             }
+            if log.panicked_calls() != expected.len() {
+                return Err(format!("every: {} calls panicked ({} expected: each)", log.panicked_calls(), expected.len()));
+            }
             // The screen's drop alone (no context or object was made), outside any other panic.
             if log.panicked_drops() != 1 {
                 return Err(format!("every: {} drops panicked (the screen's alone expected)", log.panicked_drops()));
@@ -2475,6 +2535,9 @@ fn panicking_run(run: &str) -> Result<(), String> {
             }
             // The screen's, the two contexts', the six states', the six programs', the resource's and the view's drops, each of
             // which panicked.
+            if log.panicked_calls() != 0 {
+                return Err(format!("left: {} calls panicked (none expected)", log.panicked_calls()));
+            }
             if log.panicked_drops() != 17 {
                 return Err(format!("left: {} drops panicked (17 expected: the screen, two contexts, six states, six programs, the resource, the view)", log.panicked_drops()));
             }
@@ -2491,6 +2554,10 @@ fn panicking_run(run: &str) -> Result<(), String> {
             let (expected_status, expected) = panicking_case(k);
             if (status, &calls) != (expected_status, &expected) {
                 return Err(format!("call {k}: status {status} ({expected_status} expected), log:\n{}\nexpected:\n{}", calls.join("\n"), expected.join("\n")));
+            }
+            // (The call k is reached where the stated calls are more than k.)
+            if log.panicked_calls() != usize::from(k < expected.len()) {
+                return Err(format!("call {k}: {} calls panicked", log.panicked_calls()));
             }
         }
         _ => return Err(format!("no such run: {run}")),
