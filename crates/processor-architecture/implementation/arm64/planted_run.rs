@@ -650,6 +650,28 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
             (number, fields, vectors, Vec::new(), right, planted_value)
         })
         .collect();
+    // FMLA by single 3 (H 1, L 1) of V2, 8.0; leaving out L gives single 2, 7.0.
+    cases.push((
+        3041,
+        vec![(Q, 1), (ELEMENT_H, 1), (ELEMENT_L, 1), (ELEMENT_RM, 2)],
+        [to_singles([1.0; 4]), n, to_singles([5.0, 6.0, 7.0, 8.0])],
+        Vec::new(),
+        (to_singles([9.0, 17.0, 25.0, 33.0]), 0),
+        (to_singles([8.0, 15.0, 22.0, 29.0]), 0),
+    ));
+    // SMLAL by halfword 7 (H 1, L 1, M 1) of V2, 17; leaving out H gives halfword 3, 13.
+    cases.push((
+        3009,
+        vec![(SIZE, 1), (ELEMENT_H, 1), (ELEMENT_L, 1), (ELEMENT_M, 1), (ELEMENT_RM, 2)],
+        [
+            to_lanes(&[100, 200], 32),
+            to_lanes(&[-2, 3], 16),
+            to_lanes(&[10, 11, -5, 13, 14, 15, 16, 17], 16),
+        ],
+        Vec::new(),
+        (to_lanes(&[100 - 34, 200 + 51], 32), 0),
+        (to_lanes(&[100 - 26, 200 + 39], 32), 0),
+    ));
     // FMLA by single 1 (L 1) of V18 (M 1, Rm 2), 6.0; leaving out L gives single 0, 5.0. V2 is a decoy.
     cases.push((
         3041,
@@ -677,5 +699,5 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 54);
+    assert_eq!(checked, 56);
 }
