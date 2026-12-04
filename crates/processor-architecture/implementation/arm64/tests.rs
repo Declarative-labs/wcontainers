@@ -2859,6 +2859,41 @@ fn fcadd_by_270_degrees_adds_the_second_turned_three_quarters() {
     );
 }
 
+/// FCADD and FCMLA on doubles (size 11, Q set): one complex number of two doubles, re in element 0 and im in element
+/// 1. With Vn = 1 + 2i, Vm = 5 + 6i and Vd = 10 + 20i, Arm's pseudocode gives: FCADD rot 90 (n.re - m.im, n.im + m.re)
+/// = (-5, 7), rot 270 (n.re + m.im, n.im - m.re) = (7, -3); FCMLA rot 0 (d.re + n.re * m.re, d.im + n.re * m.im) =
+/// (15, 26), rot 90 (d.re - n.im * m.im, d.im + n.im * m.re) = (-2, 30), rot 180 (d.re - n.re * m.re, d.im - n.re *
+/// m.im) = (5, 14), rot 270 (d.re + n.im * m.im, d.im - n.im * m.re) = (22, 10):
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCADD--Floating-point-complex-add-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCMLA--Floating-point-complex-multiply-accumulate-
+#[test]
+fn complex_forms_on_doubles_take_one_pair_of_doubles() {
+    let fcadd_rot = Field::new(12, 1);
+    let fcmla_rot = Field::new(11, 2);
+    for (instruction, rot, value, expected) in [
+        (Instruction::FcaddAsimdsame2C, fcadd_rot, 0, [-5.0, 7.0]),
+        (Instruction::FcaddAsimdsame2C, fcadd_rot, 1, [7.0, -3.0]),
+        (Instruction::FcmlaAsimdsame2C, fcmla_rot, 0, [15.0, 26.0]),
+        (Instruction::FcmlaAsimdsame2C, fcmla_rot, 1, [-2.0, 30.0]),
+        (Instruction::FcmlaAsimdsame2C, fcmla_rot, 2, [5.0, 14.0]),
+        (Instruction::FcmlaAsimdsame2C, fcmla_rot, 3, [22.0, 10.0]),
+    ] {
+        assert_eq!(
+            run_vectors(
+                instruction,
+                &[(RM, 2), (rot, value), (Q, 1), (ELEMENT_SIZE, 0b11)],
+                [
+                    to_doubles([10.0, 20.0]),
+                    to_doubles([1.0, 2.0]),
+                    to_doubles([5.0, 6.0])
+                ],
+            ),
+            Ok(to_doubles(expected)),
+            "{instruction:?} rot {value}"
+        );
+    }
+}
+
 #[test]
 fn sve_fcadd_by_90_degrees_adds_the_second_turned_a_quarter_to_each_active_pair() {
     // FCADD (SVE) with rot 90: Zdn.re = Zdn.re - Zm.im and Zdn.im = Zdn.im + Zm.re, pair by pair where Pg is active:
@@ -3261,6 +3296,49 @@ fn shifts_by_register_shift_each_element_by_a_signed_byte() {
             "{instruction:?} {n:?} {m:?}"
         );
     }
+}
+
+/// An unsigned rounding right shift of a doubleword by 64 adds the rounding constant 2^63 before it shifts
+/// (`round_const = 1 << (shift - 1)`, `(UInt(element) + round_const) >> shift`), so it gives 1 where the top bit is set
+/// and 0 where it is clear: URSHL and UQRSHL by a shift byte of -64 (QC clear, 1 fits), URSHR #64 (immh:immb is
+/// 128 - 64), and URSRA #64, which adds that to each doubleword of Vd (5 + 1, and 2^64 - 1 + 1 wraps to 0):
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/URSHL--Unsigned-rounding-shift-left--register--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/URSHR--Unsigned-rounding-shift-right--immediate--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/URSRA--Unsigned-rounding-shift-right-and-accumulate--immediate--
+#[test]
+fn an_unsigned_rounding_shift_of_a_doubleword_right_by_64_rounds_the_top_bit_in() {
+    use Instruction as I;
+    let doublewords = |values: [u64; 2]| u128::from(values[0]) | u128::from(values[1]) << 64;
+    let (top_set, top_clear) = (u64::MAX, 0x7FFF_FFFF_FFFF_FFFF);
+    let minus_64 = doublewords([0xC0, 0xC0]);
+    for instruction in [I::UrshlVector, I::UqrshlVector] {
+        assert_eq!(
+            run_saturating(
+                instruction,
+                &[(Q, 1), (ELEMENT_SIZE, 3), (RM, 2)],
+                [u128::MAX, doublewords([top_set, top_clear]), minus_64],
+            ),
+            (doublewords([1, 0]), 0),
+            "{instruction:?}"
+        );
+    }
+    let right_64 = (IMMH_IMMB_FIELD, 64);
+    assert_eq!(
+        run_saturating(
+            I::UrshrVectorImmediate,
+            &[(Q, 1), right_64],
+            [u128::MAX, doublewords([top_clear, 1 << 63]), 0],
+        ),
+        (doublewords([0, 1]), 0)
+    );
+    assert_eq!(
+        run_saturating(
+            I::UrsraVectorImmediate,
+            &[(Q, 1), right_64],
+            [doublewords([5, u64::MAX]), doublewords([top_set, top_set]), 0],
+        ),
+        (doublewords([6, 0]), 0)
+    );
 }
 
 /// XTN keeps the low half of each element in the lower half of the destination, clearing the upper; XTN2 writes the
@@ -4765,7 +4843,7 @@ fn modified_immediates_expand_as_arm_gives() {
     let doublewords = |value: i128| to_lanes(&[value; 2], 64);
     let d = 0x1111_2222_3333_4444_5555_6666_7777_8888;
     let imm8_ab: &[(Field, u32)] = &[(IMMEDIATE_ABC, 0b101), (IMMEDIATE_DEFGH, 0b01011)];
-    let cases: [(I<Infallible>, u32, &[(Field, u32)], u128, u128); 15] = [
+    let cases: [(I<Infallible>, u32, &[(Field, u32)], u128, u128); 18] = [
         (
             I::MoviVectorImmediate32,
             1,
@@ -4801,6 +4879,14 @@ fn modified_immediates_expand_as_arm_gives() {
             u128::MAX,
             words(0x54FF_FFFF),
         ),
+        // On a destination with bits set and clear, BIC is AND NOT, not MVNI's NOT.
+        (
+            I::BicVectorImmediate32,
+            1,
+            &[(CMODE_SHIFT_32, 3)],
+            d,
+            d & words(0x54FF_FFFF),
+        ),
         (
             I::MoviVectorImmediate16,
             1,
@@ -4828,6 +4914,22 @@ fn modified_immediates_expand_as_arm_gives() {
             &[(CMODE_SHIFT_16, 1)],
             u128::MAX,
             halves(0x54FF),
+        ),
+        // cmode 1011 is ORR (op 0) and BIC (op 1) of a halfword shifted by 8: Q clear keeps the lower half of
+        // 0x5555_6666_7777_8888 AND NOT 0xAB00 in each halfword.
+        (
+            I::BicVectorImmediate16,
+            0,
+            &[(CMODE_SHIFT_16, 1)],
+            d,
+            0x5455_4466_5477_0088,
+        ),
+        (
+            I::OrrVectorImmediate16,
+            1,
+            &[(CMODE_SHIFT_16, 1)],
+            d,
+            0xBB11_AB22_BB33_EF44_FF55_EF66_FF77_AB88,
         ),
         (
             I::MoviVectorSMsl,
