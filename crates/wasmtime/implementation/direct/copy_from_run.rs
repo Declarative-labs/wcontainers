@@ -89,7 +89,7 @@ fn moved(to: usize, from: usize, count: usize) -> Vec<u8> {
         .collect()
 }
 
-/// Copies from a view of the source offsets into a view of the destination offsets, and returns the count and the file.
+/// The count and the file after a copy from a view of the source offsets into a view of the destination offsets.
 fn copies(
     destination: Range<usize>,
     offset: u64,

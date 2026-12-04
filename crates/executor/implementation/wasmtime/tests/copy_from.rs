@@ -10,9 +10,9 @@ use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 /// The bytes of address one window holds.
 const WINDOW: u64 = 1 << u32::BITS;
 /// The bytes each view holds.
-const VIEW_LENGTH: usize = 64;
+const VIEW_LENGTH: usize = 96;
 /// How far apart the starts of two overlapping views lie, and how far into a view a copy starts.
-const SHIFT: usize = 16;
+const SHIFT: usize = 24;
 /// Where a view that overlaps no other starts.
 const DISJOINT: usize = 2 * VIEW_LENGTH;
 /// The bytes the tests number and read back.
@@ -48,8 +48,7 @@ fn moved(to: usize, from: usize, count: usize) -> Vec<u8> {
         .collect()
 }
 
-/// Copies from a view of the source indexes into a view of the destination indexes of a new guest memory's numbered
-/// bytes, and returns the count and the numbered bytes after it.
+/// The count and the numbered bytes after a copy between views of a new guest memory's numbered bytes.
 fn copies(
     destination: Range<usize>,
     offset: u64,
