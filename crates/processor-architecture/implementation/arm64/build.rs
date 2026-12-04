@@ -13,6 +13,8 @@ const COMMENT: char = '#';
 const COLUMN_SEPARATOR: char = '\t';
 const FIELD_SEPARATOR: &str = "; ";
 const RUN_SEPARATOR: char = ',';
+/// What separates the names of the rows a row takes precedence over.
+const NAME_SEPARATOR: char = ' ';
 /// What separates the reserved patterns of a row, and the mask from the value of one.
 const PATTERN_SEPARATOR: char = ' ';
 const MASK_VALUE_SEPARATOR: char = '/';
@@ -102,6 +104,7 @@ enum Column {
     Reserved,
     Example,
     Fields,
+    PrecedenceOver,
 }
 
 struct Run {
@@ -135,6 +138,7 @@ fn main() {
     println!("cargo::rerun-if-changed={LIST}");
     println!("cargo::rerun-if-changed=build.rs");
     let text = std::fs::read_to_string(LIST).expect("the list is readable");
+    let preceding = read_preceding(&text);
     let mut variants = Vec::new();
     let mut fixed_bits = Vec::new();
     let mut encodings = Vec::new();
@@ -186,9 +190,13 @@ fn main() {
             columns[Column::Privilege as usize],
         )
         .expect("writing to a string succeeds");
+        let preceding = preceding
+            .iter()
+            .find(|(inner, _)| inner == listed)
+            .map_or_else(Vec::new, |(_, fixed)| fixed.clone());
         variants.push(name.to_owned());
         fixed_bits.push(fixed);
-        encodings.push((reserved, operands));
+        encodings.push((reserved, operands, preceding));
     }
     let mut out = String::from("vstd::prelude::verus! {\n\n");
     writeln!(
@@ -472,11 +480,43 @@ fn write_listed_specifications(out: &mut String, variants: &[String], fixed_bits
 /// Writes, for executable code that the proofs read, what the list says of each listed variant's encoding beyond its
 /// fixed bits: the patterns of its operand values that are unallocated and its operands, each as a specification and as
 /// a value whose function states it is that specification's; in groups of `EQUALITY_GROUP`, as `listed_fixed_bits` is.
+/// For each row that another row takes precedence over (Arm's encoding of the other lies inside its own), its listed
+/// name and the fixed bits of every such other row, in the list's order.
+fn read_preceding(text: &str) -> Vec<(String, Vec<String>)> {
+    let rows: Vec<Vec<&str>> = text
+        .lines()
+        .filter(|line| !line.starts_with(COMMENT))
+        .map(|line| line.split(COLUMN_SEPARATOR).collect::<Vec<&str>>())
+        .filter(|columns| columns[Column::Kind as usize] == INSTRUCTION_KIND)
+        .collect();
+    let mut preceding: Vec<(String, Vec<String>)> = Vec::new();
+    for row in &rows {
+        for outer in row[Column::PrecedenceOver as usize]
+            .split(NAME_SEPARATOR)
+            .filter(|name| !name.is_empty() && *name != NONE)
+        {
+            let fixed = format!(
+                "FixedBits {{ mask: {}, value: {} }}",
+                row[Column::Mask as usize],
+                row[Column::Value as usize]
+            );
+            match preceding.iter_mut().find(|(name, _)| name == outer) {
+                Some((_, fixed_bits)) => fixed_bits.push(fixed),
+                None => preceding.push((outer.to_owned(), vec![fixed])),
+            }
+        }
+    }
+    preceding
+}
+
+/// A row's reserved patterns, its operands, and the fixed bits of the rows that take precedence over it.
+type Encoding = (Vec<String>, Vec<String>, Vec<String>);
+
 fn write_listed_encodings(
     out: &mut String,
     variants: &[String],
     fixed_bits: &[String],
-    encodings: &[(Vec<String>, Vec<String>)],
+    encodings: &[Encoding],
 ) {
     let groups: Vec<&[String]> = variants.chunks(EQUALITY_GROUP).collect();
     let pattern = |group: &[String]| {
@@ -504,6 +544,12 @@ fn write_listed_encodings(
             "Operand",
             "A listed variant's operands, as the list gives them",
         ),
+        (
+            "preceding",
+            "FixedBits",
+            "The fixed bits of the listed variants that take precedence over a listed variant, as the list gives them: \
+             each one's encoding lies inside the variant's, so a word of both is the other's",
+        ),
     ] {
         writeln!(
             out,
@@ -528,11 +574,11 @@ fn write_listed_encodings(
             )
             .expect("writing to a string succeeds");
             for (offset, name) in group.iter().enumerate() {
-                let (reserved, operands) = &encodings[index * EQUALITY_GROUP + offset];
-                let values = if what == "reserved" {
-                    reserved
-                } else {
-                    operands
+                let (reserved, operands, preceding) = &encodings[index * EQUALITY_GROUP + offset];
+                let values = match what {
+                    "reserved" => reserved,
+                    "operands" => operands,
+                    _ => preceding,
                 };
                 let values: Vec<String> =
                     values.iter().map(|value| to_specification(value)).collect();
@@ -553,7 +599,7 @@ fn write_listed_encodings(
          match encoding {\n            \
          Some(encoding) => !(instruction is MrsCtrEl0) && !(instruction is LevelSpecific)\n                \
          && encoding.fixed_bits == fixed_bits(instruction) && encoding.reserved@ == listed_reserved(instruction)\n                \
-         && encoding.operands@ == listed_operands(instruction),\n            \
+         && encoding.operands@ == listed_operands(instruction) && encoding.preceding@ == listed_preceding(instruction),\n            \
          None => instruction is MrsCtrEl0 || instruction is LevelSpecific,\n        },\n{\n    match instruction {\n",
     );
     for (index, group) in groups.iter().enumerate() {
@@ -575,12 +621,13 @@ fn write_listed_encodings(
              requires\n        {},\n    \
              ensures\n        encoding.fixed_bits == listed_fixed_bits_{index}(instruction),\n        \
              encoding.reserved@ == listed_reserved_{index}(instruction),\n        \
-             encoding.operands@ == listed_operands_{index}(instruction),\n{{\n    match instruction {{",
+             encoding.operands@ == listed_operands_{index}(instruction),\n        \
+             encoding.preceding@ == listed_preceding_{index}(instruction),\n{{\n    match instruction {{",
             tests(group)
         )
         .expect("writing to a string succeeds");
         for (offset, name) in group.iter().enumerate() {
-            let (reserved, operands) = &encodings[index * EQUALITY_GROUP + offset];
+            let (reserved, operands, preceding) = &encodings[index * EQUALITY_GROUP + offset];
             let operands: Vec<String> = operands
                 .iter()
                 .map(|operand| to_literal_fields(operand))
@@ -602,15 +649,17 @@ fn write_listed_encodings(
             writeln!(
                 out,
                 "        Instruction::{name} => {{\n            \
-                 let encoding = ListedEncoding {{ fixed_bits: {}, reserved: &[{}], operands: &[{}] }};\n            \
+                 let encoding = ListedEncoding {{ fixed_bits: {}, reserved: &[{}], operands: &[{}], preceding: &[{}] }};\n            \
                  proof {{{slices}\n                \
                  lemma_canonical_operands(encoding.operands@);\n                \
                  assert(encoding.reserved@ =~= listed_reserved_{index}(instruction));\n                \
-                 assert(encoding.operands@ =~= listed_operands_{index}(instruction));\n            \
+                 assert(encoding.operands@ =~= listed_operands_{index}(instruction));\n                \
+                 assert(encoding.preceding@ =~= listed_preceding_{index}(instruction));\n            \
                  }}\n            encoding\n        }},",
                 fixed_bits[index * EQUALITY_GROUP + offset],
                 reserved.join(", "),
-                operands.join(", ")
+                operands.join(", "),
+                preceding.join(", ")
             )
             .expect("writing to a string succeeds");
         }

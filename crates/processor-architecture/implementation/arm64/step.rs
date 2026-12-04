@@ -25,7 +25,7 @@ use crate::integer::simulate_integer;
 use crate::integer::{effect_applied, integer_effect};
 use crate::listing::to_listed_encoding;
 #[cfg(verus_keep_ghost)]
-use crate::listing::{listed_operands, listed_reserved};
+use crate::listing::{listed_operands, listed_preceding, listed_reserved};
 use crate::memory::{read_byte, read_permission};
 use crate::operand::RegisterThirtyOne;
 #[cfg(verus_keep_ghost)]
@@ -426,10 +426,12 @@ fn simulate_undefined(word: u32) -> (outcome: Result<Option<u64>, Exception>)
     Err(Exception::UndefinedInstruction)
 }
 
-/// Whether the word is an encoding of the listed instruction: it holds the instruction's fixed bits.
+/// Whether the word is an encoding of the listed instruction by Arm's decode: it holds the instruction's fixed bits,
+/// and those of no listed instruction that takes precedence over it (one whose encoding lies inside its own).
 pub open spec fn decodes_as(word: u32, instruction: Instruction<Infallible>) -> bool {
     &&& !(instruction is MrsCtrEl0)
     &&& word & fixed_bits(instruction).mask == fixed_bits(instruction).value
+    &&& !matches_any(listed_preceding(instruction), word)
 }
 
 /// Whether the word matches one of the patterns.
@@ -671,7 +673,7 @@ pub fn step_word<L>(processor: &mut Processor<L>, word: u32, table: &[Instructio
             index += 1;
             continue;
         };
-        if word & encoding.fixed_bits.mask != encoding.fixed_bits.value {
+        if word & encoding.fixed_bits.mask != encoding.fixed_bits.value || matches_any_pattern(encoding.preceding, word) {
             index += 1;
             continue;
         }

@@ -3417,6 +3417,54 @@ fn every_two_listed_instructions_one_word_decodes_as_have_one_winner_by_arm_s_de
     assert_eq!((nested, modified_immediate), (179, 20));
 }
 
+/// Arm's decode gives a word of two listed encodings, one inside the other, to the inner one (the list's
+/// precedence_over column, read from its source rows): the step takes the inner instruction's example word as the
+/// inner instruction whichever comes first in the table, and a table of the outer one alone takes no step on it.
+#[test]
+fn a_word_of_an_encoding_inside_another_steps_as_the_inner_one() {
+    let rows = read_listed_rows();
+    let find = |name: &str| {
+        let index = rows.iter().position(|row| row.0 == name);
+        LISTED_INSTRUCTIONS[index.unwrap_or_else(|| panic!("{name} is listed"))]
+    };
+    // X30 and X17 hold values a pointer authentication instruction changes, and FPCR a value MSR (immediate) keeps.
+    let mut before = ZERO_PROCESSOR;
+    before.general_purpose_registers[30] = 0x0000_0000_0040_1000;
+    before.general_purpose_registers[17] = 0x0000_0000_0040_2000;
+    before.general_purpose_registers[16] = 0x0000_0000_0000_0042;
+    before.program_counter = CODE;
+    let step = |word: u32, table: &[Instruction<Infallible>]| {
+        let mut processor = before.clone();
+        let stepped = crate::step::step_word(&mut processor, word, table);
+        (stepped, processor)
+    };
+    let (mut pairs, mut stepped) = (0, 0);
+    for (inner_name, _, over) in &rows {
+        for outer_name in over {
+            let (inner, outer) = (find(inner_name), find(outer_name));
+            let Some(word) = inner.to_record().and_then(|record| record.example) else {
+                continue;
+            };
+            let alone = step(word, &[inner]);
+            assert_eq!(
+                step(word, &[outer, inner]),
+                alone,
+                "{inner_name} inside {outer_name}"
+            );
+            assert_eq!(
+                step(word, &[outer]),
+                (false, before.clone()),
+                "{inner_name} inside {outer_name}"
+            );
+            pairs += 1;
+            stepped += usize::from(alone.0);
+        }
+    }
+    // MEASURED on the list of 2026-09: of the 179 pairs, 177 whose inner instruction has an example word; the step
+    // relation states the inner one of 70 of them.
+    assert_eq!((pairs, stepped), (177, 70));
+}
+
 /// size<23:22> of an Advanced SIMD integer encoding: 0 bytes, 1 halfwords, 2 words, 3 doublewords.
 const ELEMENT_SIZE: Field = Field::new(22, 2);
 /// FPSR.QC, the cumulative saturation bit.

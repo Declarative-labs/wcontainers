@@ -116,6 +116,9 @@ pub struct ListedEncoding {
     pub reserved: &'static [FixedBits],
     /// In the order of the assembler syntax, then the fields it does not name.
     pub operands: &'static [Operand],
+    /// The fixed bits of the variants that take precedence over this one: Arm's encoding of each lies inside this
+    /// one's, so a word holding them is that variant's.
+    pub preceding: &'static [FixedBits],
 }
 
 /// The slice whose view is the values.
