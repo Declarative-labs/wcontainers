@@ -4632,8 +4632,11 @@ fn simulate_floating_point_lanes<LevelSpecific>(
                 return undefined();
             }
             let elements = decoded.datasize() / esize;
-            let mut values: [u128; 8] =
-                core::array::from_fn(|index| element(n, index as u32, esize));
+            // Only the vector's own elements: eight halves, four singles.
+            let mut values = [0; 8];
+            for index in 0..elements {
+                values[index as usize] = element(n, index, esize);
+            }
             let mut count = if crate::planted::is(3030) {
                 elements as usize / 2
             } else {

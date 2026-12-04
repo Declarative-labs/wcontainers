@@ -2419,6 +2419,41 @@ fn fcmla_by_90_degrees_adds_the_imaginary_part_times_the_second_turned_a_quarter
     );
 }
 
+/// Across four singles, as Arm's pseudocode reduces them (`Reduce`: the operation of the lower half's result and the
+/// upper half's, so op(op(e0, e1), op(e2, e3))), into S0 with the rest of V0 cleared: the largest or the smallest
+/// wherever it lies, every lane read; the NM forms take a number over a quiet NaN, which lies in the lane after it:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FMAXV--Floating-point-maximum-across-vector-
+#[test]
+fn floating_point_across_four_singles_reduces_the_four_lanes() {
+    let cases = [
+        (Instruction::FmaxvScalarRegisterV32, 7.5_f32, false),
+        (Instruction::FminvScalarRegisterV32, -3.0, false),
+        (Instruction::FmaxnmvScalarRegisterV32, 7.5, true),
+        (Instruction::FminnmvScalarRegisterV32, -3.0, true),
+    ];
+    for (instruction, extreme, with_nan) in cases {
+        for lane in 0..4 {
+            let mut lanes = [1.0, 2.0, 1.5, 0.5];
+            lanes[lane] = extreme;
+            if with_nan {
+                lanes[(lane + 1) % 4] = f32::NAN;
+            }
+            let word = encode(instruction, &[(RD, 0), (RN, 1)]);
+            let mut before = to_state(word, READ_WRITE, READ_WRITE);
+            before.processor.vector_registers[0] = u128::MAX;
+            before.processor.vector_registers[1] = to_singles(lanes);
+            let processor = before.processor.clone();
+            let (after, _) = run(to_documented(instruction), before);
+            assert_completed(&processor, &after);
+            assert_eq!(
+                after.vector_registers[0],
+                u128::from(extreme.to_bits()),
+                "{instruction:?} {lanes:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn fcmla_by_180_degrees_subtracts_the_first_real_part_times_each_part_of_the_second() {
     // FCMLA with rot 180: Vd.re += Vn.re * -Vm.re and Vd.im += Vn.re * -Vm.im, pair by pair, from Arm's pseudocode:
