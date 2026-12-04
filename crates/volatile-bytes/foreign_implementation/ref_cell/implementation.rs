@@ -57,10 +57,27 @@ impl VolatileBytesMut for RefCell<&mut [u8]> {
         count
     }
 
-    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) -> usize {
-        let held = source.borrow();
-        let from = usize::try_from(source_offset).ok().and_then(|offset| held.get(offset..)).unwrap_or_default();
-        self.write_at(offset, &from[..length.min(from.len())])
+    /// Copies between the two slices in one slice copy; the two are never one cell, which `&mut self` holds alone.
+    fn copy_from(
+        &mut self,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) -> usize {
+        let held = self.get_mut();
+        let from = source.borrow();
+        let Some(to) = usize::try_from(offset).ok().and_then(|offset| held.get_mut(offset..)) else {
+            return usize::MIN;
+        };
+        let Some(from) = usize::try_from(source_offset).ok().and_then(
+            |offset| from.get(offset..),
+        ) else {
+            return usize::MIN;
+        };
+        let count = length.min(to.len()).min(from.len());
+        to[..count].copy_from_slice(&from[..count]);
+        count
     }
 }
 

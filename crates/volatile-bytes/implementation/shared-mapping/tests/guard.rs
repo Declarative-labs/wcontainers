@@ -43,7 +43,7 @@ fn copies_at_both_edges_of_a_mapping_with_no_page_mapped_beside_it() {
         let name = format!("guard-memory-{attempt}-");
         let after: MmapRaw = MmapOptions::new().len(page).map_raw(&neighbor).expect("a page");
         let file = memory_file(&name, length);
-        let memory = SharedMapping::new(Mapped::file(file.as_fd(), 0, length).expect("the host maps the file"));
+        let mut memory = SharedMapping::new(Mapped::file(file.as_fd(), 0, length).expect("the host maps the file"));
         let before: MmapRaw = MmapOptions::new().len(page).map_raw(&neighbor).expect("a page");
         let found: Vec<_> = mappings().into_iter().filter(|(_, _, path)| path.contains(&name)).collect();
         let [(start, end, _)] = found[..] else {

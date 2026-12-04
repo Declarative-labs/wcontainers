@@ -96,6 +96,7 @@ pub trait CapabilityTable<
     ) -> (duplicated: Result<(), DuplicateFromError<DuplicateFromFailure>>)
         ensures
             old(self).ensures_on_change(final(self)),
+            old(other).ensures_on_change(final(other)),
             final(other).state() == old(other).state(),
             match duplicated {
                 Ok(_) => old(other).state().contains_key(*identifier) && !old(
