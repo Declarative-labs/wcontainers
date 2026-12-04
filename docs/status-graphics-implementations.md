@@ -3034,6 +3034,51 @@ findings in the workspace; on lines this run added 1,006, all `magic_literal` (t
 the brief leaves for after the moves); the summary, comment and constant findings on added lines (80 at 50d745a50)
 were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments and one local's form only.
 
+## The thirty-third run (2026-12-04): a removal measured, each field of a guard changed alone
+
+- CORRECTION of the thirty-second run: it removed plain()'s alpha-to-coverage reset (fdaa8c718) saying the back end's
+  own draws are single-sampled. That was false: `copy_samples` draws into a four-sample destination, so after a guest
+  draw with alpha to coverage on, source texels of alpha 0 wrote no sample. The reset is back (2c1048304) and the
+  shared test `a_copy_of_samples_takes_no_alpha_to_coverage_of_the_draw_before` states the copied samples
+  (255, 0, 0, 0); its plant (the reset taken out) is CAUGHT on Mesa (MEASURED).
+- Rule from now on: a removal is measured before it is claimed, by a test that fails without the code or by a plant
+  showing it changes nothing at every call site. The removals of runs 30 to 32, each MEASURED at 2c2a3567f (webgl on
+  Mesa, webgpu on lavapipe; "restored" plants put the code back and must survive, "reached" plants panic there and
+  must be caught):
+  - 5f39786ff, the arena base at six webgpu sites: each restored SURVIVED (6), each reached CAUGHT (6), and a
+    new test states webgpu refuses a uniform-only buffer as vertices, indices or arguments.
+  - e33d42785, the attribute count in apply_vertices: restored SURVIVED; draw_unrestarted's index binding: handed
+    back SURVIVED; both places reached (CAUGHT).
+  - 3fa398d08, the fan and loop rewrite: the commit reversed as a patch SURVIVED; draw's rewrite skipped for fans
+    CAUGHT, for loops CAUGHT by the new webgl check `a_loop_of_guest_indices_without_restart_keeps_its_largest_index`
+    (it SURVIVED before that check).
+  - e3f69ba31, own_framebuffer's restore: a sentinel framebuffer bound in its place SURVIVED; the binding moving
+    there CAUGHT.
+  - e8e8e8c83, the clip-distance state: create_shader's refusal taken away CAUGHT by the new test
+    `a_shader_writing_clip_distances_is_refused_as_needing_them`, so no program writing clip distances reaches a draw.
+- The class of the check's survivors (a guard that misses a change of one field): one plant per field of every
+  many-field guard, 67 in webgl (draw viewport, depth range, scissor and blend constant; clear scissor; own depth
+  range and viewport; texture levels and sizes; uniform blocks; attribute pointers; stencil compare per face,
+  reference, read mask and the six operations; per-target and shared equation, factors and write mask; polygon
+  offset) and 22 in webgpu (viewport, scissor, blend constant, vertex and index bindings). Before the new tests 49
+  of 71 and 11 of 22 survived; at 2c2a3567f 0 of 22 webgpu and 2 of 67 webgl survive (MEASURED). The check's own
+  plants c01, c02, c06, s11 and x24 are all CAUGHT.
+- New shared tests, each changing one field at a time and stating every picture from WebGPU's rules: scissor and
+  viewport fields, depth range ends, blend constant channels, every field of a target's blend (shared and per
+  target), each field of each stencil face, depth offset slope, constant and clamp, clear rectangles, copy regions,
+  texture array sizes, a view loaded then sampled beside another texture, and the 24-bit depth copy after ranges
+  narrowed at one end.
+- Found and fixed: the recording back end could not run `textureNumLayers` (9bfd090a1). webgl's texture rebind
+  compared the sampler too; a new sampler alone needs no rebind (`bind_sampler` names its unit), and the plant
+  showing that SURVIVED the whole suite, so the compare went (1a0d2b1ed).
+- Still open, each listed and not counted as done: own_depth_draw_into's depth range reset (2 plants) survives on
+  Mesa and in Chrome, which clamp a written depth to 0 and 1, not to the range; ANGLE on Direct3D 11 clamps to the
+  range (READ implementation.rs, own_equal_draw_into), so it waits on that host. The depth offset clamp's sign: a
+  positive clamp in place of a negative one is not told apart on llvmpipe or lavapipe (MEASURED); WebGPU's rule
+  says a negative offset under a positive clamp lands, a step for a host that follows it.
+- His main 6f964f331 (the volatile-bytes `copy_from`) is not merged: with it wcontainers-volatile-bytes does not
+  compile (E0046, its ref_cell implementation lacks `copy_from`), and every gpu crate depends on it (MEASURED).
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -3188,3 +3233,8 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock unchanged).
   Tools on the machine only: cargo-mutants 27.1.0, wasm-bindgen-cli, playwright-core, the linter build, deleted at the
   end. No hostile-guest suite exists, none was run.
+- Thirty-third run (2c1048304 to the record): the same 424 lines (MEASURED on `git archive` exports of 7bbf55a5d and
+  1a0d2b1ed, comments and strings stripped: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261,
+  test-window 12, the rest 0); the run's .rs diff adds no line naming `unsafe`; no marked exception written; no new
+  dependency (the lock fdd7799aac949c0c before and after). Tools on the machine only, deleted at the end. No
+  hostile-guest suite exists, none was run.

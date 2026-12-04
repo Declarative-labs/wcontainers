@@ -9675,6 +9675,10 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
         forms += 1;
         let p = program(&mut b, SOURCE, "vs", if apart { "two" } else { "one" });
         let second = |i: usize| steps[(i + 1) % steps.len()];
+        assert!(
+            (0..steps.len()).all(|i| second(i) != steps[i]),
+            "the second target's blend differs from the first's at every draw"
+        );
         let blocks: Vec<_> = (0..steps.len())
             .map(|i| {
                 let mut targets = [steps[i]; MAX_COLOR_TARGETS];
