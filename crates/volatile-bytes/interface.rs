@@ -106,6 +106,33 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
     {
         self.write_at(u64::MIN, bytes)
     }
+
+    /// Copies `length` bytes from the offset of the other view to the offset of this one, or as many as both hold, and returns how many.
+    fn copy_from(
+        &mut self,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) -> (count: usize)
+        ensures
+            views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
+            count == copied(
+                source.spec_view_target().length,
+                source_offset,
+                copied(old(self).spec_view_target().length, offset, length as nat),
+            ),
+            exists|bytes: Seq<u8>|
+                {
+                    &&& #[trigger] ever_holds(
+                        source.spec_view_target(),
+                        source_offset,
+                        bytes,
+                        count,
+                    )
+                    &&& ever_holds(old(self).spec_view_target(), offset, bytes, count)
+                },
+    ;
 }
 
 /// Volatile bytes whose memory several views may hold at once.
