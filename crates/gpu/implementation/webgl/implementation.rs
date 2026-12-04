@@ -3666,10 +3666,6 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
         gpu.gl.use_program(program.raw);
         gpu.applied.program = program.id;
         gpu.applied.sets = [u64::MAX; MAX_BINDING_SETS];
-        let n = program.stages.0.clip_distances;
-        if gpu.values.clip_distances != n {
-            state::clip_distances(&gpu.gl, &mut gpu.values, n);
-        }
     }
     if gpu.applied.blend != drawn.blend.0.0 {
         // GL blends a second source into one colour target only.

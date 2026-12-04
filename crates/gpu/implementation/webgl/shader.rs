@@ -45,8 +45,6 @@ pub struct ShaderText {
     /// A vertex shader's location outputs in location order: GLSL name and bytes.
     pub outputs: Vec<(String, u32)>,
     pub immediates: Vec<Immediate>,
-    /// How many clip distances a vertex shader writes.
-    pub clip_distances: u8,
 }
 
 /// A combined sampler of a shader: its GLSL name, the texture's slot and its sampler's, and
@@ -121,9 +119,6 @@ pub struct GlslSettings {
     /// context has it; elsewhere they are carried times w ([`linear_by_w`]).
     pub noperspective: bool,
 }
-
-/// Clip and cull distances together: what WEBGL_clip_cull_distance guarantees, Direct3D's limit.
-pub(crate) const CLIP_AND_CULL_DISTANCES: u32 = 8;
 
 /// The directive of NV_shader_noperspective_interpolation.
 pub(crate) const NOPERSPECTIVE_EXTENSION: &str = "GL_NV_shader_noperspective_interpolation";
@@ -1545,17 +1540,6 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         .iter()
         .map(|i| (i.access_path.clone(), i.offset, i.ty))
         .collect();
-    let clip_distances = results(module)
-        .find(|(b, _)| *b == naga::Binding::BuiltIn(naga::BuiltIn::ClipDistances))
-        .map_or(0, |(_, n)| n);
-    let cull_distances = results(module)
-        .find(|(b, _)| *b == naga::Binding::BuiltIn(naga::BuiltIn::CullDistance))
-        .map_or(0, |(_, n)| n);
-    if clip_distances + cull_distances > CLIP_AND_CULL_DISTANCES {
-        return Err(GpuError::Invalid(
-            "webgl: more than eight clip and cull distances",
-        ));
-    }
     Ok(ShaderText {
         stage: module.stage,
         textures,
@@ -1563,7 +1547,6 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         source,
         outputs,
         immediates,
-        clip_distances: clip_distances as u8,
     })
 }
 

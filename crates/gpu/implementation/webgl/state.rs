@@ -37,8 +37,6 @@ pub(crate) struct GlValues {
     pub(crate) line_offset: bool,
     pub(crate) fill_lines: bool,
     pub(crate) depth_clamp: bool,
-    /// How many clip distances are enabled, from distance 0.
-    pub(crate) clip_distances: u8,
     pub(crate) scissor_test: bool,
     pub(crate) viewport: [i32; 4],
     pub(crate) depth_range: [f32; 2],
@@ -67,7 +65,6 @@ impl GlValues {
             line_offset: false,
             fill_lines: false,
             depth_clamp: false,
-            clip_distances: 0,
             scissor_test: false,
             viewport: [i32::MIN; 4],
             depth_range: [0.0, 1.0],
@@ -540,7 +537,6 @@ impl GlLayout {
 pub(crate) fn plain(gl: &impl OpenGlEs, v: &mut GlValues, rect: [i32; 4]) {
     all_targets(v, false, |t| &mut t.on, |on| enable(gl, gles::BLEND, on));
     set_if!(v.fill_lines, false, |_| polygon_mode(gl, gles::FILL_ANGLE));
-    clip_distances(gl, v, 0);
     set_if!(v.depth_test, false, |on| enable(gl, gles::DEPTH_TEST, on));
     set_if!(v.stencil_test, false, |on| enable(
         gl,
@@ -553,16 +549,6 @@ pub(crate) fn plain(gl: &impl OpenGlEs, v: &mut GlValues, rect: [i32; 4]) {
     }
     set_if!(v.viewport, rect, |r: [i32; 4]| gl
         .viewport(r[0], r[1], r[2], r[3]));
-}
-
-/// Enables clip distances 0 to `n` and no others: GL leaves a distance a program does not write
-/// undefined while it is enabled.
-pub(crate) fn clip_distances(gl: &impl OpenGlEs, v: &mut GlValues, n: u8) {
-    let held = v.clip_distances;
-    for i in n.min(held)..n.max(held) {
-        enable(gl, gles::CLIP_DISTANCE0_EXT + u32::from(i), i < n);
-    }
-    v.clip_distances = n;
 }
 
 /// Opens every channel of every target's write mask.
