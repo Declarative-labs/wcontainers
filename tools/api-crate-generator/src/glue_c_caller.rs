@@ -287,6 +287,18 @@ impl Writer<'_, '_> {
                         if !coded.addresses.is_empty() {
                             let _ = writeln!(text, "        if ({a} && s->limit_on) memset({a}, 0, ROOM(s, {n}, MOST) * {size});");
                         }
+                        // A union whose member a field picks (the selected-union line): in the limit sweep every element
+                        // picks a member and holds no object, so that the call goes on; otherwise seven in eight pick one,
+                        // each object of the member one of C's choosing, and the rest keep the picking field's random bytes.
+                        if let Some(selected) = &coded.selected {
+                            let values: Vec<String> = selected.members.iter().map(|(value, _)| value.to_string()).collect();
+                            let mut cases = String::new();
+                            for (value, offsets) in &selected.members {
+                                let puts: String = offsets.iter().map(|offset| format!(" o = s->limit_on ? NULL : pick_object(s, 1); memcpy(e + {offset}, &o, sizeof o);")).collect();
+                                let _ = write!(cases, " case {value}:{puts} break;");
+                            }
+                            let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ROOM(s, {n}, MOST); i++) {{\n            uint8_t *e = {a} + i * {size};\n            if (!s->limit_on && below(s, 8) == 0) continue;\n            static const int32_t picked[] = {{{}}};\n            int32_t pick = picked[below(s, {})];\n            memcpy(e + {}, &pick, sizeof pick);\n            void *o;\n            switch (pick) {{{cases} }}\n        }}", values.join(", "), values.len(), selected.at);
+                        }
                         for (_, _, _, offset, _) in &coded.addresses {
                             let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ROOM(s, {n}, MOST); i++) {{ uint64_t value = pick_address(s); memcpy({a} + i * {size} + {offset}, &value, 8); }}");
                         }

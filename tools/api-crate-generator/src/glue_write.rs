@@ -392,28 +392,29 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "                unsafe {{ read_only_at({name}, {}) }}\n            }};", super::times(&format!("{name}_count"), &size.to_string()));
                     let read = Self::element_read(element, "element");
                     if let Part::StructIn { coded, .. } = element.as_ref()
-                        && let Some(kind) = coded.selected
+                        && let Some(selected) = &coded.selected
                     {
                         // Each element's member, picked by its field (the selected-union line): a value that picks none
                         // refuses the call; each object of the member null, or one of the serving glue's of its kind (of
                         // the call's device where the descriptor line judges the kind by its device), held while the
                         // elements borrow it.
-                        let kind_type = self.kind_type(kind, api_type);
+                        let kind_type = self.kind_type(selected.kind, api_type);
                         let ident = &coded.ident;
                         let _ = writeln!(inner, "            let {name}_read = {};", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
                         let _ = writeln!(inner, "            let {name}_elements = {name}_read.as_chunks::<{size}>().0;");
                         let _ = writeln!(inner, "            let mut {name}_found = Vec::new();");
-                        let _ = writeln!(inner, "            for element in {name}_elements {{");
-                        let _ = writeln!(inner, "                for at in {} {{", fail(&format!("objects_at_{ident}(element)"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let mut {name}: Vec<_> = {};", fail(&format!("{name}_elements.iter().map(|element| decode_{ident}(element)).collect::<Option<Vec<_>>>()"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            for (element, value) in {name}_elements.iter().zip(&{name}) {{");
+                        let _ = writeln!(inner, "                for (at, _) in objects_of_{ident}(value) {{");
                         let _ = writeln!(inner, "                    let address = get_usize(element, at);");
                         let _ = writeln!(inner, "                    let object = if address == 0 {{ None }} else {{ Some({}) }};", fail(&format!("object::<{kind_type}>(KEY, address)"), "E_INVALIDARG"));
-                        if self.descriptor_device_kinds(self.current.get()).contains(&kind) {
+                        if self.descriptor_device_kinds(self.current.get()).contains(&selected.kind) {
                             let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
                             let _ = writeln!(inner, "                    if object.as_ref().is_some_and(|held| !crate::heaps::owned_by(held, {}.as_ref())) {{ return {refused}; }}", self.call_device_now(place));
                         }
                         let _ = writeln!(inner, "                    {name}_found.push(object);\n                }}\n            }}");
                         let _ = writeln!(inner, "            let mut {name}_objects = {name}_found.iter().map(|object| object.as_ref().map(|object| object.value()));");
-                        let _ = writeln!(inner, "            let {name}: Vec<_> = {};", fail(&format!("{name}_elements.iter().map(|element| decode_{ident}(element, &mut {name}_objects)).collect::<Option<Vec<_>>>()"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            for value in &mut {name} {{\n                fill_{ident}(value, &mut {name}_objects);\n            }}");
                     } else if let Part::StructIn { coded, .. } = element.as_ref()
                         && !coded.texts.is_empty()
                     {

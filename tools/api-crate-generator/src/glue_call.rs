@@ -172,7 +172,7 @@ impl Writer<'_, '_> {
                     super::Pointed::Object { kind } => Some(kind),
                     _ => None,
                 }));
-                kinds.extend(coded.selected);
+                kinds.extend(coded.selected.map(|selected| selected.kind));
             }
         }
         kinds
@@ -579,7 +579,7 @@ impl Writer<'_, '_> {
                     }
                     let mut write = Self::element_write(element, "value", "bytes");
                     if let Part::StructIn { coded, .. } = element.as_ref()
-                        && let Some(kind) = coded.selected
+                        && let Some(kind) = coded.selected.as_ref().map(|selected| selected.kind)
                     {
                         // Each element's member as its variant picks it (the selected-union line), then each object of it:
                         // the system's, of the call's device where the descriptor line judges the kind by its device.

@@ -124,10 +124,21 @@ struct Coded {
     /// (`Indirect`): a structure holding any crosses only as a structure passed in, each such field followed by the
     /// serving glue and pointed at a copy of the calling glue's own.
     indirect: Vec<Indirect>,
-    /// For a structure whose union's member a field picks (src/api.rs `Selected`): the kind of every object its members
-    /// hold. Its decoder takes those objects and answers none for a value that picks no member (`decode_<ident>(bytes,
-    /// objects)`); `objects_at_<ident>` gives the objects' offsets in C's bytes and `objects_of_<ident>` a value's objects.
-    selected: Option<usize>,
+    /// For a structure whose union's member a field picks (src/api.rs `Selected`): its decoder answers none for a value
+    /// that picks no member, each object of the member left none; `objects_of_<ident>` gives a value's objects with their
+    /// offsets in C's bytes, and `fill_<ident>` sets them.
+    selected: Option<Selected>,
+}
+
+/// A union whose member a field of its structure picks (src/api.rs `Selected`), as C lays it out.
+#[derive(Clone)]
+struct Selected {
+    /// The kind of every object its members hold.
+    kind: usize,
+    /// The picking field's offset in the structure.
+    at: u64,
+    /// Each value that picks a member, with the offsets of that member's objects in the structure.
+    members: Vec<(i32, Vec<u64>)>,
 }
 
 /// A field of a structure passed in that points at memory of its own, or is an object, at any depth of the structures it
@@ -459,11 +470,12 @@ impl<'g, 'a> Writer<'g, 'a> {
         // A union whose member a field picks (src/api.rs `Selected`): the picking field's offset, then each member's decoding,
         // encoding and objects' offsets, by value; the kind of their objects.
         let selected = self.g.selected(&record.name);
-        let mut selector_at: Option<String> = None;
+        let mut selector_at: Option<(String, u64)> = None;
         let mut selected_kind: Option<usize> = None;
+        let mut selected_members: Vec<(i32, Vec<u64>)> = Vec::new();
         let mut select_decode = String::new();
         let mut select_encode = String::new();
-        let mut select_at = String::new();
+        let mut select_fill = String::new();
         let mut select_of = String::new();
         let mut union_rust = String::new();
         for (field_index, field) in record.fields.iter().enumerate() {
@@ -475,7 +487,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 if field.name == selector {
                     let field_mirror = self.mirror_type(&field.ty, record, rust_name)?;
                     let _ = writeln!(mirror_fields, "    {name}: {field_mirror},");
-                    selector_at = Some(at.clone());
+                    selector_at = Some((at.clone(), field_at));
                     continue;
                 }
                 if field.name == union_name {
@@ -486,7 +498,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                     let word = match align { 1 => "u8", 2 => "u16", 4 => "u32", _ => "u64" };
                     let words = union_size / align.clamp(1, 8);
                     let _ = writeln!(mirror_fields, "    {name}: [{word}; {words}],");
-                    let picking = selector_at.clone()?;
+                    let picking = selector_at.clone()?.0;
                     let owner = self.g.record_owner(&key(&record.namespace, &record.name));
                     let enum_path = self.g.data_path(owner, Module::Structures, &nested_name(rust_name, &nested.name), NOWHERE);
                     for (value, member) in members {
@@ -497,7 +509,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                         }
                         let variant = names::pascal_case_of_upper_snake(member);
                         let end = end_of(&at, &coded.mirror);
-                        let mut fills = String::new();
+                        let mut fills = Vec::new();
                         let mut offsets = Vec::new();
                         let mut objects = Vec::new();
                         for item in &coded.indirect {
@@ -507,13 +519,14 @@ impl<'g, 'a> Writer<'g, 'a> {
                                 return None;
                             }
                             selected_kind = Some(kind);
-                            let _ = writeln!(fills, "                member.{} = objects.next()?;", item.rust);
-                            offsets.push(format!("{at} + {}", item.at));
+                            fills.push(format!("member.{} = objects.next().flatten();", item.rust));
+                            offsets.push(field_at + item.at_number);
                             objects.push(format!("({at} + {}, member.{})", item.at, item.rust));
                         }
-                        let _ = writeln!(select_decode, "            {value} => {{\n                let mut member = decode_{}(&bytes[{at}..{end}]);\n{fills}                {enum_path}::{variant}(member)\n            }}", coded.ident);
+                        selected_members.push((*value, offsets));
+                        let _ = writeln!(select_decode, "            {value} => {enum_path}::{variant}(decode_{}(&bytes[{at}..{end}])),", coded.ident);
                         let _ = writeln!(select_encode, "        {enum_path}::{variant}(member) => {{\n            put_i32(bytes, {picking}, {value});\n            encode_{}(member, &mut bytes[{at}..{end}]);\n        }}", coded.ident);
-                        let _ = writeln!(select_at, "        {value} => Some(vec![{}]),", offsets.join(", "));
+                        let _ = writeln!(select_fill, "        {enum_path}::{variant}(member) => {{\n            {}\n        }}", fills.join("\n            "));
                         let _ = writeln!(select_of, "        {enum_path}::{variant}(member) => vec![{}],", objects.join(", "));
                     }
                     selected_kind?;
@@ -695,14 +708,13 @@ impl<'g, 'a> Writer<'g, 'a> {
         // (A structure every field of which the glues follow reads none of its bytes here.)
         let unread = if decode.contains("bytes") { "" } else { "    let _ = bytes;\n" };
         if let (Some(kind), Some((selector, ..))) = (selected_kind, selected) {
-            // The member its field picks, and that member's objects, the ones given in order; none for a value that picks no
-            // member.
+            // The member its field picks, each object of it none, or none for a value that picks no member; then its objects,
+            // and their filling.
             let kind_type = self.kind_type(kind, "A");
-            let picking = selector_at.clone().unwrap_or_default();
-            let _ = writeln!(text, "/// Reads `{}` from the {size} bytes C lays it out in, the member its `{selector}` picks with the next of `objects` for each object of it; none for a `{selector}` that picks no member.", record.name);
-            let _ = writeln!(text, "pub fn decode_{ident}{bound}(bytes: &[u8], objects: &mut impl Iterator<Item = Option<&'a {kind_type}>>) -> Option<{typed}> {{\n    Some({expression} {{\n{decode}    }})\n}}\n");
-            let _ = writeln!(text, "/// The offsets in `{}`'s bytes of the objects of the member its `{selector}` picks, in the order `decode_{ident}` takes\n/// them; none for a `{selector}` that picks no member.\npub fn objects_at_{ident}(bytes: &[u8]) -> Option<Vec<usize>> {{\n    match get_i32(bytes, {picking}) {{\n{select_at}        _ => None,\n    }}\n}}\n", record.name);
+            let _ = writeln!(text, "/// Reads `{}` from the {size} bytes C lays it out in, the member its `{selector}` picks with each object of it none; none for a `{selector}` that picks no member.", record.name);
+            let _ = writeln!(text, "pub fn decode_{ident}{bound}(bytes: &[u8]) -> Option<{typed}> {{\n    Some({expression} {{\n{decode}    }})\n}}\n");
             let _ = writeln!(text, "/// The objects of `value`'s member, each with its offset in the bytes C lays `{}` out in.\npub fn objects_of_{ident}<'a, A: {}>(value: &{path}<'a, A>) -> Vec<(usize, Option<&'a {kind_type}>)> {{\n    match &value.{union_rust} {{\n{select_of}    }}\n}}\n", record.name, generic.clone().unwrap_or_default());
+            let _ = writeln!(text, "/// Sets each object of `value`'s member to the next of `objects`, in the order `objects_of_{ident}` gives them.\npub fn fill_{ident}<'a, A: {}>(value: &mut {path}<'a, A>, objects: &mut impl Iterator<Item = Option<&'a {kind_type}>>) {{\n    match &mut value.{union_rust} {{\n{select_fill}    }}\n}}\n", generic.clone().unwrap_or_default());
         } else {
             let _ = writeln!(text, "pub fn decode_{ident}{bound}(bytes: &[u8]) -> {typed} {{\n{unread}    {expression} {{\n{decode}    }}\n}}\n");
         }
@@ -719,7 +731,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             let _ = writeln!(text, "pub fn encode_{ident}{encode_bound}(value: &{encode_typed}, bytes: &mut [u8]) {{\n{unwritten}{encode}}}\n");
         }
         self.codecs.borrow_mut().push_str(&text);
-        let coded = Coded { size, mirror, ident: ident.to_string(), path: path.to_string(), decode_only, texts, fields: rust_fields, addresses, indirect, selected: selected_kind };
+        let coded = Coded { size, mirror, ident: ident.to_string(), path: path.to_string(), decode_only, texts, fields: rust_fields, addresses, indirect, selected: selected_kind.zip(selector_at.as_ref()).map(|(kind, (_, at))| Selected { kind, at: *at, members: selected_members }) };
         self.coded.borrow_mut().insert(ident.to_string(), Some(coded.clone()));
         Some(coded)
     }
