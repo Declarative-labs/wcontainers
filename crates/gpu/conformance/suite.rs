@@ -11620,6 +11620,106 @@ fn loaded() -> u32 {
     ok(&mut b);
 }
 
+/// Depth is written only where a draw's depth test is on and both its tests pass.
+pub fn depth_is_written_only_where_both_tests_pass<B: Gpu>(mut b: B) {
+    // With depth cleared to 1 and stencil to 0, three columns are drawn at depth 0.5 writing no colour:
+    // column 0 with depth always written but a stencil test that never passes, column 1 with depth
+    // writes on and no depth test, column 2 with depth always written and a stencil test that always
+    // passes.
+
+    // Then a quad at 0.75 over all three, tested Less, writes red 0.75 (191) only where the depth is
+    // still 1: columns 0 and 1, not column 2.
+    let n: u32 = 3;
+    needs(&b, Format::Depth24PlusStencil8, FormatUse::DEPTH_STENCIL);
+    let (t, v) = rgba8_target(&mut b, n);
+    let sv = depth_stencil_target(&mut b, Format::Depth24PlusStencil8, n);
+    let quads = [
+        (0, 1, 0.5, false),
+        (1, 2, 0.5, false),
+        (2, 3, 0.5, false),
+        (0, 3, 0.75, false),
+    ];
+    let vb = vertex_buffer(&mut b, &column_quads(n, &quads));
+    let p = program(&mut b, VALUED, "vs", "red");
+    let unwritten = blend(
+        &mut b,
+        RenderTargetBlend {
+            blend: None,
+            writes: ColorWrites::empty(),
+        },
+    );
+    let bl = blend(&mut b, opaque());
+    let face = |compare| StencilFace {
+        compare,
+        fail: StencilOp::Keep,
+        depth_fail: StencilOp::Keep,
+        pass: StencilOp::Keep,
+    };
+    let block = |b: &mut B, depth, stencil: Option<CompareFn>| {
+        b.create_depth_stencil(&DepthStencilDesc {
+            depth_compare: depth,
+            depth_write: true,
+            stencil: stencil.map(|c| (face(c), face(c))),
+            stencil_read_mask: [0xff; 2],
+            stencil_write_mask: [0xff; 2],
+            depth_bounds: None,
+        })
+        .expect("create_depth_stencil")
+    };
+    let blocks = [
+        block(&mut b, Some(CompareFn::Always), Some(CompareFn::Never)),
+        block(&mut b, None, None),
+        block(&mut b, Some(CompareFn::Always), Some(CompareFn::Always)),
+    ];
+    let less = depth_test(&mut b, Some(CompareFn::Less), false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(n, n);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let mut calls: Vec<_> = blocks
+        .iter()
+        .enumerate()
+        .map(|(i, ds)| {
+            call(
+                &p,
+                &unwritten,
+                ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(4 * i as u32, 4),
+            )
+        })
+        .collect();
+    calls.push(call(
+        &p,
+        &bl,
+        &less,
+        &rs,
+        &vl,
+        &streams,
+        &vp,
+        Topology::TriangleStrip,
+        vertices(12, 4),
+    ));
+    pass_of(&mut b, &pass_with::<B>(&v, Some((&sv, 1.0, Some(0)))), &calls);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    let want = picture(n, |x, _| {
+        if x < 2 {
+            [191, 0, 0, 255]
+        } else {
+            [0, 0, 0, 0]
+        }
+    });
+    assert_eq!(got, want);
+    ok(&mut b);
+}
+
 /// Two draws of one program that differ only in the set at index 1, 2 or 3 each read their own set.
 pub fn each_draw_reads_its_own_set_above_the_first<B: Gpu>(mut b: B) {
     // Each draw reads its own binding sets: for each index k of 1, 2 and 3, one program reads red from a
@@ -12581,6 +12681,11 @@ macro_rules! tests {
         #[test]
         fn each_draw_samples_its_own_aspect_on_a_later_unit() {
             $crate::each_draw_samples_its_own_aspect_on_a_later_unit($value);
+        }
+
+        #[test]
+        fn depth_is_written_only_where_both_tests_pass() {
+            $crate::depth_is_written_only_where_both_tests_pass($value);
         }
 
         #[test]

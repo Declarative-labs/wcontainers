@@ -2695,6 +2695,69 @@ fn draw_bases_need_base_vertex_instance() {
     d.refused("a base vertex or first instance without BASE_VERTEX_INSTANCE");
 }
 
+/// An indexed draw's base vertex alone, or its first instance alone, needs BASE_VERTEX_INSTANCE; with
+/// it each is drawn.
+#[test]
+fn indexed_bases_each_need_base_vertex_instance() {
+    for (base_vertex, first_instance) in [(1, 0), (0, 1)] {
+        for has in [false, true] {
+            let mut d = Drawing::with_caps(|c| {
+                c.features.set(Features::BASE_VERTEX_INSTANCE, has);
+            });
+            let p = d.program("plain");
+            d.begin();
+            d.draw_with(&p, None, Topology::TriangleList, false, |c, spare| {
+                c.index = Some(IndexBinding {
+                    buffer: spare,
+                    offset: 0,
+                    format: IndexFormat::U16,
+                });
+                c.range = DrawRange::Indexed {
+                    first: 0,
+                    count: 3,
+                    base_vertex,
+                    first_instance,
+                    instances: 1,
+                };
+            });
+            if has {
+                assert_eq!(d.r.violations, Vec::<String>::new());
+            } else {
+                d.refused("a base vertex or first instance without BASE_VERTEX_INSTANCE");
+            }
+        }
+    }
+}
+
+/// With STENCIL_PER_FACE, references per face and 8-bit indices with INDEX_U8 are drawn.
+#[test]
+fn per_face_references_and_eight_bit_indices_are_drawn_with_their_features() {
+    let mut d = Drawing::with_caps(|c| {
+        c.features
+            .insert(Features::STENCIL_PER_FACE | Features::INDEX_U8);
+    });
+    let p = d.program("plain");
+    d.begin();
+    d.draw_with(&p, None, Topology::TriangleList, false, |c, _| {
+        c.stencil_reference = [1, 2]
+    });
+    d.draw_with(&p, None, Topology::TriangleList, false, |c, spare| {
+        c.index = Some(IndexBinding {
+            buffer: spare,
+            offset: 0,
+            format: IndexFormat::U8,
+        });
+        c.range = DrawRange::Indexed {
+            first: 0,
+            count: 3,
+            base_vertex: 0,
+            first_instance: 0,
+            instances: 1,
+        };
+    });
+    assert_eq!(d.r.violations, Vec::<String>::new());
+}
+
 #[test]
 fn eight_bit_indices_need_index_u8() {
     let mut d = Drawing::with_caps(|c| c.features.remove(Features::INDEX_U8));
@@ -3305,6 +3368,55 @@ fn a_draw_writes_no_read_only_aspect() {
         let mut d = draw_read_only(depth_read_only, depth, stencil);
         d.r.end_pass();
         assert!(d.r.violations.is_empty());
+    }
+}
+
+/// A block that would write depth with no depth test writes none, and stencil operations under a
+/// write mask of 0 write none: both are drawn into read-only aspects.
+#[test]
+fn a_draw_that_writes_nothing_meets_read_only_aspects() {
+    let replace = StencilFace {
+        compare: CompareFn::Always,
+        fail: StencilOp::Replace,
+        depth_fail: StencilOp::Replace,
+        pass: StencilOp::Replace,
+    };
+    let blocks = [
+        // Depth read-only: depth write on, no test.
+        (
+            true,
+            DepthStencilDesc {
+                depth_compare: None,
+                depth_write: true,
+                stencil: None,
+                stencil_read_mask: [0xff; 2],
+                stencil_write_mask: [0xff; 2],
+                depth_bounds: None,
+            },
+        ),
+        // Stencil read-only: replacing under a write mask of 0.
+        (
+            false,
+            DepthStencilDesc {
+                depth_compare: None,
+                depth_write: false,
+                stencil: Some((replace, replace)),
+                stencil_read_mask: [0xff; 2],
+                stencil_write_mask: [0; 2],
+                depth_bounds: None,
+            },
+        ),
+    ];
+    for (depth_read_only, desc) in blocks {
+        let (mut d, p) = begin_read_only(depth_read_only, false, false);
+        d.depth = d.r.create_depth_stencil(&desc).unwrap();
+        d.draw(&p, None, Topology::TriangleList, false);
+        d.r.end_pass();
+        assert_eq!(
+            d.r.violations,
+            Vec::<String>::new(),
+            "depth read-only {depth_read_only}"
+        );
     }
 }
 

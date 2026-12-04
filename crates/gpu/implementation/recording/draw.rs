@@ -1680,9 +1680,7 @@ fn rasterise(
 ) -> Result<(), Error> {
     let (list, first_instance, instances) = vertex_list(rec, call)?;
     let raster = state.raster;
-    let depth_read_only = depth_ops
-        .and_then(|(_, d, _)| d)
-        .is_some_and(|a| a.read_only);
+    // A draw that would write depth into a read-only depth aspect was refused before it reached here.
     let stencil_read_only = depth_ops
         .and_then(|(_, _, s)| s)
         .is_some_and(|a| a.read_only);
@@ -1788,7 +1786,6 @@ fn rasterise(
                     &flat,
                     colors,
                     depth.as_deref_mut(),
-                    depth_read_only,
                     stencil_read_only,
                     k,
                     (pw, ph, samples),
@@ -1811,7 +1808,6 @@ fn raster_triangle(
     flat: &[Varying],
     colors: &mut [Option<Target>],
     mut depth: Option<&mut Target>,
-    depth_read_only: bool,
     stencil_read_only: bool,
     k: [f64; 4],
     (pw, ph, samples): (u32, u32, u32),
@@ -2100,7 +2096,6 @@ fn raster_triangle(
                             && stencil_pass
                             && ds.depth_write
                             && ds.depth_compare.is_some()
-                            && !depth_read_only
                         {
                             texel::encode_depth(format, z, t);
                         }

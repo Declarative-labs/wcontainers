@@ -4,6 +4,7 @@
 mod compute;
 mod fast_paths;
 mod helpers;
+mod programs;
 mod recorder;
 mod rules;
 mod sequences;

@@ -776,7 +776,13 @@ fn a_split_of_a_pass_that_discards_is_refused() {
 }
 
 /// An attachment of `format` that is only rendered to.
-fn attachment(k: &mut Kit, width: u32, height: u32, format: Format, samples: u32) -> Target<Recorder> {
+fn attachment(
+    k: &mut Kit,
+    width: u32,
+    height: u32,
+    format: Format,
+    samples: u32,
+) -> Target<Recorder> {
     let texture =
         k.r.create_texture(&TextureDesc {
             dimension: TextureDimension::D2,
@@ -821,7 +827,10 @@ fn attachment(k: &mut Kit, width: u32, height: u32, format: Format, samples: u32
 /// An explicit pass begun on a 2 by 2 colour target and a depth target of `depth` (if any) with `ops`,
 /// where one draw writes storage and the next reads it: the tracker's answer to the second draw, and
 /// how many times it split a pass.
-fn split_with(depth: Option<Format>, ops: PassOps) -> (Result<Option<ScissorRect>, GpuError>, usize) {
+fn split_with(
+    depth: Option<Format>,
+    ops: PassOps,
+) -> (Result<Option<ScissorRect>, GpuError>, u64) {
     let mut k = Kit::new();
     let color = k.target(2, 2, Format::Rgba8Unorm);
     let mut targets = colors(color);
@@ -851,10 +860,10 @@ fn split_with(depth: Option<Format>, ops: PassOps) -> (Result<Option<ScissorRect
 /// depth format lacks does not, and a stencil aspect stored is no discard.
 #[test]
 fn a_split_is_refused_only_where_an_attachment_the_pass_has_is_discarded() {
-    let refused = |r: &(Result<Option<ScissorRect>, GpuError>, usize)| {
+    let refused = |r: &(Result<Option<ScissorRect>, GpuError>, u64)| {
         matches!(r, (Err(GpuError::Invalid(_)), 0))
     };
-    let split = |r: &(Result<Option<ScissorRect>, GpuError>, usize)| matches!(r, (Ok(None), 1));
+    let split = |r: &(Result<Option<ScissorRect>, GpuError>, u64)| matches!(r, (Ok(None), 1));
     let discard = AspectOps {
         load: LoadOp::Load,
         store: StoreOp::Discard,
@@ -871,7 +880,10 @@ fn a_split_is_refused_only_where_an_attachment_the_pass_has_is_discarded() {
     // Depth discarded on a stencil-only target.
     let mut ops = PassOps::LOAD_STORE;
     ops.depth = discard;
-    assert!(split(&split_with(Some(Format::Stencil8), ops)), "no depth aspect");
+    assert!(
+        split(&split_with(Some(Format::Stencil8), ops)),
+        "no depth aspect"
+    );
     // Stencil discarded on a depth-only target.
     let mut ops = PassOps::LOAD_STORE;
     ops.stencil = AspectOps {
@@ -879,7 +891,10 @@ fn a_split_is_refused_only_where_an_attachment_the_pass_has_is_discarded() {
         store: StoreOp::Discard,
         read_only: false,
     };
-    assert!(split(&split_with(Some(Format::Depth32Float), ops)), "no stencil aspect");
+    assert!(
+        split(&split_with(Some(Format::Depth32Float), ops)),
+        "no stencil aspect"
+    );
     // Both aspects stored, then the stencil discarded, on a target with both.
     let both = Some(Format::Depth24PlusStencil8);
     assert!(split(&split_with(both, PassOps::LOAD_STORE)), "both stored");
@@ -941,15 +956,14 @@ fn passes_for_clears(
     clear(&mut passes, &mut k.r);
     passes.close(&mut k.r).unwrap();
     k.healthy();
-    let depth = k
-        .r
-        .calls
-        .iter()
-        .filter_map(|c| match c {
-            Call::BeginPass(p) => Some(p.depth.map(|d| (d.1, d.2))),
-            _ => None,
-        })
-        .collect();
+    let depth =
+        k.r.calls
+            .iter()
+            .filter_map(|c| match c {
+                Call::BeginPass(p) => Some(p.depth.map(|d| (d.1, d.2))),
+                _ => None,
+            })
+            .collect();
     (k.calls("begin_pass"), depth)
 }
 
@@ -959,16 +973,20 @@ fn passes_for_clears(
 fn a_pass_is_made_for_clears_only_of_attachments_the_targets_have() {
     let none = |_: &mut PassTracker<Recorder>, _: &mut Recorder| {};
     let color = [0.0f32.to_bits(); 4];
-    let slot_one = |p: &mut PassTracker<Recorder>, r: &mut Recorder| {
-        p.clear_color(r, 1, color).unwrap()
-    };
+    let slot_one =
+        |p: &mut PassTracker<Recorder>, r: &mut Recorder| p.clear_color(r, 1, color).unwrap();
     let depth = |p: &mut PassTracker<Recorder>, r: &mut Recorder| {
-        p.clear_depth_stencil(r, Some(1.0f32.to_bits()), None).unwrap()
+        p.clear_depth_stencil(r, Some(1.0f32.to_bits()), None)
+            .unwrap()
     };
     let stencil = |p: &mut PassTracker<Recorder>, r: &mut Recorder| {
         p.clear_depth_stencil(r, None, Some(5)).unwrap()
     };
-    assert_eq!(passes_for_clears(None, slot_one).0, 0, "slot without a target");
+    assert_eq!(
+        passes_for_clears(None, slot_one).0,
+        0,
+        "slot without a target"
+    );
     assert_eq!(passes_for_clears(Some(Format::Depth32Float), none).0, 0);
     assert_eq!(
         passes_for_clears(Some(Format::Depth24PlusStencil8), none).0,
@@ -2162,7 +2180,11 @@ fn the_occlusion_counter_halves_with_or_without_a_depth_target() {
         .unwrap();
         // 3,000 instances over 4 pixels.
         let got = counter.end(&mut k.r, &mut passes);
-        assert_eq!(got, Ok(12_000), "depth target {depth_target}, writes {writes}");
+        assert_eq!(
+            got,
+            Ok(12_000),
+            "depth target {depth_target}, writes {writes}"
+        );
         k.healthy();
     }
 
