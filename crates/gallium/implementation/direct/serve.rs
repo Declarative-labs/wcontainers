@@ -180,6 +180,10 @@ pub struct Table {
     draw_vbo: extern "C" fn(usize, usize, FlatDrawInfo, u32, u8, FlatDrawIndirectInfo, *const FlatDrawStartCountBias, usize, *const u8, usize),
     /// `pipe_context.blit`.
     blit: extern "C" fn(usize, usize, FlatBlitInfo),
+    /// `pipe_context.resource_copy_region`.
+    resource_copy_region: extern "C" fn(usize, usize, usize, u32, u32, u32, u32, usize, u32, FlatPipeBox),
+    /// `pipe_context.flush_resource`.
+    flush_resource: extern "C" fn(usize, usize, usize),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -315,6 +319,8 @@ impl<G: Servable> Served<G> {
             set_stream_output_targets: set_stream_output_targets::<G>,
             draw_vbo: draw_vbo::<G>,
             blit: blit::<G>,
+            resource_copy_region: resource_copy_region::<G>,
+            flush_resource: flush_resource::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -1125,6 +1131,29 @@ extern "C" fn blit<G: Servable>(screen: usize, context: usize, state: FlatBlitIn
         let held = served.held(&keys);
         let Some(owned) = state.owned(&held) else { return };
         context.blit(&owned);
+    })
+}
+
+/// Mesa's `pipe_context.resource_copy_region`, from its trampoline in serve.c.
+extern "C" fn resource_copy_region<G: Servable>(screen: usize, context: usize, dst: usize, dst_level: u32, dstx: u32, dsty: u32, dstz: u32, src: usize, src_level: u32, src_box: FlatPipeBox) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(dst) = served.resources.get(dst) else { return };
+        let Some(src) = served.resources.get(src) else { return };
+        let held = Held::<G>::new();
+        let src_box = src_box.owned(&held);
+        context.resource_copy_region(dst.get(), dst_level, dstx, dsty, dstz, src.get(), src_level, &src_box);
+    })
+}
+
+/// Mesa's `pipe_context.flush_resource`, from its trampoline in serve.c.
+extern "C" fn flush_resource<G: Servable>(screen: usize, context: usize, resource: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(resource) = served.resources.get(resource) else { return };
+        context.flush_resource(resource.get());
     })
 }
 
@@ -2065,6 +2094,45 @@ mod tests {
         };
         assert_eq!(log.calls().get(made..), Some(&[format!("blit info {given:?}")][..]), "the blit as given");
         assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// `resource_copy_region` and `flush_resource` refuse a screen not served, a context not held and each resource not
+    /// held; with every key held the implementation receives the call as given.
+    #[test]
+    fn reads_refuse_each_key_not_held() {
+        use crate::flat::{FlatPipeBox, FlatResourceTemplate};
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let template = FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 };
+        let (a, b) = (resource_create::<Recording>(key, 0, template), resource_create::<Recording>(key, 0, template));
+        assert!(context != 0 && a != 0 && b != 0, "a context and two resources made");
+        let made = log.calls().len();
+        let boxed = FlatPipeBox { x: -70_001, width: 70_002, y: -70_003, height: 70_004, z: -300, depth: 301 };
+        let copy = |screen: usize, context: usize, dst: usize, src: usize| super::resource_copy_region::<Recording>(screen, context, dst, 0x8001_0001, 0x8001_0002, 0x8001_0003, 0x8001_0004, src, 0x8001_0005, boxed);
+        copy(NEVER_HANDED_OUT, context, a, b);
+        copy(key, NEVER_HANDED_OUT, a, b);
+        copy(key, context, NEVER_HANDED_OUT, b);
+        copy(key, context, a, NEVER_HANDED_OUT);
+        super::flush_resource::<Recording>(NEVER_HANDED_OUT, context, a);
+        super::flush_resource::<Recording>(key, NEVER_HANDED_OUT, a);
+        super::flush_resource::<Recording>(key, context, NEVER_HANDED_OUT);
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        copy(key, context, b, a);
+        super::flush_resource::<Recording>(key, context, a);
+        let (first, second) = (wcontainers_gallium_recording::Object::new("Resource", 0), wcontainers_gallium_recording::Object::new("Resource", 1));
+        let given_box = wcontainers_gallium::PipeBox { x: -70_001, width: 70_002, y: -70_003, height: 70_004, z: -300, depth: 301 };
+        let expected = [
+            format!("resource_copy_region dst {second:?} dst_level 2147549185 dstx 2147549186 dsty 2147549187 dstz 2147549188 src {first:?} src_level 2147549189 src_box {given_box:?}"),
+            format!("flush_resource resource {first:?}"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, a), 1, "the first resource let go");
+        assert_eq!(resource_destroy::<Recording>(key, 0, b), 1, "the second resource let go");
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.alive(), 0, "nothing of the implementation left");

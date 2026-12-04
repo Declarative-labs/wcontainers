@@ -1,7 +1,7 @@
 GALLIUM INTERFACE: 97 methods, 47 structures, 21 kinds; left out 20 fields; values: 48 enumerations, 1098 values
 PLANTS gallium-caps: 799 plants, FNV-1a 89dcbb952d632547
 PLANTS gallium-flags: 980 plants, FNV-1a f8b9b2a54c59c633
-PLANTS gallium-cleanup: 13 plants, FNV-1a 60ff9b71c9a9a90d
+PLANTS gallium-cleanup: 13 plants, FNV-1a 29c94abaecc8d4a8
 GALLIUM GLUE: 47 flat structures (37 with a flattening function), 683 fields; counted kinds Resource Fence SamplerView StreamOutputTarget
-GALLIUM SERVED: 65 pointers of the slice (of 100 planned)
+GALLIUM SERVED: 67 pointers of the slice (of 100 planned)
 GALLIUM RECORDING: 97 methods

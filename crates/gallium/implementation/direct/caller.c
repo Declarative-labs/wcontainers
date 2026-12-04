@@ -41,6 +41,7 @@ int wc_caller_view_churn(uintptr_t address, uintptr_t resource, int rounds);
 int wc_caller_views_kept(uintptr_t address);
 int wc_caller_framebuffer(uintptr_t first, uintptr_t second);
 int wc_caller_blit(uintptr_t first, uintptr_t second);
+int wc_caller_copy(uintptr_t first, uintptr_t second);
 int wc_caller_mixed_view(uintptr_t address);
 uintptr_t wc_caller_context(uintptr_t address);
 void wc_caller_context_destroy(uintptr_t context);
@@ -1504,6 +1505,61 @@ int wc_caller_blit(uintptr_t first, uintptr_t second)
         ctx->blit(ctx, &info);
         filled_blit(&info, b, other, true, 0);
         ctx->blit(ctx, &info);
+    }
+    if (other)
+        resource_let_go(two, other);
+    if (b)
+        resource_let_go(one, b);
+    if (a)
+        resource_let_go(one, a);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
+    return status;
+}
+
+/* A box of values of its own from `at` (tests/served.rs's `box_at`): each whole number past its narrower type, the
+ * position's negative. */
+static void filled_box(struct pipe_box *box, unsigned at)
+{
+    memset(box, 0, sizeof *box);
+    box->x = -(int32_t)(WC_PAST_16_BITS + at);
+    box->width = (int32_t)(WC_PAST_16_BITS + at + 1);
+    box->y = -(int32_t)(WC_PAST_16_BITS + at + 2);
+    box->height = (int32_t)(WC_PAST_16_BITS + at + 3);
+    box->z = (int16_t)-(int32_t)(WC_PAST_8_BITS + at + 4);
+    box->depth = (int16_t)(WC_PAST_8_BITS + at + 5);
+}
+
+/* A region of the first screen's second resource copied to its first, each number a value of its own, and the second
+ * resource flushed; then as Mesa never would: no destination, no source, no box, and a resource of the second screen as
+ * the destination, then as the source; no resource flushed, and the second screen's (refused: none reaches anything).
+ * 0 when every object was made, else 2; the resources are let go of and both screens destroyed. */
+int wc_caller_copy(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *a = one->resource_create(one, &templat), *b = one->resource_create(one, &templat);
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    if (!ctx || !a || !b || !other) {
+        status = 2;
+    } else {
+        const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
+        struct pipe_box box;
+        filled_box(&box, 50);
+        ctx->resource_copy_region(ctx, a, top + 1, top + 2, top + 3, top + 4, b, top + 5, &box);
+        ctx->flush_resource(ctx, b);
+        ctx->resource_copy_region(ctx, NULL, top + 1, top + 2, top + 3, top + 4, b, top + 5, &box);
+        ctx->resource_copy_region(ctx, a, top + 1, top + 2, top + 3, top + 4, NULL, top + 5, &box);
+        ctx->resource_copy_region(ctx, a, top + 1, top + 2, top + 3, top + 4, b, top + 5, NULL);
+        ctx->resource_copy_region(ctx, other, top + 1, top + 2, top + 3, top + 4, b, top + 5, &box);
+        ctx->resource_copy_region(ctx, a, top + 1, top + 2, top + 3, top + 4, other, top + 5, &box);
+        ctx->flush_resource(ctx, NULL);
+        ctx->flush_resource(ctx, other);
     }
     if (other)
         resource_let_go(two, other);

@@ -177,6 +177,8 @@ struct wc_table {
     void (*set_stream_output_targets)(uintptr_t screen, uintptr_t context, const uintptr_t *keys, const uint32_t *offsets, uintptr_t count, uint32_t output_prim);
     void (*draw_vbo)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_draw_info info, uint32_t drawid_offset, uint8_t indirect_given, struct wc_flat_pipe_draw_indirect_info indirect, const struct wc_flat_pipe_draw_start_count_bias *draws, uintptr_t num_draws, const uint8_t *indices, uintptr_t index_bytes);
     void (*blit)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_blit_info state);
+    void (*resource_copy_region)(uintptr_t screen, uintptr_t context, uintptr_t dst, uint32_t dst_level, uint32_t dstx, uint32_t dsty, uint32_t dstz, uintptr_t src, uint32_t src_level, struct wc_flat_pipe_box src_box);
+    void (*flush_resource)(uintptr_t screen, uintptr_t context, uintptr_t resource);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -330,6 +332,8 @@ static void wc_stream_output_target_destroy(struct pipe_context *pipe, struct pi
 static void wc_set_stream_output_targets(struct pipe_context *pipe, unsigned count, struct pipe_stream_output_target **objects, const unsigned *offsets, enum mesa_prim output_prim);
 static void wc_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info, unsigned drawid_offset, const struct pipe_draw_indirect_info *indirect, const struct pipe_draw_start_count_bias *draws, unsigned num_draws);
 static void wc_blit(struct pipe_context *pipe, const struct pipe_blit_info *state);
+static void wc_resource_copy_region(struct pipe_context *pipe, struct pipe_resource *dst, unsigned dst_level, unsigned dstx, unsigned dsty, unsigned dstz, struct pipe_resource *src, unsigned src_level, const struct pipe_box *src_box);
+static void wc_flush_resource(struct pipe_context *pipe, struct pipe_resource *resource);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
 static void wc_resource_reference(struct pipe_resource *object)
@@ -1016,6 +1020,24 @@ static void wc_blit(struct pipe_context *pipe, const struct pipe_blit_info *stat
     c->screen->table->blit(c->screen->key, c->key, flat);
 }
 
+static void wc_resource_copy_region(struct pipe_context *pipe, struct pipe_resource *dst, unsigned dst_level, unsigned dstx, unsigned dsty, unsigned dstz, struct pipe_resource *src, unsigned src_level, const struct pipe_box *src_box)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!dst || !src || !src_box)
+        return;
+    struct wc_flat_pipe_box flat_src_box;
+    wc_flat_pipe_box_from(src_box, &flat_src_box);
+    c->screen->table->resource_copy_region(c->screen->key, c->key, ((struct wc_resource *)dst)->key, dst_level, dstx, dsty, dstz, ((struct wc_resource *)src)->key, src_level, flat_src_box);
+}
+
+static void wc_flush_resource(struct pipe_context *pipe, struct pipe_resource *resource)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!resource)
+        return;
+    c->screen->table->flush_resource(c->screen->key, c->key, ((struct wc_resource *)resource)->key);
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -1075,6 +1097,8 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->set_stream_output_targets = wc_set_stream_output_targets;
     pipe->draw_vbo = wc_draw_vbo;
     pipe->blit = wc_blit;
+    pipe->resource_copy_region = wc_resource_copy_region;
+    pipe->flush_resource = wc_flush_resource;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)

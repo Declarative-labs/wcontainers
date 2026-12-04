@@ -892,6 +892,7 @@ void wc_flat_pipe_blend_state_from(const struct pipe_blend_state *in, struct wc_
 struct pipe_blit_info;
 void wc_flat_pipe_blit_info_from(const struct pipe_blit_info *in, struct wc_flat_pipe_blit_info *out);
 struct pipe_box;
+void wc_flat_pipe_box_from(const struct pipe_box *in, struct wc_flat_pipe_box *out);
 struct pipe_caps;
 void wc_flat_pipe_caps_to(const struct wc_flat_pipe_caps *in, struct pipe_caps *out);
 struct pipe_clip_state;

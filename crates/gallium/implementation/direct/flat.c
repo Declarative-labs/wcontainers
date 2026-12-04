@@ -15,6 +15,7 @@
 void wc_flat_pipe_blend_color_from(const struct pipe_blend_color *in, struct wc_flat_pipe_blend_color *out);
 void wc_flat_pipe_blend_state_from(const struct pipe_blend_state *in, struct wc_flat_pipe_blend_state *out);
 void wc_flat_pipe_blit_info_from(const struct pipe_blit_info *in, struct wc_flat_pipe_blit_info *out);
+void wc_flat_pipe_box_from(const struct pipe_box *in, struct wc_flat_pipe_box *out);
 void wc_flat_pipe_clip_state_from(const struct pipe_clip_state *in, struct wc_flat_pipe_clip_state *out);
 void wc_flat_pipe_compute_state_from(const struct pipe_compute_state *in, struct wc_flat_pipe_compute_state *out);
 void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil_alpha_state *in, struct wc_flat_pipe_depth_stencil_alpha_state *out);
@@ -115,6 +116,17 @@ void wc_flat_pipe_blit_info_from(const struct pipe_blit_info *in, struct wc_flat
     }
     out->render_condition_enable = in->render_condition_enable;
     out->alpha_blend = in->alpha_blend;
+}
+
+void wc_flat_pipe_box_from(const struct pipe_box *in, struct wc_flat_pipe_box *out)
+{
+    memset(out, 0, sizeof *out);
+    out->x = in->x;
+    out->width = in->width;
+    out->y = in->y;
+    out->height = in->height;
+    out->z = in->z;
+    out->depth = in->depth;
 }
 
 void wc_flat_pipe_caps_to(const struct wc_flat_pipe_caps *in, struct pipe_caps *out)
