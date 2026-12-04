@@ -16,6 +16,12 @@ path = "implementation.rs"
 name = "conformance"
 path = "conformance_run.rs"
 
+# The planted bugs of the floating-point lanes each do what they say, in a process of their own.
+[[test]]
+name = "planted"
+path = "planted_run.rs"
+required-features = ["planted"]
+
 # PLANTED BUGS: every bug the checks planted, one at a time, against the chip
 [[example]]
 name = "planted_bugs"
