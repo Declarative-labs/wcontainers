@@ -16,8 +16,8 @@
 //! WHAT THIS STILL ASSUMES. (1) What each word does: [`all_meant`] is a hypothesis on the free `step`, and for the
 //! words whose shape the description does not fix (a register-only word, a branch, an access, a frame access, the
 //! stack pointer's step) the meaning the Rust decomposer gives them comes from `decode.rs`, not from Arm's
-//! pseudocode. A `b` ([`Desc::Branch`]) and a `cbz` or `cbnz` ([`Desc::Either`]) are the exception: [`meant`] also
-//! takes them bound to the instruction-proof model (model.rs `bound_branch`, `bound_compare`: Arm's decode of the word
+//! pseudocode. A `b` ([`Desc::Branch`]) and a `cbz`, `cbnz`, `b.cond`, `tbz` or `tbnz` ([`Desc::Either`]) are the exception:
+//! [`meant`] also takes them bound to the instruction-proof model (model.rs `bound_branch`, `bound_either`: Arm's decode of the word
 //! gives the family and the offset, the model's effect gives the step), so for those words decode.rs is not needed.
 //! (2) The memory map: an access through the stack pointer that moves it, and the probe after a stack step, end the run
 //! when they touch the slot's never mapped bytes (in [`stack_touches`] with `faults`). (3) The re-entry: the slot table
@@ -806,7 +806,7 @@ pub open spec fn meant(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq
         Desc::Cut { n, c, bb, .. } =>
             writes(step, add_cut_into(n as u32, bb, c), c, |m: Machine| ((m.x[bb] + low_of(m, n)) % two_to_64()) as u64),
         Desc::Either { j, by, .. } =>
-            goes_either(step, instructions[j], by) || super::model::bound_compare(step, instructions[j], by),
+            goes_either(step, instructions[j], by) || super::model::bound_either(step, instructions[j], by),
         Desc::Branch { j, by, .. } =>
             branches(step, instructions[j], by) || super::model::bound_branch(step, instructions[j], by),
         Desc::Through { j, rt, rt2, back, off, bytes, cut, .. } =>

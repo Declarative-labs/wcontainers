@@ -53,8 +53,8 @@ pub open spec fn at(p: Processor<Infallible>, m: Machine) -> bool {
 /// The machine after a register write of the model: x0 to x30.
 pub open spec fn written(m: Machine, write: Option<(u32, u64, RegisterThirtyOne)>) -> Machine {
     match write {
-        // No bound word writes register 31 (`b`, `cbz`, `cbnz` and `br` write none, `blr` x30), so the stack pointer's
-        // write is not modelled here.
+        // No bound word writes register 31 (`b`, `b.cond`, `cbz`, `cbnz`, `tbz`, `tbnz` and `br` write none, `blr`
+        // x30), so the stack pointer's write is not modelled here.
         Some((number, value, _)) => if number < 31 { Machine { x: m.x.update(number as int, value), ..m } } else { m },
         None => m,
     }
@@ -212,8 +212,16 @@ pub proof fn lemma_register_branch_effect(p: Processor<Infallible>, word: u32, n
     assert(ops.drop_last() =~= Seq::<Operand>::empty());
     reveal_with_fuel(wcontainers_processor_architecture_arm64::integer::operands_read, 2);
     let v = p.general_purpose_registers@[n];
-    assert(wcontainers_processor_architecture_arm64::integer::operands_read(p, word, ops)
-        == Some((None::<(u32, RegisterThirtyOne)>, Some(RegisterWidth::Bits64), seq![v as int])));
+    assert(wcontainers_processor_architecture_arm64::integer::register_operand(p, word, rn_field(), RegisterThirtyOne::ZeroRegister)
+        == v as int);
+    vstd::arithmetic::div_mod::lemma_small_mod(v as nat, pow2(64));
+    assert(wcontainers_processor_architecture_arm64::integer::source_value(p, word, rn_read()) == Some(v as int));
+    let read = wcontainers_processor_architecture_arm64::integer::operands_read(p, word, ops);
+    assert(read is Some);
+    assert(read->Some_0.0 is None);
+    assert(read->Some_0.1 == Some(RegisterWidth::Bits64));
+    assert(read->Some_0.2 =~= seq![v as int]);
+    assert(read == Some((None::<(u32, RegisterThirtyOne)>, Some(RegisterWidth::Bits64), seq![v as int])));
 }
 
 /// Arm's decode of every word the statement fixes, whose meaning it writes by hand: its family in the model.
@@ -485,24 +493,130 @@ pub proof fn lemma_b_follows(step: spec_fn(Machine, u32) -> Stepped, word: u32, 
     }
 }
 
-/// `cbz` and `cbnz` BOUND: under the model a word Arm decodes as a compare and branch goes its offset from itself or on
-/// to the next word, changing nothing else, wherever the target's top byte is zero (compose.rs `goes_either`).
-pub proof fn lemma_compare_branch_follows(step: spec_fn(Machine, u32) -> Stepped, word: u32, rt: Operand, op: Operand, when: BranchWhen)
+/// The condition a conditional branch reads: cond<3:0> (Arm ARM, B.cond).
+pub open spec fn is_condition(op: Operand) -> bool {
+    match op {
+        Operand::Condition(field) => field == (Field { lowest_bit: 0, width: 4 }),
+        _ => false,
+    }
+}
+
+/// The bit a test and branch tests: b5:b40, b5<31> and b40<23:19> (Arm ARM, TBZ and TBNZ).
+pub open spec fn is_bit_number(op: Operand) -> bool {
+    match op {
+        Operand::SplitImmediate(fields) => fields@ == seq![Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }],
+        _ => false,
+    }
+}
+
+/// What the model's B.cond gives from any processor: no write, and the target its offset from the processor's pc or
+/// none.
+pub proof fn lemma_conditional_branch_effect(p: Processor<Infallible>, word: u32, cond: Operand, op: Operand)
     requires
-        follows_branch(step, word, seq![rt, op]),
-        decoded_branch(word_bits(word)) == Some(BranchOperation::CompareAndBranch(when)),
-        is_rt_read(rt),
-        rt.fits(),
+        is_condition(cond),
         is_offset(op, 5, 19),
     ensures
-        forall|m: Machine| m.x.len() == 31 && 0 <= m.pc + offset_in(word, 5, 19) < 0x100_0000_0000_0000 ==> {
-            let s = #[trigger] step(m, word);
-            &&& s.accesses.len() == 0 && !s.system_call
-            &&& s.after == Machine { pc: s.after.pc, ..m }
-            &&& s.after.pc == (m.pc + offset_in(word, 5, 19)) as u64 || s.after.pc == (m.pc + 4) as u64
-        },
+        ({
+            let e = branch_effect(p, word, seq![cond, op], BranchOperation::BranchConditionally);
+            &&& e is Ok
+            &&& e->Ok_0.0 is None
+            &&& e->Ok_0.1 is None || e->Ok_0.1 == Some(branch_address(wcontainers_processor_architecture_arm64::branch::offset_address(
+                p.program_counter, (offset_in(word, 5, 19) % (pow2(64) as int)) as u64)))
+        }),
 {
-    let by = offset_in(word, 5, 19);
+    lemma_offset_value(p, word, op, 5, 19);
+    let f = Field { lowest_bit: 0, width: 4 };
+    f.lemma_value_below(word, 4);
+    vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::power2::lemma2_to64_rest();
+    let ops = seq![cond, op];
+    assert(ops.drop_last() =~= seq![cond]);
+    assert(ops.drop_last().drop_last() =~= Seq::<Operand>::empty());
+    reveal_with_fuel(wcontainers_processor_architecture_arm64::integer::operands_read, 3);
+    let read = wcontainers_processor_architecture_arm64::integer::operands_read(p, word, ops);
+    let src = offset_in(word, 5, 19) % (pow2(64) as int);
+    assert(read is Some);
+    assert(read->Some_0.0 is None);
+    assert(read->Some_0.2.len() == 2 && read->Some_0.2[0] == f.value(word) && read->Some_0.2[1] == src);
+    assert(f.value(word) < 16);
+}
+
+/// What the model's TBZ or TBNZ gives from any processor: no write (its bit number b5:b40 is below 64, so never
+/// UNDEFINED), and the target its offset from the processor's pc or none.
+pub proof fn lemma_test_branch_effect(p: Processor<Infallible>, word: u32, rt: Operand, bit: Operand, op: Operand, when: BranchWhen)
+    requires
+        is_rt_read(rt),
+        rt.fits(),
+        is_bit_number(bit),
+        is_offset(op, 5, 14),
+    ensures
+        ({
+            let e = branch_effect(p, word, seq![rt, bit, op], BranchOperation::TestBitAndBranch(when));
+            &&& e is Ok
+            &&& e->Ok_0.0 is None
+            &&& e->Ok_0.1 is None || e->Ok_0.1 == Some(branch_address(wcontainers_processor_architecture_arm64::branch::offset_address(
+                p.program_counter, (offset_in(word, 5, 14) % (pow2(64) as int)) as u64)))
+        }),
+{
+    lemma_offset_value(p, word, op, 5, 14);
+    vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::power2::lemma2_to64_rest();
+    let high = Field { lowest_bit: 31, width: 1 };
+    let low = Field { lowest_bit: 19, width: 5 };
+    high.lemma_value_below(word, 1);
+    low.lemma_value_below(word, 5);
+    let number = high.value(word) * 32 + low.value(word);
+    if let Operand::SplitImmediate(fields) = bit {
+        let fs = fields@;
+        assert(fs.drop_last() =~= seq![high]);
+        assert(fs.drop_last().drop_last() =~= Seq::<Field>::empty());
+        reveal_with_fuel(wcontainers_processor_architecture_arm64::encoding::concatenation, 3);
+        reveal_with_fuel(wcontainers_processor_architecture_arm64::encoding::fields_width, 3);
+        assert(wcontainers_processor_architecture_arm64::encoding::fields_width(fs) == 6);
+        assert(wcontainers_processor_architecture_arm64::encoding::concatenation(word, fs.drop_last()) == high.value(word));
+        assert(wcontainers_processor_architecture_arm64::encoding::concatenation(word, fs) == number);
+        assert(fs[0].fits() && fs[1].fits());
+        assert(wcontainers_processor_architecture_arm64::encoding::fields_fit(fs));
+    }
+    assert(number < 64);
+    let ops = seq![rt, bit, op];
+    assert(ops.drop_last() =~= seq![rt, bit]);
+    assert(ops.drop_last().drop_last() =~= seq![rt]);
+    assert(ops.drop_last().drop_last().drop_last() =~= Seq::<Operand>::empty());
+    reveal_with_fuel(wcontainers_processor_architecture_arm64::integer::operands_read, 4);
+    let read = wcontainers_processor_architecture_arm64::integer::operands_read(p, word, ops);
+    let src = offset_in(word, 5, 14) % (pow2(64) as int);
+    assert(read is Some);
+    assert(read->Some_0.0 is None);
+    assert(read->Some_0.2.len() == 3 && read->Some_0.2[1] == number && read->Some_0.2[2] == src);
+}
+
+/// From every processor the model's step of the word writes no register and goes `by` bytes from the processor's pc,
+/// or to the next word: what [`lemma_compare_branch_effect`], [`lemma_conditional_branch_effect`] and
+/// [`lemma_test_branch_effect`] prove of their families.
+pub open spec fn model_goes_either(word: u32, operands: Seq<Operand>, operation: BranchOperation, by: int) -> bool {
+    forall|p: Processor<Infallible>| #[trigger] goes_either_from(p, word, operands, operation, by)
+}
+
+/// [`model_goes_either`] from the processor `p`.
+pub open spec fn goes_either_from(p: Processor<Infallible>, word: u32, operands: Seq<Operand>, operation: BranchOperation, by: int) -> bool {
+    let e = branch_effect(p, word, operands, operation);
+    &&& e is Ok
+    &&& e->Ok_0.0 is None
+    &&& e->Ok_0.1 is None || e->Ok_0.1 == Some(branch_address(wcontainers_processor_architecture_arm64::branch::offset_address(
+        p.program_counter, (by % (pow2(64) as int)) as u64)))
+}
+
+/// A word bound to a family the model gives [`model_goes_either`] goes its offset from itself or on to the next word,
+/// changing nothing else, wherever the target's top byte is zero (compose.rs `goes_either`).
+pub proof fn lemma_either_follows(step: spec_fn(Machine, u32) -> Stepped, word: u32, operands: Seq<Operand>, operation: BranchOperation, by: int)
+    requires
+        follows_branch(step, word, operands),
+        decoded_branch(word_bits(word)) == Some(operation),
+        model_goes_either(word, operands, operation, by),
+    ensures
+        goes_either_near(step, word, by),
+{
     assert forall|m: Machine| m.x.len() == 31 && 0 <= m.pc + by < 0x100_0000_0000_0000 implies {
         let s = #[trigger] step(m, word);
         &&& s.accesses.len() == 0 && !s.system_call
@@ -510,8 +624,8 @@ pub proof fn lemma_compare_branch_follows(step: spec_fn(Machine, u32) -> Stepped
         &&& s.after.pc == (m.pc + by) as u64 || s.after.pc == (m.pc + 4) as u64
     } by {
         let p = choose|p: Processor<Infallible>| #[trigger] at(p, m)
-            && step(m, word) == branch_step(p, m, word, seq![rt, op], BranchOperation::CompareAndBranch(when));
-        lemma_compare_branch_effect(p, word, rt, op, when);
+            && step(m, word) == branch_step(p, m, word, operands, operation);
+        assert(goes_either_from(p, word, operands, operation, by));
         lemma_target(m.pc, by);
         let t = (m.pc + by) as u64;
         assert(t < 0x100_0000_0000_0000u64 ==> t >> 56u64 == 0) by (bit_vector);
@@ -526,7 +640,7 @@ pub open spec fn bound_branch(step: spec_fn(Machine, u32) -> Stepped, word: u32,
         && decoded_branch(word_bits(word)) == Some(BranchOperation::Branch) && offset_in(word, 0, 26) == by
 }
 
-/// A `cbz` or `cbnz` with these operands and this condition, bound: see [`bound_compare`].
+/// A `cbz` or `cbnz` with these operands and this condition, bound: see [`bound_either`].
 pub open spec fn bound_compare_with(
     step: spec_fn(Machine, u32) -> Stepped,
     word: u32,
@@ -540,10 +654,34 @@ pub open spec fn bound_compare_with(
     &&& decoded_branch(word_bits(word)) == Some(BranchOperation::CompareAndBranch(when)) && offset_in(word, 5, 19) == by
 }
 
-/// THE BOUND MEANING OF A `cbz` OR `cbnz`: Arm's decode gives the word a compare and branch, its offset is `by`, and
-/// its step is the model's.
-pub open spec fn bound_compare(step: spec_fn(Machine, u32) -> Stepped, word: u32, by: int) -> bool {
-    exists|rt: Operand, op: Operand, when: BranchWhen| #[trigger] bound_compare_with(step, word, by, rt, op, when)
+/// A `b.cond` with these operands, bound: see [`bound_either`].
+pub open spec fn bound_conditional_with(step: spec_fn(Machine, u32) -> Stepped, word: u32, by: int, cond: Operand, op: Operand) -> bool {
+    &&& is_offset(op, 5, 19) && is_condition(cond)
+    &&& follows_branch(step, word, seq![cond, op])
+    &&& decoded_branch(word_bits(word)) == Some(BranchOperation::BranchConditionally) && offset_in(word, 5, 19) == by
+}
+
+/// A `tbz` or `tbnz` with these operands and this condition, bound: see [`bound_either`].
+pub open spec fn bound_test_with(
+    step: spec_fn(Machine, u32) -> Stepped,
+    word: u32,
+    by: int,
+    rt: Operand,
+    bit: Operand,
+    op: Operand,
+    when: BranchWhen,
+) -> bool {
+    &&& is_offset(op, 5, 14) && is_rt_read(rt) && rt.fits() && is_bit_number(bit)
+    &&& follows_branch(step, word, seq![rt, bit, op])
+    &&& decoded_branch(word_bits(word)) == Some(BranchOperation::TestBitAndBranch(when)) && offset_in(word, 5, 14) == by
+}
+
+/// THE BOUND MEANING OF A `cbz`, `cbnz`, `b.cond`, `tbz` OR `tbnz`: Arm's decode gives the word that family, its offset
+/// is `by`, and its step is the model's.
+pub open spec fn bound_either(step: spec_fn(Machine, u32) -> Stepped, word: u32, by: int) -> bool {
+    ||| exists|rt: Operand, op: Operand, when: BranchWhen| #[trigger] bound_compare_with(step, word, by, rt, op, when)
+    ||| exists|cond: Operand, op: Operand| #[trigger] bound_conditional_with(step, word, by, cond, op)
+    ||| exists|rt: Operand, bit: Operand, op: Operand, when: BranchWhen| #[trigger] bound_test_with(step, word, by, rt, bit, op, when)
 }
 
 /// compose.rs `branches` where the run can be: the target below 2^56.
@@ -579,16 +717,70 @@ pub proof fn lemma_branch_near(step: spec_fn(Machine, u32) -> Stepped, word: u32
     }
 }
 
-/// Either meaning of a `cbz` or `cbnz`, written by hand or bound to the model, gives what the blocks need.
-pub proof fn lemma_either_near(step: spec_fn(Machine, u32) -> Stepped, word: u32, by: int)
+/// A bound `cbz` or `cbnz` goes either way: [`lemma_either_follows`] on [`lemma_compare_branch_effect`].
+proof fn lemma_compare_near(step: spec_fn(Machine, u32) -> Stepped, word: u32, by: int, rt: Operand, op: Operand, when: BranchWhen)
     requires
-        goes_either(step, word, by) || bound_compare(step, word, by),
+        bound_compare_with(step, word, by, rt, op, when),
     ensures
         goes_either_near(step, word, by),
 {
-    if !goes_either(step, word, by) {
+    let operation = BranchOperation::CompareAndBranch(when);
+    let ops = seq![rt, op];
+    assert forall|p: Processor<Infallible>| #[trigger] goes_either_from(p, word, ops, operation, by) by {
+        lemma_compare_branch_effect(p, word, rt, op, when);
+    }
+    lemma_either_follows(step, word, ops, operation, by);
+}
+
+/// A bound `b.cond` goes either way: [`lemma_either_follows`] on [`lemma_conditional_branch_effect`].
+proof fn lemma_conditional_near(step: spec_fn(Machine, u32) -> Stepped, word: u32, by: int, cond: Operand, op: Operand)
+    requires
+        bound_conditional_with(step, word, by, cond, op),
+    ensures
+        goes_either_near(step, word, by),
+{
+    let operation = BranchOperation::BranchConditionally;
+    let ops = seq![cond, op];
+    assert forall|p: Processor<Infallible>| #[trigger] goes_either_from(p, word, ops, operation, by) by {
+        lemma_conditional_branch_effect(p, word, cond, op);
+    }
+    lemma_either_follows(step, word, ops, operation, by);
+}
+
+/// A bound `tbz` or `tbnz` goes either way: [`lemma_either_follows`] on [`lemma_test_branch_effect`].
+proof fn lemma_test_near(step: spec_fn(Machine, u32) -> Stepped, word: u32, by: int, rt: Operand, bit: Operand, op: Operand, when: BranchWhen)
+    requires
+        bound_test_with(step, word, by, rt, bit, op, when),
+    ensures
+        goes_either_near(step, word, by),
+{
+    let operation = BranchOperation::TestBitAndBranch(when);
+    let ops = seq![rt, bit, op];
+    assert forall|p: Processor<Infallible>| #[trigger] goes_either_from(p, word, ops, operation, by) by {
+        lemma_test_branch_effect(p, word, rt, bit, op, when);
+    }
+    lemma_either_follows(step, word, ops, operation, by);
+}
+
+/// Either meaning of a `cbz`, `cbnz`, `b.cond`, `tbz` or `tbnz`, written by hand or bound to the model, gives what the
+/// blocks need.
+pub proof fn lemma_either_near(step: spec_fn(Machine, u32) -> Stepped, word: u32, by: int)
+    requires
+        goes_either(step, word, by) || bound_either(step, word, by),
+    ensures
+        goes_either_near(step, word, by),
+{
+    if goes_either(step, word, by) {
+    } else if exists|rt: Operand, op: Operand, when: BranchWhen| #[trigger] bound_compare_with(step, word, by, rt, op, when) {
         let (rt, op, when) = choose|rt: Operand, op: Operand, when: BranchWhen| #[trigger] bound_compare_with(step, word, by, rt, op, when);
-        lemma_compare_branch_follows(step, word, rt, op, when);
+        lemma_compare_near(step, word, by, rt, op, when);
+    } else if exists|cond: Operand, op: Operand| #[trigger] bound_conditional_with(step, word, by, cond, op) {
+        let (cond, op) = choose|cond: Operand, op: Operand| #[trigger] bound_conditional_with(step, word, by, cond, op);
+        lemma_conditional_near(step, word, by, cond, op);
+    } else {
+        let (rt, bit, op, when) = choose|rt: Operand, bit: Operand, op: Operand, when: BranchWhen|
+            #[trigger] bound_test_with(step, word, by, rt, bit, op, when);
+        lemma_test_near(step, word, by, rt, bit, op, when);
     }
 }
 

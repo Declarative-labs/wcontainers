@@ -247,7 +247,7 @@ pub open spec fn process_meant(step: spec_fn(Machine, u32) -> Stepped, instructi
     match d {
         ProcessDesc::Straight { j } => goes_on(step, instructions[j], frame_register()),
         ProcessDesc::Either { j, by } =>
-            goes_either(step, instructions[j], by) || super::model::bound_compare(step, instructions[j], by),
+            goes_either(step, instructions[j], by) || super::model::bound_either(step, instructions[j], by),
         ProcessDesc::Branch { j, by } =>
             branches(step, instructions[j], by) || super::model::bound_branch(step, instructions[j], by),
         ProcessDesc::Stop { j } => stops(step, instructions[j]),
