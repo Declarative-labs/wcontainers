@@ -4185,12 +4185,13 @@ fn to_element_operand(word: u32, esize: u32) -> (usize, u32) {
         ELEMENT_M.read(word),
     );
     let rm = ELEMENT_RM.read(word) as usize;
+    // The fields hold apart bits, so they are added.
     match esize {
-        16 if crate::planted::is(3009) => (rm, (l << 1) | m),
-        16 => (rm, (h << 2) | (l << 1) | m),
-        32 if crate::planted::is(3041) => (rm | ((m as usize) << 4), h << 1),
-        32 => (rm | ((m as usize) << 4), (h << 1) | l),
-        _ => (rm | ((m as usize) << 4), h),
+        16 if crate::planted::is(3009) => (rm, (l << 1) + m),
+        16 => (rm, (h << 2) + (l << 1) + m),
+        32 if crate::planted::is(3041) => (rm + ((m as usize) << 4), h << 1),
+        32 => (rm + ((m as usize) << 4), (h << 1) + l),
+        _ => (rm + ((m as usize) << 4), h),
     }
 }
 
@@ -4445,7 +4446,8 @@ fn simulate_shift<LevelSpecific>(
                         } else {
                             (ones(esize) >> right_shift, value >> right_shift)
                         };
-                        (accumulator & !mask) | (shifted & mask)
+                        // Apart bits, so they are added.
+                        (accumulator & !mask) + (shifted & mask)
                     }
                     _ => unreachable!("taken above"),
                 };
@@ -4465,9 +4467,10 @@ fn simulate_modified_immediate<LevelSpecific>(
     let word = decoded.word;
     let op = IMMEDIATE_OP.read(word);
     let cmode = CMODE.read(word);
-    let imm8 = u64::from((ABC.read(word) << 5) | DEFGH.read(word));
+    // Every combination below joins apart bits, so they are added.
+    let imm8 = u64::from((ABC.read(word) << 5) + DEFGH.read(word));
     let replicate = |value: u64, bits: u32| {
-        (0..elements_in(u64::BITS, bits)).fold(0, |all, place| all | (value << (place * bits)))
+        (0..elements_in(u64::BITS, bits)).fold(0, |all, place| all + (value << (place * bits)))
     };
     let bit = |index: u32| (imm8 >> index) & 1;
     let imm64 = match cmode >> 1 {
@@ -4478,34 +4481,34 @@ fn simulate_modified_immediate<LevelSpecific>(
         0b100 => replicate(imm8, 16),
         0b101 => replicate(imm8 << 8, 16),
         0b110 if cmode & 1 == 0 && crate::planted::is(3027) => replicate(imm8 << 8, 32),
-        0b110 if cmode & 1 == 0 => replicate((imm8 << 8) | 0xFF, 32),
-        0b110 => replicate((imm8 << 16) | 0xFFFF, 32),
+        0b110 if cmode & 1 == 0 => replicate((imm8 << 8) + 0xFF, 32),
+        0b110 => replicate((imm8 << 16) + 0xFFFF, 32),
         _ => match (cmode & 1, op) {
             (0, 0) => replicate(imm8, 8),
-            (0, _) => (0..8).fold(0, |all, index| all | ((bit(index) * 0xFF) << (index * 8))),
+            (0, _) => (0..8).fold(0, |all, index| all + ((bit(index) * 0xFF) << (index * 8))),
             (_, 0) if O2.read(word) == 1 => {
                 let imm16 = (bit(7) << 15)
-                    | ((bit(6) ^ 1) << 14)
-                    | ((bit(6) * 0b11) << 12)
-                    | ((imm8 & 0x3F) << 6);
+                    + ((bit(6) ^ 1) << 14)
+                    + ((bit(6) * 0b11) << 12)
+                    + ((imm8 & 0x3F) << 6);
                 replicate(imm16, 16)
             }
             (_, 0) => {
                 let imm32 = (bit(7) << 31)
-                    | ((bit(6) ^ 1) << 30)
-                    | ((bit(6) * 0b1_1111) << 25)
-                    | ((imm8 & 0x3F) << 19);
+                    + ((bit(6) ^ 1) << 30)
+                    + ((bit(6) * 0b1_1111) << 25)
+                    + ((imm8 & 0x3F) << 19);
                 replicate(imm32, 32)
             }
             _ => {
                 (bit(7) << 63)
-                    | ((bit(6) ^ 1) << 62)
-                    | ((bit(6) * 0xFF) << 54)
-                    | ((imm8 & 0x3F) << 48)
+                    + ((bit(6) ^ 1) << 62)
+                    + ((bit(6) * 0xFF) << 54)
+                    + ((imm8 & 0x3F) << 48)
             }
         },
     };
-    let imm = u128::from(imm64) | (u128::from(imm64) << HALF_VECTOR_BITS);
+    let imm = u128::from(imm64) + (u128::from(imm64) << HALF_VECTOR_BITS);
     let logical = cmode < 0b1100 && cmode & 1 == 1;
     let datasize = if cmode == 0b1110 && op == 1 && !decoded.q {
         u64::BITS
