@@ -1374,8 +1374,8 @@ impl VolatileBytesMut for WasmtimeBytes<'_> {
         source_offset: u64,
         length: usize,
     ) -> usize {
-        let room = usize::try_from(self.len().saturating_sub(offset)).unwrap_or(usize::MAX);
-        let mut bytes = vec![u8::MIN; length.min(room)];
+        let held = usize::try_from(self.len()).expect("the bytes fit the host's addresses");
+        let mut bytes = vec![u8::MIN; length.min(held)];
         let count = source.read_at(source_offset, &mut bytes);
         self.write_at(offset, &bytes[..count])
     }
