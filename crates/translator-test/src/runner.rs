@@ -2333,6 +2333,35 @@ mod tests {
         assert_eq!(bytes, stated);
     }
 
+    /// A load's first piece takes the slot after [`contract::EXACT_SLOT`], which holds a piece for no address.
+    ///
+    /// One `ret` loaded at 0 on a new machine is the first piece any load adds, so the array of slots gives address 0
+    /// the slot after the exact one.
+    #[test]
+    fn a_first_piece_takes_the_slot_after_the_exact_one() {
+        use dynasmrt::{VecAssembler, aarch64::Aarch64Relocation, dynasm};
+        let mut ops = VecAssembler::<Aarch64Relocation>::new(0);
+        dynasm!(ops ; .arch aarch64 ; ret);
+        let code = ops.finalize().expect("code with no labels");
+        let mut machine = Machine::<Arm64>::new(WASM_PAGE_BYTES, 0, 1, Syscalls::StandIn);
+        machine.set_permissions(0..PAGE_SIZE, Permissions::READ | Permissions::EXECUTE);
+        machine.load(
+            &code,
+            0..code.len() as u64,
+            (0, None),
+            &[0],
+            LookAhead::Full,
+        );
+        let at = machine.store.data().slots_at as usize
+            + usize::try_from(contract::slot_entry::<Arm64>(0)).expect("an offset");
+        let mut entry = [0; SLOT_BYTES];
+        machine.state.read(at, &mut entry);
+        assert_eq!(
+            contract::SlotEntry::from_le_bytes(entry),
+            contract::EXACT_SLOT + 1
+        );
+    }
+
     /// The window table's entry for `window`, read from the state memory.
     fn window_place(machine: &Machine<Arm64>, window: u64) -> u64 {
         let mut entry = [0; size_of::<u64>()];
