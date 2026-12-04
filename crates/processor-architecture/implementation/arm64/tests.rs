@@ -2018,6 +2018,31 @@ fn integer_instructions_read_the_flags_and_their_register_as_the_manual_says() {
     }
 }
 
+/// The documented instructions outside SVE and SME that write PSTATE.NZCV, by the manual: the flag-setting adds,
+/// subtracts and logical forms, the conditional compares, RMIF, SETF8, SETF16, CFINV, AXFLAG and XAFLAG, the
+/// floating-point compares, FJCVTZS and SUBPS; no other documented instruction there writes them.
+/// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/RMIF--Rotate--mask-insert-flags-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FJCVTZS--Floating-point-JavaScript-convert-to-signed-fixed-point--rounding-toward-zero-
+#[test]
+fn the_documented_instructions_that_write_the_flags_are_the_manuals() {
+    let writes = [
+        "adds", "subs", "adcs", "sbcs", "ands", "bics", "ccmn", "ccmp", "rmif", "setf8", "setf16",
+        "cfinv", "axflag", "xaflag", "fcmp", "fcmpe", "fccmp", "fccmpe", "fjcvtzs", "subps",
+    ];
+    let mut writing = 0;
+    for instruction in LISTED_INSTRUCTIONS {
+        let record = instruction.to_record().expect("listed");
+        if matches!(record.class, InstructionClass::Sve | InstructionClass::Sme) {
+            continue;
+        }
+        let documented = crate::documented::to_documented_operation(instruction).is_some();
+        let expected = documented && writes.contains(&record.mnemonic);
+        assert_eq!(writes_condition_flags(instruction), expected, "{instruction:?}");
+        writing += usize::from(expected);
+    }
+    assert!(writing > 0);
+}
+
 #[test]
 fn the_architecture_addresses_the_lower_48_bits_and_has_one_value() {
     // A 4 KiB granule without FEAT_LVA gives EL0 the virtual addresses below 2^48.
