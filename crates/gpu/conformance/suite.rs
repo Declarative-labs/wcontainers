@@ -10004,6 +10004,7 @@ struct Out { @builtin(position) pos: vec4<f32> }
 pub fn a_view_loaded_then_sampled_beside_another_texture_reads_its_own_level<B: Gpu>(mut b: B) {
     // Texture V holds red at level 0 and green at level 1; a view of its level 1 alone is read with
     // texture X by the first draw (V loaded, X sampled) and with Y by the second (V sampled, Y loaded).
+
     // X and Y hold blue 64 and 192. WebGPU reads a view's own levels whether it is loaded or sampled, so
     // the draws write (0, 255, 64, 255) and (0, 255, 192, 255) into their columns.
     const READ: &str = "
