@@ -29,10 +29,11 @@ use zerocopy::{FromBytes, IntoBytes};
 
 /// Where the thread block sits in the state memory.
 pub const BLOCK_AT: u32 = 0;
-/// Where the permission table starts in the state memory, after the thread state.
+/// Where the permission table starts in the state memory, after the thread state; with address windows, the window table.
 pub const PERMISSIONS_AT: u32 = 4096;
-/// The most guest memory a machine may have: window 0's place and one WebAssembly page after it, which compiled code
-/// reaches only when the engine reserves that much for each memory.
+/// The most guest memory a machine may have: window 0's place and one WebAssembly page after it.
+///
+/// Compiled code reaches a memory's bytes only as far as the engine reserves for each memory.
 pub const LARGEST_MEMORY_BYTES: u64 = contract::WINDOW_BYTES + WASM_PAGE_BYTES;
 
 /// What a system call does in this runner.
@@ -410,9 +411,11 @@ impl<G: GuestTest> Machine<G> {
         Self::laid_out(memory_bytes, table_base, slots, syscalls, None)
     }
 
-    /// [`Machine::new`] with address windows (see the contract): the window table starts at [`PERMISSIONS_AT`] and
-    /// the permission table follows it. Window 0 is at 0, and every other window, until [`Machine::set_window_place`]
-    /// gives it a place, and the addresses above them all are at the end of the guest memory, where no page is.
+    /// Makes a machine as [`Machine::new`] does, with address windows (see the contract).
+    ///
+    /// The window table starts at [`PERMISSIONS_AT`] and the permission table follows it. Window 0 is at 0, and every
+    /// other window, until [`Machine::set_window_place`] gives it a place, and the addresses above them all are at the
+    /// end of the guest memory, where no page is.
     pub fn with_address_windows(
         memory_bytes: u64,
         table_base: u64,
@@ -2347,11 +2350,11 @@ mod tests {
     /// followed by bytes that filling after the table sets; filling before the table stops at the window table.
     #[test]
     fn a_machine_with_address_windows_lays_out_both_tables() {
-        const TABLE_PAGES: u64 = 16;
         const PLACED_PAGE: u64 = 3;
         let mut machine =
             Machine::<Arm64>::with_address_windows(WASM_PAGE_BYTES, 0, 1, Syscalls::StandIn);
-        let end = TABLE_PAGES * PAGE_SIZE;
+        let table_pages = WASM_PAGE_BYTES / PAGE_SIZE;
+        let end = table_pages * PAGE_SIZE;
         assert_eq!(
             [0, 1, contract::WINDOWS].map(|w| window_place(&machine, w)),
             [0, end, end],
@@ -2373,7 +2376,7 @@ mod tests {
         let mut before = [0; 2];
         machine.state.read(PERMISSIONS_AT as usize - 1, &mut before);
         let mut after = [0; 2];
-        machine.state.read(table + TABLE_PAGES as usize, &mut after);
+        machine.state.read(table + table_pages as usize, &mut after);
         assert_eq!(
             (first[0], before, after),
             (
