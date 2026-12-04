@@ -89,8 +89,9 @@ const SCREEN_MADE: &[&str] = &["shader_caps", "shader_caps", "shader_caps", "sha
 /// How many of SCREEN_MADE are the names, last.
 const NAMES: usize = 3;
 
-/// How many readers the `readers` run calls after its context (is_format_supported, get_timestamp,
-/// get_device_reset_status), each panicking.
+/// How many readers the `readers` run calls after its context, each panicking.
+///
+/// is_format_supported, get_timestamp and get_device_reset_status.
 const READERS: usize = 3;
 
 /// What each case must leave in the log after the screen is made: the methods that reached the implementation, in order.
@@ -1941,12 +1942,14 @@ fn draw_run(run: &str) -> Option<Result<(), String>> {
                     wrong.push(format!("allocation {refused} refused: reached {:?}", log.calls().get(before..)));
                 }
             }
-            // (A draw with no user indices makes one allocation, its list's: the second refused is not its.)
+            // (A draw with no user indices makes one allocation, its list's: the second refused is not its. The next draw's
+            // list is that second allocation, refused: it reaches nothing.)
             let before = log.calls().len();
             let list = draw_list(&[(2, 9, 0)]);
             #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
             // SAFETY: a plain call of our own C function.
             unsafe { wc_gallium_refuse_allocation(1) };
+            give_draw(context, draw_base(), &list);
             give_draw(context, draw_base(), &list);
             #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
             // SAFETY: a plain call of our own C function.
@@ -2000,13 +2003,15 @@ fn draw_run(run: &str) -> Option<Result<(), String>> {
             for (name, refused, draw, list, bytes) in &cases {
                 tried(name, *refused, *draw, list, *bytes);
             }
-            // (After a case that asked: a draw not indexed makes one allocation, so its second refused is none asked.)
+            // (After a case that asked: a draw not indexed makes one allocation, so its second refused is none asked. The
+            // next draw's list is that second allocation, refused: it reaches nothing.)
             let before = log.calls().len();
             #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
             // SAFETY: a plain call of our own C function.
             unsafe { wc_gallium_refuse_allocation(1) };
             give_draw(context, draw_base(), &list);
             let asked = refused_bytes();
+            give_draw(context, draw_base(), &list);
             #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
             // SAFETY: a plain call of our own C function.
             unsafe { wc_gallium_refuse_allocation(-1) };

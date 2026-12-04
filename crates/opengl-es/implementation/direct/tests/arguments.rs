@@ -54,6 +54,8 @@ const AMONG_CLIENT_EXTENSIONS: &str = "among-client-extensions";
 const HOLD_MAKE_CURRENT: &str = "hold-make-current";
 const INSIDE: &str = "inside";
 const RELEASE: &str = "release";
+/// The stand-in's mark that a hold of eglMakeCurrent ended at RELEASE, before its limit.
+const RELEASED: &str = "released";
 /// How long a destroy beside a held eglMakeCurrent is given to reach the library before the hold is released.
 const DESTROY_GIVEN: std::time::Duration = std::time::Duration::from_millis(200);
 /// The extensions the stand-in names while MANY_EXTENSIONS is on (fake_egl.c's MANY_EXTENSIONS).
@@ -83,6 +85,9 @@ fn built_as(name: &str, defines: &[String]) -> PathBuf {
 /// a library without any one of them is refused at its load.
 const OWN_ENTRIES: [&str; 5] = ["eglQueryString", "eglMakeCurrent", "eglGetCurrentContext", "eglGetCurrentSurface", "eglGetProcAddress"];
 
+/// The client extensions the stand-in names in the way AMONG_CLIENT_EXTENSIONS (fake-egl.c's eglQueryString).
+const AMONG_EXTENSIONS: &str = "EGL_EXT_client_extensions EGL_KHR_client_get_all_proc_addresses EGL_EXT_platform_base";
+
 /// A library is refused at its load when it lacks an entry point the glue itself calls (the stand-in built with that
 /// export renamed), or when its client extensions do not name EGL_KHR_client_get_all_proc_addresses (none named: the
 /// stand-in gives null for them; or only names holding it as a part: a longer name, it after a prefix); the stand-in
@@ -105,8 +110,14 @@ fn libraries_refused(folder: &Path, calls: &mut Calls) {
     }
     calls.flag(OTHER_CLIENT_EXTENSIONS, false);
     calls.flag(AMONG_CLIENT_EXTENSIONS, true);
+    let before = calls.lines().len();
     if Library::load(Some(folder)).is_none() {
         calls.failed("the stand-in, naming EGL_KHR_client_get_all_proc_addresses between other client extensions, was refused");
+    }
+    // (The stand-in answered that list: the way took place.)
+    let among = format!("  returned '{AMONG_EXTENSIONS}'");
+    if !calls.lines().get(before..).unwrap_or_default().contains(&among) {
+        calls.failed("the stand-in never answered EGL_KHR_client_get_all_proc_addresses between other client extensions");
     }
     calls.flag(AMONG_CLIENT_EXTENSIONS, false);
     if Library::load(Some(folder)).is_none() {
@@ -308,7 +319,7 @@ fn every_argument_reaches_the_library() {
     let Some(log) = std::env::var_os(LOG_VARIABLE).map(PathBuf::from) else {
         let folder = built();
         let log = folder.join("calls.log");
-        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, NEGATIVE_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, OTHER_CLIENT_EXTENSIONS, AMONG_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
+        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, NEGATIVE_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, OTHER_CLIENT_EXTENSIONS, AMONG_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE, RELEASED] {
             let _ = std::fs::remove_file(folder.join(format!("calls.log.{way}")));
         }
         let binary = std::env::current_exe().expect("the test binary");
@@ -653,7 +664,7 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
     let held_surface = library.create_pbuffer_surface(&display, &config, &[egl::WIDTH, 10, egl::HEIGHT, 11, egl::NONE]).expect("a surface to destroy beside eglMakeCurrent");
     calls.read = calls.lines().len();
     calls.flag(HOLD_MAKE_CURRENT, true);
-    std::thread::scope(|scope| {
+    let held = std::thread::scope(|scope| {
         let (library, display, first, surface) = (library, &display, &first, &held_surface);
         let entering = scope.spawn(move || {
             let gl = <OpenGlEsContext as OnEgl<Library>>::new(library, display, first, Some(surface), Some(surface)).expect("a binding of the surface to destroy");
@@ -666,13 +677,20 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
         while !inside.exists() && waited.elapsed() < std::time::Duration::from_secs(5) {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        let held = inside.exists();
         let destroying = scope.spawn(move || library.destroy_surface(display, surface));
         std::thread::sleep(DESTROY_GIVEN);
         calls.flag(RELEASE, true);
         let _ = entering.join();
         let _ = destroying.join();
+        held
     });
-    for way in [HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
+    // (The hold took place and ended at the release, not at its limit.)
+    let released = PathBuf::from(format!("{}.{RELEASED}", calls.log.display())).exists();
+    if (held, released) != (true, true) {
+        calls.failed(&format!("eglMakeCurrent held {held} and released before its limit {released}: both expected"));
+    }
+    for way in [HOLD_MAKE_CURRENT, INSIDE, RELEASE, RELEASED] {
         calls.flag(way, false);
     }
     let lines: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().to_vec();

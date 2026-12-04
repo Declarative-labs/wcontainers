@@ -70,10 +70,9 @@ pub struct Answers {
     ///
     /// As an implementation may, until `Log::let_go_kept`.
     pub keeps: bool,
-    /// A function called as each method given client bytes the serving glue lends begins, with the number of calls
-    /// recorded before that method's (none by default).
+    /// A function called as each method lent client bytes begins (none by default).
     ///
-    /// A hostile implementation calling back into its caller: a test changes client memory while a call is served.
+    /// It is given the number of calls recorded before that method's. A hostile implementation calling back into its caller: a test changes client memory while a call is served.
     pub during: Option<fn(usize)>,
 }
 

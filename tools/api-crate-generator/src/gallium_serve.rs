@@ -292,8 +292,9 @@ const SLICE: &[(&str, &str, Served)] = &[
 /// held.rs's `ObjectKind`, in its order: the kinds plain data names by key.
 const OBJECT_KINDS: &[&str] = &["Resource", "StreamOutputTarget", "SamplerView", "Context"];
 
-/// The served pointers whose glue lends client bytes (a `Served::Reads` with an `Arg::Bytes`), in the slice's order: the
-/// bytes Mesa's side may change while the implementation is called.
+/// The served pointers whose glue lends client bytes (an `Arg::Bytes` of a `Served::Reads`), in the slice's order.
+///
+/// The bytes Mesa's side may change while the implementation is called.
 pub fn lending_client_bytes() -> Vec<&'static str> {
     SLICE.iter().filter(|(_, _, how)| matches!(how, Served::Reads(args) if args.iter().any(|arg| matches!(arg, Arg::Bytes(..))))).map(|(_, pointer, _)| *pointer).collect()
 }
