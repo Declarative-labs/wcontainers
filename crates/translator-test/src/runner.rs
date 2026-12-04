@@ -31,6 +31,9 @@ use zerocopy::{FromBytes, IntoBytes};
 pub const BLOCK_AT: u32 = 0;
 /// Where the permission table starts in the state memory, after the thread state.
 pub const PERMISSIONS_AT: u32 = 4096;
+/// The most guest memory a machine may have: window 0's place and one WebAssembly page after it, which compiled code
+/// reaches only when the engine reserves that much for each memory.
+pub const LARGEST_MEMORY_BYTES: u64 = contract::WINDOW_BYTES + WASM_PAGE_BYTES;
 
 /// What a system call does in this runner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,6 +253,10 @@ pub struct Host<G: GuestTest> {
     progress: ProgressCount,
     /// With the progress count, the limit the stop hook puts back.
     limit: u64,
+    /// Where the permission table starts in the state memory.
+    permissions_at: u32,
+    /// Where the window table starts in the state memory, when the machine has address windows.
+    windows_at: Option<u32>,
 }
 
 pub struct Machine<G: GuestTest> {
@@ -377,7 +384,8 @@ fn new_engine() -> Engine {
         .wasm_memory64(true)
         .wasm_multi_memory(true)
         .shared_memory(true)
-        .memory_may_move(false);
+        .memory_may_move(false)
+        .memory_reservation(LARGEST_MEMORY_BYTES);
     Engine::new(&config).expect("engine")
 }
 
@@ -399,11 +407,67 @@ impl<G: GuestTest> Machine<G> {
     /// A machine with `memory_bytes` of guest memory, nothing allowed anywhere, and an array of slots of
     /// `slots` entries, for the instructions from guest address `table_base`.
     pub fn new(memory_bytes: u64, table_base: u64, slots: u32, syscalls: Syscalls) -> Self {
+        Self::laid_out(memory_bytes, table_base, slots, syscalls, None)
+    }
+
+    /// [`Machine::new`] with address windows (see the contract): the window table starts at [`PERMISSIONS_AT`] and
+    /// the permission table follows it. Window 0 is at 0, and every other window, until [`Machine::set_window_place`]
+    /// gives it a place, and the addresses above them all are at the end of the guest memory, where no page is.
+    pub fn with_address_windows(
+        memory_bytes: u64,
+        table_base: u64,
+        slots: u32,
+        syscalls: Syscalls,
+    ) -> Self {
+        let mut machine = Self::laid_out(
+            memory_bytes,
+            table_base,
+            slots,
+            syscalls,
+            Some(PERMISSIONS_AT),
+        );
+        let nowhere = machine.store.data().permissions.len() as u64 * PAGE_SIZE;
+        for window in 1..=contract::WINDOWS {
+            machine.set_window_place(window, nowhere);
+        }
+        machine
+    }
+
+    /// Give address window `window` of a machine with address windows its place in the guest memory.
+    pub fn set_window_place(&mut self, window: u64, place: u64) {
+        let windows_at = self
+            .store
+            .data()
+            .windows_at
+            .expect("a machine with address windows");
+        let entry = u64::from(windows_at) + window * size_of::<u64>() as u64;
+        self.state.store_u64(entry as usize, place);
+    }
+
+    /// A machine whose window table, when it has one, starts at `windows_at`, with the permission table after it.
+    fn laid_out(
+        memory_bytes: u64,
+        table_base: u64,
+        slots: u32,
+        syscalls: Syscalls,
+        windows_at: Option<u32>,
+    ) -> Self {
         const {
             assert!(
                 BLOCK_AT as usize + thread_state_size::<G>() <= PERMISSIONS_AT as usize,
                 "the thread state fits before the permission table"
             )
+        };
+        assert!(
+            memory_bytes <= LARGEST_MEMORY_BYTES,
+            "a guest memory the engine reserves room for"
+        );
+        let permissions_at = match windows_at {
+            Some(at) => {
+                at + u32::try_from(contract::WINDOW_TABLE_BYTES)
+                    .expect("a window table in the state memory")
+            }
+            None => PERMISSIONS_AT,
         };
         let engine = engine();
         // The table covers the whole memory, and one more byte, always zero, follows it.
@@ -454,6 +518,8 @@ impl<G: GuestTest> Machine<G> {
                     .build(),
                 progress: ProgressCount::Absent,
                 limit: u64::MAX,
+                permissions_at,
+                windows_at,
             },
         );
         store.limiter(|host| &mut host.limits);
@@ -461,7 +527,7 @@ impl<G: GuestTest> Machine<G> {
         let memory =
             Memory::new(&mut store, MemoryType::new64(pages, Some(pages))).expect("memory");
         // After the zero byte, as many bytes as the table has pages are kept for other data, as a host may keep.
-        let slots_at = (u64::from(PERMISSIONS_AT) + 2 * permission_pages + 1)
+        let slots_at = (u64::from(permissions_at) + 2 * permission_pages + 1)
             .next_multiple_of(SLOT_BYTES as u64);
         let state_pages =
             (slots_at + SLOT_BYTES as u64 * u64::from(slots)).div_ceil(WASM_PAGE_BYTES) as u32;
@@ -763,7 +829,8 @@ impl<G: GuestTest> Machine<G> {
     /// no proof reads them.
     pub fn fill_before_the_table(&mut self, byte: u8) {
         let from = BLOCK_AT as usize + thread_state_size::<G>();
-        let to = PERMISSIONS_AT as usize;
+        let host = self.store.data();
+        let to = host.windows_at.unwrap_or(host.permissions_at) as usize;
         self.state.write(from, &vec![byte; to - from]);
     }
 
@@ -773,7 +840,7 @@ impl<G: GuestTest> Machine<G> {
     /// fills them to show that no proof reads them.
     pub fn fill_after_the_table(&mut self, byte: u8) {
         let host = self.store.data();
-        let from = PERMISSIONS_AT as usize + host.permissions.len() + 1;
+        let from = host.permissions_at as usize + host.permissions.len() + 1;
         let to = host.slots_at as usize;
         self.state.write(from, &vec![byte; to - from]);
     }
@@ -944,7 +1011,7 @@ fn allowed<G: GuestTest>(host: &Host<G>, page: u64) -> Permissions {
 /// Write the permission table's byte for a page from what it and the next page allow.
 fn write_permission_byte<G: GuestTest>(host: &Host<G>, state: &StateMemory, page: u64) {
     let byte = contract::permission_byte(allowed(host, page), allowed(host, page + 1));
-    state.write((u64::from(PERMISSIONS_AT) + page) as usize, &[byte]);
+    state.write((u64::from(host.permissions_at) + page) as usize, &[byte]);
 }
 
 /// Take or give back a write lock on a page, and write the table's bytes that show it.
@@ -1792,7 +1859,10 @@ fn instantiate<G: GuestTest>(
             Val::I64(store.data().table_base as i64),
         ),
         (contract::THREAD_BLOCK, Val::I32(BLOCK_AT as i32)),
-        (contract::PERMISSIONS, Val::I32(PERMISSIONS_AT as i32)),
+        (
+            contract::PERMISSIONS,
+            Val::I32(store.data().permissions_at as i32),
+        ),
         (
             contract::PERMISSION_PAGES,
             Val::I64((pages * WASM_PAGE_BYTES / PAGE_SIZE) as i64),
@@ -2258,5 +2328,60 @@ mod tests {
         stated[0] = 0;
         *stated.last_mut().expect("bytes") = 0;
         assert_eq!(bytes, stated);
+    }
+
+    /// The window table's entry for `window`, read from the state memory.
+    fn window_place(machine: &Machine<Arm64>, window: u64) -> u64 {
+        let mut entry = [0; size_of::<u64>()];
+        let at = u64::from(PERMISSIONS_AT) + window * size_of::<u64>() as u64;
+        machine.state.read(at as usize, &mut entry);
+        u64::from_le_bytes(entry)
+    }
+
+    /// A machine with address windows lays out its window table and its permission table as the contract says.
+    ///
+    /// A memory of one WebAssembly page has 16 pages. The window table starts at [`PERMISSIONS_AT`]: window 0 is at 0,
+    /// and window 1 and the addresses above every window are at 16 pages (the end of the memory) until window 1 is
+    /// given the place of page 3. The permission table follows the window table: with its first page readable, its
+    /// first byte is that of a readable page before one that allows nothing, and its zero byte, after its 16 pages, is
+    /// followed by bytes that filling after the table sets; filling before the table stops at the window table.
+    #[test]
+    fn a_machine_with_address_windows_lays_out_both_tables() {
+        const TABLE_PAGES: u64 = 16;
+        const PLACED_PAGE: u64 = 3;
+        let mut machine =
+            Machine::<Arm64>::with_address_windows(WASM_PAGE_BYTES, 0, 1, Syscalls::StandIn);
+        let end = TABLE_PAGES * PAGE_SIZE;
+        assert_eq!(
+            [0, 1, contract::WINDOWS].map(|w| window_place(&machine, w)),
+            [0, end, end],
+            "windows 0 and 1, then the addresses above them all, as made"
+        );
+        machine.set_window_place(1, PLACED_PAGE * PAGE_SIZE);
+        assert_eq!(
+            [0, 1, 2].map(|w| window_place(&machine, w)),
+            [0, PLACED_PAGE * PAGE_SIZE, end],
+            "windows 0, 1 and 2 after window 1 is placed"
+        );
+        let table = usize::try_from(u64::from(PERMISSIONS_AT) + contract::WINDOW_TABLE_BYTES)
+            .expect("an offset in the state memory");
+        machine.set_permissions(0..PAGE_SIZE, Permissions::READ);
+        machine.fill_before_the_table(u8::MAX);
+        machine.fill_after_the_table(u8::MAX);
+        let mut first = [0; 1];
+        machine.state.read(table, &mut first);
+        let mut before = [0; 2];
+        machine.state.read(PERMISSIONS_AT as usize - 1, &mut before);
+        let mut after = [0; 2];
+        machine.state.read(table + TABLE_PAGES as usize, &mut after);
+        assert_eq!(
+            (first[0], before, after),
+            (
+                contract::permission_byte(Permissions::READ, Permissions::empty()),
+                [u8::MAX, 0],
+                [0, u8::MAX]
+            ),
+            "the table's first byte, the bytes either side of the window table's start, and either side of the zero byte"
+        );
     }
 }
