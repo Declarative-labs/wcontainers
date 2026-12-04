@@ -3977,15 +3977,17 @@ fn simulate_misc<LevelSpecific>(
             accumulate,
         } => {
             let datasize = decoded.datasize();
-            let result = (0..elements_in(datasize, 2 * esize)).fold(0, |result, index| {
+            // Each sum is as wide as two elements, and as many sums as the register holds.
+            let wide = 2 * esize;
+            let result = (0..elements_in(datasize, wide)).fold(0, |result, index| {
                 let sum = to_integer(element(n, 2 * index, esize), esize, unsigned)
                     + to_integer(element(n, 2 * index + 1, esize), esize, unsigned);
                 let sum = if accumulate && !crate::planted::is(3054) {
-                    element(d, index, 2 * esize).wrapping_add(sum as u128)
+                    element(d, index, wide).wrapping_add(sum as u128)
                 } else {
                     sum as u128
                 };
-                with_element(result, index, 2 * esize, sum)
+                with_element(result, index, wide, sum)
             });
             write(processor, decoded.d, result, datasize);
             Ok(())
@@ -4509,12 +4511,12 @@ fn simulate_modified_immediate<LevelSpecific>(
         },
     };
     let imm = u128::from(imm64) + (u128::from(imm64) << HALF_VECTOR_BITS);
-    let logical = cmode < 0b1100 && cmode & 1 == 1;
-    let datasize = if cmode == 0b1110 && op == 1 && !decoded.q {
-        u64::BITS
-    } else {
-        decoded.datasize()
-    };
+    // ORR and BIC: the odd cmodes of a shifted word or halfword.
+    let logical = matches!(
+        cmode,
+        0b0001 | 0b0011 | 0b0101 | 0b0111 | 0b1001 | 0b1011
+    );
+    let datasize = decoded.datasize();
     let d = processor.vector_registers[decoded.d];
     let result = match (logical, op) {
         (true, 0) => d | imm,
