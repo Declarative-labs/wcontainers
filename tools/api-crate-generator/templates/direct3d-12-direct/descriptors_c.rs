@@ -2931,6 +2931,9 @@ fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_m
     use wcontainers_volatile_bytes::{VolatileBytes as _, VolatileBytesMut as _};
     let api = system();
     let device = system_device(&api);
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's count, read on the test's one thread.
+    let live = unsafe { standin_live() };
     let buffer = system_resource(&device, BUFFER, 64);
     let (maps, unmaps, _, _) = map_record();
     let outstanding = wcontainers_direct3d_12_direct::mapped_outstanding();
@@ -2971,6 +2974,11 @@ fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_m
     assert_eq!(view_byte(&again, 0), (1, 7), "a view of its own after the last Unmap");
     buffer.unmap(0, None);
     assert_eq!(system_maps(&buffer), 0);
+    drop((first, second, again, buffer));
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: as above.
+    let after = unsafe { standin_live() };
+    assert_eq!(after, live, "every Map ended and every view dropped: the resource given back, no reference kept");
 }
 
 #[test]
