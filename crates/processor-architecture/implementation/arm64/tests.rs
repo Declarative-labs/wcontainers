@@ -3418,8 +3418,9 @@ fn every_two_listed_instructions_one_word_decodes_as_have_one_winner_by_arm_s_de
 }
 
 /// Arm's decode gives a word of two listed encodings, one inside the other, to the inner one (the list's
-/// precedence_over column, read from its source rows): the step takes the inner instruction's example word as the
-/// inner instruction whichever comes first in the table, and a table of the outer one alone takes no step on it.
+/// precedence_over column, read from its source rows): each listed encoding carries the fixed bits of the ones inside
+/// it, and the step takes the inner instruction's example word as the inner instruction whichever comes first in the
+/// table, and a table of the outer one alone takes no step on it.
 #[test]
 fn a_word_of_an_encoding_inside_another_steps_as_the_inner_one() {
     let rows = read_listed_rows();
@@ -3438,6 +3439,20 @@ fn a_word_of_an_encoding_inside_another_steps_as_the_inner_one() {
         let stepped = crate::step::step_word(&mut processor, word, table);
         (stepped, processor)
     };
+    // Each listed encoding holds the fixed bits of exactly the rows that take precedence over it, in the list's order.
+    for (index, (outer_name, _, _)) in rows.iter().enumerate() {
+        let preceding: Vec<FixedBits> = rows
+            .iter()
+            .filter(|(_, _, over)| over.contains(outer_name))
+            .map(|(_, fixed, _)| *fixed)
+            .collect();
+        let encoding = crate::listing::to_listed_encoding(LISTED_INSTRUCTIONS[index]);
+        assert_eq!(
+            encoding.map(|encoding| encoding.preceding.to_vec()),
+            Some(preceding),
+            "{outer_name}"
+        );
+    }
     let (mut pairs, mut stepped) = (0, 0);
     for (inner_name, _, over) in &rows {
         for outer_name in over {
