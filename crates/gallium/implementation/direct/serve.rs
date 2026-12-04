@@ -1,6 +1,6 @@
 // Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.
 //! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the
-//! screen's names, the readers of plain answers, the resources and sampler views made, bound and let go, the framebuffer, and the programs of each stage. Each entry of
+//! screen's names, the readers of plain answers, the resources, sampler views and stream output targets made, bound and let go, the framebuffer, the programs of each stage, and the draws. Each entry of
 //! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,
 //! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.
 //! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the
@@ -19,9 +19,9 @@ use crate::registry::{self, Map, Shield};
 ///
 /// Its programs are the Mesa compiler bridge's: Mesa gives a driver its own `nir_shader`, which only the bridge's received
 /// program holds.
-pub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync> + Send + Sync + 'static {}
+pub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync> + Send + Sync + 'static {}
 
-impl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync> + Send + Sync + 'static> Servable for G {}
+impl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync> + Send + Sync + 'static> Servable for G {}
 
 /// A bounded list of keys (states at slots), as serve.c's `struct wc_keys`: `count` of them, at most 32.
 #[repr(C)]
@@ -104,6 +104,20 @@ pub struct SamplerViewKeys {
     pub given: u8,
     /// The keys (zero names none).
     pub keys: [usize; 128],
+}
+
+/// The keys of StreamOutputTargets bound from the first slot by `set_stream_output_targets`, with an offset each, as serve.c's `struct wc_stream_output_target_list`.
+///
+/// `count` of each, at most 4 (PIPE_MAX_SO_BUFFERS).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct StreamOutputTargetList {
+    /// How many slots are given.
+    pub count: u32,
+    /// The keys (zero names none).
+    pub keys: [usize; 4],
+    /// The offsets, one per slot.
+    pub offsets: [u32; 4],
 }
 
 /// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).
@@ -227,6 +241,12 @@ pub struct Table {
     bind_compute_state: extern "C" fn(usize, usize, usize),
     /// `pipe_context.delete_compute_state`.
     delete_compute_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.create_stream_output_target`.
+    create_stream_output_target: extern "C" fn(usize, usize, usize, u32, u32) -> usize,
+    /// `pipe_context.stream_output_target_destroy`.
+    stream_output_target_destroy: extern "C" fn(usize, usize, usize) -> u8,
+    /// `pipe_context.set_stream_output_targets`.
+    set_stream_output_targets: extern "C" fn(usize, usize, StreamOutputTargetList, u32),
     /// `pipe_context.draw_vbo`.
     draw_vbo: extern "C" fn(usize, usize, FlatDrawInfo, u32, u8, FlatDrawIndirectInfo, *const FlatDrawStartCountBias, usize, *const u8, usize),
     /// `pipe_screen.shader_caps`, by stage.
@@ -267,6 +287,8 @@ pub struct Served<G: Servable> {
     pub compute_shaders: Map<G::ComputeShader>,
     /// The glue's handle of each SamplerView Mesa holds (one for all of Mesa's references), by key.
     pub sampler_views: Map<Arc<G::SamplerView>>,
+    /// The glue's handle of each StreamOutputTarget Mesa holds (one for all of Mesa's references), by key.
+    pub stream_output_targets: Map<Arc<G::StreamOutputTarget>>,
     /// Each context Mesa holds, by key.
     pub contexts: Map<G::Context>,
     /// The glue's handle of each Resource Mesa holds (one for all of Mesa's references), by key.
@@ -293,6 +315,7 @@ impl<G: Servable> Served<G> {
             tess_evaluation_shaders: Map::default(),
             compute_shaders: Map::default(),
             sampler_views: Map::default(),
+            stream_output_targets: Map::default(),
             contexts: Map::default(),
             resources: Map::default(),
             screen: Shield::new(screen),
@@ -356,6 +379,9 @@ impl<G: Servable> Served<G> {
             create_compute_state: create_compute_state::<G>,
             bind_compute_state: bind_compute_state::<G>,
             delete_compute_state: delete_compute_state::<G>,
+            create_stream_output_target: create_stream_output_target::<G>,
+            stream_output_target_destroy: stream_output_target_destroy::<G>,
+            set_stream_output_targets: set_stream_output_targets::<G>,
             draw_vbo: draw_vbo::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
@@ -366,8 +392,8 @@ impl<G: Servable> Served<G> {
 
     /// The objects a call's plain data names (`keys`) that the glue holds, each by its handle.
     ///
-    /// An object not held here, of a kind the glue holds no map of, and client memory (which no served structure names
-    /// yet) are not: the owned value naming one is refused.
+    /// An object not held here, or of a kind no map lends (a context), is not: the owned value naming one is refused.
+    /// Client memory is held apart, by the entry that copied it.
     pub fn held(&self, keys: &Keys) -> Held<G> {
         let mut held = Held::new();
         for &(kind, key) in &keys.objects {
@@ -382,7 +408,12 @@ impl<G: Servable> Served<G> {
                         held.sampler_views.push((key, Arc::clone(object.get())));
                     }
                 }
-                ObjectKind::StreamOutputTarget | ObjectKind::Context => {}
+                ObjectKind::StreamOutputTarget => {
+                    if let Some(object) = self.stream_output_targets.get(key) {
+                        held.stream_output_targets.push((key, Arc::clone(object.get())));
+                    }
+                }
+                ObjectKind::Context => {}
             }
         }
         held
@@ -1064,6 +1095,43 @@ extern "C" fn delete_compute_state<G: Servable>(screen: usize, context: usize, s
         let Some(context) = served.contexts.get(context) else { return };
         let Some(object) = served.compute_shaders.take(state) else { return };
         context.delete_compute_state(object.into_inner());
+    })
+}
+
+/// Mesa's `pipe_context.create_stream_output_target`, from its trampoline in serve.c.
+extern "C" fn create_stream_output_target<G: Servable>(screen: usize, context: usize, read: usize, buffer_offset: u32, buffer_size: u32) -> usize {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let Some(read) = served.resources.get(read) else { return 0 };
+        context.create_stream_output_target(read.get(), buffer_offset, buffer_size).map_or(0, |made| served.stream_output_targets.insert(Arc::new(made)))
+    })
+}
+
+/// Mesa's `pipe_context.stream_output_target_destroy`, from its trampoline in serve.c.
+extern "C" fn stream_output_target_destroy<G: Servable>(screen: usize, _context: usize, object: usize) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    u8::from(served.stream_output_targets.remove(object).is_some())
+}
+
+/// Mesa's `pipe_context.set_stream_output_targets`, from its trampoline in serve.c.
+extern "C" fn set_stream_output_targets<G: Servable>(screen: usize, context: usize, list: StreamOutputTargetList, output_prim: u32) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let count = usize::try_from(list.count).unwrap_or(usize::MAX);
+        let (Some(keys), Some(offsets)) = (list.keys.get(..count), list.offsets.get(..count)) else { return };
+        let mut objects = Vec::with_capacity(keys.len());
+        for &key in keys {
+            if key == 0 {
+                objects.push(None);
+            } else {
+                let Some(object) = served.stream_output_targets.get(key) else { return };
+                objects.push(Some(object));
+            }
+        }
+        let lent: Vec<_> = objects.iter().map(|object| object.as_deref().map(Shield::get)).collect();
+        context.set_stream_output_targets(&lent, offsets, values::MesaPrim(output_prim));
     })
 }
 
@@ -1914,6 +1982,52 @@ mod tests {
             format!("draw_vbo info {user_info:?} drawid_offset 7 indirect None draws {:?}", &lent[..1]),
         ];
         assert_eq!(log.calls().get(made..), Some(&expected[..]), "the draws as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// A stream output target of a resource not held, on a context not held or on a screen not served is none (0) and
+    /// reaches nothing; of a resource held, the implementation receives it and the range as given.
+    ///
+    /// Bound: a key or a context not held refuses the list, as does a count past its room; each slot reaches the
+    /// implementation (key 0 as none) with its offset and the primitive. A target let go of answers 1 once, then 0.
+    #[test]
+    fn targets_refused_bound_and_let_go() {
+        use crate::flat::FlatResourceTemplate;
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let resource = resource_create::<Recording>(key, 0, FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(context != 0 && resource != 0, "a context and a resource made");
+        let (offset, size) = (0x8001_0001, 0x8001_0002);
+        assert_eq!(super::create_stream_output_target::<Recording>(key, context, NEVER_HANDED_OUT, offset, size), 0, "a target of a resource not held");
+        assert_eq!(super::create_stream_output_target::<Recording>(key, NEVER_HANDED_OUT, resource, offset, size), 0, "a target on a context not held");
+        assert_eq!(super::create_stream_output_target::<Recording>(NEVER_HANDED_OUT, context, resource, offset, size), 0, "a target on a screen not served");
+        let target = super::create_stream_output_target::<Recording>(key, context, resource, offset, size);
+        assert!(target != 0, "a target made");
+        let offsets = [0x8001_0011, 0x8001_0012, 0x8001_0013, 0x8001_0014];
+        let list = |count, keys| super::StreamOutputTargetList { count, keys, offsets };
+        super::set_stream_output_targets::<Recording>(key, context, list(2, [target, NEVER_HANDED_OUT, 0, 0]), 1);
+        super::set_stream_output_targets::<Recording>(key, NEVER_HANDED_OUT, list(1, [target, 0, 0, 0]), 1);
+        super::set_stream_output_targets::<Recording>(NEVER_HANDED_OUT, context, list(1, [target, 0, 0, 0]), 1);
+        super::set_stream_output_targets::<Recording>(key, context, list(5, [target, 0, 0, 0]), 1);
+        super::set_stream_output_targets::<Recording>(key, context, list(4, [target, 0, target, 0]), 0x8001_0005);
+        super::set_stream_output_targets::<Recording>(key, context, list(0, [target, 0, 0, 0]), 0);
+        let resource_object = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
+        let target_object = Arc::new(wcontainers_gallium_recording::Object::new("StreamOutputTarget", 1));
+        let bound = [Some(&target_object), None, Some(&target_object), None];
+        let expected = [
+            format!("create_stream_output_target arg1 {resource_object:?} buffer_offset {offset} buffer_size {size}"),
+            format!("set_stream_output_targets targets {bound:?} offsets {offsets:?} output_prim {:?}", wcontainers_gallium::values::MesaPrim(0x8001_0005)),
+            format!("set_stream_output_targets targets [] offsets [] output_prim {:?}", wcontainers_gallium::values::MesaPrim(0)),
+        ];
+        assert_eq!(log.calls().get(2..), Some(&expected[..]), "after the context and the resource: the target made, then the two lists within their room");
+        assert_eq!(super::stream_output_target_destroy::<Recording>(key, 0, NEVER_HANDED_OUT), 0, "a target not held let go of");
+        assert_eq!(super::stream_output_target_destroy::<Recording>(key, 0, target), 1, "the target let go of");
+        assert_eq!(super::stream_output_target_destroy::<Recording>(key, 0, target), 0, "the target let go of again");
         assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");

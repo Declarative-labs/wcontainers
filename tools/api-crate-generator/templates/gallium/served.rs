@@ -54,6 +54,11 @@ unsafe extern "C" {
     fn wc_caller_program_bind(context: usize, which: i32, state: usize);
     fn wc_caller_program_delete(context: usize, which: i32, state: usize);
     fn wc_caller_draw(context: usize, draw: *const CallerDraw);
+    fn wc_caller_target(context: usize, resource: usize, offset: u32, size: u32) -> usize;
+    fn wc_caller_target_as_made(target: usize, resource: usize, context: usize, offset: u32, size: u32) -> i32;
+    fn wc_caller_target_let_go(context: usize, target: usize);
+    fn wc_caller_target_destroy(context: usize, target: usize);
+    fn wc_caller_targets(context: usize, count: u32, targets: *const usize, targets_given: i32, offsets: *const u32, offsets_given: i32, output_prim: u32);
 }
 
 /// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).
@@ -999,7 +1004,7 @@ struct CallerDraw {
 
 /// An address no object of the glue's has (caller.c's WC_NEVER_HANDED_OUT).
 ///
-/// Given where the glue must read nothing (a draw not indexed), or naming a stream output target, which it holds none of.
+/// Given where the glue must read nothing (a draw not indexed).
 const NEVER_AN_OBJECT: usize = 0x7f_00ff;
 
 /// A draw not indexed, every value past every narrower type with bit 31 set, each flag at one value.
@@ -1042,13 +1047,17 @@ fn draw_flipped() -> CallerDraw {
     CallerDraw { primitive_restart: 0, index_bounds_valid: 1, increment_draw_id: 0, index_bias_varies: 1, was_line_loop: 0, pad: 1, ..draw_base() }
 }
 
+/// The indirect draw's objects as `drawn` names them: its two buffers' numbers and its stream output target's.
+type IndirectNamed = (Option<usize>, Option<usize>, Option<usize>);
+
 /// What the implementation must receive of a draw given as `draw` with the list `draws`.
 ///
 /// Every value as given, the index buffer as the resource numbered `resource` or the indices `user` (neither for a draw
-/// not indexed), and the indirect draw as given, its buffers the resources numbered as `indirect` says.
-fn drawn(draw: &CallerDraw, resource: Option<usize>, user: Option<&[u8]>, indirect: Option<(Option<usize>, Option<usize>)>, draws: &[CallerStartCountBias]) -> String {
+/// not indexed), and the indirect draw as given, its buffers and its target the objects numbered as `indirect` says.
+fn drawn(draw: &CallerDraw, resource: Option<usize>, user: Option<&[u8]>, indirect: Option<IndirectNamed>, draws: &[CallerStartCountBias]) -> String {
     let objects: Vec<Arc<wcontainers_gallium_recording::Object>> = (0..2).map(|number| Arc::new(wcontainers_gallium_recording::Object::new("Resource", number))).collect();
     let named = |number: Option<usize>| number.and_then(|number| objects.get(number));
+    let target = indirect.and_then(|(_, _, target)| target).map(|number| Arc::new(wcontainers_gallium_recording::Object::new("StreamOutputTarget", number)));
     let info = wcontainers_gallium::DrawInfo {
         mode: wcontainers_gallium::values::MesaPrim(draw.mode),
         index_size: u16::try_from(draw.index_size).unwrap_or(u16::MAX),
@@ -1066,14 +1075,14 @@ fn drawn(draw: &CallerDraw, resource: Option<usize>, user: Option<&[u8]>, indire
         min_index: draw.min_index,
         max_index: draw.max_index,
     };
-    let indirect = indirect.map(|(buffer, count)| wcontainers_gallium::DrawIndirectInfo::<'_, wcontainers_gallium_recording::Object, wcontainers_gallium_recording::Object> {
+    let indirect = indirect.map(|(buffer, count, _)| wcontainers_gallium::DrawIndirectInfo::<'_, wcontainers_gallium_recording::Object, wcontainers_gallium_recording::Object> {
         offset: draw.offset,
         stride: draw.stride,
         draw_count: draw.draw_count,
         indirect_draw_count_offset: draw.indirect_draw_count_offset,
         buffer: named(buffer),
         indirect_draw_count: named(count),
-        count_from_stream_output: None,
+        count_from_stream_output: target.as_ref(),
     });
     let draws: Vec<wcontainers_gallium::DrawStartCountBias> = draws.iter().map(|draw| wcontainers_gallium::DrawStartCountBias { start: draw.start, count: draw.count, index_bias: draw.index_bias }).collect();
     format!("draw_vbo info {info:?} drawid_offset {} indirect {:?} draws {draws:?}", draw.drawid_offset, indirect.as_ref())
@@ -1094,7 +1103,8 @@ fn user_indices() -> Vec<u8> {
 
 /// Every draw the draws' run gives, naming the resources made at `resources`, one `elsewhere`, and `indices`.
 ///
-/// The screen's resources are numbered 0 and 1; `elsewhere` is another screen's.
+/// The screen's resources are numbered 0 and 1; `elsewhere` is another screen's. `targets`: a stream output target of
+/// this screen, numbered 2, and one of the other's.
 ///
 /// Draws not indexed (whatever the index union holds), indexed by a resource, and by user indices of each size, whose
 /// furthest draw's end (start + count, the first, a middle or the last draw's) times the index size is the length read,
@@ -1102,11 +1112,11 @@ fn user_indices() -> Vec<u8> {
 /// structure, no list or an empty one, an index size Mesa does not have, user indices with no index size, no address
 /// or none read, and a resource or stream output target not held, as the index buffer or in an indirect draw. A list of
 /// 300 draws reaches the implementation whole.
-fn draw_cases(resources: [usize; 2], elsewhere: usize, indices: &[u8]) -> Vec<DrawCase> {
+fn draw_cases(resources: [usize; 2], elsewhere: usize, targets: [usize; 2], indices: &[u8]) -> Vec<DrawCase> {
     let address = indices.as_ptr().expose_provenance();
     let mixed = draw_list(&[(70_010, 70_011, -70_012), (0x8001_0002, 5, 70_013), (3, 0x8001_0004, i32::MIN)]);
     let mut cases: Vec<DrawCase> = Vec::new();
-    let mut accepted = |name: &'static str, draw: CallerDraw, list: Vec<CallerStartCountBias>, resource: Option<usize>, user: Option<&[u8]>, indirect: Option<(Option<usize>, Option<usize>)>| {
+    let mut accepted = |name: &'static str, draw: CallerDraw, list: Vec<CallerStartCountBias>, resource: Option<usize>, user: Option<&[u8]>, indirect: Option<IndirectNamed>| {
         let expected = drawn(&draw, resource, user, indirect, &list);
         cases.push((name, draw, list, Some(expected)));
     };
@@ -1123,8 +1133,9 @@ fn draw_cases(resources: [usize; 2], elsewhere: usize, indices: &[u8]) -> Vec<Dr
     accepted("an end at 2^32 - 1", draw_base(), draw_list(&[(u32::MAX - 5, 5, 0)]), None, None, None);
     accepted("an end at 2^32 - 1 with no count", draw_base(), draw_list(&[(u32::MAX, 0, 0)]), None, None, None);
     let indirect = CallerDraw { indirect_given: 1, offset: 0x8001_1020, stride: 0x8001_1021, draw_count: 0x8001_0003, indirect_draw_count_offset: 0x8001_1022, ..draw_base() };
-    accepted("an indirect draw", CallerDraw { buffer: resources[0], indirect_draw_count: resources[1], ..indirect }, draw_list(&[(0, 0, 0)]), None, None, Some((Some(0), Some(1))));
-    accepted("an indirect draw naming no resource", indirect, draw_list(&[(0, 0, 0)]), None, None, Some((None, None)));
+    accepted("an indirect draw", CallerDraw { buffer: resources[0], indirect_draw_count: resources[1], ..indirect }, draw_list(&[(0, 0, 0)]), None, None, Some((Some(0), Some(1), None)));
+    accepted("an indirect draw naming no resource", indirect, draw_list(&[(0, 0, 0)]), None, None, Some((None, None, None)));
+    accepted("an indirect draw counted by a stream output target", CallerDraw { count_from_stream_output: targets[0], ..indirect }, draw_list(&[(0, 0, 0)]), None, None, Some((None, None, Some(2))));
     let many: Vec<(u32, u32, i32)> = (0..300_u16).map(|at| (u32::from(at) * 70_000, 1, -i32::from(at))).collect();
     accepted("300 draws", draw_base(), draw_list(&many), None, None, None);
     let mut refused = |name: &'static str, draw: CallerDraw, list: Vec<CallerStartCountBias>| cases.push((name, draw, list, None));
@@ -1145,7 +1156,7 @@ fn draw_cases(resources: [usize; 2], elsewhere: usize, indices: &[u8]) -> Vec<Dr
     refused("indexed by a resource of another screen", CallerDraw { index_size: 2, index: elsewhere, ..draw_base() }, mixed.clone());
     refused("an indirect draw of a buffer of another screen", CallerDraw { buffer: elsewhere, ..indirect }, draw_list(&[(0, 0, 0)]));
     refused("an indirect draw counted by a buffer of another screen", CallerDraw { buffer: resources[0], indirect_draw_count: elsewhere, ..indirect }, draw_list(&[(0, 0, 0)]));
-    refused("an indirect draw counted by a stream output target", CallerDraw { count_from_stream_output: NEVER_AN_OBJECT, ..indirect }, draw_list(&[(0, 0, 0)]));
+    refused("an indirect draw counted by a stream output target of another screen", CallerDraw { count_from_stream_output: targets[1], ..indirect }, draw_list(&[(0, 0, 0)]));
     cases
 }
 
@@ -1173,22 +1184,212 @@ fn a_panicking_draw_stays_in_rust() {
     panicking_runs(&["panicking draw".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
+/// Stream output targets made of a resource, bound, refused and let go of.
+///
+/// Mesa's target is as a driver makes it; one of no resource or of another screen's is none. Each list within the
+/// bound reaches the implementation as given; one past it, with no list or no offsets, or naming another screen's
+/// target is refused. A target let go of through another screen's context lives on. A process of its own.
+#[test]
+fn targets_made_bound_and_let_go() {
+    panicking_runs(&["targets".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// A target the implementation refuses, whose call panics, or whose allocation is refused is none.
+///
+/// The resource's count is unchanged and serve.c holds nothing of it; the allocation refused asks no implementation.
+/// Nothing is left (each run a process of its own).
+#[test]
+fn targets_refused_are_none() {
+    panicking_runs(&["refused target".to_string(), "panicking target".to_string(), "refused target allocation".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Mesa's bound of the stream output targets bound, PIPE_MAX_SO_BUFFERS (p_state.h:75).
+const SO_BUFFERS: u32 = 4;
+
+/// The room of caller.c's lists of targets (WC_TARGETS_ROOM): one past the bound.
+const TARGETS_ROOM: usize = 5;
+
+/// A target's range made by the targets' run: an offset and a size, each with its top bit and past 16 bits.
+const TARGET_RANGE: (u32, u32) = (TOP_BIT_32 + PAST_16_BITS + 2001, TOP_BIT_32 + PAST_16_BITS + 2002);
+
+/// The offsets each list of the targets' run gives, each its own value with its top bit and past 16 bits.
+const TARGET_OFFSETS: [u32; TARGETS_ROOM] = [TOP_BIT_32 + PAST_16_BITS + 2011, TOP_BIT_32 + PAST_16_BITS + 2012, TOP_BIT_32 + PAST_16_BITS + 2013, TOP_BIT_32 + PAST_16_BITS + 2014, TOP_BIT_32 + PAST_16_BITS + 2015];
+
+/// A primitive Mesa may pass with its byte's top bit (`enum mesa_prim` is one byte in Mesa).
+const PRIMITIVE_TOP_BIT: u32 = 0x85;
+
+/// A stream output target of `resource` and the range given, made through `context` by caller.c; 0 for none.
+fn target_made(context: usize, resource: usize, (offset, size): (u32, u32)) -> usize {
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_target takes a live context of wc_caller_context's and a resource's address, or 0")]
+    // SAFETY: the context is live; the resource is live or none.
+    unsafe { wc_caller_target(context, resource, offset, size) }
+}
+
+/// One list of `target_lists`: its name, the count, the targets, whether the list and the offsets are given, the
+/// primitive, and the targets the implementation must receive (each this screen's number, or none); None: refused.
+type TargetList = (&'static str, u32, [usize; TARGETS_ROOM], bool, bool, u32, Option<Vec<Option<usize>>>);
+
+/// Every list the targets' run binds: `first` and `second` this screen's (numbered 1 and 2), `elsewhere` another's.
+///
+/// Within the bound (none in a slot, no list for no count, the bound itself) and refused (past it, u32::MAX, no list
+/// or no offsets with a count, another screen's target in any slot).
+fn target_lists(first: usize, second: usize, elsewhere: usize) -> Vec<TargetList> {
+    let triangles = wcontainers_gallium::values::MesaPrim::MESA_PRIM_TRIANGLES.0;
+    vec![
+        ("the bound, the second and the last none", SO_BUFFERS, [first, 0, second, 0, first], true, true, triangles, Some(vec![Some(1), None, Some(2), None])),
+        ("one, a primitive with its byte's top bit", 1, [second, first, 0, 0, 0], true, true, PRIMITIVE_TOP_BIT, Some(vec![Some(2)])),
+        ("none, no list and no offsets", 0, [0; TARGETS_ROOM], false, false, triangles, Some(Vec::new())),
+        ("none, with a list", 0, [first; TARGETS_ROOM], true, true, triangles, Some(Vec::new())),
+        ("one past the bound", SO_BUFFERS + 1, [first; TARGETS_ROOM], true, true, triangles, None),
+        ("u32::MAX", u32::MAX, [first; TARGETS_ROOM], true, true, triangles, None),
+        ("no list", 1, [first; TARGETS_ROOM], false, true, triangles, None),
+        ("no offsets", 1, [first; TARGETS_ROOM], true, false, triangles, None),
+        ("another screen's target first", 2, [elsewhere, first, 0, 0, 0], true, true, triangles, None),
+        ("another screen's target last", SO_BUFFERS, [first, 0, second, elsewhere, 0], true, true, triangles, None),
+    ]
+}
+
+/// Binds one list through `context` as caller.c's `wc_caller_targets` gives it, with `TARGET_OFFSETS`.
+fn targets_bound(context: usize, count: u32, targets: &[usize; TARGETS_ROOM], targets_given: bool, offsets_given: bool, output_prim: u32) {
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_targets takes a live context of wc_caller_context's and reads TARGETS_ROOM addresses and offsets from the two arrays given")]
+    // SAFETY: the context is live; both arrays hold TARGETS_ROOM entries and outlive the call; each target named is live.
+    unsafe { wc_caller_targets(context, count, targets.as_ptr(), i32::from(targets_given), TARGET_OFFSETS.as_ptr(), i32::from(offsets_given), output_prim) };
+}
+
+/// What the implementation must receive of a list bound: the targets numbered (none for none), the first `count`
+/// offsets, and the primitive.
+fn targets_received(numbers: &[Option<usize>], output_prim: u32) -> String {
+    let objects: Vec<Option<Arc<wcontainers_gallium_recording::Object>>> = numbers.iter().map(|number| number.map(|number| Arc::new(wcontainers_gallium_recording::Object::new("StreamOutputTarget", number)))).collect();
+    let lent: Vec<Option<&Arc<wcontainers_gallium_recording::Object>>> = objects.iter().map(Option::as_ref).collect();
+    let offsets = TARGET_OFFSETS.get(..numbers.len()).unwrap_or_default();
+    format!("set_stream_output_targets targets {lent:?} offsets {offsets:?} output_prim {:?}", wcontainers_gallium::values::MesaPrim(output_prim))
+}
+
+/// Runs the targets' runs in the process `one_panicking_run` makes for each.
+///
+/// None for a run of another name.
+fn target_run(run: &str) -> Option<Result<(), String>> {
+    let made = |log: &wcontainers_gallium_recording::Log| log.calls().iter().filter(|call| call.starts_with("create_stream_output_target")).cloned().collect::<Vec<String>>();
+    let result = match run {
+        "targets" => (|| -> Result<(), String> {
+            let recording = Recording::new();
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            let other = wcontainers_gallium_direct::serve::serve(Recording::new()).ok_or("the other screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_context and wc_caller_resource take an address serve returned (serve.c's live struct pipe_screen) and make a context or a resource of it")]
+            // SAFETY: both screens were made just now, not yet destroyed.
+            let (context, resource, other_context, elsewhere) = unsafe { (wc_caller_context(address), wc_caller_resource(address), wc_caller_context(other), wc_caller_resource(other)) };
+            same([context, resource, other_context, elsewhere].iter().all(|made| *made != 0), true, "two contexts and two resources made")?;
+            let (first, second, other_target) = (target_made(context, resource, TARGET_RANGE), target_made(context, resource, (0, 0)), target_made(other_context, elsewhere, TARGET_RANGE));
+            same([first, second, other_target].iter().all(|made| *made != 0), true, "three targets made")?;
+            same((target_made(context, 0, TARGET_RANGE), target_made(context, elsewhere, TARGET_RANGE)), (0, 0), "a target of no resource, and of another screen's resource")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_target_as_made, wc_caller_resource_count and wc_gallium_held read live objects made above")]
+            // SAFETY: the target, the resources and the screen are live.
+            let (as_made, count, other_count, held) = unsafe { (wc_caller_target_as_made(first, resource, context, TARGET_RANGE.0, TARGET_RANGE.1), wc_caller_resource_count(resource), wc_caller_resource_count(elsewhere), wc_gallium_held(address)) };
+            same((as_made, count, other_count, held), (0, 3, 2, 4), "Mesa's target as made; the resources' counts (Mesa's and one per target made); serve.c holding the context, the resource and two targets")?;
+            let range = |(offset, size): (u32, u32)| format!("create_stream_output_target arg1 {} buffer_offset {offset} buffer_size {size}", object("Resource", 0));
+            same(made(&log), vec![range(TARGET_RANGE), range((0, 0))], "the targets reaching the implementation")?;
+            let mut wrong = Vec::new();
+            let lists = target_lists(first, second, other_target);
+            for (name, count, targets, targets_given, offsets_given, output_prim, expected) in &lists {
+                let before = log.calls().len();
+                targets_bound(context, *count, targets, *targets_given, *offsets_given, *output_prim);
+                let reached = log.calls().get(before..).map(<[String]>::to_vec).unwrap_or_default();
+                let expected: Vec<String> = expected.iter().map(|numbers| targets_received(numbers, *output_prim)).collect();
+                if reached != expected {
+                    wrong.push(format!("{name}: reached {reached:?}, expected {expected:?}"));
+                }
+            }
+            same(lists.len(), 10, "lists tried (4 within the bound, 6 refused; counted apart from target_lists)")?;
+            same(wrong, Vec::<String>::new(), "lists whose outcome is not the case's")?;
+            let alive = log.alive();
+            #[expect(unsafe_code, reason = "caller.c: each call takes live objects made above; a target let go of through another screen's context lives on")]
+            // SAFETY: both contexts and the target are live; the target is let go of by its own context afterwards.
+            let (count, held) = unsafe {
+                wc_caller_target_destroy(other_context, first);
+                wc_caller_target_destroy(context, 0);
+                (wc_caller_resource_count(resource), wc_gallium_held(address))
+            };
+            same((count, held, log.alive()), (3, 4, alive), "a target let go of through another screen's context, and none let go of: the resource's count, what serve.c holds, the objects alive")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_target_let_go lets go of Mesa's one reference of a live target through its own context")]
+            // SAFETY: the target is live, its count one, let go of once here.
+            let (count, held) = unsafe {
+                wc_caller_target_let_go(context, second);
+                (wc_caller_resource_count(resource), wc_gallium_held(address))
+            };
+            same((count, held, log.alive()), (2, 3, alive - 1), "the second target let go of: the resource's count, what serve.c holds, the objects alive")?;
+            #[expect(unsafe_code, reason = "caller.c: each call takes a live object made above and lets go of it or destroys it once")]
+            // SAFETY: the targets, the resources, the contexts and both screens are live and each let go of or destroyed once, here.
+            unsafe {
+                wc_caller_target_let_go(context, first);
+                wc_caller_target_let_go(other_context, other_target);
+                wc_caller_resource_let_go(address, resource);
+                wc_caller_resource_let_go(other, elsewhere);
+                wc_caller_context_destroy(context);
+                wc_caller_context_destroy(other_context);
+                wc_caller_screen_destroy(address);
+                wc_caller_screen_destroy(other);
+            }
+            same(log.alive(), 0, "values of the implementation alive")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        "refused target" | "panicking target" | "refused target allocation" => (|| -> Result<(), String> {
+            // (The target is the third call after the screen is made: context_create, resource_create, then it.)
+            let recording = match run {
+                "refused target" => Recording::answering(Answers { refused: vec!["StreamOutputTarget"], ..Answers::default() }),
+                "panicking target" => Recording::panicking(SCREEN_MADE.len() + 2, SCREEN_MADE.len() + 3, Drops::Quiet),
+                _ => Recording::new(),
+            };
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_context and wc_caller_resource take an address serve returned (serve.c's live struct pipe_screen) and make a context or a resource of it")]
+            // SAFETY: the screen was made just now, not yet destroyed.
+            let (context, resource) = unsafe { (wc_caller_context(address), wc_caller_resource(address)) };
+            same(context != 0 && resource != 0, true, "a context and a resource made")?;
+            let allocation = run == "refused target allocation";
+            if allocation {
+                #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+                // SAFETY: a plain call of our own C function.
+                unsafe { wc_gallium_refuse_allocation(0) };
+            }
+            let target = target_made(context, resource, TARGET_RANGE);
+            #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours; caller.c: the counts read live objects made above")]
+            // SAFETY: a plain call of our own C function; the resource and the screen are live.
+            let (count, held) = unsafe {
+                wc_gallium_refuse_allocation(-1);
+                (wc_caller_resource_count(resource), wc_gallium_held(address))
+            };
+            same((target, count, held), (0, 1, 2), "the target, the resource's count, what serve.c holds")?;
+            let asked = if allocation { Vec::new() } else { vec![format!("create_stream_output_target arg1 {} buffer_offset {} buffer_size {}", object("Resource", 0), TARGET_RANGE.0, TARGET_RANGE.1)] };
+            same(made(&log), asked, "the targets reaching the implementation")?;
+            #[expect(unsafe_code, reason = "caller.c: each call takes a live object made above and lets go of it or destroys it once")]
+            // SAFETY: the resource, the context and the screen are live and each let go of or destroyed once, here.
+            unsafe {
+                wc_caller_resource_let_go(address, resource);
+                wc_caller_context_destroy(context);
+                wc_caller_screen_destroy(address);
+            }
+            same(log.alive(), 0, "values of the implementation alive")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        _ => return None,
+    };
+    Some(result)
+}
+
 /// Each length serve.c asks for a draw is asked in full where a product of 32 bits would wrap.
 ///
-/// The list: its count times 12 bytes (Mesa's three members of 32 bits) at the last count whose product fits 32 bits,
-/// the first that passes them, and u32::MAX. The user indices: the furthest end times the index size, for 4 and 2
-/// bytes one end below, at and one past the end where the product reaches 2^32, and u32::MAX for 4, 2 and 1 bytes;
-/// each end a sum of a start and a count. Each case's allocation is refused (the length names gigabytes), so the draw
-/// is refused and nothing reaches the implementation; the refused allocation asked for the case's bytes, no fewer. A
-/// product in a size_t (64 bits) cannot wrap: each term is of 32 bits, the largest (u32::MAX) is given and asked in
-/// full. A draw that makes no refused allocation leaves none asked. Nothing is left. A process of its own.
+/// Each case's allocation is refused (it names gigabytes), so nothing reaches the implementation; the refused
+/// allocation asked for the case's bytes. A draw making no refused allocation asks none. A process of its own.
 #[test]
 fn draw_lengths_asked_in_full_where_32_bits_would_wrap() {
     panicking_runs(&["draw lengths".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// Bytes of one of Mesa's `struct pipe_draw_start_count_bias` (p_state.h:833: start, count and index_bias, 32 bits each).
-const DRAW_BYTES: u128 = 12;
+/// Bytes of one of Mesa's `struct pipe_draw_start_count_bias`, as `CallerStartCountBias` lays it out (p_state.h:833).
+fn draw_bytes() -> u128 {
+    u128::try_from(size_of::<CallerStartCountBias>()).unwrap_or(u128::MAX)
+}
 
 /// The bytes the allocation serve.c refused since the last ask asked for: its count times its size, in full.
 ///
@@ -1203,21 +1404,28 @@ fn refused_bytes() -> u128 {
     u128::try_from(count).unwrap_or(u128::MAX).saturating_mul(u128::try_from(size).unwrap_or(u128::MAX))
 }
 
-/// One draw of `draw_length_cases`: its name, serve.c's allocation refused (0 the list's, 1 the indices'), the draw, its
-/// list (empty: the draw's own count and address), and the bytes that allocation must ask for.
+/// One case of `draw_length_cases`.
+///
+/// Its name, serve.c's allocation refused (0 the list's, 1 the indices'), the draw, its list (empty: the draw's own
+/// count and address), and the bytes that allocation must ask for.
 type DrawLengthCase = (String, i64, CallerDraw, Vec<CallerStartCountBias>, u128);
 
-/// Every draw of `draw_lengths_asked_in_full_where_32_bits_would_wrap`, its list at `list` and its user indices at
-/// `indices` (neither read: each allocation is refused first).
+/// The cases of `draw_lengths_asked_in_full_where_32_bits_would_wrap`: the list at `list`, the indices at `indices`.
+///
+/// Neither is read: each allocation is refused first. The list is its count times a draw's bytes, the indices the
+/// furthest end times the index size. A product in a size_t (64 bits) cannot wrap: each term is of 32 bits, and the
+/// largest of each, u32::MAX, is given.
 fn draw_length_cases(list: usize, indices: usize) -> Vec<DrawLengthCase> {
     let mut cases: Vec<DrawLengthCase> = Vec::new();
     let wrapping = 1_u128 << u32::BITS;
-    // (The first count whose list passes 2^32 bytes, rounding up.)
-    let first_past = u32::try_from(wrapping.div_ceil(DRAW_BYTES)).unwrap_or(u32::MAX);
+    // (The last count whose list fits 32 bits, the first past them, rounding up, and u32::MAX.)
+    let first_past = u32::try_from(wrapping.div_ceil(draw_bytes())).unwrap_or(u32::MAX);
     for num_draws in [first_past - 1, first_past, u32::MAX] {
         let draw = CallerDraw { num_draws, draws: list, ..draw_base() };
-        cases.push((format!("a list of {num_draws} draws"), 0, draw, Vec::new(), u128::from(num_draws) * DRAW_BYTES));
+        cases.push((format!("a list of {num_draws} draws"), 0, draw, Vec::new(), u128::from(num_draws) * draw_bytes()));
     }
+    // (For 4 and 2 bytes, ends one below, at and one past where the length reaches 2^32; u32::MAX for 4, 2 and 1;
+    // each end a sum of a start and a count.)
     let user = CallerDraw { has_user_indices: 1, index: indices, ..draw_base() };
     for size in [4_u32, 2, 1] {
         // (The end at which the length reaches 2^32: none below u32::MAX for 1 byte.)
@@ -1246,9 +1454,16 @@ fn draw_run(run: &str) -> Option<Result<(), String>> {
             // SAFETY: both screens were made just now, not yet destroyed.
             let (context, resources, elsewhere) = unsafe { (wc_caller_context(address), [wc_caller_resource(address), wc_caller_resource(address)], wc_caller_resource(other)) };
             same(context != 0 && resources.iter().all(|resource| *resource != 0) && elsewhere != 0, true, "a context and three resources made")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_context makes a context of a live screen; wc_caller_target makes a target of a live context and a live resource of the same screen")]
+            // SAFETY: the screens, the context and both resources were made just now, not yet destroyed.
+            let (other_context, targets) = unsafe {
+                let other_context = wc_caller_context(other);
+                (other_context, [wc_caller_target(context, resources[0], 0, 0), wc_caller_target(other_context, elsewhere, 0, 0)])
+            };
+            same(other_context != 0 && targets.iter().all(|target| *target != 0), true, "the other's context and two targets made")?;
             let indices = user_indices();
             let mut wrong = Vec::new();
-            let cases = draw_cases(resources, elsewhere, &indices);
+            let cases = draw_cases(resources, elsewhere, targets, &indices);
             for (name, draw, list, expected) in &cases {
                 let before = log.calls().len();
                 give_draw(context, *draw, list);
@@ -1285,16 +1500,19 @@ fn draw_run(run: &str) -> Option<Result<(), String>> {
             unsafe { wc_gallium_refuse_allocation(-1) };
             same(log.calls().get(before..).map(<[String]>::to_vec), Some(vec![drawn(&draw_base(), None, None, None, &list)]), "a draw with no user indices, the second allocation refused")?;
             #[expect(unsafe_code, reason = "caller.c: each call takes a live object made above and lets go of it or destroys it once")]
-            // SAFETY: the resources, the context and both screens are live and each let go of or destroyed once, here.
+            // SAFETY: the targets, the resources, the contexts and both screens are live and each let go of or destroyed once, here.
             unsafe {
+                wc_caller_target_let_go(context, targets[0]);
+                wc_caller_target_let_go(other_context, targets[1]);
                 wc_caller_resource_let_go(address, resources[0]);
                 wc_caller_resource_let_go(address, resources[1]);
                 wc_caller_resource_let_go(other, elsewhere);
                 wc_caller_context_destroy(context);
+                wc_caller_context_destroy(other_context);
                 wc_caller_screen_destroy(address);
                 wc_caller_screen_destroy(other);
             }
-            same(cases.len(), 31, "draws tried (12 accepted, 19 refused; counted apart from draw_cases)")?;
+            same(cases.len(), 32, "draws tried (13 accepted, 19 refused; counted apart from draw_cases)")?;
             same(wrong, Vec::<String>::new(), "draws whose outcome is not the case's")?;
             same(log.alive(), 0, "values of the implementation alive")?;
             same(leaks_now(), false, "memory serve.c allocated is left")
@@ -1747,7 +1965,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {

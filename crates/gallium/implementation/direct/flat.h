@@ -881,6 +881,8 @@ struct wc_flat_pipe_viewport_state {
 /* The key C keeps beside Mesa's object of each counted kind (serve.c), by which a flat copy names it; 0 for none. */
 struct pipe_resource;
 uintptr_t wc_key_of_resource(const struct pipe_resource *object);
+struct pipe_stream_output_target;
+uintptr_t wc_key_of_stream_output_target(const struct pipe_stream_output_target *object);
 
 /* Each structure Mesa passes, flattened (flat.c). */
 struct pipe_blend_color;

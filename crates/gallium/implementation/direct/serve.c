@@ -98,6 +98,19 @@ struct wc_sampler_view {
     struct wc_link link;
 };
 
+/* Mesa's `pipe_stream_output_target` as serve.c makes it, and the key of the implementation's object. */
+struct wc_stream_output_target {
+    struct pipe_stream_output_target base;
+    uintptr_t key;
+    struct wc_link link;
+};
+
+/* The key C keeps beside Mesa's `pipe_stream_output_target` (flat.c names the object by it); 0 for none. */
+uintptr_t wc_key_of_stream_output_target(const struct pipe_stream_output_target *object)
+{
+    return object ? ((const struct wc_stream_output_target *)object)->key : 0;
+}
+
 struct wc_keys {
     uint32_t count;
     uintptr_t keys[PIPE_MAX_SAMPLERS];
@@ -122,6 +135,12 @@ struct wc_sampler_view_keys {
     uint32_t count;
     uint8_t given;
     uintptr_t keys[PIPE_MAX_SHADER_SAMPLER_VIEWS];
+};
+
+struct wc_stream_output_target_list {
+    uint32_t count;
+    uintptr_t keys[PIPE_MAX_SO_BUFFERS];
+    uint32_t offsets[PIPE_MAX_SO_BUFFERS];
 };
 
 /* Rust's table (serve.rs `Table`, the same order). */
@@ -185,6 +204,9 @@ struct wc_table {
     uintptr_t (*create_compute_state)(uintptr_t screen, uintptr_t context, struct nir_shader *program, struct wc_flat_pipe_compute_state state);
     void (*bind_compute_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
     void (*delete_compute_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    uintptr_t (*create_stream_output_target)(uintptr_t screen, uintptr_t context, uintptr_t read, uint32_t buffer_offset, uint32_t buffer_size);
+    uint8_t (*stream_output_target_destroy)(uintptr_t screen, uintptr_t context, uintptr_t object);
+    void (*set_stream_output_targets)(uintptr_t screen, uintptr_t context, struct wc_stream_output_target_list list, uint32_t output_prim);
     void (*draw_vbo)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_draw_info info, uint32_t drawid_offset, uint8_t indirect_given, struct wc_flat_pipe_draw_indirect_info indirect, const struct wc_flat_pipe_draw_start_count_bias *draws, uintptr_t num_draws, const uint8_t *indices, uintptr_t index_bytes);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
@@ -334,6 +356,9 @@ static void wc_delete_tes_state(struct pipe_context *pipe, void *state);
 static void *wc_create_compute_state(struct pipe_context *pipe, const struct pipe_compute_state *state);
 static void wc_bind_compute_state(struct pipe_context *pipe, void *state);
 static void wc_delete_compute_state(struct pipe_context *pipe, void *state);
+static struct pipe_stream_output_target *wc_create_stream_output_target(struct pipe_context *pipe, struct pipe_resource *read, unsigned buffer_offset, unsigned buffer_size);
+static void wc_stream_output_target_destroy(struct pipe_context *pipe, struct pipe_stream_output_target *object);
+static void wc_set_stream_output_targets(struct pipe_context *pipe, unsigned count, struct pipe_stream_output_target **objects, const unsigned *offsets, enum mesa_prim output_prim);
 static void wc_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info, unsigned drawid_offset, const struct pipe_draw_indirect_info *indirect, const struct pipe_draw_start_count_bias *draws, unsigned num_draws);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
@@ -920,6 +945,59 @@ static void wc_delete_compute_state(struct pipe_context *pipe, void *state)
     c->screen->table->delete_compute_state(c->screen->key, c->key, (uintptr_t)state);
 }
 
+static struct pipe_stream_output_target *wc_create_stream_output_target(struct pipe_context *pipe, struct pipe_resource *read, unsigned buffer_offset, unsigned buffer_size)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!read)
+        return NULL;
+    /* C's object first: once the implementation has made one, nothing can fail before C holds it. */
+    struct wc_stream_output_target *made = wc_calloc(1, sizeof *made);
+    if (!made)
+        return NULL;
+    const uintptr_t key = c->screen->table->create_stream_output_target(c->screen->key, c->key, ((struct wc_resource *)read)->key, buffer_offset, buffer_size);
+    if (!key) {
+        free(made);
+        return NULL;
+    }
+    made->base.reference.count = 1;
+    wc_resource_reference(read);
+    made->base.buffer = read;
+    made->base.context = pipe;
+    made->base.buffer_offset = buffer_offset;
+    made->base.buffer_size = buffer_size;
+    made->key = key;
+    wc_hold(c->screen, &made->link, made);
+    return &made->base;
+}
+
+static void wc_stream_output_target_destroy(struct pipe_context *pipe, struct pipe_stream_output_target *object)
+{
+    struct wc_screen *s = ((struct wc_context *)pipe)->screen;
+    if (!object)
+        return;
+    struct wc_stream_output_target *held = (struct wc_stream_output_target *)object;
+    if (s->table->stream_output_target_destroy(s->key, 0, held->key)) {
+        struct pipe_resource *buffer = held->base.buffer;
+        wc_let_go(s, &held->link);
+        wc_resource_unreference(&s->base, buffer);
+    }
+}
+
+static void wc_set_stream_output_targets(struct pipe_context *pipe, unsigned count, struct pipe_stream_output_target **objects, const unsigned *offsets, enum mesa_prim output_prim)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (count > PIPE_MAX_SO_BUFFERS || (count && (!objects || !offsets)))
+        return;
+    struct wc_stream_output_target_list list;
+    memset(&list, 0, sizeof list);
+    list.count = count;
+    for (unsigned i = 0; i < count; i++) {
+        list.keys[i] = objects[i] ? ((struct wc_stream_output_target *)objects[i])->key : 0;
+        list.offsets[i] = offsets[i];
+    }
+    c->screen->table->set_stream_output_targets(c->screen->key, c->key, list, (uint32_t)output_prim);
+}
+
 static void wc_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info, unsigned drawid_offset, const struct pipe_draw_indirect_info *indirect, const struct pipe_draw_start_count_bias *draws, unsigned num_draws)
 {
     struct wc_context *c = (struct wc_context *)pipe;
@@ -1024,6 +1102,9 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->create_compute_state = wc_create_compute_state;
     pipe->bind_compute_state = wc_bind_compute_state;
     pipe->delete_compute_state = wc_delete_compute_state;
+    pipe->create_stream_output_target = wc_create_stream_output_target;
+    pipe->stream_output_target_destroy = wc_stream_output_target_destroy;
+    pipe->set_stream_output_targets = wc_set_stream_output_targets;
     pipe->draw_vbo = wc_draw_vbo;
 }
 

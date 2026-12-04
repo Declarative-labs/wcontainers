@@ -497,7 +497,7 @@ void wc_flat_pipe_draw_indirect_info_from(const struct pipe_draw_indirect_info *
     out->indirect_draw_count_offset = in->indirect_draw_count_offset;
     out->buffer = wc_key_of_resource(in->buffer);
     out->indirect_draw_count = wc_key_of_resource(in->indirect_draw_count);
-    out->count_from_stream_output = (uintptr_t)in->count_from_stream_output;
+    out->count_from_stream_output = wc_key_of_stream_output_target(in->count_from_stream_output);
 }
 
 void wc_flat_pipe_draw_info_from(const struct pipe_draw_info *in, struct wc_flat_pipe_draw_info *out)

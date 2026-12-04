@@ -349,9 +349,6 @@ fn keys_of(field: &Field, place: &str, siblings: &[Field], depth: usize, out: &m
     }
     let value = if depth > 0 { format!("*{place}") } else { place.to_string() };
     match &field.kind {
-        // (An object of a kind no map holds yet is not listed: nothing would be held for it, and its owned value is
-        // refused all the same.)
-        Kind::Object(kind) if NOT_HELD_KINDS.contains(kind) => {}
         Kind::Object(kind) => {
             let _ = writeln!(out, "{indent}keys.object(ObjectKind::{kind}, {value});");
         }
@@ -454,9 +451,6 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
             // (An object is named by the key C keeps beside Mesa's object of it, serve.c's `wc_key_of_*`; none is 0.)
             if crate::gallium_serve::is_counted(kind) {
                 let _ = writeln!(out, "{pad}{to} = wc_key_of_{}({from});", crate::names::snake_case(kind));
-            } else if NOT_HELD_KINDS.contains(kind) {
-                // (A kind not held yet: named by Mesa's address, which no map holds, so the value naming one is refused.)
-                let _ = writeln!(out, "{pad}{to} = (uintptr_t){from};");
             } else {
                 return Err(format!("an object of {kind}: no key C keeps of it"));
             }
@@ -520,12 +514,6 @@ const UNION_SELECTED: &[UnionSelected] = &[
     // :870, and st/mesa then leaves the union unwritten, main/draw.c:1153 to 1171.)
     UnionSelected { union: "pipe_draw_info.index", none: Some("index_size == 0"), conditions: &[("has_user_indices", "user")], otherwise: "resource" },
 ];
-
-/// The kinds of object a served structure may name that the glue holds no map of yet (no key of C's names one).
-///
-/// The flat copy names such an object by Mesa's address: no map holds an object of the kind, so the owned value naming
-/// one is refused (`Served::held` lends none).
-const NOT_HELD_KINDS: &[&str] = &["StreamOutputTarget"];
 
 /// Each count a served structure holds of an array of its own: structure, count, array.
 ///
@@ -1054,19 +1042,17 @@ mod tests {
         assert!(copied("other").is_err_and(|problem| problem.contains("other.u: a union no rule")), "a union with no rule");
     }
 
-    /// An object is copied as its key, one of a kind held nowhere yet as Mesa's address, and any other kind fails.
+    /// An object of a counted kind is copied as its key, and an object of any other kind fails.
     ///
-    /// The key is the one C keeps beside Mesa's object; no map holds an address.
+    /// The key is the one C keeps beside Mesa's object (a stream output target's too, now held).
     #[test]
     fn objects_copied_as_their_keys() {
         let header = read(&[String::new()]);
         let mut out = String::new();
         assert_eq!(c_copy(&field(Kind::Object("Resource"), &[]), "in->x", "out->x", &header, 0, &mut out, &mut Vec::new()), Ok(()));
-        assert_eq!(out, "    out->x = wc_key_of_resource(in->x);\n");
-        let mut not_held = String::new();
-        assert_eq!(c_copy(&field(Kind::Object("StreamOutputTarget"), &[]), "in->x", "out->x", &header, 0, &mut not_held, &mut Vec::new()), Ok(()));
-        assert_eq!(not_held, "    out->x = (uintptr_t)in->x;\n");
-        assert!(c_copy(&field(Kind::Object("Context"), &[]), "in->x", "out->x", &header, 0, &mut String::new(), &mut Vec::new()).is_err(), "a kind neither held nor listed as not held yet");
+        assert_eq!(c_copy(&field(Kind::Object("StreamOutputTarget"), &[]), "in->y", "out->y", &header, 0, &mut out, &mut Vec::new()), Ok(()));
+        assert_eq!(out, "    out->x = wc_key_of_resource(in->x);\n    out->y = wc_key_of_stream_output_target(in->y);\n");
+        assert!(c_copy(&field(Kind::Object("Context"), &[]), "in->x", "out->x", &header, 0, &mut String::new(), &mut Vec::new()).is_err(), "a kind C keeps no key of");
     }
 
     /// A union whose structure selects no member under a condition copies none there.
@@ -1135,13 +1121,13 @@ mod tests {
         assert!(names_keys(&Kind::Nested("b".to_string()), &header, &[]));
     }
 
-    /// An object of a kind the glue holds is listed by its key; one of a kind no map holds yet is not listed.
+    /// An object of each kind is listed by its kind and its key.
     #[test]
-    fn objects_of_kinds_not_held_are_not_listed() {
+    fn objects_listed_by_kind_and_key() {
         let mut keys = String::new();
         keys_of(&field(Kind::Object("Resource"), &[]), "self.x", &[], 0, &mut keys);
         keys_of(&field(Kind::Object("StreamOutputTarget"), &[]), "self.y", &[], 0, &mut keys);
-        assert_eq!(keys, "        keys.object(ObjectKind::Resource, self.x);\n");
+        assert_eq!(keys, "        keys.object(ObjectKind::Resource, self.x);\n        keys.object(ObjectKind::StreamOutputTarget, self.y);\n");
     }
 
     /// A structure held by value is made with `?` exactly where it can be refused; an array whose elements cannot be refused

@@ -83,6 +83,12 @@ struct wc_caller_draw {
     uintptr_t count_from_stream_output;
 };
 void wc_caller_draw(uintptr_t context, const struct wc_caller_draw *draw);
+uintptr_t wc_caller_target(uintptr_t context, uintptr_t resource, uint32_t offset, uint32_t size);
+int wc_caller_target_as_made(uintptr_t target, uintptr_t resource, uintptr_t context, uint32_t offset, uint32_t size);
+int wc_caller_target_count(uintptr_t target);
+void wc_caller_target_let_go(uintptr_t context, uintptr_t target);
+void wc_caller_target_destroy(uintptr_t context, uintptr_t target);
+void wc_caller_targets(uintptr_t context, uint32_t count, const uintptr_t *targets, int targets_given, const uint32_t *offsets, int offsets_given, uint32_t output_prim);
 /* serve.c's: how many objects of C's (contexts, resources, sampler views) the screen at `address` holds. */
 size_t wc_gallium_held(uintptr_t address);
 /* serve.c's: asks for its allocation `count` from now on this thread to be refused (negative: none). */
@@ -1297,4 +1303,73 @@ void wc_caller_draw(uintptr_t context, const struct wc_caller_draw *draw)
     indirect.indirect_draw_count = (struct pipe_resource *)draw->indirect_draw_count;
     indirect.count_from_stream_output = (struct pipe_stream_output_target *)draw->count_from_stream_output;
     ctx->draw_vbo(ctx, draw->info_given ? &info : NULL, draw->drawid_offset, draw->indirect_given ? &indirect : NULL, (const struct pipe_draw_start_count_bias *)draw->draws, draw->num_draws);
+}
+
+/* A stream output target of the resource at `resource` (an address, 0 for none) and the range given, made through the
+ * context at `context` as Mesa's frontend makes one (transformfeedback.c:445), as an address (0 for none). */
+uintptr_t wc_caller_target(uintptr_t context, uintptr_t resource, uint32_t offset, uint32_t size)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    return (uintptr_t)ctx->create_stream_output_target(ctx, (struct pipe_resource *)resource, offset, size);
+}
+
+/* Whether Mesa's target at `target` is as a driver makes it (llvmpipe_create_so_target): 0 when it is, else the first
+ * that is not: 2 its count not one reference, 3 its buffer not the resource, 4 its context not the context, 5 its
+ * offset, 6 its size. */
+int wc_caller_target_as_made(uintptr_t target, uintptr_t resource, uintptr_t context, uint32_t offset, uint32_t size)
+{
+    const struct pipe_stream_output_target *made = (const struct pipe_stream_output_target *)target;
+    if (made->reference.count != 1)
+        return 2;
+    if (made->buffer != (struct pipe_resource *)resource)
+        return 3;
+    if (made->context != (struct pipe_context *)context)
+        return 4;
+    if (made->buffer_offset != offset)
+        return 5;
+    if (made->buffer_size != size)
+        return 6;
+    return 0;
+}
+
+/* Mesa's count of the target at `target`. */
+int wc_caller_target_count(uintptr_t target)
+{
+    return ((struct pipe_stream_output_target *)target)->reference.count;
+}
+
+/* Mesa's reference of the target at `target` let go of as pipe_so_target_reference does (u_inlines.h:293): its count
+ * one less (atomic), and at zero the target destroyed through the context at `context`. */
+void wc_caller_target_let_go(uintptr_t context, uintptr_t target)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    struct pipe_stream_output_target *object = (struct pipe_stream_output_target *)target;
+    if (__atomic_sub_fetch(&object->reference.count, 1, __ATOMIC_ACQ_REL) == 0)
+        ctx->stream_output_target_destroy(ctx, object);
+}
+
+/* The target at `target` (or none, 0) destroyed through the context at `context` whatever its count, as Mesa never
+ * would through another screen's context. */
+void wc_caller_target_destroy(uintptr_t context, uintptr_t target)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    ctx->stream_output_target_destroy(ctx, (struct pipe_stream_output_target *)target);
+}
+
+/* Room for one entry past Mesa's bound of the targets bound (PIPE_MAX_SO_BUFFERS). */
+#define WC_TARGETS_ROOM (PIPE_MAX_SO_BUFFERS + 1)
+
+/* Targets bound through the context at `context` as a hostile Mesa may bind them (set_stream_output_targets): `count`
+ * of them, the list of WC_TARGETS_ROOM addresses at `targets` (each 0 for none) given where `targets_given`, the
+ * WC_TARGETS_ROOM offsets at `offsets` given where `offsets_given`, and the primitive. */
+void wc_caller_targets(uintptr_t context, uint32_t count, const uintptr_t *targets, int targets_given, const uint32_t *offsets, int offsets_given, uint32_t output_prim)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    struct pipe_stream_output_target *list[WC_TARGETS_ROOM];
+    unsigned given_offsets[WC_TARGETS_ROOM];
+    for (unsigned i = 0; i < WC_TARGETS_ROOM; i++) {
+        list[i] = (struct pipe_stream_output_target *)targets[i];
+        given_offsets[i] = offsets[i];
+    }
+    ctx->set_stream_output_targets(ctx, count, targets_given ? list : NULL, offsets_given ? given_offsets : NULL, (enum mesa_prim)output_prim);
 }

@@ -1142,6 +1142,7 @@ impl FlatDrawIndirectInfo {
     pub fn keys(&self, keys: &mut Keys) {
         keys.object(ObjectKind::Resource, self.buffer);
         keys.object(ObjectKind::Resource, self.indirect_draw_count);
+        keys.object(ObjectKind::StreamOutputTarget, self.count_from_stream_output);
     }
 
     /// The trait's owned structure, each object a handle `held` holds.
