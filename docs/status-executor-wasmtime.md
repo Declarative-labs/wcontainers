@@ -8,7 +8,42 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-04: a plant for every constant the loop proof's bounds are read from (newest)
+## X2, 2026-12-04 morning: every width flag and both table-end checks planted (newest)
+
+The check of run 58 found two survivors in translator code: M13, the `wide` argument of `moves` for the index planted
+false (an index moved by a 32-bit add was proven as a fixed 64-bit step: an escape), and CT10, the table end checked on
+a range's low end (an escape on a host that places another window right after the page past window 0). Both now fail
+stated rows (MEASURED, `evidence/run59/plants.py`, jobs `xw59-qa` and `xw59-qd` at `52d6eb88d`): planted, M13 faults
+without registers where a checked fault at the wrapped address is stated; CT10 finishes where a checked fault in window
+1's second page is stated.
+
+Code changes, each general:
+
+- `full/proof.rs`: an index is read wide unless its domain is U32 or S32, and a 32-bit guard bounds it only then (no
+  arm for S64, which no index has). A moving region's lower address is chosen by its step's sign (the last turn is
+  never before the first), its higher one is their sum less it; the separate signed maximum is gone.
+- `translator-test/src/runner.rs`: `Machine::with_address_windows` and `set_window_place` make a host with address
+  windows placed anywhere (window table at `PERMISSIONS_AT`, permission table after it); the engine reserves
+  `LARGEST_MEMORY_BYTES` (2^32 plus one WebAssembly page) so compiled code reaches past 4 GiB.
+
+Rows added: a 64-bit index (`ldrb [x4, x6]`, `ldr [x4, x6, lsl #3]`, `sxtx #3`, and x86-64 `[rdi + rsi]`) moved by a
+32-bit and by a 64-bit add; a base moved by `add w4` from 2^32 above the page; a 32-bit guard on an index read as 32
+bits (zero and sign extended) that a 64-bit load sets; a window host whose window 2 sits right after the page past
+window 0, with a loop from window 0 into window 1; a unit test of both tables' layout with windows.
+
+Plants (42, each applied alone, built and run; the generators first, then every translator suite and the executor
+suite): every width decision (24: both arguments of `moves`, its guard, the bounded index's 32-bit guard, the counting
+exit's guard, the 32-bit index end check), the new order code (15) and the table-end checks (3: the proof's, and the
+sibling in `keep_pages`, the kept run's end on its first page or one short). 39 are caught by a generator. Three
+survive every suite and are equivalent (READ): O03 and O04 (`step < 0` as `step <= 0` or `step < 1`) differ only at a
+step of 0, where the first and last addresses are equal; T03 (the kept run's 8 bytes ending one page later) reaches at
+most the page past window 0, which the contract makes the next window's first page in bytes and table byte (as CP05).
+cargo-mutants on `full/proof.rs` at `52d6eb88d`: 146 mutants, 127 caught, 19 unviable, 0 missed.
+
+His main moved to `6f964f331` during the run and is merged (`aa1da4c3e`). It adds `VolatileBytesMut::copy_from`
+with no implementation in `crates/volatile-bytes` (its own `ref_cell`), so on it `wcontainers-volatile-bytes`, and with
+it the translator tests and the executor, do not build (MEASURED, job `xw59-bm`: E0046). The translator crates build
+and pass there.
 
 His main is still `850e27cfe` (MEASURED, fetched from his checkout), an ancestor of this branch; all 92 files of his
 interface folders are byte-identical to it (MEASURED). Changed: `full/proof.rs`, `translator-test/src/runner.rs`,
