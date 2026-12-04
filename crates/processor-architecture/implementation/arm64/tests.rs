@@ -5549,11 +5549,18 @@ fn complex_and_widening_forms_on_halves_and_by_element_give_what_arm_gives() {
         );
     }
     // By half 6 (H 1, L 1, M 0) of V2, also 2.0; half 4 is 7.0.
-    let m = halves(&[0x4700, 0x4700, 0x4700, 0x4700, 0x4700, 0x4700, 0x4000, 0x4700]);
+    let m = halves(&[
+        0x4700, 0x4700, 0x4700, 0x4700, 0x4700, 0x4700, 0x4000, 0x4700,
+    ]);
     assert_eq!(
         run_saturating(
             I::FmlalVectorElement,
-            &[(Q, 0), (ELEMENT_H, 1), (ELEMENT_L, 1), (ELEMENT_RM_FIELD, 2)],
+            &[
+                (Q, 0),
+                (ELEMENT_H, 1),
+                (ELEMENT_L, 1),
+                (ELEMENT_RM_FIELD, 2)
+            ],
             [to_singles([1.0; 4]), n, m]
         )
         .0,
@@ -5578,6 +5585,8 @@ fn complex_and_widening_forms_on_halves_and_by_element_give_what_arm_gives() {
             ]
         )
         .0,
-        halves(&[0x4200, 0x0000, 0x4700, 0xC000, 0x3C00, 0x3C00, 0x3C00, 0x3C00])
+        halves(&[
+            0x4200, 0x0000, 0x4700, 0xC000, 0x3C00, 0x3C00, 0x3C00, 0x3C00
+        ])
     );
 }

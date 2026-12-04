@@ -662,7 +662,13 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
     // SMLAL by halfword 7 (H 1, L 1, M 1) of V2, 17; leaving out H gives halfword 3, 13.
     cases.push((
         3009,
-        vec![(SIZE, 1), (ELEMENT_H, 1), (ELEMENT_L, 1), (ELEMENT_M, 1), (ELEMENT_RM, 2)],
+        vec![
+            (SIZE, 1),
+            (ELEMENT_H, 1),
+            (ELEMENT_L, 1),
+            (ELEMENT_M, 1),
+            (ELEMENT_RM, 2),
+        ],
         [
             to_lanes(&[100, 200], 32),
             to_lanes(&[-2, 3], 16),

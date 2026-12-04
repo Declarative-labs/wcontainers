@@ -4512,10 +4512,7 @@ fn simulate_modified_immediate<LevelSpecific>(
     };
     let imm = u128::from(imm64) + (u128::from(imm64) << HALF_VECTOR_BITS);
     // ORR and BIC: the odd cmodes of a shifted word or halfword.
-    let logical = matches!(
-        cmode,
-        0b0001 | 0b0011 | 0b0101 | 0b0111 | 0b1001 | 0b1011
-    );
+    let logical = matches!(cmode, 0b0001 | 0b0011 | 0b0101 | 0b0111 | 0b1001 | 0b1011);
     let datasize = decoded.datasize();
     let d = processor.vector_registers[decoded.d];
     let result = match (logical, op) {
@@ -4786,7 +4783,8 @@ fn simulate_complex_add<LevelSpecific>(
     let mut result = 0;
     // Each complex number is an element pair: the real part at an even element, the imaginary part after it.
     for re_index in (0..elements_in(datasize, esize)).step_by(2) {
-        let (second_real, second_imaginary) = (element(m, re_index, esize), element(m, re_index + 1, esize));
+        let (second_real, second_imaginary) =
+            (element(m, re_index, esize), element(m, re_index + 1, esize));
         let (element1, element3) = if rotate_270 {
             (second_imaginary, negate(second_real))
         } else {
