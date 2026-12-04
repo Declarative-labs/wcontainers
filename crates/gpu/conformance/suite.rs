@@ -8949,10 +8949,12 @@ pub fn each_draw_takes_each_field_of_its_own_viewport<B: Gpu>(b: B) {
 
 /// Draws through depth ranges that each change near or far alone, and states the depth each wrote.
 pub fn each_draw_takes_each_end_of_its_own_depth_range<B: Gpu>(mut b: B) {
-    // Five draws of a quad at depth 0.5, each through the viewport of its own column, write their window
-    // depth into red: near plus 0.5 times far minus near (WebGPU's viewport transform). The ranges change
-    // near, then far, then near and far back: (0.2, 0.6), (0.4, 0.6), (0.4, 0.8), (0.2, 0.8), (0.2, 0.6)
-    // write 0.4, 0.5, 0.6, 0.5 and 0.4.
+    // Five draws of a quad at depth 0.5 over the whole target, each through the same rectangle of viewport
+    // and the scissor of its own column, write their window depth into red: near plus 0.5 times far minus
+    // near (WebGPU's viewport transform).
+
+    // The ranges change near, then far, then near and far back: (0.2, 0.6), (0.4, 0.6), (0.4, 0.8),
+    // (0.2, 0.8), (0.2, 0.6) write 0.4, 0.5, 0.6, 0.5 and 0.4.
     let n: u32 = 8;
     let ranges: [[f32; 2]; 5] = [[0.2, 0.6], [0.4, 0.6], [0.4, 0.8], [0.2, 0.8], [0.2, 0.6]];
     let (t, v) = rgba8_target(&mut b, n);
@@ -8960,26 +8962,38 @@ pub fn each_draw_takes_each_end_of_its_own_depth_range<B: Gpu>(mut b: B) {
     let p = program(&mut b, VALUED, "half", "depth");
     let bl = blend(&mut b, opaque());
     let ds = depth_test(&mut b, None, false);
-    let rs = raster(&mut b, CullMode::None);
+    let rs = b
+        .create_raster(&RasterDesc {
+            scissor: true,
+            ..raster_desc(any_provoking(&b))
+        })
+        .expect("create_raster");
     let vl = positions_and_values(&mut b);
     let streams = [Some(VertexBinding {
         buffer: &vb,
         offset: 0,
     })];
-    let viewports = core::array::from_fn::<_, 5, _>(|i| {
+    let viewports = ranges.map(|r| {
         [Viewport {
-            x: (i as f32).to_bits(),
-            y: 0.0f32.to_bits(),
-            width: 1.0f32.to_bits(),
-            height: (n as f32).to_bits(),
-            min_depth: ranges[i][0].to_bits(),
-            max_depth: ranges[i][1].to_bits(),
+            min_depth: r[0].to_bits(),
+            max_depth: r[1].to_bits(),
+            ..viewport(n, n)[0]
+        }]
+    });
+    let scissors = core::array::from_fn::<_, 5, _>(|i| {
+        [ScissorRect {
+            x: i as u32,
+            y: 0,
+            width: 1,
+            height: n,
         }]
     });
     let calls: Vec<_> = viewports
         .iter()
-        .map(|vp| {
-            call(
+        .zip(&scissors)
+        .map(|(vp, sc)| DrawCall {
+            scissors: sc,
+            ..call(
                 &p,
                 &bl,
                 &ds,
@@ -9542,12 +9556,12 @@ fn blended(c: &BlendComponent, src: f32, dst: f32, src_alpha: f32) -> f32 {
 
 /// Draws with blend blocks that each change one field of a target's blend, and states each column.
 pub fn each_draw_takes_each_field_of_its_own_blend<B: Gpu>(mut b: B) {
-    // Thirteen draws of the source (0.2, 0.3, 0.1, 0.4), each over its own column of a target cleared to
+    // Seventeen draws of the source (0.2, 0.3, 0.1, 0.4), each over its own column of a target cleared to
     // (0.6, 0.4, 0.8, 0.2), with blends that each change one field of the one before.
 
     // The fields in turn: the colour operation, the alpha operation, the colour source and destination
-    // factors, the alpha source and destination factors, one channel of the write mask at a time, blending
-    // itself off and on. Each column holds WebGPU's blend of its draw (`blended`).
+    // factors, the alpha source and destination factors, each channel of the write mask off and on again,
+    // blending itself off and on. Each column holds WebGPU's blend of its draw (`blended`).
 
     // Where the back end blends each target its own way, again into two targets, the second taking each
     // draw the blend of the next step.
@@ -9564,7 +9578,7 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
     return Two(vec4<f32>(0.2, 0.3, 0.1, 0.4), vec4<f32>(0.2, 0.3, 0.1, 0.4));
 }
 ";
-    let n: u32 = 13;
+    let n: u32 = 17;
     let src = [0.2f32, 0.3, 0.1, 0.4];
     let cleared = [0.6f32, 0.4, 0.8, 0.2];
     // The stored destination, as an 8-bit unorm holds it.
@@ -9604,8 +9618,9 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
     ] {
         writes = ColorWrites::all() - channel;
         step(c, a, writes, on);
+        writes = ColorWrites::all();
+        step(c, a, writes, on);
     }
-    writes = ColorWrites::all();
     on = false;
     step(c, a, writes, on);
     on = true;
