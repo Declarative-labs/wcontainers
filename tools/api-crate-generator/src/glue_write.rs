@@ -364,14 +364,24 @@ impl Writer<'_, '_> {
                     };
                     let get = if enum_path.is_some() { "get()" } else { "value()" };
                     let position = glued.parts.iter().position(|(n, _)| n == name).unwrap_or(usize::MAX);
+                    let owner = self.argument_owner(kinds, enum_path.is_some(), place, status);
                     if let Some(keep) = kept_by.get(&position) {
                         let _ = writeln!(inner, "            let {name}_found = if {keep} || {name}.is_null() {{ None }} else {{ Some({}) }};", fail(&lookup, "E_INVALIDARG"));
+                        if let Some((owned, refused)) = &owner {
+                            let _ = writeln!(inner, "            if let Some(held) = &{name}_found && !{owned} {{ {refused} }}");
+                        }
                         args.push(format!("{name}_found.as_ref().map(|held| held.{get})"));
                     } else if *optional {
                         let _ = writeln!(inner, "            let {name}_found = if {name}.is_null() {{ None }} else {{ Some({}) }};", fail(&lookup, "E_INVALIDARG"));
+                        if let Some((owned, refused)) = &owner {
+                            let _ = writeln!(inner, "            if let Some(held) = &{name}_found && !{owned} {{ {refused} }}");
+                        }
                         args.push(format!("{name}_found.as_ref().map(|held| held.{get})"));
                     } else {
                         let _ = writeln!(inner, "            let {name}_found = {};", fail(&lookup, "E_INVALIDARG"));
+                        if let Some((owned, refused)) = &owner {
+                            let _ = writeln!(inner, "            {{ let held = &{name}_found; if !{owned} {{ {refused} }} }}");
+                        }
                         args.push(format!("{name}_found.{get}"));
                     }
                 }
@@ -455,8 +465,19 @@ impl Writer<'_, '_> {
                         args.push(format!("&{name}"));
                     }
                 }
-                Part::ObjectsIn { count, kind, optional } => {
-                    let kind_type = self.kind_type(*kind, api_type);
+                Part::ObjectsIn { count, kinds, enum_path, optional } => {
+                    // One kind's objects, or (several kinds) the trait's `<Interface>Ref` of each, found by its `Found` enum.
+                    let (lookup, held_type, get) = match enum_path {
+                        Some(path) => {
+                            let short = path.rsplit("::").next().unwrap_or("");
+                            (format!("{short}Found::<{api_type}>::find(address)"), format!("{path}<'_, {api_type}>"), "get()")
+                        }
+                        None => {
+                            let kind_type = self.kind_type(kinds[0], api_type);
+                            (format!("object::<{kind_type}>(KEY, address)"), format!("&{kind_type}"), "value()")
+                        }
+                    };
+                    let owner = self.argument_owner(kinds, enum_path.is_some(), place, status);
                     let position = glued.parts.iter().position(|(n, _)| n == name).unwrap_or(usize::MAX);
                     let keep = kept_by.get(&position).cloned();
                     count_in(&mut inner, name, *count);
@@ -473,9 +494,15 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            let mut {name}_found = Vec::new();");
                     let _ = writeln!(inner, "            for element in {}.as_chunks::<{{ size_of::<usize>() }}>().0 {{", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
                     let _ = writeln!(inner, "                let address = get_usize(element, usize::MIN);");
-                    let _ = writeln!(inner, "                {name}_found.push(if address == 0 {{ None }} else {{ Some({}) }});", fail(&format!("object::<{kind_type}>(KEY, address)"), "E_INVALIDARG"));
+                    if let Some((owned, refused)) = &owner {
+                        let _ = writeln!(inner, "                let element = if address == 0 {{ None }} else {{ Some({}) }};", fail(&lookup, "E_INVALIDARG"));
+                        let _ = writeln!(inner, "                if let Some(held) = &element && !{owned} {{ {refused} }}");
+                        let _ = writeln!(inner, "                {name}_found.push(element);");
+                    } else {
+                        let _ = writeln!(inner, "                {name}_found.push(if address == 0 {{ None }} else {{ Some({}) }});", fail(&lookup, "E_INVALIDARG"));
+                    }
                     let _ = writeln!(inner, "            }}");
-                    let _ = writeln!(inner, "            let {name}: Vec<Option<&{kind_type}>> = {name}_found.iter().map(|held| held.as_ref().map(|held| held.value())).collect();");
+                    let _ = writeln!(inner, "            let {name}: Vec<Option<{held_type}>> = {name}_found.iter().map(|held| held.as_ref().map(|held| held.{get})).collect();");
                     match &keep {
                         Some(keep) => args.push(format!("(!{keep}).then_some(&{name}[..])")),
                         None => args.push(format!("&{name}")),
@@ -938,12 +965,9 @@ impl Writer<'_, '_> {
                         for kind in (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == api_of) {
                             let kind_type = self.kind_type(kind, api_type);
                             let interfaces = self.interfaces_fn(kind, api_of);
-                            // Only a kind the descriptor line judges by its device records it: a list, and a heap the line's
-                            // making method made (a heap another method made has no number, and no descriptor of it passes).
-                            let heap_elsewhere = self.descriptor_kinds(api_of).is_some_and(|(_, heap)| heap == kind) && made_heap.is_none();
-                            // So for a resource, by the GPU address line's making method (another resource has no range).
-                            let resource_elsewhere = self.address_kinds(api_of).is_some_and(|(_, resource)| resource == kind) && made_buffer.is_none();
-                            let judged = self.descriptor_device_kinds(api_of).contains(&kind) && !heap_elsewhere && !resource_elsewhere;
+                            // A kind the device line judges by its device records it, whichever method of the device made it (a
+                            // heap another method made has no number, and no descriptor of it passes; a resource no range).
+                            let judged = self.descriptor_device_kinds(api_of).contains(&kind);
                             // A judged kind is served only with its device recorded: refused where the call has none (an
                             // export, a method of another kind, or a device no longer alive).
                             let device = if device_maker { "this_weak" } else { "None" };
@@ -1296,6 +1320,21 @@ impl Writer<'_, '_> {
         let (_, heap_kind) = self.descriptor_kinds(self.current.get())?;
         let Some(Exception::Descriptors { made_by, desc, .. }) = self.g.descriptors_line() else { return None };
         (*made_by == place).then(|| (heap_kind, names::value_name(desc)))
+    }
+
+    /// Whether an object argument `held` (a `Found`, or the `Found` enum of a reference of several kinds) is of the call's
+    /// device (the device line, heaps.rs `owned_by`), and the statement refusing the call when it is not: for an argument of
+    /// kinds the line judges by their device, every one of them; none otherwise. The device is held for the comparison
+    /// alone: the call holds no reference of it while the implementation runs.
+    fn argument_owner(&self, kinds: &[usize], several: bool, place: &str, status: bool) -> Option<(String, &'static str)> {
+        let judged = self.descriptor_device_kinds(self.current.get());
+        if kinds.is_empty() || !kinds.iter().all(|kind| judged.contains(kind)) {
+            return None;
+        }
+        let refused = if status { "return Err(E_INVALIDARG);" } else { "return None;" };
+        let device = self.call_device_now(place);
+        let owned = if several { format!("crate::heaps::same_device(held.related(crate::heaps::DEVICE_ROLE, 0), {device}.as_ref())") } else { format!("crate::heaps::owned_by(held, {device}.as_ref())") };
+        Some((owned, refused))
     }
 
     /// For a serving entry's descriptor: the heap kind's type and the trait's `Descriptor` path, and (once per entry) the
@@ -1757,7 +1796,16 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         for &kind in &kinds {
             let _ = writeln!(found_enums, "            {held}::{}(found) => found.part::<R>(),", g.kinds[kind].name);
         }
-        let _ = writeln!(found_enums, "        }}\n    }}\n}}\n");
+        let _ = writeln!(found_enums, "        }}\n    }}");
+        // Where the device line judges objects by their device: the object related to it as `role`, as `related_of` answers.
+        if writer.descriptor_kinds(api).is_some() {
+            let _ = writeln!(found_enums, "\n    /// The object related to it as `role` at `index` in what the glue recorded, if any is alive (`related_of`).\n    pub fn related(&self, role: &'static str, index: u32) -> Option<wcontainers_component_object_model_direct::Counted> {{\n        match self {{");
+            for &kind in &kinds {
+                let _ = writeln!(found_enums, "            {held}::{}(found) => related_of(found, role, index),", g.kinds[kind].name);
+            }
+            let _ = writeln!(found_enums, "        }}\n    }}");
+        }
+        let _ = writeln!(found_enums, "}}\n");
     }
     // An `IUnknown*` the C side passed: one of our objects of the API's kinds, or any other COM object.
     if g.needs_unknown.borrow().contains(&api) {
@@ -2031,12 +2079,56 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let tests = folder.join("tests").join("descriptors");
         std::fs::create_dir_all(&tests).map_err(|error| format!("{}: {error}", tests.display()))?;
         std::fs::write(tests.join("descriptors.c"), include_str!("../templates/direct3d-12-direct/descriptors_c.c")).map_err(|error| format!("descriptors.c: {error}"))?;
-        std::fs::write(tests.join("main.rs"), format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/descriptors_c.rs"))).map_err(|error| format!("main.rs: {error}"))?;
+        std::fs::write(tests.join("main.rs"), format!("//! {HEADER}\n//!\n{}", serialized(include_str!("../templates/direct3d-12-direct/descriptors_c.rs")))).map_err(|error| format!("main.rs: {error}"))?;
     }
     manifest.push_str("\n# A C boundary: its own table only so that unsafe code is denied, not forbidden, each use marked with its reason;\n# every other line is the workspace's ([workspace.lints] of the root manifest).\n[lints.rust]\nunsafe_code = \"deny\"\nunsafe_op_in_unsafe_fn = \"deny\"\n\n[lints.clippy]\ntype_complexity = \"allow\"\n");
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
     let _ = writeln!(report, "DIRECT {}: {} interfaces with tables", spec.folder, interfaces.len());
     Ok(report)
+}
+
+/// What opens each test of a test file whose tests share the process's state: the file's own `serial()` guard, held for
+/// the test's whole run.
+const SERIAL_LINE: &str = "    let _serial = serial();";
+
+/// The test file `text` with every test (a `#[test]` line, any attribute lines, then its `fn` line) opened by `SERIAL_LINE`,
+/// so that its tests run one at a time on any number of test threads.
+fn serialized(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_test = false;
+    for line in text.lines() {
+        out.push_str(line);
+        out.push('\n');
+        if line == "#[test]" {
+            in_test = true;
+        } else if in_test && line.starts_with("fn ") && line.ends_with('{') {
+            out.push_str(SERIAL_LINE);
+            out.push('\n');
+            in_test = false;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod serialized_tests {
+    use super::serialized;
+
+    #[test]
+    fn every_test_and_only_a_test_is_opened_by_the_guard() {
+        let text = "fn helper() {\n}\n#[test]\nfn first() {\n    one();\n}\n#[test]\n#[expect(unsafe_code, reason = \"r\")]\nfn second() {\n}\nfn after() {\n}\n";
+        let expected = "fn helper() {\n}\n#[test]\nfn first() {\n    let _serial = serial();\n    one();\n}\n#[test]\n#[expect(unsafe_code, reason = \"r\")]\nfn second() {\n    let _serial = serial();\n}\nfn after() {\n}\n";
+        assert_eq!(serialized(text), expected);
+    }
+
+    #[test]
+    fn the_descriptor_tests_are_each_opened_by_the_guard_once() {
+        let template = include_str!("../templates/direct3d-12-direct/descriptors_c.rs");
+        let tests = template.matches("\n#[test]\n").count();
+        assert!(tests > 0, "the template has tests");
+        assert_eq!(template.matches("let _serial").count(), 0, "the template opens none itself");
+        assert_eq!(serialized(template).matches("\n    let _serial = serial();\n").count(), tests);
+    }
 }
 
 /// The count of calls that reached an entry the serving glue refuses by its form, and how a test reads it.

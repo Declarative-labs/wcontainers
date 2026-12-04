@@ -20,7 +20,9 @@
 //! side is refused before either is asked. The stand-in reads each byte the system reads from an address, within a block
 //! of exactly the buffer's width: an address past its buffer is an AddressSanitizer report.
 //!
-//! Run with one test thread: the recorder's log and the stand-in's record are the process's.
+//! The recorder's log and the stand-in's record are the process's: each test holds `serial()` for its whole run (the
+//! generator opens every test with it, src/glue_write.rs `serialized`), so the tests run one at a time on any number of
+//! test threads.
 
 use core::ptr::null_mut;
 
@@ -33,6 +35,15 @@ use wcontainers_direct3d_12::{Descriptor, Device as _, Direct3D12 as _, GpuAddre
 use wcontainers_direct3d_12_direct::{Library, SystemDescriptorHeap, SystemDevice, SystemDirect3D12, SystemGraphicsCommandList, SystemResource, buffers_ranged, exports, heaps_numbered};
 use wcontainers_direct3d_12_recorder::{Recorder, answer_next, arguments_logged, arguments_since, calls, during_next, live};
 use wcontainers_direct3d_common::enumerations::FeatureLevel;
+
+/// The one test running: held by each test for its whole run.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 #[expect(unsafe_code, reason = "descriptors.c, which build.rs compiles under the c-caller feature")]
 unsafe extern "C" {
@@ -874,7 +885,9 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
     use wcontainers_direct3d_12_direct::SystemCommandAllocator;
     // Each method of the device that hands out an object, asked for a list (and the line's makers for their own kind),
     // while the device's last reference is released during the call: the object has no device to record, and the
-    // serving glue refuses it (E_NOINTERFACE) and gives it back.
+    // serving glue refuses it (E_NOINTERFACE) and gives it back. CreateCommandList takes an allocator of the device, which
+    // holds the device (the calling glue's objects hold the device that made them): its last reference is not released
+    // during the call, and the list is made.
     let api = wcontainers_direct3d_12_direct::served(Recorder);
     let list_id = &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST;
     let queue = data::CommandQueueDesc { type_: CommandListType(0), priority: 0, flags: kinds::CommandQueueFlags(0), node_mask: 0 };
@@ -892,13 +905,13 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
         flags: kinds::ResourceFlags(0),
     };
     let queries = data::QueryHeapDesc { type_: kinds::QueryHeapType(0), count: 1, node_mask: 0 };
-    type Make<'a> = dyn Fn(&SystemDevice<SystemDirect3D12>, &SystemCommandAllocator<SystemDirect3D12>) -> Result<UnknownObject<SystemDirect3D12>, wcontainers_component_object_model::structures::HResult> + 'a;
+    type Make<'a> = dyn Fn(&SystemDevice<SystemDirect3D12>, Option<&SystemCommandAllocator<SystemDirect3D12>>) -> Result<UnknownObject<SystemDirect3D12>, wcontainers_component_object_model::structures::HResult> + 'a;
     // Each asked for a list, then for a root signature (a kind the descriptor line judges by its device too).
     for riid in [list_id, &ids::IID_ID3D12_ROOT_SIGNATURE] {
     let makers: [(&'static str, Box<Make<'_>>); 13] = [
         ("ID3D12Device::CreateCommandQueue", Box::new(|device, _| device.create_command_queue(&queue, riid))),
         ("ID3D12Device::CreateCommandAllocator", Box::new(|device, _| device.create_command_allocator(CommandListType(0), riid))),
-        ("ID3D12Device::CreateCommandList", Box::new(|device, allocator| device.create_command_list(0, CommandListType(0), allocator, None, riid))),
+        ("ID3D12Device::CreateCommandList", Box::new(|device, allocator| device.create_command_list(0, CommandListType(0), allocator.expect("an allocator"), None, riid))),
         ("ID3D12Device::CreateDescriptorHeap", Box::new(|device, _| device.create_descriptor_heap(&desc(RTV, 1), riid))),
         ("ID3D12Device::CreateDescriptorHeap", Box::new(|device, _| device.create_descriptor_heap(&desc(RTV, 1), &ids::IID_ID3D12_DESCRIPTOR_HEAP))),
         ("ID3D12Device::CreateRootSignature", Box::new(|device, _| device.create_root_signature(0, &[1, 2, 3], riid))),
@@ -912,13 +925,22 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
     ];
     for (place, make) in &makers {
         let device = system_device(&api);
-        let Ok(UnknownObject::CommandAllocator(allocator)) = device.create_command_allocator(CommandListType(0), &ids::IID_ID3D12_COMMAND_ALLOCATOR) else { panic!("an allocator") };
+        let takes_allocator = *place == "ID3D12Device::CreateCommandList";
+        let allocator = takes_allocator.then(|| match device.create_command_allocator(CommandListType(0), &ids::IID_ID3D12_COMMAND_ALLOCATOR) {
+            Ok(UnknownObject::CommandAllocator(allocator)) => allocator,
+            _ => panic!("an allocator"),
+        });
         let address = device.raw().expose_provenance();
-        during_next(place, move || assert_eq!(release(core::ptr::with_exposed_provenance_mut(address)), 0, "the device's last reference"));
-        let made = make(&device, &allocator);
+        let left = u32::from(takes_allocator);
+        during_next(place, move || assert_eq!(release(core::ptr::with_exposed_provenance_mut(address)), left, "the device's last reference, or all but the allocator's"));
+        let made = make(&device, allocator.as_ref());
         // The device's one reference was the calling glue's, released during the call.
         core::mem::forget(device);
-        assert!(matches!(made, Err(status) if status == REFUSED), "{place}: refused");
+        if takes_allocator {
+            assert!(made.is_ok(), "{place}: the allocator holds the device, and the list is made");
+        } else {
+            assert!(matches!(made, Err(status) if status == REFUSED), "{place}: refused");
+        }
     }
     }
 }
@@ -2333,4 +2355,248 @@ fn the_calling_glue_passes_each_barrier_with_its_type_and_resources_only_of_the_
     assert_eq!(stand_in_pipeline().0, calls, "another device's resource, one no device made, or a list no device made: the system never called");
     list.resource_barrier(&[barrier('u', 0, Some(&a), None)]);
     assert_eq!(stand_in_pipeline(), (calls + 1, format!("n=1 (2,0,{:x})", a.raw().addr())), "the list's device's, once");
+}
+
+// ---- The device line's plain object arguments: an object passes only to a call of the device that made it, both alive
+// (d3d12.h: each object is of "the device that created" it, ID3D12DeviceChild::GetDevice). ExecuteCommandLists' lists
+// are such objects too: each null, or a list of the queue's device.
+
+#[expect(unsafe_code, reason = "descriptors.c, which build.rs compiles under the c-caller feature")]
+unsafe extern "C" {
+    fn obj_create_queue(device: Raw, riid: *const u8, out: *mut Raw) -> i32;
+    fn obj_create_fence(device: Raw, riid: *const u8, out: *mut Raw) -> i32;
+    fn obj_execute(queue: Raw, count: u32, lists: *const Raw);
+    fn obj_signal(queue: Raw, fence: Raw, value: u64) -> i32;
+    fn obj_set_pipeline_state(list: Raw, state: Raw);
+    fn obj_copy_buffer_region(list: Raw, destination: Raw, source: Raw);
+    fn standin_object_calls() -> u32;
+}
+
+/// An object of identity `identity` that `make` (one of descriptors.c's makers) asks the serving glue's `device` for.
+fn made_by(device: Raw, identity: u64, make: unsafe extern "C" fn(Raw, *const u8, *mut Raw) -> i32, riid: &Guid) -> Raw {
+    answer_next(identity);
+    let mut made: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served and `make` a maker of descriptors.c's; the id and the
+    // out-pointer are ours.
+    let status = unsafe { make(device, iid(riid).as_ptr(), &raw mut made) };
+    assert_eq!(status, 0, "made");
+    made
+}
+
+/// A list of identity `identity` that `device` makes with `allocator`, or the status it answers.
+fn list_with(device: Raw, allocator: Raw, identity: u64) -> Result<Raw, i32> {
+    answer_next(identity);
+    let mut list: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served, `allocator` an object; the id and the out-pointer are ours.
+    let status = unsafe { desc_create_list_with(device, allocator, iid(&ids::IID_ID3D12_GRAPHICS_COMMAND_LIST).as_ptr(), &raw mut list) };
+    if status == 0 { Ok(list) } else { Err(status) }
+}
+
+/// A list of identity `identity` made by `device`, with an allocator of its own (of identity `identity + 1`).
+fn named_list(device: Raw, identity: u64) -> Raw {
+    let allocator = made_by(device, identity + 1, desc_create_by_allocator, &ids::IID_ID3D12_COMMAND_ALLOCATOR);
+    list_with(device, allocator, identity).expect("a list")
+}
+
+/// A compute pipeline state of identity `identity` made by `device` with its root signature `root`.
+fn pipeline(device: Raw, root: Raw, identity: u64) -> Raw {
+    answer_next(identity);
+    let mut made: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served, `root` its root signature; the id and the out-pointer are ours.
+    let status = unsafe { pso_create_compute(device, root, 0, iid(&ids::IID_ID3D12_PIPELINE_STATE).as_ptr(), &raw mut made) };
+    assert_eq!(status, 0, "a pipeline state");
+    made
+}
+
+/// ExecuteCommandLists of `lists` through the serving glue: what the recorder received.
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn execute(queue: Raw, lists: &[Raw]) -> Vec<String> {
+    let count = u32::try_from(lists.len()).expect("a short list");
+    // SAFETY: `queue` is a queue the serving glue served; `lists` holds `count` objects or nulls.
+    received_by_the_implementation(|| unsafe { obj_execute(queue, count, lists.as_ptr()) })
+}
+
+/// The recorder's line for an ExecuteCommandLists of the lists of these identities (none for `None`).
+fn execute_line(identities: &[Option<u64>]) -> Vec<String> {
+    let lists: Vec<String> = identities.iter().map(|identity| identity.map_or_else(|| "\"none\"".to_string(), |identity| format!("\"#direct3d_12::GraphicsCommandList@{identity}\""))).collect();
+    vec![format!("ID3D12CommandQueue::ExecuteCommandLists(command_lists=[{}])", lists.join(", "))]
+}
+
+#[test]
+fn a_queue_runs_only_lists_of_its_own_device_both_alive() {
+    let served = Served::new();
+    let device = served.device();
+    let other = served.device();
+    let gone = served.device();
+    let queue = made_by(device, 7801, obj_create_queue, &ids::IID_ID3D12_COMMAND_QUEUE);
+    let first = named_list(device, 7802);
+    let second = named_list(device, 7804);
+    assert_eq!(execute(queue, &[first, null_mut(), second]), execute_line(&[Some(7802), None, Some(7804)]), "the queue's device's lists, and a null, in order");
+    assert_eq!(execute(queue, &[]), execute_line(&[]), "no list");
+    let none: Vec<String> = Vec::new();
+    let theirs = named_list(other, 7806);
+    assert_eq!(execute(queue, &[first, theirs]), none, "another device's list, after one of the queue's");
+    let orphan = named_list(gone, 7808);
+    let gone_queue = made_by(gone, 7810, obj_create_queue, &ids::IID_ID3D12_COMMAND_QUEUE);
+    assert_eq!(execute(gone_queue, &[orphan]), execute_line(&[Some(7808)]), "the gone device's own, while it lives");
+    assert_eq!(release(gone), 0, "the device's last reference");
+    assert_eq!(execute(queue, &[orphan]), none, "a list whose device is gone");
+    assert_eq!(execute(gone_queue, &[orphan]), none, "a queue whose device is gone: no owner on the call's side");
+    assert_eq!(execute(gone_queue, &[]), execute_line(&[]), "no list, for which no device is asked");
+    let rtv = heap(device, RTV, 1, 7811);
+    assert_eq!(execute(queue, &[rtv]), none, "a heap passed as a list");
+    let allocator = made_by(device, 7812, desc_create_by_allocator, &ids::IID_ID3D12_COMMAND_ALLOCATOR);
+    assert_eq!(execute(queue, &[first, allocator]), none, "an allocator passed as a list");
+    let unknown: Raw = core::ptr::with_exposed_provenance_mut(SERVED_BASE as usize);
+    assert_eq!(execute(queue, &[unknown]), none, "an address that is no object");
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn signal(queue: Raw, fence: Raw) -> (i32, Vec<String>) {
+    let mut status = 0;
+    // SAFETY: `queue` is a queue the serving glue served, `fence` an object.
+    let received = received_by_the_implementation(|| status = unsafe { obj_signal(queue, fence, 5) });
+    (status, received)
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn set_pipeline_state(list: Raw, state: Raw) -> Vec<String> {
+    // SAFETY: `list` is a list the serving glue served, `state` an object.
+    received_by_the_implementation(|| unsafe { obj_set_pipeline_state(list, state) })
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn copy_buffer(list: Raw, destination: Raw, source: Raw) -> Vec<String> {
+    // SAFETY: `list` is a list the serving glue served, the resources objects.
+    received_by_the_implementation(|| unsafe { obj_copy_buffer_region(list, destination, source) })
+}
+
+#[test]
+fn each_plain_object_argument_passes_only_with_the_calls_device_both_alive() {
+    let served = Served::new();
+    let device = served.device();
+    let other = served.device();
+    let gone = served.device();
+    let none: Vec<String> = Vec::new();
+    // Signal: a fence of the queue's device.
+    let queue = made_by(device, 7821, obj_create_queue, &ids::IID_ID3D12_COMMAND_QUEUE);
+    let fence = made_by(device, 7822, obj_create_fence, &ids::IID_ID3D12_FENCE);
+    let their_fence = made_by(other, 7823, obj_create_fence, &ids::IID_ID3D12_FENCE);
+    let orphan_fence = made_by(gone, 7824, obj_create_fence, &ids::IID_ID3D12_FENCE);
+    assert_eq!(signal(queue, fence), (0, vec!["ID3D12CommandQueue::Signal(fence=\"#direct3d_12::Fence@7822\", value=5)".to_string()]), "the queue's device's fence");
+    assert_eq!(signal(queue, their_fence), (E_INVALIDARG, none.clone()), "another device's fence");
+    // SetPipelineState: a pipeline state of the list's device.
+    let list = named_list(device, 7825);
+    let state = pipeline(device, root_signature(device, 7827), 7828);
+    let their_state = pipeline(other, root_signature(other, 7829), 7830);
+    assert_eq!(set_pipeline_state(list, state), vec!["ID3D12GraphicsCommandList::SetPipelineState(pipeline_state=\"#direct3d_12::PipelineState@7828\")".to_string()], "the list's device's");
+    assert_eq!(set_pipeline_state(list, their_state), none, "another device's pipeline state");
+    // CopyBufferRegion: both resources of the list's device.
+    let (a, b) = (resource(device, BUFFER, 64, 7831), resource(device, BUFFER, 64, 7832));
+    let theirs = resource(other, BUFFER, 64, 7833);
+    let copied = "ID3D12GraphicsCommandList::CopyBufferRegion(dst_buffer=\"#direct3d_12::Resource@7831\", dst_offset=4, src_buffer=\"#direct3d_12::Resource@7832\", src_offset=8, num_bytes=16)";
+    assert_eq!(copy_buffer(list, a, b), vec![copied.to_string()], "both of the list's device");
+    assert_eq!(copy_buffer(list, theirs, b), none, "another device's destination");
+    assert_eq!(copy_buffer(list, a, theirs), none, "another device's source");
+    // CreateCommandList: an allocator of the device asked.
+    let their_allocator = made_by(other, 7834, desc_create_by_allocator, &ids::IID_ID3D12_COMMAND_ALLOCATOR);
+    let asked = calls("ID3D12Device::CreateCommandList").len();
+    assert_eq!(list_with(device, their_allocator, 7835), Err(E_INVALIDARG), "another device's allocator");
+    assert_eq!(calls("ID3D12Device::CreateCommandList").len(), asked, "refused before the implementation is asked");
+    // A device gone: its objects have no owner, and a call of its objects none either.
+    let gone_list = named_list(gone, 7836);
+    let gone_resource = resource(gone, BUFFER, 64, 7838);
+    assert_eq!(copy_buffer(gone_list, gone_resource, gone_resource).len(), 1, "the gone device's own, while it lives");
+    assert_eq!(release(gone), 0, "the device's last reference");
+    assert_eq!(signal(queue, orphan_fence), (E_INVALIDARG, none.clone()), "a fence whose device is gone");
+    assert_eq!(copy_buffer(list, a, gone_resource), none, "a resource whose device is gone");
+    assert_eq!(copy_buffer(gone_list, gone_resource, gone_resource), none, "a list whose device is gone");
+    // An object of another kind.
+    assert_eq!(set_pipeline_state(list, fence), none, "a fence passed as a pipeline state");
+}
+
+// The calling glue, over the stand-in.
+
+/// How many calls passing plain objects the stand-in was made, and what it was passed during `call` (each object's
+/// address, and the numbers beside it).
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn objects_passed(call: impl FnOnce()) -> (u32, Vec<u64>) {
+    // SAFETY: the stand-in's count, read on the test's one thread.
+    let before = unsafe { standin_object_calls() };
+    let passed = received_by_the_system(call);
+    // SAFETY: as above.
+    (unsafe { standin_object_calls() } - before, passed)
+}
+
+fn system_queue(device: &SystemDevice<SystemDirect3D12>) -> wcontainers_direct3d_12_direct::SystemCommandQueue<SystemDirect3D12> {
+    let desc = wcontainers_direct3d_12::structures::CommandQueueDesc { type_: CommandListType(0), priority: 0, flags: wcontainers_direct3d_12::enumerations::CommandQueueFlags(0), node_mask: 1 };
+    match device.create_command_queue(&desc, &ids::IID_ID3D12_COMMAND_QUEUE) {
+        Ok(UnknownObject::CommandQueue(queue)) => queue,
+        _ => panic!("the stand-in's queue"),
+    }
+}
+
+fn address_of(object: Raw) -> u64 {
+    object.addr() as u64
+}
+
+#[test]
+fn the_system_runs_only_lists_of_the_queues_device() {
+    use wcontainers_direct3d_12::{CommandListRef, CommandQueue as _};
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let queue = system_queue(&device);
+    let (first, second) = (system_list(&device), system_list(&device));
+    let theirs = system_list(&other);
+    let as_list = |list| Some(CommandListRef::GraphicsCommandList(list));
+    assert_eq!(objects_passed(|| queue.execute_command_lists(&[as_list(&first), None, as_list(&second)])), (1, vec![address_of(first.raw()), 0, address_of(second.raw())]), "the queue's device's lists and a null, in order");
+    assert_eq!(objects_passed(|| queue.execute_command_lists(&[])), (1, Vec::new()), "no list");
+    assert_eq!(objects_passed(|| queue.execute_command_lists(&[as_list(&first), as_list(&theirs)])), (0, Vec::new()), "another device's list: the system never called");
+    // A list no device method made (the export's): no device to compare.
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe { standin_answer_next(STAND_IN_LIST) };
+    let Ok(UnknownObject::GraphicsCommandList(no_device)) = api.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST) else { panic!("a list by the export") };
+    assert_eq!(objects_passed(|| queue.execute_command_lists(&[as_list(&no_device)])), (0, Vec::new()), "a list no device made");
+}
+
+#[test]
+fn the_system_is_passed_only_plain_objects_of_the_calls_device() {
+    use wcontainers_direct3d_12::{CommandQueue as _, enumerations as kinds};
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let queue = system_queue(&device);
+    let fence = |device: &SystemDevice<SystemDirect3D12>| match device.create_fence(0, kinds::FenceFlags(0), &ids::IID_ID3D12_FENCE) {
+        Ok(UnknownObject::Fence(fence)) => fence,
+        _ => panic!("the stand-in's fence"),
+    };
+    let (mine, theirs) = (fence(&device), fence(&other));
+    assert_eq!(objects_passed(|| assert_eq!(queue.signal(&mine, 9), Ok(()))), (1, vec![address_of(mine.raw()), 9]), "the queue's device's fence");
+    assert_eq!(objects_passed(|| assert_eq!(queue.signal(&theirs, 9), Err(wcontainers_component_object_model::constants::E_INVALIDARG))), (0, Vec::new()), "another device's fence");
+    let list = system_list(&device);
+    let state = |device: &SystemDevice<SystemDirect3D12>| match device.create_compute_pipeline_state(&compute_desc(None), &ids::IID_ID3D12_PIPELINE_STATE) {
+        Ok(UnknownObject::PipelineState(state)) => state,
+        _ => panic!("the stand-in's pipeline state"),
+    };
+    let (my_state, their_state) = (state(&device), state(&other));
+    assert_eq!(objects_passed(|| list.set_pipeline_state(&my_state)), (1, vec![address_of(my_state.raw())]), "the list's device's pipeline state");
+    assert_eq!(objects_passed(|| list.set_pipeline_state(&their_state)), (0, Vec::new()), "another device's pipeline state");
+    let (a, b) = (system_resource(&device, BUFFER, 64), system_resource(&device, BUFFER, 64));
+    let their_resource = system_resource(&other, BUFFER, 64);
+    assert_eq!(objects_passed(|| list.copy_buffer_region(&a, 4, &b, 8, 16)), (1, vec![address_of(a.raw()), 4, address_of(b.raw()), 8, 16]), "both of the list's device");
+    assert_eq!(objects_passed(|| list.copy_buffer_region(&their_resource, 4, &b, 8, 16)), (0, Vec::new()), "another device's destination");
+    assert_eq!(objects_passed(|| list.copy_buffer_region(&a, 4, &their_resource, 8, 16)), (0, Vec::new()), "another device's source");
+    let Ok(UnknownObject::CommandAllocator(allocator)) = device.create_command_allocator(CommandListType(0), &ids::IID_ID3D12_COMMAND_ALLOCATOR) else { panic!("an allocator") };
+    let Ok(UnknownObject::CommandAllocator(their_allocator)) = other.create_command_allocator(CommandListType(0), &ids::IID_ID3D12_COMMAND_ALLOCATOR) else { panic!("an allocator") };
+    let made = |allocator, initial| objects_passed(|| assert!(device.create_command_list(0, CommandListType(0), allocator, initial, &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST).is_ok()));
+    assert_eq!(made(&allocator, Some(&my_state)), (1, vec![address_of(allocator.raw()), address_of(my_state.raw())]), "the device's allocator and initial state");
+    assert_eq!(made(&allocator, None), (1, vec![address_of(allocator.raw()), 0]), "no initial state");
+    let refused = |allocator, initial| objects_passed(|| assert!(device.create_command_list(0, CommandListType(0), allocator, initial, &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST).is_err()));
+    assert_eq!(refused(&their_allocator, None), (0, Vec::new()), "another device's allocator");
+    assert_eq!(refused(&allocator, Some(&their_state)), (0, Vec::new()), "another device's initial state");
 }
