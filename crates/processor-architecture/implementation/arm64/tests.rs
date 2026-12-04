@@ -5418,3 +5418,130 @@ fn more_advanced_simd_forms_give_what_arm_gives() {
         (halves(&[0x7FFF]), QC)
     );
 }
+
+/// FCMLA and FCADD on halves, by element (singles from V16 to V31 by M), and FMLAL and FMLSL by element, with negative
+/// parts so a negation is told from a sign set; each from Arm's pseudocode: FCMLA by 0 degrees adds re * m.re and
+/// re * m.im, by 180 re * -m.re and re * -m.im, by 270 im * m.im and im * -m.re; FCADD by 90 gives re - m.im and
+/// im + m.re:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCMLA--by-element---Floating-point-complex-multiply-accumulate--by-element--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FMLAL--FMLAL2--by-element---Floating-point-fused-multiply-add-long-to-accumulator--by-element--
+#[test]
+fn complex_and_widening_forms_on_halves_and_by_element_give_what_arm_gives() {
+    use Instruction as I;
+    let halves = |values: &[i128]| to_lanes(values, 16);
+    // Halves 1.0, 2.0, 3.0, 4.0; -1.0, 2.0, 0.5, -2.0; ones.
+    let n = halves(&[0x3C00, 0x4000, 0x4200, 0x4400]);
+    let m = halves(&[0xBC00, 0x4000, 0x3800, 0xC000]);
+    let ones = halves(&[0x3C00; 8]);
+    let rotation = Field::new(11, 2);
+    for (degrees, expected) in [
+        // re 1 + 1 * -1, im 1 + 1 * 2; re 1 + 3 * 0.5, im 1 + 3 * -2.
+        (0, [0x0000, 0x4200, 0x4100, 0xC500]),
+        // re 1 + 1 * 1, im 1 + 1 * -2; re 1 + 3 * -0.5, im 1 + 3 * 2.
+        (2, [0x4000, 0xBC00, 0xB800, 0x4700]),
+        // re 1 + 2 * 2, im 1 + 2 * 1; re 1 + 4 * -2, im 1 + 4 * -0.5.
+        (3, [0x4500, 0x4200, 0xC700, 0xBC00]),
+    ] {
+        assert_eq!(
+            run_saturating(
+                I::FcmlaAsimdsame2C,
+                &[(Q, 1), (ELEMENT_SIZE, 1), (RM, 2), (rotation, degrees)],
+                [ones, n, m]
+            )
+            .0,
+            halves(&[
+                expected[0],
+                expected[1],
+                expected[2],
+                expected[3],
+                0x3C00,
+                0x3C00,
+                0x3C00,
+                0x3C00
+            ]),
+            "FCMLA {degrees}"
+        );
+    }
+    // re 1 - 2, im 2 + -1; re 3 - -2, im 4 + 0.5; zeros give zeros.
+    assert_eq!(
+        run_saturating(
+            I::FcaddAsimdsame2C,
+            &[(Q, 1), (ELEMENT_SIZE, 1), (RM, 2)],
+            [0, n, m]
+        )
+        .0,
+        halves(&[0xBC00, 0x3C00, 0x4500, 0x4480])
+    );
+    // Singles by pair 1 (H 1) of V18 (M 1, Rm 2), (7, 8): re += re * 7, im += re * 8.
+    assert_eq!(
+        run_on(
+            I::FcmlaAdvsimdElt,
+            &[
+                (Q, 1),
+                (ELEMENT_SIZE, 2),
+                (ELEMENT_H, 1),
+                (ELEMENT_M_FIELD, 1),
+                (ELEMENT_RM_FIELD, 2)
+            ],
+            &[
+                (0, to_singles([10.0, 20.0, 30.0, 40.0])),
+                (1, to_singles([1.0, 2.0, 3.0, 4.0])),
+                (2, to_singles([100.0; 4])),
+                (18, to_singles([5.0, 6.0, 7.0, 8.0]))
+            ]
+        )
+        .0,
+        to_singles([17.0, 28.0, 51.0, 64.0])
+    );
+    // Halves by pair 3 (H 1, L 1) of V2, (2.0, -1.0): re 1 + 1 * 2, im 1 + 1 * -1; re 1 + 3 * 2, im 1 + 3 * -1.
+    assert_eq!(
+        run_saturating(
+            I::FcmlaAdvsimdElt,
+            &[
+                (Q, 1),
+                (ELEMENT_SIZE, 1),
+                (ELEMENT_H, 1),
+                (ELEMENT_L, 1),
+                (ELEMENT_RM_FIELD, 2)
+            ],
+            [
+                ones,
+                n,
+                halves(&[
+                    0x4700, 0x4700, 0x4700, 0x4700, 0x4700, 0x4700, 0x4000, 0xBC00
+                ])
+            ]
+        )
+        .0,
+        halves(&[
+            0x4200, 0x0000, 0x4700, 0xC000, 0x3C00, 0x3C00, 0x3C00, 0x3C00
+        ])
+    );
+    // By half 5 (H 1, L 0, M 1) of V2, 2.0, onto 1.0: FMLAL 1 + 1 * 2 and 1 + -2 * 2; FMLSL 1 - 2 and 1 + 4; FMLAL2
+    // takes halves 2 and 3, 3.0 and 0.5.
+    let n = halves(&[0x3C00, 0xC000, 0x4200, 0x3800]);
+    let m = halves(&[
+        0x4700, 0x4700, 0x4700, 0x4700, 0x4700, 0x4000, 0x4700, 0x4700,
+    ]);
+    for (instruction, expected) in [
+        (I::FmlalVectorElement, [3.0, -3.0]),
+        (I::FmlslVectorElement, [-1.0, 5.0]),
+        (I::Fmlal2VectorElement, [7.0, 2.0]),
+    ] {
+        assert_eq!(
+            run_saturating(
+                instruction,
+                &[
+                    (Q, 0),
+                    (ELEMENT_H, 1),
+                    (ELEMENT_M_FIELD, 1),
+                    (ELEMENT_RM_FIELD, 2)
+                ],
+                [to_singles([1.0; 4]), n, m]
+            )
+            .0,
+            to_singles([expected[0], expected[1], 0.0, 0.0]),
+            "{instruction:?}"
+        );
+    }
+}
