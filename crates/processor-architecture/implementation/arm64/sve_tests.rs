@@ -97,3 +97,48 @@ fn the_logarithm_of_a_nan_a_zero_and_an_infinity_is_an_end_of_the_width() {
         }
     }
 }
+
+/// [FPCR.FZ](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register),
+/// bit 24: single and double precision subnormals flush to zero.
+const FLUSH_TO_ZERO_BIT: u64 = 1 << 24;
+
+/// FPLogB of a number is the exponent of its magnitude's leading one, at each width and for a subnormal too, as a
+/// two's complement integer of the width, with no flag raised; a subnormal flushed by FPCR.FZ counts as a zero.
+#[test]
+fn the_logarithm_of_a_number_is_the_exponent_of_its_leading_one() {
+    // (precision, operand, FPCR, result, Invalid Operation)
+    let cases: [(Precision, u64, u64, u64, bool); 13] = [
+        (Precision::Double, 0x3FF0_0000_0000_0000, 0, 0, false),
+        (Precision::Double, 0x4000_0000_0000_0000, 0, 1, false),
+        (Precision::Double, 0x3FE8_0000_0000_0000, 0, u64::MAX, false),
+        (Precision::Double, 0xC020_0000_0000_0000, 0, 3, false),
+        (Precision::Double, 0x7FEF_FFFF_FFFF_FFFF, 0, 1023, false),
+        (Precision::Double, 1, 0, (-1074_i64) as u64, false),
+        (
+            Precision::Double,
+            1,
+            FLUSH_TO_ZERO_BIT,
+            0x8000_0000_0000_0000,
+            true,
+        ),
+        (Precision::Single, 0x3F80_0000, 0, 0, false),
+        (Precision::Single, 0x4040_0000, 0, 1, false),
+        (Precision::Single, 1, 0, 0xFFFF_FF6B, false),
+        (Precision::Half, 0x3C00, 0, 0, false),
+        (Precision::Half, 0x7BFF, 0, 15, false),
+        (Precision::Half, 1, 0, 0xFFE8, false),
+    ];
+    for (precision, bits, fpcr, expected, invalid) in cases {
+        let mut flags = 0;
+        assert_eq!(
+            compute_logarithm(bits, precision, fpcr, &mut flags),
+            expected,
+            "{precision:?} {bits:#x} FPCR {fpcr:#x}"
+        );
+        assert_eq!(
+            flags & INVALID_OPERATION != 0,
+            invalid,
+            "{precision:?} {bits:#x}"
+        );
+    }
+}
