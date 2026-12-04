@@ -9906,20 +9906,28 @@ pub fn a_pass_without_attachments_writes_no_earlier_target<B: Gpu>(mut b: B) {
 }
 
 /// Each draw samples its own aspect of a depth and stencil texture: with depth 0.25 and stencil 7 stored,
-/// a draw through the stencil view writes 7 into texel 0 and one through the depth view writes the depth
-/// times 1024, 256, into texel 1, in one pass; the next pass draws the depth first, then the stencil.
+/// a draw through the stencil view writes 7 into texel 0, and draws through the depth view with a
+/// comparison sampler of greater write whether 0.3 and 0.2 are greater than the depth (1, then 0) into
+/// texels 1 and 2, in one pass; the next pass draws the depth first, then the stencil.
 pub fn each_draw_samples_its_own_aspect<B: Gpu>(mut b: B) {
     const ASPECTS: &str = "
 @group(0) @binding(32) var s: texture_2d<u32>;
 @group(0) @binding(33) var d: texture_depth_2d;
+@group(0) @binding(16) var greater: sampler_comparison;
 @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
     return vec4<f32>(p, 0.5, 1.0);
 }
 @fragment fn stencil() -> @location(0) vec4<u32> {
     return vec4<u32>(textureLoad(s, vec2<i32>(0, 0), 0).r, 0u, 0u, 0u);
 }
-@fragment fn depth() -> @location(0) vec4<u32> {
-    return vec4<u32>(u32(round(textureLoad(d, vec2<i32>(0, 0), 0) * 1024.0)), 0u, 0u, 0u);
+fn compared(r: f32) -> vec4<u32> {
+    return vec4<u32>(u32(textureSampleCompareLevel(d, greater, vec2<f32>(0.5), r)), 0u, 0u, 0u);
+}
+@fragment fn above() -> @location(0) vec4<u32> {
+    return compared(0.3);
+}
+@fragment fn below() -> @location(0) vec4<u32> {
+    return compared(0.2);
 }
 ";
     let format = Format::Depth24PlusStencil8;
@@ -9973,46 +9981,79 @@ pub fn each_draw_samples_its_own_aspect<B: Gpu>(mut b: B) {
     let out = texture(
         &mut b,
         Format::R32Uint,
-        (2, 1),
+        (3, 1),
         1,
         1,
         TextureUsage::RENDER | TextureUsage::COPY_SRC,
     );
     let out_view = view(&mut b, &out, Format::R32Uint);
-    let set = |b: &mut B, binding, tv: &B::TextureView| {
-        b.create_binding_set(&[BindingEntry {
-            binding,
+    let greater = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: Some(CompareFn::Greater),
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let stencil_set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 32,
             stages: StageSet::FRAGMENT,
-            resource: BindingResource::Texture(tv),
+            resource: BindingResource::Texture(&stencil_view),
         }])
-        .expect("create_binding_set")
-    };
-    let sets = [set(&mut b, 32, &stencil_view), set(&mut b, 33, &depth_view)];
+        .expect("create_binding_set");
+    let depth_set = b
+        .create_binding_set(&[
+            BindingEntry {
+                binding: 33,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&depth_view),
+            },
+            BindingEntry {
+                binding: 16,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Sampler(&greater),
+            },
+        ])
+        .expect("create_binding_set");
     let programs = [
         program(&mut b, ASPECTS, "vs", "stencil"),
-        program(&mut b, ASPECTS, "vs", "depth"),
+        program(&mut b, ASPECTS, "vs", "above"),
+        program(&mut b, ASPECTS, "vs", "below"),
     ];
     let vb = vertex_buffer(
         &mut b,
-        &column_quads(2, &[(0, 1, 0.0, false), (1, 2, 0.0, false)])
-            .chunks(3)
-            .flat_map(|p| [p[0], p[1]])
-            .collect::<Vec<_>>(),
+        &column_quads(
+            3,
+            &[(0, 1, 0.0, false), (1, 2, 0.0, false), (2, 3, 0.0, false)],
+        )
+        .chunks(3)
+        .flat_map(|p| [p[0], p[1]])
+        .collect::<Vec<_>>(),
     );
     let bl = blend(&mut b, opaque());
     let ds = depth_test(&mut b, None, false);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions(&mut b);
-    let vp = viewport(2, 1);
+    let vp = viewport(3, 1);
     let streams = [Some(VertexBinding {
         buffer: &vb,
         offset: 0,
     })];
-    // (aspect: 0 stencil, 1 depth; texel)
-    let draw = |aspect: usize, texel: u32| DrawCall {
-        bindings: [Some(&sets[aspect]), None, None, None],
+    // Program and texel at once: 0 the stencil, 1 and 2 the depth compared.
+    let draw = |texel: u32| DrawCall {
+        bindings: [
+            Some(if texel == 0 { &stencil_set } else { &depth_set }),
+            None,
+            None,
+            None,
+        ],
         ..call(
-            &programs[aspect],
+            &programs[texel as usize],
             &bl,
             &ds,
             &rs,
@@ -10023,14 +10064,14 @@ pub fn each_draw_samples_its_own_aspect<B: Gpu>(mut b: B) {
             vertices(4 * texel, 4),
         )
     };
-    let pass = color_pass::<B>(&out_view, LoadOp::Clear([0; 4]));
-    let want: Vec<u8> = [7u32, 256].iter().flat_map(|w| w.to_le_bytes()).collect();
-    for order in [[(0, 0), (1, 1)], [(1, 1), (0, 0)]] {
-        pass_of(&mut b, &pass, &order.map(|(a, t)| draw(a, t)));
-        let got = read_texture(&mut b, region(&out, 0, 0, 0, 0), extent(2, 1, 1), 4);
+    let pass = color_pass::<B>(&out_view, LoadOp::Clear([9; 4]));
+    let want: Vec<u8> = [7u32, 1, 0].iter().flat_map(|w| w.to_le_bytes()).collect();
+    for order in [[0, 1, 2], [1, 2, 0]] {
+        pass_of(&mut b, &pass, &order.map(draw));
+        let got = read_texture(&mut b, region(&out, 0, 0, 0, 0), extent(3, 1, 1), 4);
         assert_eq!(
             got, want,
-            "texel 0 the stencil, texel 1 the depth, drawn {order:?}"
+            "the stencil, then the depth compared with 0.3 and 0.2, drawn {order:?}"
         );
     }
     ok(&mut b);
