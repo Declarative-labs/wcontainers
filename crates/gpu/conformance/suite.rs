@@ -1851,7 +1851,14 @@ pub fn clear_rects_clear_each_field_of_their_own_rectangle<B: Gpu>(mut b: B) {
         (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y)
     };
     let (red, green) = ([1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0]);
-    for pair in one_field_rects().windows(2) {
+    let rects = one_field_rects();
+    assert!(
+        rects
+            .windows(2)
+            .all(|w| (0..4).filter(|&k| w[0][k] != w[1][k]).count() == 1),
+        "each rectangle one field from the one before"
+    );
+    for pair in rects.windows(2) {
         let (first, second) = (pair[0], pair[1]);
         for (r, value) in [([0, 0, n, n], [0.0; 4]), (first, red), (second, green)] {
             b.clear_rects(
@@ -8891,7 +8898,14 @@ fn draws_through_one_field_rects<B: Gpu>(mut b: B, scissored: bool) {
         buffer: &vb,
         offset: 0,
     })];
-    let scissors = one_field_rects().map(|r| {
+    let rects = one_field_rects();
+    assert!(
+        rects
+            .windows(2)
+            .all(|w| (0..4).filter(|&k| w[0][k] != w[1][k]).count() == 1),
+        "each rectangle one field from the one before"
+    );
+    let scissors = rects.map(|r| {
         [ScissorRect {
             x: r[0],
             y: r[1],
@@ -8899,7 +8913,7 @@ fn draws_through_one_field_rects<B: Gpu>(mut b: B, scissored: bool) {
             height: r[3],
         }]
     });
-    let viewports = one_field_rects().map(|r| {
+    let viewports = rects.map(|r| {
         [Viewport {
             x: (r[0] as f32).to_bits(),
             y: (r[1] as f32).to_bits(),
@@ -8927,7 +8941,7 @@ fn draws_through_one_field_rects<B: Gpu>(mut b: B, scissored: bool) {
         .collect();
     pass_of(&mut b, &pass_with::<B>(&v, None), &calls);
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
-    assert_close(&got, &summed_rects(n, &one_field_rects()), 0, 4, n as usize);
+    assert_close(&got, &summed_rects(n, &rects), 0, 4, n as usize);
     ok(&mut b);
 }
 
@@ -9830,7 +9844,14 @@ pub fn copies_take_each_field_of_their_own_region<B: Gpu>(mut b: B) {
     needs(&b, Format::Rgba8Uint, FormatUse::COPY_OUT);
     needs(&b, Format::Rgba8Unorm, FormatUse::COPY_OUT);
     let mut copied = Vec::new();
-    for (i, r) in one_field_rects().iter().enumerate() {
+    let rects = one_field_rects();
+    assert!(
+        rects
+            .windows(2)
+            .all(|w| (0..4).filter(|&k| w[0][k] != w[1][k]).count() == 1),
+        "each rectangle one field from the one before"
+    );
+    for (i, r) in rects.iter().enumerate() {
         let value = i as u8 + 1;
         let src = texture(&mut b, Format::Rgba8Uint, (r[2], r[3]), 1, 1, usage);
         b.write_texture(
@@ -9852,14 +9873,14 @@ pub fn copies_take_each_field_of_their_own_region<B: Gpu>(mut b: B) {
         );
         copied.push((src, dst));
     }
-    for ((src, dst), r) in copied.iter().zip(&one_field_rects()) {
+    for ((src, dst), r) in copied.iter().zip(&rects) {
         b.copy_texture(
             &region(src, 0, 0, 0, 0),
             &region(dst, 0, 0, r[0], r[1]),
             extent(r[2], r[3], 1),
         );
     }
-    for (i, ((_, dst), r)) in copied.iter().zip(&one_field_rects()).enumerate() {
+    for (i, ((_, dst), r)) in copied.iter().zip(&rects).enumerate() {
         let got = read_texture(&mut b, region(dst, 0, 0, 0, 0), extent(n, n, 1), 4);
         let want = picture(n, |x, y| {
             let inside = (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y);
