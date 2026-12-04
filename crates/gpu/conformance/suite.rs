@@ -3641,6 +3641,18 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
                 "{samples} samples, into {into}"
             );
         }
+        // A query with no draws, after counts that may have been summed on the GPU, writes 0.
+        counter.begin(&mut b, &mut passes).expect("begin");
+        counter
+            .end_into(&mut b, &mut passes, &heap, 8)
+            .expect("end_into");
+        passes.close(&mut b).expect("close");
+        let bytes = read_buffer(&mut b, &heap, 8, 8);
+        assert_eq!(
+            u64::from_le_bytes(bytes.try_into().unwrap()),
+            0,
+            "{samples} samples, no draws"
+        );
         passes.close(&mut b).expect("close");
     }
     ok(&mut b);

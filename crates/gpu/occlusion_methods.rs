@@ -20,12 +20,30 @@ use crate::slow::SlowPath;
 use crate::state::{
     BlendComponent, BlendDesc, BlendFactor, BlendOp, ColorWrites, RenderTargetBlend, Topology,
 };
-use crate::{MAX_COLOR_TARGETS, caps::Features, caps::FormatUse};
+use crate::{MAX_COLOR_TARGETS, caps::Caps, caps::Features, caps::FormatUse};
 use crate::{Object, draw::DispatchCall, draw::DispatchGroups, shader::StageSet};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+
+impl Caps {
+    /// Whether the occlusion counter's summing program can run on targets of `samples` samples, and
+    /// whether it sums there a count of draws of `primitives` primitives, which stays below `bound`
+    /// at every pixel only where `primitives` times `samples` does. The program needs compute, 8 bytes
+    /// of workgroup memory, 256 invocations a workgroup of 16 by 16 and, for multisampled targets,
+    /// reading them.
+    pub(crate) fn occlusion_sums(&self, samples: u32, primitives: u64, bound: u64) -> (bool, bool) {
+        let compute = self.features.contains(Features::COMPUTE)
+            && self.limits.compute_workgroup_storage >= 8
+            && self.limits.compute_invocations >= 256
+            && self.limits.compute_size[0] >= 16
+            && self.limits.compute_size[1] >= 16
+            && (samples == 1 || self.features.contains(Features::MULTISAMPLE_READ));
+        let on_gpu = compute && primitives.saturating_mul(u64::from(samples)) < bound;
+        (compute, on_gpu)
+    }
+}
 
 impl<B: Gpu> Clone for KeptRange<B> {
     fn clone(&self) -> Self {
@@ -455,17 +473,9 @@ impl<B: Gpu> OcclusionCounter<B> {
             (Format::R16Float, 2048.0)
         };
         let key = (size.0, size.1, format, size.2);
-        // The summing program needs compute, 8 bytes of workgroup memory, 256 invocations a
-        // workgroup and, for multisampled targets, reading them.
-        let caps = b.caps();
-        let compute = caps.features.contains(Features::COMPUTE)
-            && caps.limits.compute_workgroup_storage >= 8
-            && caps.limits.compute_invocations >= 256
-            && caps.limits.compute_size[0] >= 16
-            && caps.limits.compute_size[1] >= 16
-            && (size.2 == 1 || caps.features.contains(Features::MULTISAMPLE_READ));
-        let on_gpu =
-            compute && Self::primitives(draws).saturating_mul(u64::from(size.2)) < bound as u64;
+        let (compute, on_gpu) =
+            b.caps()
+                .occlusion_sums(size.2, Self::primitives(draws), bound as u64);
         let usage = match compute {
             true => TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::SAMPLE,
             false => TextureUsage::RENDER | TextureUsage::COPY_SRC,
@@ -477,11 +487,11 @@ impl<B: Gpu> OcclusionCounter<B> {
                 self.targets.len() - 1
             }
         };
-        if size.2 > 1
-            && !self
-                .targets
-                .iter()
-                .any(|t| t.key == (key.0, key.1, format, 1))
+        // A single-sampled target of the size: `t` itself where the targets have one sample.
+        if !self
+            .targets
+            .iter()
+            .any(|t| t.key == (key.0, key.1, format, 1))
         {
             self.targets
                 .push(Self::pooled(b, (key.0, key.1, format, 1), usage)?);

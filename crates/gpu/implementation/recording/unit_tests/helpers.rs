@@ -775,6 +775,319 @@ fn a_split_of_a_pass_that_discards_is_refused() {
     k.healthy();
 }
 
+/// An attachment of `format` that is only rendered to.
+fn attachment(k: &mut Kit, width: u32, height: u32, format: Format, samples: u32) -> Target<Recorder> {
+    let texture =
+        k.r.create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width,
+            height,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples,
+            usage: TextureUsage::RENDER,
+            cube: false,
+            reinterpret: false,
+        })
+        .unwrap();
+    let view =
+        k.r.create_view(
+            &texture,
+            &TextureViewDesc {
+                format,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .unwrap();
+    Target {
+        view,
+        texture,
+        format,
+        mip: 0,
+        layer: 0,
+        depth_slice: 0,
+        width,
+        height,
+        samples,
+    }
+}
+
+/// An explicit pass begun on a 2 by 2 colour target and a depth target of `depth` (if any) with `ops`,
+/// where one draw writes storage and the next reads it: the tracker's answer to the second draw, and
+/// how many times it split a pass.
+fn split_with(depth: Option<Format>, ops: PassOps) -> (Result<Option<ScissorRect>, GpuError>, usize) {
+    let mut k = Kit::new();
+    let color = k.target(2, 2, Format::Rgba8Unorm);
+    let mut targets = colors(color);
+    targets.depth = depth.map(|f| attachment(&mut k, 2, 2, f, 1));
+    let mut passes = PassTracker::default();
+    passes.begin(&mut k.r, targets, ops).unwrap();
+    let write = ScopeUse {
+        resource: 1,
+        storage_write: true,
+    };
+    passes.before_draw(&mut k.r, &[write]).unwrap();
+    let read = ScopeUse {
+        resource: 1,
+        storage_write: false,
+    };
+    let answer = passes.before_draw(&mut k.r, &[read]);
+    if answer.is_ok() {
+        passes.end(&mut k.r).unwrap();
+    }
+    k.healthy();
+    let splits = k.r.slow_paths().counts[SlowPath::UsageScopeSplit as usize];
+    (answer, splits)
+}
+
+/// A split is refused exactly where the pass discards an aspect or a colour target it has: a colour
+/// target's discard counts, a discard named for a colour slot with no target or for an aspect the
+/// depth format lacks does not, and a stencil aspect stored is no discard.
+#[test]
+fn a_split_is_refused_only_where_an_attachment_the_pass_has_is_discarded() {
+    let refused = |r: &(Result<Option<ScissorRect>, GpuError>, usize)| {
+        matches!(r, (Err(GpuError::Invalid(_)), 0))
+    };
+    let split = |r: &(Result<Option<ScissorRect>, GpuError>, usize)| matches!(r, (Ok(None), 1));
+    let discard = AspectOps {
+        load: LoadOp::Load,
+        store: StoreOp::Discard,
+        read_only: false,
+    };
+    // The colour target discarded, no depth target.
+    let mut ops = PassOps::LOAD_STORE;
+    ops.colors[0].1 = StoreOp::Discard;
+    assert!(refused(&split_with(None, ops)), "colour target discarded");
+    // A discard for colour slot 1, which has no target.
+    let mut ops = PassOps::LOAD_STORE;
+    ops.colors[1].1 = StoreOp::Discard;
+    assert!(split(&split_with(None, ops)), "slot without a target");
+    // Depth discarded on a stencil-only target.
+    let mut ops = PassOps::LOAD_STORE;
+    ops.depth = discard;
+    assert!(split(&split_with(Some(Format::Stencil8), ops)), "no depth aspect");
+    // Stencil discarded on a depth-only target.
+    let mut ops = PassOps::LOAD_STORE;
+    ops.stencil = AspectOps {
+        load: LoadOp::Load,
+        store: StoreOp::Discard,
+        read_only: false,
+    };
+    assert!(split(&split_with(Some(Format::Depth32Float), ops)), "no stencil aspect");
+    // Both aspects stored, then the stencil discarded, on a target with both.
+    let both = Some(Format::Depth24PlusStencil8);
+    assert!(split(&split_with(both, PassOps::LOAD_STORE)), "both stored");
+    assert!(refused(&split_with(both, ops)), "stencil discarded");
+}
+
+/// A draw writing as storage what an earlier draw of the pass read splits the pass, though nothing
+/// in the pass was written as storage before.
+#[test]
+fn a_storage_write_after_a_read_splits_the_pass() {
+    let mut k = Kit::new();
+    let color = k.target(2, 2, Format::Rgba8Unorm);
+    let mut passes = PassTracker::default();
+    passes.set_targets(&mut k.r, colors(color)).unwrap();
+    let read = ScopeUse {
+        resource: 3,
+        storage_write: false,
+    };
+    let write = ScopeUse {
+        resource: 3,
+        storage_write: true,
+    };
+    passes.before_draw(&mut k.r, &[read]).unwrap();
+    passes.before_draw(&mut k.r, &[write]).unwrap();
+    passes.close(&mut k.r).unwrap();
+    assert_eq!(k.calls("begin_pass"), 2);
+    assert_eq!(
+        k.r.slow_paths().counts[SlowPath::UsageScopeSplit as usize],
+        1
+    );
+    // A different resource written does not split.
+    let other = ScopeUse {
+        resource: 4,
+        storage_write: true,
+    };
+    passes.before_draw(&mut k.r, &[read]).unwrap();
+    passes.before_draw(&mut k.r, &[other]).unwrap();
+    passes.close(&mut k.r).unwrap();
+    assert_eq!(k.calls("begin_pass"), 3);
+    k.healthy();
+}
+
+/// Each aspect's operations of a recorded depth-stencil attachment.
+type DepthOps = (Option<AspectOps<u32>>, Option<AspectOps<u8>>);
+
+/// How many passes closing the tracker makes, with targets of a 2 by 2 colour target and a depth
+/// target of `depth` (if any), after `clear` names what to clear, and each pass's depth-stencil
+/// operations.
+fn passes_for_clears(
+    depth: Option<Format>,
+    clear: impl FnOnce(&mut PassTracker<Recorder>, &mut Recorder),
+) -> (usize, Vec<Option<DepthOps>>) {
+    let mut k = Kit::new();
+    let color = k.target(2, 2, Format::Rgba8Unorm);
+    let mut targets = colors(color);
+    targets.depth = depth.map(|f| attachment(&mut k, 2, 2, f, 1));
+    let mut passes = PassTracker::default();
+    passes.set_targets(&mut k.r, targets).unwrap();
+    clear(&mut passes, &mut k.r);
+    passes.close(&mut k.r).unwrap();
+    k.healthy();
+    let depth = k
+        .r
+        .calls
+        .iter()
+        .filter_map(|c| match c {
+            Call::BeginPass(p) => Some(p.depth.map(|d| (d.1, d.2))),
+            _ => None,
+        })
+        .collect();
+    (k.calls("begin_pass"), depth)
+}
+
+/// A clear no draw follows makes a pass of its own only where it clears an attachment the targets
+/// have: a colour slot with no target, an aspect the depth format lacks, or no clear at all makes none.
+#[test]
+fn a_pass_is_made_for_clears_only_of_attachments_the_targets_have() {
+    let none = |_: &mut PassTracker<Recorder>, _: &mut Recorder| {};
+    let color = [0.0f32.to_bits(); 4];
+    let slot_one = |p: &mut PassTracker<Recorder>, r: &mut Recorder| {
+        p.clear_color(r, 1, color).unwrap()
+    };
+    let depth = |p: &mut PassTracker<Recorder>, r: &mut Recorder| {
+        p.clear_depth_stencil(r, Some(1.0f32.to_bits()), None).unwrap()
+    };
+    let stencil = |p: &mut PassTracker<Recorder>, r: &mut Recorder| {
+        p.clear_depth_stencil(r, None, Some(5)).unwrap()
+    };
+    assert_eq!(passes_for_clears(None, slot_one).0, 0, "slot without a target");
+    assert_eq!(passes_for_clears(Some(Format::Depth32Float), none).0, 0);
+    assert_eq!(
+        passes_for_clears(Some(Format::Depth24PlusStencil8), none).0,
+        0
+    );
+    assert_eq!(passes_for_clears(Some(Format::Stencil8), depth).0, 0);
+    assert_eq!(passes_for_clears(Some(Format::Depth32Float), stencil).0, 0);
+    assert_eq!(passes_for_clears(Some(Format::Depth32Float), depth).0, 1);
+    // A stencil clear of a stencil target is made, loading the stencil with 5.
+    let (n, depth) = passes_for_clears(Some(Format::Stencil8), stencil);
+    assert_eq!(n, 1);
+    let loads: Vec<_> = depth
+        .iter()
+        .map(|d| d.map(|(depth, stencil)| (depth.is_some(), stencil.map(|s| s.load))))
+        .collect();
+    assert_eq!(loads, [Some((false, Some(LoadOp::Clear(5))))]);
+}
+
+/// Temporaries are pooled by size, format and samples: two colour targets fitted in one pass each get
+/// their own, and a later pass of another size makes a new one.
+#[test]
+fn fitted_targets_each_get_a_temporary_of_their_own_size() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let a = k.target(2, 2, Format::Rgba8Unorm);
+    let b = k.target(2, 2, Format::Rgba8Unorm);
+    let mut targets = colors(a.clone());
+    targets.colors[1] = Some(ColorTarget {
+        target: b,
+        resolve: None,
+    });
+    targets.depth = Some(attachment(&mut k, 4, 4, Format::Depth32Float, 1));
+    passes.set_targets(&mut k.r, targets).unwrap();
+    let textures = k.calls("create_texture");
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    passes.close(&mut k.r).unwrap();
+    assert_eq!(k.calls("create_texture"), textures + 2);
+    // Again on the same size: both reused.
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    passes.close(&mut k.r).unwrap();
+    assert_eq!(k.calls("create_texture"), textures + 2);
+    // A depth target of 8 by 8: one new 8 by 8 temporary.
+    let mut targets = colors(a);
+    targets.depth = Some(attachment(&mut k, 8, 8, Format::Depth32Float, 1));
+    passes.set_targets(&mut k.r, targets).unwrap();
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    passes.close(&mut k.r).unwrap();
+    assert_eq!(k.calls("create_texture"), textures + 3);
+    k.healthy();
+}
+
+/// A multisampled colour target fitted into a larger pass is copied into its temporary only where the
+/// pass loads it: cleared, no copy pass runs; and a resolve target of the pass's own size is used as
+/// it is, with no temporary.
+#[test]
+fn a_fitted_multisampled_target_is_copied_in_only_where_loaded() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let small = k.target_of(2, 2, Format::Rgba8Unorm, 4);
+    let mut targets = colors(small);
+    targets.depth = Some(attachment(&mut k, 4, 4, Format::Depth32Float, 4));
+    passes.set_targets(&mut k.r, targets.clone()).unwrap();
+    passes
+        .clear_color(&mut k.r, 0, f32s([0.0, 0.0, 0.0, 1.0]))
+        .unwrap();
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    assert_eq!(k.calls("begin_pass"), 1);
+    passes.close(&mut k.r).unwrap();
+    // Loaded: the samples are copied in by a pass of their own first.
+    passes.set_targets(&mut k.r, targets).unwrap();
+    let before = k.calls("begin_pass");
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    assert_eq!(k.calls("begin_pass"), before + 2);
+    passes.close(&mut k.r).unwrap();
+
+    // Colour 0 at the pass's size with a resolve target of that size, colour 1 smaller.
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let large = k.target_of(4, 4, Format::Rgba8Unorm, 4);
+    let resolve = k.target(4, 4, Format::Rgba8Unorm);
+    let mut targets = colors(large);
+    targets.colors[0].as_mut().unwrap().resolve = Some(resolve);
+    targets.colors[1] = Some(ColorTarget {
+        target: k.target_of(2, 2, Format::Rgba8Unorm, 4),
+        resolve: None,
+    });
+    passes.set_targets(&mut k.r, targets).unwrap();
+    passes
+        .clear_color(&mut k.r, 1, f32s([0.0, 0.0, 0.0, 1.0]))
+        .unwrap();
+    let textures = k.calls("create_texture");
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    assert_eq!(k.calls("create_texture"), textures + 1);
+    passes.close(&mut k.r).unwrap();
+    k.healthy();
+}
+
+/// A query that runs into more passes than its set has room for: the pass past the room is refused
+/// its segment, and ending the query ends only the interface query that was begun.
+#[test]
+fn a_query_past_its_sets_room_ends_only_what_was_begun() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let color = k.target(2, 2, Format::Rgba8Unorm);
+    passes.set_targets(&mut k.r, colors(color)).unwrap();
+    let queries = k.r.create_query_set(QueryKind::OcclusionAny, 1).unwrap();
+    passes.set_occlusion(&mut k.r, queries, 1).unwrap();
+    passes.begin_query(&mut k.r).unwrap();
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    passes.close(&mut k.r).unwrap();
+    assert!(matches!(
+        passes.before_draw(&mut k.r, &[]),
+        Err(GpuError::Invalid(_))
+    ));
+    assert_eq!(passes.end_query(&mut k.r).unwrap(), 0..1);
+    assert_eq!(k.calls("begin_query"), 1);
+    assert_eq!(k.calls("end_query"), 1);
+}
+
 /// A storage buffer written by one draw and read by the next: the tracker splits the pass there,
 /// carrying a running query across, and the recording back end accepts it. Drawn in one pass, the
 /// recording back end refuses it.
@@ -1773,4 +2086,183 @@ fn the_occlusion_counter_counts_the_samples_of_multisampled_targets() {
     }
     assert_eq!(k.calls("resolve"), 2);
     k.healthy();
+}
+
+/// A query's depth is copied once, at its first draw that writes depth: a second such draw is
+/// counted against what the first left, not copied again.
+#[test]
+fn the_occlusion_counter_copies_the_depth_once_a_query() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let p = k.program("color");
+    let counting = k.program("counting");
+    let writes = k.depth(Some(CompareFn::Less), true);
+    let near = k.params(0, [1.0; 4], 0.5);
+    let far = k.params(1, [1.0; 4], 0.55);
+    let targets = depth_targets(&mut k, 2, 0.6);
+    passes.set_targets(&mut k.r, targets).unwrap();
+    let copies = k.calls("copy_texture");
+    counter.begin(&mut k.r, &mut passes).unwrap();
+    for set in [&near, &far] {
+        counted_draw(
+            &mut k,
+            &mut passes,
+            &mut counter,
+            (&p, &counting),
+            (&writes, true),
+            set,
+            2.0,
+            (None, 4, 1),
+        )
+        .unwrap();
+    }
+    // 0.5 passes its 4 samples against 0.6; 0.55 none against the 0.5 the first wrote.
+    assert_eq!(counter.end(&mut k.r, &mut passes).unwrap(), 4);
+    assert_eq!(k.calls("copy_texture"), copies + 1);
+    k.healthy();
+}
+
+/// Past the counting format's bound (2048 in `r16float`), a query is counted in halves whatever its
+/// depth: with a depth target its draws do not write, and with a draw said to write depth and no depth
+/// target. A multisampled target is counted again with no new texture. A strip with restart cannot be
+/// split, and is refused.
+#[test]
+fn the_occlusion_counter_halves_with_or_without_a_depth_target() {
+    let caps = || {
+        with_caps(|c| {
+            c.formats.uses[Format::R32Float as usize].remove(FormatUse::BLEND);
+        })
+    };
+    for (depth_target, writes) in [(true, false), (false, true)] {
+        let mut k = Kit::on(caps());
+        let mut passes = PassTracker::default();
+        let mut counter = OcclusionCounter::default();
+        let p = k.program("color");
+        let counting = k.program("counting");
+        let none = k.depth(None, false);
+        let set = k.params(0, [1.0; 4], 0.5);
+        let targets = if depth_target {
+            depth_targets(&mut k, 2, 1.0)
+        } else {
+            colors(k.target(2, 2, Format::Rgba8Unorm))
+        };
+        passes.set_targets(&mut k.r, targets).unwrap();
+        counter.begin(&mut k.r, &mut passes).unwrap();
+        counted_draw(
+            &mut k,
+            &mut passes,
+            &mut counter,
+            (&p, &counting),
+            (&none, writes),
+            &set,
+            2.0,
+            (None, 4, 3000),
+        )
+        .unwrap();
+        // 3,000 instances over 4 pixels.
+        let got = counter.end(&mut k.r, &mut passes);
+        assert_eq!(got, Ok(12_000), "depth target {depth_target}, writes {writes}");
+        k.healthy();
+    }
+
+    // Four samples a pixel, counted twice: the second count makes no texture.
+    let mut k = Kit::on(caps());
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let p = k.program("color");
+    let counting = k.program("counting");
+    let none = k.depth(None, false);
+    let set = k.params(0, [1.0; 4], 0.5);
+    let target = k.target_of(2, 2, Format::Rgba8Unorm, 4);
+    passes.set_targets(&mut k.r, colors(target)).unwrap();
+    let mut textures = Vec::new();
+    for _ in 0..2 {
+        let before = k.calls("create_texture");
+        counter.begin(&mut k.r, &mut passes).unwrap();
+        counted_draw(
+            &mut k,
+            &mut passes,
+            &mut counter,
+            (&p, &counting),
+            (&none, false),
+            &set,
+            2.0,
+            (None, 4, 1),
+        )
+        .unwrap();
+        assert_eq!(counter.end(&mut k.r, &mut passes), Ok(16));
+        textures.push(k.calls("create_texture") - before);
+    }
+    assert_eq!(textures[1], 0, "textures made by each count: {textures:?}");
+    k.healthy();
+
+    // 7,498 triangles over the whole target as one strip with restart.
+    let mut k = Kit::on(caps());
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let p = k.program("color");
+    let counting = k.program("counting");
+    let none = k.depth(None, false);
+    let set = k.params(0, [1.0; 4], 0.5);
+    let target = k.target(2, 2, Format::Rgba8Unorm);
+    passes.set_targets(&mut k.r, colors(target)).unwrap();
+    let corners: Vec<u8> = [-1.0f32, -1.0, 3.0, -1.0, -1.0, 3.0]
+        .repeat(2500)
+        .iter()
+        .flat_map(|f| f.to_le_bytes())
+        .collect();
+    let strip =
+        k.r.create_buffer(&BufferDesc {
+            size: corners.len() as u64,
+            usage: BufferUsage::VERTEX | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    k.r.write_buffer(&strip, 0, &corners, WriteMode::Discard);
+    let viewport = [Viewport {
+        x: 0f32.to_bits(),
+        y: 0f32.to_bits(),
+        width: 2f32.to_bits(),
+        height: 2f32.to_bits(),
+        min_depth: 0f32.to_bits(),
+        max_depth: 1f32.to_bits(),
+    }];
+    let streams = [Some(VertexBinding {
+        buffer: &strip,
+        offset: 0,
+    })];
+    let call = DrawCall {
+        program: &p,
+        blend: &k.blend,
+        depth_stencil: &none,
+        raster: &k.raster,
+        vertex_layout: &k.layout,
+        bindings: [Some(&set), None, None, None],
+        vertex_buffers: &streams,
+        index: None,
+        topology: Topology::TriangleStrip,
+        restart: true,
+        viewports: &viewport,
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: DrawRange::Vertices {
+            first: 0,
+            count: 7500,
+            first_instance: 0,
+            instances: 1,
+        },
+    };
+    counter.begin(&mut k.r, &mut passes).unwrap();
+    counter
+        .draw(&mut k.r, &mut passes, &call, &facts(&counting, false))
+        .unwrap();
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    k.r.draw(&call);
+    match counter.end(&mut k.r, &mut passes) {
+        Err(GpuError::Invalid(why)) => assert!(why.contains("cannot be split"), "{why}"),
+        other => panic!("a strip with restart past the bound: {other:?}"),
+    }
 }

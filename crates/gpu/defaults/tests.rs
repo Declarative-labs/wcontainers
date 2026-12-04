@@ -472,6 +472,29 @@ fn loop_default_closes_each_piece_and_honours_restart() {
     assert!(r.log[2].starts_with("draw LineList index Some(1) Indexed { first: 0, count: 10, base_vertex: 3, first_instance: 2, instances: 4 }"));
 }
 
+/// A loop piece of no vertex or of one vertex draws no line: restarts back to back, and a last piece
+/// of one index, add nothing to the list.
+#[test]
+fn loop_pieces_of_fewer_than_two_vertices_draw_nothing() {
+    let mut r = Recorder::new();
+    let guest = [4u8, 5, 6, 0xff, 0xff, 9, 0xff, 7];
+    let src = IndexSource::Guest {
+        indices: &guest,
+        format: IndexFormat::U8,
+        base_vertex: 0,
+    };
+    r.draw_fan_or_loop(
+        &call(&[]),
+        FanOrLoop::LineLoop,
+        src,
+        ProvokingVertex::First,
+        0,
+        1,
+    )
+    .unwrap();
+    assert_eq!(indices(&r, 1), [4, 5, 5, 6, 6, 4]);
+}
+
 #[test]
 fn fan_restart_starts_a_new_fan() {
     let mut r = Recorder::new();
@@ -1221,4 +1244,40 @@ fn generate_mips_of_an_integer_cube_reads_a_2d_array() {
         view.contains("D2Array mip 0+1 layer 0+6") && !view.contains(" of 50 "),
         "{view}"
     );
+}
+
+/// The occlusion counter sums on the GPU only with every ability its program needs: compute, 8
+/// bytes of workgroup memory, 256 invocations in a workgroup of at least 16 by 16, and reading
+/// samples for multisampled targets; and only for counts whose primitives times samples stay below
+/// the format's bound.
+#[test]
+fn the_occlusion_counter_sums_on_the_gpu_only_with_every_ability_it_needs() {
+    let mut all = Recorder::new().caps.unwrap();
+    all.features = Features::COMPUTE | Features::MULTISAMPLE_READ;
+    all.limits.compute_workgroup_storage = 8;
+    all.limits.compute_invocations = 256;
+    all.limits.compute_size = [16, 16, 1];
+    assert_eq!(all.occlusion_sums(1, 10, 2048), (true, true));
+    assert_eq!(all.occlusion_sums(4, 10, 2048), (true, true));
+    // At the bound and past it, computable but not summed there.
+    assert_eq!(all.occlusion_sums(1, 2048, 2048), (true, false));
+    assert_eq!(all.occlusion_sums(4, 512, 2048), (true, false));
+    assert_eq!(all.occlusion_sums(4, 511, 2048), (true, true));
+    assert_eq!(all.occlusion_sums(4, u64::MAX, 2048), (true, false));
+    let lacking: [(&str, fn(&mut Caps)); 6] = [
+        ("compute", |c| c.features.remove(Features::COMPUTE)),
+        ("workgroup memory", |c| c.limits.compute_workgroup_storage = 7),
+        ("invocations", |c| c.limits.compute_invocations = 255),
+        ("width", |c| c.limits.compute_size[0] = 15),
+        ("height", |c| c.limits.compute_size[1] = 15),
+        ("sample reads", |c| c.features.remove(Features::MULTISAMPLE_READ)),
+    ];
+    for (name, lower) in lacking {
+        let mut caps = all.clone();
+        lower(&mut caps);
+        assert_eq!(caps.occlusion_sums(4, 10, 2048), (false, false), "{name}");
+        // Single-sampled targets need no sample reads.
+        let single = name == "sample reads";
+        assert_eq!(caps.occlusion_sums(1, 10, 2048), (single, single), "{name}");
+    }
 }

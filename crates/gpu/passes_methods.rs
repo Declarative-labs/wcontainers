@@ -197,16 +197,15 @@ impl<B: Gpu> PassTracker<B> {
         if self.open.is_none() {
             self.open_pass(b)?;
         } else if let Some(open) = &self.open {
-            // Without storage writes in the pass or the draw, nothing conflicts.
-            let conflict = (!open.written.is_empty() || uses.iter().any(|u| u.storage_write))
-                && uses.iter().any(|u| {
-                    let list = if u.storage_write {
-                        &open.other
-                    } else {
-                        &open.written
-                    };
-                    list.binary_search(&u.resource).is_ok()
-                });
+            // A storage write meets what the pass used another way, any other use what it wrote.
+            let conflict = uses.iter().any(|u| {
+                let list = if u.storage_write {
+                    &open.other
+                } else {
+                    &open.written
+                };
+                list.binary_search(&u.resource).is_ok()
+            });
             if conflict {
                 // Each part keeps what the last drew; the next loads it with the pass's other ops.
                 if self.discards() {
