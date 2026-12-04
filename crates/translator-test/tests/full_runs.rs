@@ -7,9 +7,9 @@ use dynasmrt::aarch64::Aarch64Relocation;
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi, VecAssembler, dynasm};
 use std::ops::Range;
 use wcontainers_abi::{Access, Exit, PAGE_SIZE, Permissions, RegisterBlock};
-use wcontainers_arm64::{Arm64, Host, Offer};
+use wcontainers_arm64::{Addresses, Arm64, Host, Offer};
 use wcontainers_guest_cpu::{Guest, Personality};
-use wcontainers_translator::contract::Reason;
+use wcontainers_translator::contract::{Reason, WINDOW_BYTES};
 use wcontainers_translator::{LookAhead, Optimise, ProgressCount, translate};
 use wcontainers_translator_test::guest::GuestTest;
 use wcontainers_translator_test::runner::{Machine, Pause, Paused, Stopped, Syscalls, fields};
@@ -3742,18 +3742,243 @@ fn a_proof_ends_at_the_end_of_the_table() {
 ///
 /// Four loads at x4, each followed by `add w4, w4, #8`, which clears x4's top half: such a change is not a fixed step
 /// of all 64 bits, so the loop has nothing to prove. From 32 bytes below [`STACK`] the loads finish, and from 31 the
-/// fourth faults, checked, at [`STACK`], with no proof made.
+/// fourth faults, checked, at [`STACK`], with no proof made. With the add before the load and x4 starting 2^32 above 40
+/// bytes below [`STACK`], the first add clears the top half, so by ARM64 meaning the loads are at 32 to 8 bytes below
+/// [`STACK`] and finish, with no proof made; a fixed step of all 64 bits from there would reach no page of the table.
 #[test]
 fn a_base_moved_by_a_32_bit_add_gets_no_region() {
     let code = four_turns(|ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4] ; add w4, w4, #8));
-    runs_as_stated(vec![StatedRuns {
-        place: "a load at x4, then add w4, w4, #8",
+    let moved_first =
+        four_turns(|ops| dynasm!(ops ; .arch aarch64 ; add w4, w4, #8 ; ldr x2, [x4]));
+    let above = 1 << u32::BITS;
+    runs_as_stated(vec![
+        StatedRuns {
+            place: "a load at x4, then add w4, w4, #8",
+            code,
+            runs: vec![
+                (-32, -1, (Stopped::Finished(0), 0)),
+                (-31, -1, (read_fault(STACK), 0)),
+            ],
+        },
+        StatedRuns {
+            place: "add w4, w4, #8, then a load at x4, from 2^32 above",
+            code: moved_first,
+            runs: vec![(above - 40, -1, (Stopped::Finished(0), 0))],
+        },
+    ]);
+}
+
+/// Where window 2 is placed in the guest memory: right after window 0's place and the page after it, which shows
+/// window 1's first page as the contract asks and nothing more.
+const WINDOW_2_PLACE: u64 = WINDOW_BYTES + PAGE_SIZE;
+
+/// Where window 1 is placed in the guest memory: after window 2's first page.
+const WINDOW_1_PLACE: u64 = WINDOW_2_PLACE + PAGE_SIZE;
+
+/// The guest memory of a machine with address windows: window 0's place, then window 1's first two pages.
+const WINDOWS_MEMORY_BYTES: u64 = WINDOW_1_PLACE + 2 * PAGE_SIZE;
+
+/// `code` run with address windows (translated for speed, which they need) from x4 `x4`, on a host that places window
+/// 2 right after the page that shows window 1's first page: how it stopped, and the times a proof failed.
+///
+/// Readable: window 0's last page, the page after window 0's place, window 2's first page and window 1's first page;
+/// window 1's second page allows nothing.
+fn proven_with_windows(code: &[u8], x4: u64) -> (Stopped, u64) {
+    let slots = (PAGE_SIZE / Arm64::ALIGN) as u32;
+    let mut machine = Machine::<Arm64>::with_address_windows(
+        WINDOWS_MEMORY_BYTES,
+        LOAD,
+        slots,
+        Syscalls::StandIn,
+    );
+    machine.set_offer(Offer {
+        addresses: Addresses::Windows,
+        ..Offer::default()
+    });
+    machine.optimise_for(Optimise::Speed);
+    machine.set_window_place(1, WINDOW_1_PLACE);
+    machine.set_window_place(2, WINDOW_2_PLACE);
+    machine.set_permissions(
+        LOAD..LOAD + PAGE_SIZE,
+        Permissions::READ | Permissions::EXECUTE,
+    );
+    for readable in [
+        WINDOW_BYTES - PAGE_SIZE,
+        WINDOW_BYTES,
+        WINDOW_2_PLACE,
+        WINDOW_1_PLACE,
+    ] {
+        machine.set_permissions(readable..readable + PAGE_SIZE, Permissions::READ);
+    }
+    machine.load(
         code,
-        runs: vec![
-            (-32, -1, (Stopped::Finished(0), 0)),
-            (-31, -1, (read_fault(STACK), 0)),
+        0..code.len() as u64,
+        (LOAD, None),
+        &[0],
+        LookAhead::Full,
+    );
+    let mut x = [0; 31];
+    x[4] = x4;
+    machine.set_registers(&RegisterBlock {
+        x,
+        pc: LOAD,
+        sp: STACK,
+        ..RegisterBlock::ZERO
+    });
+    let (stopped, _) = machine.run();
+    (stopped, machine.count(Reason::LoopNotProven))
+}
+
+/// A proof ends at the end of window 0 whatever the pages placed after it allow.
+///
+/// Four loads at x4, each followed by `add x4, x4, #4096`, from 8 bytes below 2^32: the first is on window 0's last
+/// page, the second on window 1's first page, which allows reading, and the third on window 1's second page, which
+/// allows nothing, so it faults there, checked. The pages placed after window 0's place, which an address as computed
+/// past 2^32 would read, allow reading: the proof must end at window 0's end, not merely start before it, and so
+/// fails, and the checked copy must not keep a run of pages past that end either.
+#[test]
+fn a_proof_ends_at_the_end_of_window_0() {
+    let code =
+        four_turns(|ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4] ; add x4, x4, #1, lsl #12));
+    let start = WINDOW_BYTES - size_of::<u64>() as u64;
+    assert_eq!(
+        proven_with_windows(&code, start),
+        (read_fault(start + 2 * PAGE_SIZE), 1),
+        "how the run stopped, and the times the proof failed"
+    );
+}
+
+/// The value 2^32 - 2, the start of a 64-bit index whose low 32 bits wrap two steps up.
+const TWO_BELOW_2_TO_THE_32: u64 = (1 << u32::BITS) - 2;
+
+/// Four loads at x4 plus x6 read at all 64 bits, by `load`, with x6 moved up by one each turn.
+///
+/// `movz x5, #4` and `movn w6, #1`, which sets x6 to 2^32 - 2, then a loop of one block: `load`, x6 moved up by one,
+/// by `add w6, w6, #1` when `narrow` and by `add x6, x6, #1` otherwise, and x5 counted down and compared with a branch
+/// back while not 0. By ARM64 meaning a 32-bit add writes the low 32 bits and clears the top half, so the narrow
+/// index goes 2^32 - 2, 2^32 - 1, 0, 1, and the wide one 2^32 - 2 to 2^32 + 1.
+fn wide_index_moved(load: fn(&mut Ops), narrow: bool) -> Vec<u8> {
+    assembled(|ops| {
+        let top = ops.new_dynamic_label();
+        dynasm!(ops ; .arch aarch64 ; movz x5, #4 ; movn w6, #1 ; =>top);
+        load(ops);
+        if narrow {
+            dynasm!(ops ; .arch aarch64 ; add w6, w6, #1);
+        } else {
+            dynasm!(ops ; .arch aarch64 ; add x6, x6, #1);
+        }
+        dynasm!(ops ; .arch aarch64 ; subs x5, x5, #1 ; b.ne =>top);
+    })
+}
+
+/// A 64-bit index that a 32-bit add moves gets no region; one that a 64-bit add moves gets one.
+///
+/// Each load of [`wide_index_moved`] reads `1 << shift` bytes at x4 plus x6 shifted left by `shift`: `ldrb` with no
+/// shift, `ldr` of x2 with `lsl #3` and with `sxtx #3`. x4 starts where the four loads of the wide index end exactly
+/// at [`STACK`], on the one allowed page: they finish with the proof held, and from `1 << shift` bytes higher the
+/// proof fails and the fourth faults at [`STACK`], checked. The narrow index's first two loads are on that page too,
+/// but its third, at x4 plus 0, is at that start, 2^32 + 2 index steps below [`STACK`], which wraps to near 2^64,
+/// where no page is: it faults there, checked, with no proof made.
+#[test]
+fn a_64_bit_index_moved_by_a_32_bit_add_gets_no_region() {
+    let loads: [(&'static str, &'static str, fn(&mut Ops), u32); 3] = [
+        (
+            "ldrb w2, [x4, x6], x6 moved by add w6",
+            "ldrb w2, [x4, x6], x6 moved by add x6",
+            |ops| dynasm!(ops ; .arch aarch64 ; ldrb w2, [x4, x6]),
+            0,
+        ),
+        (
+            "ldr x2, [x4, x6, lsl #3], x6 moved by add w6",
+            "ldr x2, [x4, x6, lsl #3], x6 moved by add x6",
+            |ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4, x6, lsl #3]),
+            3,
+        ),
+        (
+            "ldr x2, [x4, x6, sxtx #3], x6 moved by add w6",
+            "ldr x2, [x4, x6, sxtx #3], x6 moved by add x6",
+            |ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4, x6, sxtx #3]),
+            3,
+        ),
+    ];
+    let mut loops = Vec::new();
+    for (narrow_place, wide_place, load, shift) in loads {
+        let step = 1 << shift;
+        let start = -(i64::try_from(TWO_BELOW_2_TO_THE_32).expect("below 2^63") + 4) * step;
+        loops.push(StatedRuns {
+            place: narrow_place,
+            code: wide_index_moved(load, true),
+            runs: vec![(start, -1, (read_fault(STACK.wrapping_add_signed(start)), 0))],
+        });
+        loops.push(StatedRuns {
+            place: wide_place,
+            code: wide_index_moved(load, false),
+            runs: vec![
+                (start, -1, (Stopped::Finished(0), 0)),
+                (start + step, -1, (read_fault(STACK), 1)),
+            ],
+        });
+    }
+    runs_as_stated(loops);
+}
+
+/// `mov esi, 0xFFFFFFFE`, which sets rsi to 2^32 - 2.
+const ESI_TWO_BELOW_2_TO_THE_32_X86_64: [u8; 5] = [0xBE, 0xFE, 0xFF, 0xFF, 0xFF];
+
+/// `mov al, [rdi + rsi]`.
+const LOAD_AL_AT_RDI_PLUS_RSI_X86_64: [u8; 3] = [0x8A, 0x04, 0x37];
+
+/// `add esi, 1`.
+const ADD_ONE_TO_ESI_X86_64: [u8; 3] = [0x83, 0xC6, 0x01];
+
+/// `add rsi, 1`.
+const ADD_ONE_TO_RSI_X86_64: [u8; 4] = [0x48, 0x83, 0xC6, 0x01];
+
+/// `sub rcx, 1`.
+const SUBTRACT_ONE_FROM_RCX_X86_64: [u8; 4] = [0x48, 0x83, 0xE9, 0x01];
+
+/// A 64-bit index that a 32-bit add moves gets no region on x86-64 too.
+///
+/// rdi from the stack pointer, `mov ecx, 4` and rsi set to 2^32 - 2, then four turns of a byte load at rdi plus rsi,
+/// rsi moved up by one by `add esi, 1` (which by x86-64 meaning clears the top half, so rsi goes 2^32 - 2, 2^32 - 1,
+/// 0, 1) or by `add rsi, 1`, `sub rcx, 1` and `jne` back. From a stack pointer 2^32 + 2 below [`STACK`] the wide
+/// index's loads end exactly at [`STACK`] and finish with the proof held, and from a byte higher the proof fails and
+/// the fourth faults at [`STACK`], checked; the narrow index's third load is at rdi itself, which wraps to near 2^64:
+/// it faults there, checked, with no proof made.
+#[test]
+fn a_64_bit_index_moved_by_a_32_bit_add_gets_no_region_x86_64() {
+    let moved_by = |add: &[u8]| {
+        let back = LOAD_AL_AT_RDI_PLUS_RSI_X86_64.len()
+            + add.len()
+            + SUBTRACT_ONE_FROM_RCX_X86_64.len()
+            + SHORT_JUMP_BYTES_X86_64;
+        let back = (-i8::try_from(back).expect("a short jump")).cast_unsigned();
+        [
+            &RDI_FROM_RSP_X86_64[..],
+            &RCX_FOUR_X86_64,
+            &ESI_TWO_BELOW_2_TO_THE_32_X86_64,
+            &LOAD_AL_AT_RDI_PLUS_RSI_X86_64,
+            add,
+            &SUBTRACT_ONE_FROM_RCX_X86_64,
+            &[JNE_SHORT_X86_64, back],
+            &EXIT_X86_64,
+        ]
+        .concat()
+    };
+    let start = STACK.wrapping_sub(TWO_BELOW_2_TO_THE_32 + 4);
+    assert_eq!(
+        [
+            proven_x86_64(&moved_by(&ADD_ONE_TO_ESI_X86_64), &[page(-1)], start),
+            proven_x86_64(&moved_by(&ADD_ONE_TO_RSI_X86_64), &[page(-1)], start),
+            proven_x86_64(&moved_by(&ADD_ONE_TO_RSI_X86_64), &[page(-1)], start + 1),
         ],
-    }]);
+        [
+            (read_fault(start), 0),
+            (Stopped::Finished(0), 0),
+            (read_fault(STACK), 1),
+        ],
+        "add esi, then add rsi, then add rsi from a byte higher",
+    );
 }
 
 /// A group's proof covers its lowest access from the first turn.
