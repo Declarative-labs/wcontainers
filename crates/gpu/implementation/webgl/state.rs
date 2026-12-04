@@ -535,16 +535,12 @@ impl GlLayout {
 }
 
 /// The state of a draw of the back end's own into the viewport `rect`: no blending, tests or culling.
-/// The caller opens the write masks and the scissor.
+/// The caller opens the write masks and the scissor. Alpha to coverage stays as the last draw left it:
+/// the back end's own draws are single-sampled, where it changes nothing.
 pub(crate) fn plain(gl: &impl OpenGlEs, v: &mut GlValues, rect: [i32; 4]) {
     all_targets(v, false, |t| &mut t.on, |on| enable(gl, gles::BLEND, on));
     set_if!(v.fill_lines, false, |_| polygon_mode(gl, gles::FILL_ANGLE));
     clip_distances(gl, v, 0);
-    set_if!(v.alpha_to_coverage, false, |on| enable(
-        gl,
-        gles::SAMPLE_ALPHA_TO_COVERAGE,
-        on
-    ));
     set_if!(v.depth_test, false, |on| enable(gl, gles::DEPTH_TEST, on));
     set_if!(v.stencil_test, false, |on| enable(
         gl,
