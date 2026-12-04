@@ -2124,14 +2124,13 @@ fn blit_done(dst: Option<usize>, src: Option<usize>, flags: bool, rectangles: u3
     let resources = [Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0)), Arc::new(wcontainers_gallium_recording::Object::new("Resource", 1))];
     let resource = |at: Option<usize>| at.and_then(|at| resources.get(at));
     let negative = |value: u32| -i32::try_from(value).unwrap_or(i32::MAX);
-    let positive = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
     let boxed = |at: u32| PipeBox {
         x: negative(PAST_16_BITS + at),
-        width: positive(PAST_16_BITS + at + 1),
+        width: negative(PAST_16_BITS + at + 1),
         y: negative(PAST_16_BITS + at + 2),
-        height: positive(PAST_16_BITS + at + 3),
+        height: negative(PAST_16_BITS + at + 3),
         z: -i16::try_from(PAST_8_BITS + at + 4).unwrap_or(i16::MAX),
-        depth: i16::try_from(PAST_8_BITS + at + 5).unwrap_or(i16::MAX),
+        depth: -i16::try_from(PAST_8_BITS + at + 5).unwrap_or(i16::MAX),
     };
     let rectangle = |at: u32| ScissorState { minx: TOP_BIT_32 + PAST_16_BITS + at, miny: TOP_BIT_32 + PAST_16_BITS + at + 1, maxx: TOP_BIT_32 + PAST_16_BITS + at + 2, maxy: TOP_BIT_32 + PAST_16_BITS + at + 3 };
     let info = BlitInfo {
@@ -2210,11 +2209,11 @@ fn copied() -> [String; 2] {
     let top = TOP_BIT_32 + PAST_16_BITS;
     let src_box = wcontainers_gallium::PipeBox {
         x: -i32::try_from(PAST_16_BITS + 50).unwrap_or(i32::MAX),
-        width: i32::try_from(PAST_16_BITS + 51).unwrap_or(i32::MAX),
+        width: -i32::try_from(PAST_16_BITS + 51).unwrap_or(i32::MAX),
         y: -i32::try_from(PAST_16_BITS + 52).unwrap_or(i32::MAX),
-        height: i32::try_from(PAST_16_BITS + 53).unwrap_or(i32::MAX),
+        height: -i32::try_from(PAST_16_BITS + 53).unwrap_or(i32::MAX),
         z: -i16::try_from(PAST_8_BITS + 54).unwrap_or(i16::MAX),
-        depth: i16::try_from(PAST_8_BITS + 55).unwrap_or(i16::MAX),
+        depth: -i16::try_from(PAST_8_BITS + 55).unwrap_or(i16::MAX),
     };
     let [a, b] = &resources;
     [

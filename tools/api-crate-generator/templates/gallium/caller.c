@@ -1013,20 +1013,20 @@ static void filled_blit(struct pipe_blit_info *info, struct pipe_resource *dst, 
     info->dst.resource = dst;
     info->dst.level = WC_TOP_BIT_32 + WC_PAST_16_BITS + 1;
     info->dst.box.x = -(int32_t)(WC_PAST_16_BITS + 2);
-    info->dst.box.width = (int32_t)(WC_PAST_16_BITS + 3);
+    info->dst.box.width = -(int32_t)(WC_PAST_16_BITS + 3);
     info->dst.box.y = -(int32_t)(WC_PAST_16_BITS + 4);
-    info->dst.box.height = (int32_t)(WC_PAST_16_BITS + 5);
+    info->dst.box.height = -(int32_t)(WC_PAST_16_BITS + 5);
     info->dst.box.z = (int16_t)-(int32_t)(WC_PAST_8_BITS + 6);
-    info->dst.box.depth = (int16_t)(WC_PAST_8_BITS + 7);
+    info->dst.box.depth = (int16_t)-(int32_t)(WC_PAST_8_BITS + 7);
     info->dst.format = (enum pipe_format)(WC_TOP_BIT_32 + WC_PAST_16_BITS + 8);
     info->src.resource = src;
     info->src.level = WC_TOP_BIT_32 + WC_PAST_16_BITS + 11;
     info->src.box.x = -(int32_t)(WC_PAST_16_BITS + 12);
-    info->src.box.width = (int32_t)(WC_PAST_16_BITS + 13);
+    info->src.box.width = -(int32_t)(WC_PAST_16_BITS + 13);
     info->src.box.y = -(int32_t)(WC_PAST_16_BITS + 14);
-    info->src.box.height = (int32_t)(WC_PAST_16_BITS + 15);
+    info->src.box.height = -(int32_t)(WC_PAST_16_BITS + 15);
     info->src.box.z = (int16_t)-(int32_t)(WC_PAST_8_BITS + 16);
-    info->src.box.depth = (int16_t)(WC_PAST_8_BITS + 17);
+    info->src.box.depth = (int16_t)-(int32_t)(WC_PAST_8_BITS + 17);
     info->src.format = (enum pipe_format)(WC_TOP_BIT_32 + WC_PAST_16_BITS + 18);
     info->mask = WC_TOP_BIT_32 + WC_PAST_16_BITS + 21;
     info->filter = WC_TOP_BIT_32 + WC_PAST_16_BITS + 22;
@@ -1105,17 +1105,17 @@ int wc_caller_blit(uintptr_t first, uintptr_t second)
     return status;
 }
 
-/* A box of values of its own from `at` (tests/served.rs's `box_at`): each whole number past its narrower type, the
- * position's negative. */
+/* A box of values of its own from `at` (tests/served.rs's `copied`): each whole number past its narrower type and
+ * negative, so its sign bit is set. */
 static void filled_box(struct pipe_box *box, unsigned at)
 {
     memset(box, 0, sizeof *box);
     box->x = -(int32_t)(WC_PAST_16_BITS + at);
-    box->width = (int32_t)(WC_PAST_16_BITS + at + 1);
+    box->width = -(int32_t)(WC_PAST_16_BITS + at + 1);
     box->y = -(int32_t)(WC_PAST_16_BITS + at + 2);
-    box->height = (int32_t)(WC_PAST_16_BITS + at + 3);
+    box->height = -(int32_t)(WC_PAST_16_BITS + at + 3);
     box->z = (int16_t)-(int32_t)(WC_PAST_8_BITS + at + 4);
-    box->depth = (int16_t)(WC_PAST_8_BITS + at + 5);
+    box->depth = (int16_t)-(int32_t)(WC_PAST_8_BITS + at + 5);
 }
 
 /* A region of the first screen's second resource copied to its first, each number a value of its own, and the second
