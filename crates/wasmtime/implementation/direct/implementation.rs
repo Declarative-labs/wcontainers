@@ -141,8 +141,7 @@ impl Wasmtime for DirectWasmtime {
         offset: u64,
     ) -> Result<(), Errno> {
         let page = rustix::param::page_size() as u64;
-        let fits = addresses.start < addresses.end
-            && addresses.end <= memory.0.length as u64
+        let fits = addresses.end <= memory.0.length as u64
             && addresses.start.is_multiple_of(page)
             && addresses.end.is_multiple_of(page)
             && offset.is_multiple_of(page);
@@ -150,7 +149,11 @@ impl Wasmtime for DirectWasmtime {
             return Err(Errno::INVAL);
         }
         let start = usize::try_from(addresses.start).map_err(|_| Errno::INVAL)?;
-        let length = usize::try_from(addresses.end - addresses.start).map_err(|_| Errno::INVAL)?;
+        let length = addresses
+            .end
+            .checked_sub(addresses.start)
+            .and_then(|length| usize::try_from(length).ok())
+            .ok_or(Errno::INVAL)?;
         check_file(file, offset, length)?;
         memory.0.map_over(start, length, file, offset)
     }
@@ -285,7 +288,7 @@ impl Reservation {
                 std::ptr::null_mut(),
                 reserved,
                 ProtFlags::empty(),
-                MapFlags::PRIVATE | MapFlags::NORESERVE,
+                MapFlags::PRIVATE.union(MapFlags::NORESERVE),
             )
         }?;
         Ok(Reservation {
@@ -321,8 +324,8 @@ impl Reservation {
             rustix::mm::mmap(
                 at,
                 length,
-                ProtFlags::READ | ProtFlags::WRITE,
-                MapFlags::SHARED | MapFlags::FIXED,
+                ProtFlags::READ.union(ProtFlags::WRITE),
+                MapFlags::SHARED.union(MapFlags::FIXED),
                 file,
                 offset,
             )
@@ -346,7 +349,7 @@ impl Reservation {
             rustix::mm::mprotect(
                 self.base().cast::<c_void>(),
                 length,
-                MprotectFlags::READ | MprotectFlags::WRITE,
+                MprotectFlags::READ.union(MprotectFlags::WRITE),
             )
         }
     }
@@ -442,8 +445,10 @@ unsafe impl LinearMemory for OwnMemory {
     unsafe_code,
     reason = "wasmtime's trait for making the memories of an engine is unsafe"
 )]
-// SAFETY: a memory of the type `new_memory` asked for on this thread is its host memory, whose length holds the size,
-// the most it may grow to and the reservation wasmtime asked for, followed by at least the guard it asked for. Any other
+// SAFETY: a memory of the type `new_memory` asked for on this thread is its host memory, whose length holds the most it
+// may grow to, so also its size (a type's minimum is at most its maximum, which wasmtime validates before it asks), and
+// the reservation wasmtime asked for, followed by at least the guard it asked for; one that may grow without end is
+// refused. Any other
 // memory is a fresh reservation of that size and guard. Either way every bounds check wasmtime leaves out lands on a
 // byte the memory has or a page that allows nothing.
 unsafe impl MemoryCreator for HostMemories {
@@ -474,8 +479,7 @@ unsafe impl MemoryCreator for HostMemories {
                 size: minimum,
             }));
         };
-        let fits = minimum <= reservation.length
-            && maximum.is_none_or(|maximum| maximum <= reservation.length)
+        let fits = maximum.is_some_and(|maximum| maximum <= reservation.length)
             && reserved_size_in_bytes.is_none_or(|reserved| reserved <= reservation.length)
             && guard_size_in_bytes <= reservation.guard;
         if !fits {
