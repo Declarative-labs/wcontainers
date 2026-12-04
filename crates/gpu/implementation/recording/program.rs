@@ -776,6 +776,13 @@ impl Invocation<'_> {
                     Value::Composite(size[..dims].iter().map(|&v| Value::U32(v)).collect())
                 }
             }
+            Expression::ImageQuery {
+                image,
+                query: naga::ImageQuery::NumLayers,
+            } => {
+                let image = self.binding_of(image)?;
+                Value::U32(self.resources.size(image, 0)?[2])
+            }
             ref other => return Err(format!("expression {other:?}")),
         })
     }
