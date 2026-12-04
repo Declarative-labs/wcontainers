@@ -19,6 +19,7 @@ const Q: Field = Field::new(30, 1);
 const SIZE: Field = Field::new(22, 2);
 const ELEMENT_H: Field = Field::new(11, 1);
 const ELEMENT_L: Field = Field::new(21, 1);
+const ELEMENT_M: Field = Field::new(20, 1);
 const ELEMENT_RM: Field = Field::new(16, 4);
 const IMM5: Field = Field::new(16, 5);
 const IMM4: Field = Field::new(11, 4);
@@ -51,12 +52,12 @@ fn to_singles(values: [f32; 4]) -> u128 {
     })
 }
 
-/// Runs the instruction with the fields, Rd naming V0 and Rn V1, on V0 to V2 holding the values; gives V0 and FPSR
-/// after.
+/// Runs the instruction with the fields, Rd naming V0 and Rn V1, on the vector registers holding the values; gives V0
+/// and FPSR after.
 fn run(
     instruction: Instruction<Infallible>,
     fields: &[(Field, u32)],
-    vectors: [u128; 3],
+    registers: &[(usize, u128)],
 ) -> (u128, u64) {
     let word = [(RD, 0), (RN, 1)]
         .iter()
@@ -71,7 +72,9 @@ fn run(
         program_counter: CODE,
         ..ZERO_PROCESSOR
     };
-    processor.vector_registers[..3].copy_from_slice(&vectors);
+    for (number, value) in registers {
+        processor.vector_registers[*number] = *value;
+    }
     let state: ExecutionState<'static, Arm64<User>> = ExecutionState {
         processor,
         memory_mutations: vec![
@@ -433,6 +436,24 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
             (to_singles([7.0, 13.0, 19.0, 25.0]), 0),
             (to_singles([6.0, 11.0, 16.0, 21.0]), 0),
         ),
+        // URECPE: below a half all ones; "an element of 0x7FFFFFFF takes an estimate", of its top bits 255:
+        // RecipEstimate gives (2^19 / 511 + 1) / 2 = 513, whose low bits at 23 leave 0x0080_0000. 1 stays all ones.
+        (
+            3047,
+            vec![(Q, 1)],
+            [0, words(&[0x7FFF_FFFF, 1, 0x8000_0000, 0]), 0],
+            (words(&[-1, -1, 0xFF80_0000, -1]), 0),
+            (words(&[0x0080_0000, -1, 0xFF80_0000, -1]), 0),
+        ),
+        // URSQRTE: below a quarter all ones; 0x3FFFFFFF takes an estimate of its top bits 127: RecipSqrtEstimate
+        // gives 513 too.
+        (
+            3048,
+            vec![(Q, 1)],
+            [0, words(&[0x3FFF_FFFF, 1, 0x4000_0000, 0]), 0],
+            (words(&[-1, -1, 0xFF80_0000, -1]), 0),
+            (words(&[0x0080_0000, -1, 0xFF80_0000, -1]), 0),
+        ),
         // FMLS (vector): Vd - Vn * Vm; "negates the addend instead of the first source" gives Vn * Vm - Vd. Signs
         // of both kinds in Vn and Vd, so a sign set is told from a sign turned.
         (
@@ -623,13 +644,29 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
             (0x4780, 0),
         ),
     ];
+    let mut cases: Vec<_> = cases
+        .into_iter()
+        .map(|(number, fields, vectors, right, planted_value)| {
+            (number, fields, vectors, Vec::new(), right, planted_value)
+        })
+        .collect();
+    // FMLA by single 1 (L 1) of V18 (M 1, Rm 2), 6.0; leaving out L gives single 0, 5.0. V2 is a decoy.
+    cases.push((
+        3041,
+        vec![(Q, 1), (ELEMENT_L, 1), (ELEMENT_M, 1), (ELEMENT_RM, 2)],
+        [to_singles([1.0; 4]), n, to_singles([100.0; 4])],
+        vec![(18, to_singles([5.0, 6.0, 7.0, 8.0]))],
+        (to_singles([7.0, 13.0, 19.0, 25.0]), 0),
+        (to_singles([6.0, 11.0, 16.0, 21.0]), 0),
+    ));
     let mut checked = 0;
-    for (number, fields, vectors, right, planted_value) in cases {
+    for (number, fields, vectors, extra, right, planted_value) in cases {
         let bug = bug(number);
         planted::plant(planted::NONE);
-        let unplanted = run(bug.instruction, &fields, vectors);
+        let registers: Vec<_> = vectors.into_iter().enumerate().chain(extra).collect();
+        let unplanted = run(bug.instruction, &fields, &registers);
         planted::plant(number);
-        let value = run(bug.instruction, &fields, vectors);
+        let value = run(bug.instruction, &fields, &registers);
         planted::plant(planted::NONE);
         assert_eq!((unplanted.0, unplanted.1 & QC), right, "{number} unplanted");
         assert_eq!(
@@ -640,5 +677,5 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 51);
+    assert_eq!(checked, 54);
 }

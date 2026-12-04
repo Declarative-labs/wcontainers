@@ -5285,3 +5285,136 @@ fn brain_float_multiplies_by_element_take_the_element_h_l_m_names() {
         );
     }
 }
+
+/// More forms the cases above leave out, each from Arm's pseudocode: by-element words and doubles take their register
+/// from M:Rm (V16 to V31 with M set); FMOV of imm8 0x95 (a 1, b 0, c:d:e:f:g:h 010101) is -5.25 in each precision;
+/// SADDLP of halfwords adds every pair; SQXTN of halfwords beyond a byte's reach saturates; SQDMULL (scalar) doubles
+/// one halfword product into a word; SQRDMLAH (by element) saturates and sets QC; SCVTF (fixed) of halves:
+/// https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.VFPExpandImm.2
+#[test]
+fn more_advanced_simd_forms_give_what_arm_gives() {
+    use Instruction as I;
+    let words = |values: &[i128]| to_lanes(values, 32);
+    let halves = |values: &[i128]| to_lanes(values, 16);
+    // MLA by word 3 (H 1, L 1) of V18 (M 1, Rm 2); FMUL by double 1 (H 1) of V18.
+    assert_eq!(
+        run_on(
+            I::MlaAsimdelemR,
+            &[
+                (Q, 1),
+                (ELEMENT_SIZE, 2),
+                (ELEMENT_H, 1),
+                (ELEMENT_L, 1),
+                (ELEMENT_M_FIELD, 1),
+                (ELEMENT_RM_FIELD, 2)
+            ],
+            &[
+                (0, words(&[1; 4])),
+                (1, words(&[1, 2, 3, 4])),
+                (2, words(&[100; 4])),
+                (18, words(&[5, 6, 7, 8]))
+            ]
+        )
+        .0,
+        words(&[9, 17, 25, 33])
+    );
+    assert_eq!(
+        run_on(
+            I::FmulVectorRegisterElement,
+            &[
+                (Q, 1),
+                (SZ, 1),
+                (ELEMENT_H, 1),
+                (ELEMENT_M_FIELD, 1),
+                (ELEMENT_RM_FIELD, 2)
+            ],
+            &[
+                (1, to_doubles([1.0, 2.0])),
+                (2, to_doubles([100.0, 100.0])),
+                (18, to_doubles([5.0, 6.0]))
+            ]
+        )
+        .0,
+        to_doubles([6.0, 12.0])
+    );
+    // imm8 0x95: -5.25 as a single, a double and a half.
+    for (instruction, expected) in [
+        (I::FmovVectorImmediateNs32, to_lanes(&[0xC0A8_0000; 4], 32)),
+        (
+            I::FmovVectorImmediateNs64,
+            to_lanes(&[0xC015_0000_0000_0000; 2], 64),
+        ),
+        (I::FmovVectorImmediateNs16, halves(&[0xC540; 8])),
+    ] {
+        assert_eq!(
+            run_on(
+                instruction,
+                &[(Q, 1), (IMMEDIATE_ABC, 0b100), (IMMEDIATE_DEFGH, 0b10101)],
+                &[(0, 0)]
+            )
+            .0,
+            expected,
+            "{instruction:?}"
+        );
+    }
+    assert_one_source_cases(&[
+        // Halfword pairs: 1 + 2, -3 + -4, 30000 + 30000, -1 + 0x7FFF.
+        (
+            I::Saddlp,
+            1,
+            1,
+            [0, halves(&[1, 2, -3, -4, 30000, 30000, -1, 0x7FFF]), 0],
+            words(&[3, -7, 60000, 0x7FFE]),
+            0,
+        ),
+        // 1000 and -1000 saturate to 127 and -128.
+        (
+            I::SqxtnVector,
+            0,
+            0,
+            [0, halves(&[1000, -1000, 100]), 0],
+            to_lanes(&[0x7F, -0x80, 100], 8),
+            QC,
+        ),
+    ]);
+    // 4 fraction bits of halves (immh:immb 32 - 4): 16 and -32 are 1.0 and -2.0.
+    assert_eq!(
+        run_saturating(
+            I::ScvtfVectorImmediateImmediate,
+            &[(Q, 0), (IMMH_IMMB_FIELD, 28)],
+            [0, halves(&[16, -32]), 0]
+        )
+        .0,
+        halves(&[0x3C00, 0xC000])
+    );
+    // SQDMULL (scalar) of halfwords -32768 and -32768 saturates; of 3 and 4 is 24.
+    for (n, m, expected, qc) in [(-0x8000, -0x8000, 0x7FFF_FFFF, QC), (3, 4, 24, 0)] {
+        assert_eq!(
+            run_saturating(
+                I::SqdmullScalar,
+                &[(ELEMENT_SIZE, 1), (RM, 2)],
+                [u128::MAX, halves(&[n, 7]), halves(&[m, 7])]
+            ),
+            (expected, qc),
+            "{n} {m}"
+        );
+    }
+    // SQRDMLAH by halfword 2 (L 1) of V2: (32767 << 16) + 2 * 16384 * 16384 + 2^15 >> 16 saturates.
+    assert_eq!(
+        run_saturating(
+            I::SqrdmlahAsimdelemR,
+            &[
+                (Q, 1),
+                (ELEMENT_SIZE, 1),
+                (ELEMENT_L, 1),
+                (ELEMENT_RM_FIELD, 2)
+            ],
+            [
+                halves(&[0x7FFF]),
+                halves(&[0x4000]),
+                halves(&[0, 0, 0x4000])
+            ]
+        ),
+        (halves(&[0x7FFF]), QC)
+    );
+}
