@@ -85,9 +85,7 @@ pub trait Channel<M: Message> {
     spec fn peek_error_is_applicable(&self, error: Self::PeekError) -> bool;
 
     /// Writes whole messages from the buffers in order, once, and completes with the number of bytes written.
-    fn write<'call>(&'call mut self, buffers: &'call [Self::WriteBuffer]) -> (writing: Self::Write<
-        'call,
-    >)
+    fn write<'call>(&mut self, buffers: &'call [Self::WriteBuffer]) -> (writing: Self::Write<'call>)
         ensures
             writing.obeys_future_laws(),
             final(self).deliveries() == old(self).deliveries(),
@@ -108,10 +106,10 @@ pub trait Channel<M: Message> {
     ;
 
     /// Lends the next messages, at most `limit` of them, which are counted as delivered when the borrowed bytes are dropped.
-    // TODO: state what holds when the borrow ends: `written()` is as it was, and `deliveries()` grew by
-    // `readable(limit)`.
     fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<Self::Borrowed<'_>, Self::ReadError>)
         ensures
+            final(self).written() == old(self).written(),
+            final(self).deliveries() == old(self).deliveries() + old(self).readable(limit),
             delivers(
                 Self::delivery_guarantee(),
                 old(self).written().len(),
