@@ -3032,6 +3032,16 @@ pub(crate) const fn with_element(vector: u128, index: u32, esize: u32, value: u1
     }
 }
 
+/// The element of `esize` bits in every lane of a register: its value times a one in the lowest bit of each lane.
+pub(crate) const fn replicate(value: u128, esize: u32) -> u128 {
+    value * (u128::MAX / ones(esize))
+}
+
+/// How many elements of `esize` bits `bits` holds.
+pub(crate) const fn elements_in(bits: u32, esize: u32) -> u32 {
+    bits / esize
+}
+
 /// The element as an integer, signed or not.
 const fn to_integer(value: u128, esize: u32, unsigned: Unsigned) -> i128 {
     if unsigned || esize >= u128::BITS {
@@ -3059,17 +3069,15 @@ fn shift_signed(value: i128, shift: i32, rounding: bool) -> i128 {
         if value == 0 {
             return 0;
         }
-        // An element of up to 64 bits shifted 64 or more saturates whatever its value, as this far beyond does.
+        // An element of up to 64 bits shifted 64 or more saturates whatever its value, as this far beyond does. A shift
+        // is at most 127, so the planted one wraps without a check.
         if shift >= u64::BITS as i32 && !crate::planted::is(3003) {
             return value.signum() << (u64::BITS + u8::BITS);
-        }
-        if shift >= u64::BITS as i32 {
-            return value.wrapping_shl(shift as u32);
         }
         return value << shift;
     }
     let right = shift.unsigned_abs();
-    if right > u64::BITS + 1 {
+    if right >= i128::BITS {
         // A value below two to the 64 with half of two to `right` added is below two to `right`.
         return if rounding {
             0
@@ -3154,7 +3162,8 @@ fn write_part<LevelSpecific>(
     processor.vector_registers[number] = if upper && crate::planted::is(3010) {
         value << HALF_VECTOR_BITS
     } else if upper {
-        (processor.vector_registers[number] & ones(HALF_VECTOR_BITS)) | (value << HALF_VECTOR_BITS)
+        // Apart bits, so they are added.
+        (processor.vector_registers[number] & ones(HALF_VECTOR_BITS)) + (value << HALF_VECTOR_BITS)
     } else {
         value
     };
@@ -3203,12 +3212,14 @@ pub fn simulate_advanced_simd<LevelSpecific>(
             } else {
                 0
             };
-            for byte in 0..decoded.datasize() / u8::BITS {
-                let index = element(indices, byte, u8::BITS) as u32;
-                if index >= registers * VECTOR_BITS / u8::BITS && crate::planted::is(3022) {
+            let table_bytes = registers * (VECTOR_BITS / u8::BITS);
+            // Every byte of the register; the write keeps the lower half alone for Q clear.
+            for (byte, index) in (0..).zip(indices.to_le_bytes()) {
+                let index = u32::from(index);
+                if index >= table_bytes && crate::planted::is(3022) {
                     result = with_element(result, byte, u8::BITS, 0);
                 }
-                if index < registers * VECTOR_BITS / u8::BITS {
+                if index < table_bytes {
                     let register_offset = if crate::planted::is(3021) {
                         0
                     } else {
@@ -3228,9 +3239,6 @@ pub fn simulate_advanced_simd<LevelSpecific>(
         }
         AdvancedSimdOperation::Extract => {
             let position = IMM4.read(word);
-            if !decoded.q && position >= u64::BITS / u8::BITS {
-                return undefined();
-            }
             let datasize = decoded.datasize();
             let low = processor.vector_registers[decoded.n] & ones(datasize);
             let high = processor.vector_registers[decoded.m] & ones(datasize);
@@ -3243,7 +3251,8 @@ pub fn simulate_advanced_simd<LevelSpecific>(
             let result = if shift == 0 {
                 low
             } else {
-                (low >> shift) | (high << (datasize - shift))
+                // Apart bits, so they are added.
+                (low >> shift) + (high << (datasize - shift))
             };
             write(processor, decoded.d, result, datasize);
             Ok(())
@@ -3258,7 +3267,7 @@ pub fn simulate_advanced_simd<LevelSpecific>(
             match operation {
                 AdvancedSimdOperation::InsertElement => {
                     let source_index = if crate::planted::is(3026) {
-                        IMM4.read(word) % (VECTOR_BITS / esize)
+                        IMM4.read(word) % (elements_in(VECTOR_BITS, esize))
                     } else {
                         IMM4.read(word) >> esize.trailing_zeros().saturating_sub(3)
                     };
@@ -3272,18 +3281,18 @@ pub fn simulate_advanced_simd<LevelSpecific>(
                     write(processor, decoded.d, value, esize);
                 }
                 _ => {
-                    if esize == u64::BITS && !decoded.q {
-                        return undefined();
-                    }
                     let index = if crate::planted::is(3024) {
                         index.saturating_sub(1)
                     } else {
                         index
                     };
                     let value = element(processor.vector_registers[decoded.n], index, esize);
-                    let result = (0..decoded.datasize() / esize)
-                        .fold(0, |result, lane| with_element(result, lane, esize, value));
-                    write(processor, decoded.d, result, decoded.datasize());
+                    write(
+                        processor,
+                        decoded.d,
+                        replicate(value, esize),
+                        decoded.datasize(),
+                    );
                 }
             }
             Ok(())
@@ -3302,12 +3311,12 @@ pub fn simulate_advanced_simd<LevelSpecific>(
                     with_element(processor.vector_registers[decoded.d], index, esize, value);
                 write(processor, decoded.d, updated, VECTOR_BITS);
             } else {
-                if esize == u64::BITS && !decoded.q {
-                    return undefined();
-                }
-                let result = (0..decoded.datasize() / esize)
-                    .fold(0, |result, lane| with_element(result, lane, esize, value));
-                write(processor, decoded.d, result, decoded.datasize());
+                write(
+                    processor,
+                    decoded.d,
+                    replicate(value, esize),
+                    decoded.datasize(),
+                );
             }
             Ok(())
         }
@@ -3316,15 +3325,6 @@ pub fn simulate_advanced_simd<LevelSpecific>(
                 return undefined();
             };
             let width = if doubleword { u64::BITS } else { u32::BITS };
-            let allowed = match (signed, doubleword) {
-                (true, false) => esize <= u16::BITS,
-                (true, true) => esize <= u32::BITS,
-                (false, false) => esize <= u32::BITS,
-                (false, true) => esize == u64::BITS,
-            };
-            if !allowed {
-                return undefined();
-            }
             let value = element(processor.vector_registers[decoded.n], index, esize);
             let value = if signed && !crate::planted::is(3025) {
                 to_integer(value, esize, false) as u128 & ones(width)
@@ -3347,7 +3347,7 @@ pub fn simulate_advanced_simd<LevelSpecific>(
                 processor.vector_registers[decoded.n],
                 processor.vector_registers[decoded.m],
             );
-            let result = (0..decoded.datasize() / u32::BITS).fold(0, |result, lane| {
+            let result = (0..elements_in(decoded.datasize(), u32::BITS)).fold(0, |result, lane| {
                 let sum = dot(n, m, lane, lane, first, second);
                 let accumulated = element(processor.vector_registers[decoded.d], lane, u32::BITS)
                     .wrapping_add(sum as u128);
@@ -3403,7 +3403,7 @@ pub fn simulate_advanced_simd<LevelSpecific>(
                 decoded.part(processor.vector_registers[decoded.n])
             };
             let fpcr = processor.floating_point_control;
-            let result = (0..VECTOR_BITS / to.to_bits()).fold(0, |result, lane| {
+            let result = (0..elements_in(VECTOR_BITS, to.to_bits())).fold(0, |result, lane| {
                 let value = element(source, lane, from.to_bits()) as u64;
                 let converted = compute_lane(
                     LaneOperation::ConvertTo(to),
@@ -3419,9 +3419,6 @@ pub fn simulate_advanced_simd<LevelSpecific>(
         }
         AdvancedSimdOperation::ConvertNarrower { to_odd } => {
             let (from, to) = if SZ.read(word) == 0 {
-                if to_odd {
-                    return undefined();
-                }
                 (Precision::Single, Precision::Half)
             } else {
                 (Precision::Double, Precision::Single)
@@ -3436,7 +3433,7 @@ pub fn simulate_advanced_simd<LevelSpecific>(
             let lanes = if decoded.scalar {
                 1
             } else {
-                VECTOR_BITS / from.to_bits()
+                elements_in(VECTOR_BITS, from.to_bits())
             };
             let result = (0..lanes).fold(0, |result, lane| {
                 let value = element(source, lane, from.to_bits()) as u64;
@@ -3462,7 +3459,7 @@ pub fn simulate_advanced_simd<LevelSpecific>(
         AdvancedSimdOperation::ConvertToBrainFloat => {
             let source = processor.vector_registers[decoded.n];
             let fpcr = processor.floating_point_control;
-            let result = (0..VECTOR_BITS / u32::BITS).fold(0, |result, lane| {
+            let result = (0..elements_in(VECTOR_BITS, u32::BITS)).fold(0, |result, lane| {
                 let value = element(source, lane, u32::BITS) as u64;
                 let converted =
                     crate::floating_point::lanes::convert_to_brain_float(value, fpcr, &mut flags);
@@ -3483,7 +3480,7 @@ pub fn simulate_advanced_simd<LevelSpecific>(
                 (processor.vector_registers[decoded.m], None)
             };
             let datasize = decoded.datasize();
-            let result = (0..datasize / u32::BITS).fold(0, |result, lane| {
+            let result = (0..elements_in(datasize, u32::BITS)).fold(0, |result, lane| {
                 let pair = index.unwrap_or(lane);
                 let first = [
                     element(n, 2 * lane, u16::BITS) as u64,
@@ -3521,7 +3518,7 @@ pub fn simulate_advanced_simd<LevelSpecific>(
             });
             let m = processor.vector_registers[decoded.m];
             let fpcr = processor.floating_point_control;
-            let result = (0..VECTOR_BITS / u32::BITS).fold(0, |result, lane| {
+            let result = (0..elements_in(VECTOR_BITS, u32::BITS)).fold(0, |result, lane| {
                 let first = (element(n, 2 * lane + odd, u16::BITS) as u64) << u16::BITS;
                 let second = (second_element
                     .unwrap_or_else(|| element(m, 2 * lane + odd, u16::BITS))
@@ -3636,7 +3633,7 @@ fn to_same_shape(decoded: &Decoded, esize: u32) -> (u32, u32) {
     } else {
         decoded.datasize()
     };
-    (datasize, datasize / esize)
+    (datasize, elements_in(datasize, esize))
 }
 
 fn simulate_same<LevelSpecific>(
@@ -3659,21 +3656,6 @@ fn simulate_same<LevelSpecific>(
         };
         write(processor, decoded.d, result, datasize);
         return Ok(());
-    }
-    let doubling = matches!(
-        operation,
-        SameOperation::DoublingMultiplyHigh { .. }
-            | SameOperation::RoundingDoublingMultiplyAccumulate { .. }
-    );
-    if doubling && (decoded.size == 0 || decoded.size == 3) {
-        return undefined();
-    }
-    if matches!(
-        operation,
-        SameOperation::MultiplyAccumulate { .. } | SameOperation::AbsoluteDifferenceAccumulate(_)
-    ) && decoded.size == 3
-    {
-        return undefined();
     }
     let mut result = 0;
     for index in 0..elements {
@@ -3837,11 +3819,8 @@ fn simulate_different<LevelSpecific>(
     let d = processor.vector_registers[decoded.d];
     match operation {
         DifferentOperation::PolynomialMultiplyLong => {
-            if decoded.size == 1 || decoded.size == 2 {
-                return undefined();
-            }
             let (first, second) = (decoded.part(n), decoded.part(m));
-            let result = (0..HALF_VECTOR_BITS / esize).fold(0, |result, index| {
+            let result = (0..elements_in(HALF_VECTOR_BITS, esize)).fold(0, |result, index| {
                 let product = polynomial_multiply(
                     element(first, index, esize),
                     element(second, index, esize),
@@ -3859,11 +3838,8 @@ fn simulate_different<LevelSpecific>(
         }
         DifferentOperation::AddHighNarrow { rounding }
         | DifferentOperation::SubtractHighNarrow { rounding } => {
-            if decoded.size == 3 {
-                return undefined();
-            }
             let subtract = matches!(operation, DifferentOperation::SubtractHighNarrow { .. });
-            let result = (0..HALF_VECTOR_BITS / esize).fold(0, |result, index| {
+            let result = (0..elements_in(HALF_VECTOR_BITS, esize)).fold(0, |result, index| {
                 let (first, second) = (element(n, index, 2 * esize), element(m, index, 2 * esize));
                 let sum = if subtract {
                     first.wrapping_sub(second)
@@ -3886,16 +3862,6 @@ fn simulate_different<LevelSpecific>(
             Ok(())
         }
         _ => {
-            if decoded.size == 3 {
-                return undefined();
-            }
-            let doubling = matches!(
-                operation,
-                DifferentOperation::SaturatingDoublingMultiplyLong(_)
-            );
-            if doubling && decoded.size == 0 {
-                return undefined();
-            }
             let wide = matches!(
                 operation,
                 DifferentOperation::AddWide(_) | DifferentOperation::SubtractWide(_)
@@ -3909,7 +3875,7 @@ fn simulate_different<LevelSpecific>(
                 } else {
                     decoded.part(m)
                 };
-                (first, second, HALF_VECTOR_BITS / esize)
+                (first, second, elements_in(HALF_VECTOR_BITS, esize))
             };
             let mut result = 0;
             for index in 0..elements {
@@ -3995,12 +3961,9 @@ fn simulate_misc<LevelSpecific>(
             } else {
                 container
             };
-            if esize >= container {
-                return undefined();
-            }
             let datasize = decoded.datasize();
             let per_container = container / esize;
-            let result = (0..datasize / esize).fold(0, |result, index| {
+            let result = (0..elements_in(datasize, esize)).fold(0, |result, index| {
                 let reversed =
                     index - index % per_container + (per_container - 1 - index % per_container);
                 with_element(result, index, esize, element(n, reversed, esize))
@@ -4012,11 +3975,8 @@ fn simulate_misc<LevelSpecific>(
             unsigned,
             accumulate,
         } => {
-            if decoded.size == 3 {
-                return undefined();
-            }
             let datasize = decoded.datasize();
-            let result = (0..datasize / (2 * esize)).fold(0, |result, index| {
+            let result = (0..elements_in(datasize, 2 * esize)).fold(0, |result, index| {
                 let sum = to_integer(element(n, 2 * index, esize), esize, unsigned)
                     + to_integer(element(n, 2 * index + 1, esize), esize, unsigned);
                 let sum = if accumulate && !crate::planted::is(3054) {
@@ -4030,13 +3990,10 @@ fn simulate_misc<LevelSpecific>(
             Ok(())
         }
         MiscOperation::ExtractNarrow(narrowing) => {
-            if decoded.size == 3 {
-                return undefined();
-            }
             let elements = if decoded.scalar {
                 1
             } else {
-                HALF_VECTOR_BITS / esize
+                elements_in(HALF_VECTOR_BITS, esize)
             };
             let result = (0..elements).fold(0, |result, index| {
                 let (value, sat) = narrow(
@@ -4056,11 +4013,8 @@ fn simulate_misc<LevelSpecific>(
             Ok(())
         }
         MiscOperation::ShiftLeftLongByElementSize => {
-            if decoded.size == 3 {
-                return undefined();
-            }
             let source = decoded.part(n);
-            let result = (0..HALF_VECTOR_BITS / esize).fold(0, |result, index| {
+            let result = (0..elements_in(HALF_VECTOR_BITS, esize)).fold(0, |result, index| {
                 let shift = esize - u32::from(crate::planted::is(3058));
                 with_element(
                     result,
@@ -4074,11 +4028,8 @@ fn simulate_misc<LevelSpecific>(
         }
         MiscOperation::UnsignedReciprocalEstimate
         | MiscOperation::UnsignedReciprocalSquareRootEstimate => {
-            if SZ.read(decoded.word) != 0 {
-                return undefined();
-            }
             let datasize = decoded.datasize();
-            let result = (0..datasize / u32::BITS).fold(0, |result, index| {
+            let result = (0..elements_in(datasize, u32::BITS)).fold(0, |result, index| {
                 let value = element(n, index, u32::BITS) as u64;
                 let estimate = if operation == MiscOperation::UnsignedReciprocalEstimate {
                     if value >> 31 == 0 && !(crate::planted::is(3047) && value == 0x7FFF_FFFF) {
@@ -4190,11 +4141,8 @@ fn simulate_across<LevelSpecific>(
     operation: AcrossOperation,
 ) -> Result<(), Exception> {
     let esize = u8::BITS << decoded.size;
-    if decoded.size == 3 || (!decoded.q && decoded.size == 2) {
-        return undefined();
-    }
     let n = processor.vector_registers[decoded.n];
-    let elements = decoded.datasize() / esize;
+    let elements = elements_in(decoded.datasize(), esize);
     let values = (0..elements).map(|index| element(n, index, esize));
     let (value, bits) = match operation {
         AcrossOperation::AddLong(unsigned) => (
@@ -4259,7 +4207,7 @@ fn simulate_element<LevelSpecific>(
             processor.vector_registers[m],
         );
         let d_value = processor.vector_registers[decoded.d];
-        let result = (0..decoded.datasize() / u32::BITS).fold(0, |result, lane| {
+        let result = (0..elements_in(decoded.datasize(), u32::BITS)).fold(0, |result, lane| {
             let sum = dot(n_value, m_value, lane, index, first, second);
             with_element(
                 result,
@@ -4270,9 +4218,6 @@ fn simulate_element<LevelSpecific>(
         });
         write(processor, decoded.d, result, decoded.datasize());
         return Ok(());
-    }
-    if decoded.size == 0 || decoded.size == 3 {
-        return undefined();
     }
     let esize = u8::BITS << decoded.size;
     let (m, index) = to_element_operand(word, esize);
@@ -4286,9 +4231,9 @@ fn simulate_element<LevelSpecific>(
     let (source, elements) = if decoded.scalar {
         (n, 1)
     } else if long {
-        (decoded.part(n), HALF_VECTOR_BITS / esize)
+        (decoded.part(n), elements_in(HALF_VECTOR_BITS, esize))
     } else {
-        (n, decoded.datasize() / esize)
+        (n, elements_in(decoded.datasize(), esize))
     };
     let result_size = if long { 2 * esize } else { esize };
     let mut result = 0;
@@ -4359,20 +4304,11 @@ fn simulate_shift<LevelSpecific>(
 ) -> Result<(), Exception> {
     let word = decoded.word;
     let immh = IMMH.read(word);
+    // immh 0000 is a modified immediate's word (`SEE(asimdimm)`), with no element size.
     if immh == 0 {
         return undefined();
     }
-    let narrow_or_long = matches!(
-        operation,
-        ShiftOperation::ShiftRightNarrow { .. } | ShiftOperation::ShiftLeftLong(_)
-    );
-    if narrow_or_long && immh >= 8 {
-        return undefined();
-    }
     let esize = u8::BITS << (u32::BITS - 1 - immh.leading_zeros());
-    if !decoded.scalar && !decoded.q && esize == u64::BITS && !narrow_or_long {
-        return undefined();
-    }
     let immediate = IMMH_IMMB.read(word);
     let right_shift = 2 * esize - immediate;
     let left_shift = immediate - esize;
@@ -4386,7 +4322,7 @@ fn simulate_shift<LevelSpecific>(
             let elements = if decoded.scalar {
                 1
             } else {
-                HALF_VECTOR_BITS / esize
+                elements_in(HALF_VECTOR_BITS, esize)
             };
             let result = (0..elements).fold(0, |result, index| {
                 let wide = to_integer(
@@ -4418,7 +4354,7 @@ fn simulate_shift<LevelSpecific>(
         }
         ShiftOperation::ShiftLeftLong(unsigned) => {
             let source = decoded.part(n);
-            let result = (0..HALF_VECTOR_BITS / esize).fold(0, |result, index| {
+            let result = (0..elements_in(HALF_VECTOR_BITS, esize)).fold(0, |result, index| {
                 let value = to_integer(
                     element(source, index, esize),
                     esize,
@@ -4430,9 +4366,6 @@ fn simulate_shift<LevelSpecific>(
             Ok(())
         }
         ShiftOperation::ToFixed(unsigned) | ShiftOperation::FromFixed(unsigned) => {
-            if esize == u8::BITS {
-                return undefined();
-            }
             let precision = match esize {
                 16 => Precision::Half,
                 32 => Precision::Single,
@@ -4533,7 +4466,7 @@ fn simulate_modified_immediate<LevelSpecific>(
     let cmode = CMODE.read(word);
     let imm8 = u64::from((ABC.read(word) << 5) | DEFGH.read(word));
     let replicate = |value: u64, bits: u32| {
-        (0..u64::BITS / bits).fold(0, |all, place| all | (value << (place * bits)))
+        (0..elements_in(u64::BITS, bits)).fold(0, |all, place| all | (value << (place * bits)))
     };
     let bit = |index: u32| (imm8 >> index) & 1;
     let imm64 = match cmode >> 1 {
@@ -4564,9 +4497,6 @@ fn simulate_modified_immediate<LevelSpecific>(
                 replicate(imm32, 32)
             }
             _ => {
-                if !decoded.q {
-                    return undefined();
-                }
                 (bit(7) << 63)
                     | ((bit(6) ^ 1) << 62)
                     | ((bit(6) * 0xFF) << 54)
@@ -4638,7 +4568,7 @@ fn simulate_floating_point_lanes<LevelSpecific>(
         }
         FloatingPointShape::Across => {
             // FMAXV and its siblings fix Q and sz at four singles, or take four or eight halves: no other shape decodes.
-            let elements = decoded.datasize() / esize;
+            let elements = elements_in(decoded.datasize(), esize);
             // Only the vector's own elements: eight halves, four singles.
             let mut values = [0; 8];
             for index in 0..elements {
@@ -4662,7 +4592,7 @@ fn simulate_floating_point_lanes<LevelSpecific>(
         }
         FloatingPointShape::Pairwise => {
             let datasize = decoded.datasize();
-            let elements = datasize / esize;
+            let elements = elements_in(datasize, esize);
             let joined = |index: u32| {
                 if crate::planted::is(3029) {
                     element(n, index % elements, esize)
@@ -4715,6 +4645,16 @@ fn simulate_floating_point_lanes<LevelSpecific>(
     }
 }
 
+/// The precision of a complex number's parts that size gives: halves, singles, or doubles (size 3; size 0 is
+/// reserved, so the list raises it).
+const fn to_complex_precision(size: u32) -> (Precision, u32) {
+    match size {
+        1 => (Precision::Half, u16::BITS),
+        2 => (Precision::Single, u32::BITS),
+        _ => (Precision::Double, u64::BITS),
+    }
+}
+
 /// [FCMLA](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCMLA--Floating-point-complex-multiply-accumulate-): each pair of
 /// lanes a complex number, the product of one part of the first by the second, rotated, added to the destination.
 fn simulate_complex_multiply_accumulate<LevelSpecific>(
@@ -4724,16 +4664,8 @@ fn simulate_complex_multiply_accumulate<LevelSpecific>(
     flags: &mut u64,
 ) -> Result<(), Exception> {
     let word = decoded.word;
-    let (precision, esize) = match decoded.size {
-        1 => (Precision::Half, u16::BITS),
-        2 => (Precision::Single, u32::BITS),
-        3 if !by_element => (Precision::Double, u64::BITS),
-        _ => return undefined(),
-    };
+    let (precision, esize) = to_complex_precision(decoded.size);
     let datasize = decoded.datasize();
-    if !decoded.q && esize == u64::BITS {
-        return undefined();
-    }
     let rotation = if by_element {
         FCMLA_ELEMENT_ROTATION.read(word)
     } else {
@@ -4752,14 +4684,8 @@ fn simulate_complex_multiply_accumulate<LevelSpecific>(
         let (register, index) = if esize == u16::BITS {
             (rm | ((m as usize) << 4), (h << 1) | l)
         } else {
-            if l == 1 || !decoded.q {
-                return undefined();
-            }
             (rm | ((m as usize) << 4), h)
         };
-        if esize == u16::BITS && !decoded.q && h == 1 {
-            return undefined();
-        }
         Some((processor.vector_registers[register], index))
     } else {
         None
@@ -4768,7 +4694,7 @@ fn simulate_complex_multiply_accumulate<LevelSpecific>(
     let fpcr = processor.floating_point_control;
     let negate = |value: u128| value ^ (1 << (esize - 1));
     let mut result = 0;
-    for pair in 0..datasize / (2 * esize) {
+    for pair in 0..elements_in(datasize, 2 * esize) {
         let (second_real, second_imaginary) = match element_pair {
             Some((register, index)) => (
                 element(register, 2 * index, esize),
@@ -4833,15 +4759,7 @@ fn simulate_complex_add<LevelSpecific>(
     decoded: &Decoded,
     flags: &mut u64,
 ) -> Result<(), Exception> {
-    let (precision, esize) = match decoded.size {
-        1 => (Precision::Half, u16::BITS),
-        2 => (Precision::Single, u32::BITS),
-        3 => (Precision::Double, u64::BITS),
-        _ => return undefined(),
-    };
-    if !decoded.q && esize == u64::BITS {
-        return undefined();
-    }
+    let (precision, esize) = to_complex_precision(decoded.size);
     let datasize = decoded.datasize();
     let rotate_270 = FCADD_ROTATION.read(decoded.word) == 1 && !crate::planted::is(3044);
     let n = processor.vector_registers[decoded.n];
@@ -4858,7 +4776,7 @@ fn simulate_complex_add<LevelSpecific>(
         ))
     };
     let mut result = 0;
-    for pair in 0..datasize / (2 * esize) {
+    for pair in 0..elements_in(datasize, 2 * esize) {
         let (second_real, second_imaginary) =
             (element(m, 2 * pair, esize), element(m, 2 * pair + 1, esize));
         let (element1, element3) = if rotate_270 {
@@ -4887,7 +4805,7 @@ fn simulate_widening_multiply_accumulate<LevelSpecific>(
     flags: &mut u64,
 ) -> Result<(), Exception> {
     let datasize = decoded.datasize();
-    let elements = datasize / u32::BITS;
+    let elements = elements_in(datasize, u32::BITS);
     let n = processor.vector_registers[decoded.n];
     let m = processor.vector_registers[decoded.m];
     let d = processor.vector_registers[decoded.d];
