@@ -7100,6 +7100,16 @@ pub fn drive_where(
             true
         });
     }
+    // ID3D12GraphicsCommandList::ResourceBarrier on GraphicsCommandList
+    if wanted(ID_3D12_GRAPHICS_COMMAND_LIST) {
+        driven.attempt(|| {
+            let Some(this) = o.k56.as_ref() else {
+                return false;
+            };
+            let _ = direct3d_12::GraphicsCommandList::resource_barrier(this, &[]);
+            true
+        });
+    }
     // ID3D12GraphicsCommandList::SetDescriptorHeaps on GraphicsCommandList
     if wanted(ID_3D12_GRAPHICS_COMMAND_LIST) {
         driven.attempt(|| {

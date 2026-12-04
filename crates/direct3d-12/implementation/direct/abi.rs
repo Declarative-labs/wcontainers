@@ -332,7 +332,8 @@ pub(crate) struct GraphicsCommandListTable {
     pub(crate) graphics_command_list_om_set_blend_factor: unsafe extern "system" fn(Raw, *mut u8),
     pub(crate) graphics_command_list_om_set_stencil_ref: unsafe extern "system" fn(Raw, u32),
     pub(crate) graphics_command_list_set_pipeline_state: unsafe extern "system" fn(Raw, Raw),
-    pub(crate) graphics_command_list_resource_barrier: unsafe extern "system" fn(Raw, u32, *mut u8),
+    pub(crate) graphics_command_list_resource_barrier:
+        unsafe extern "system" fn(Raw, u32, *const u8),
     pub(crate) graphics_command_list_execute_bundle: unsafe extern "system" fn(Raw, Raw),
     pub(crate) graphics_command_list_set_descriptor_heaps:
         unsafe extern "system" fn(Raw, u32, *const Raw),

@@ -2984,6 +2984,14 @@ unsafe extern "C" {
         out: *mut Raw,
     ) -> i32;
     fn pso_copy_texture_region(list: Raw, destination: Raw, source: Raw);
+    fn bar_resource_barrier(
+        list: Raw,
+        count: u32,
+        types: *const i32,
+        flags: *const i32,
+        first: *const Raw,
+        second: *const Raw,
+    );
     fn pso_name_next(which: i32, name: *const core::ffi::c_char);
     fn standin_pipeline_text() -> *const core::ffi::c_char;
     fn standin_pipeline_calls() -> u32;
@@ -4415,4 +4423,282 @@ fn the_system_is_passed_every_element_of_a_long_list() {
             &format!("layout={elements}"),
         );
     assert_eq!(stand_in_pipeline().1, wanted, "every element");
+}
+
+// ResourceBarrier (src/api.rs `Exception::Selected`): d3d12.h's D3D12_RESOURCE_BARRIER, whose `Type` "determines which type
+// to use in the union below" (TRANSITION 0, ALIASING 1, UAV 2), each resource of it judged as every resource a list is
+// passed is: of the list's device, both alive.
+
+/// ResourceBarrier through the serving glue (descriptors.c), each barrier its (type, flags, first resource, second
+/// resource): what the recorder received.
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn barriers(list: Raw, each: &[(i32, i32, Raw, Raw)]) -> Vec<String> {
+    let types: Vec<i32> = each.iter().map(|barrier| barrier.0).collect();
+    let flags: Vec<i32> = each.iter().map(|barrier| barrier.1).collect();
+    let first: Vec<Raw> = each.iter().map(|barrier| barrier.2).collect();
+    let second: Vec<Raw> = each.iter().map(|barrier| barrier.3).collect();
+    let count = u32::try_from(each.len()).unwrap_or(u32::MAX);
+    // SAFETY: `list` is a list the serving glue served, each resource null or an object; the four lists are ours, `count`
+    // long.
+    received_by_the_implementation(|| unsafe {
+        bar_resource_barrier(
+            list,
+            count,
+            types.as_ptr(),
+            flags.as_ptr(),
+            first.as_ptr(),
+            second.as_ptr(),
+        )
+    })
+}
+
+/// A transition of resource `identity` (or none) as the recorder shows it: subresource 5, from state 4 to 64
+/// (descriptors.c's).
+fn shown_transition(identity: Option<u64>, flags: i32) -> String {
+    let resource = identity.map_or_else(
+        || "none".to_string(),
+        |identity| format!("#direct3d_12::Resource@{identity}"),
+    );
+    format!(
+        "ResourceBarrier {{ flags: ResourceBarrierFlags({flags}), anonymous: Transition(ResourceTransitionBarrier {{ resource: {resource}, subresource: 5, state_before: ResourceStates(4), state_after: ResourceStates(64) }}) }}"
+    )
+}
+
+#[test]
+fn each_barrier_reaches_the_implementation_as_the_member_its_type_picks() {
+    let served = Served::new();
+    let device = served.device();
+    let list = list(device);
+    let a = resource(device, BUFFER, 512, 7641);
+    let b = resource(device, TEXTURE_2D, 64, 7642);
+    let none = null_mut();
+    let received = barriers(
+        list,
+        &[
+            (0, 0, a, none),
+            (1, 2, a, b),
+            (2, 0, b, none),
+            (1, 0, none, b),
+            (2, 1, none, none),
+            (0, 0, none, none),
+        ],
+    );
+    let wanted = [
+        shown_transition(Some(7641), 0),
+        "ResourceBarrier { flags: ResourceBarrierFlags(2), anonymous: Aliasing(ResourceAliasingBarrier { resource_before: #direct3d_12::Resource@7641, resource_after: #direct3d_12::Resource@7642 }) }".to_string(),
+        "ResourceBarrier { flags: ResourceBarrierFlags(0), anonymous: Uav(ResourceUavBarrier { resource: #direct3d_12::Resource@7642 }) }".to_string(),
+        "ResourceBarrier { flags: ResourceBarrierFlags(0), anonymous: Aliasing(ResourceAliasingBarrier { resource_before: none, resource_after: #direct3d_12::Resource@7642 }) }".to_string(),
+        "ResourceBarrier { flags: ResourceBarrierFlags(1), anonymous: Uav(ResourceUavBarrier { resource: none }) }".to_string(),
+        shown_transition(None, 0),
+    ];
+    assert_eq!(
+        received,
+        vec![format!(
+            "ID3D12GraphicsCommandList::ResourceBarrier(barriers={wanted:?})"
+        )],
+        "every barrier, in order, as its type picks"
+    );
+    assert_eq!(
+        barriers(list, &[]),
+        vec!["ID3D12GraphicsCommandList::ResourceBarrier(barriers=[])".to_string()],
+        "no barrier"
+    );
+}
+
+#[test]
+fn a_barrier_whose_type_picks_no_member_refuses_the_call() {
+    let served = Served::new();
+    let device = served.device();
+    let list = list(device);
+    let a = resource(device, BUFFER, 512, 7643);
+    let none: Vec<String> = Vec::new();
+    for unknown in [3, -1, i32::MAX] {
+        assert_eq!(
+            barriers(list, &[(unknown, 0, a, a)]),
+            none,
+            "type {unknown} alone"
+        );
+        assert_eq!(
+            barriers(list, &[(0, 0, a, null_mut()), (unknown, 0, a, a)]),
+            none,
+            "type {unknown} after a transition"
+        );
+    }
+    assert_eq!(
+        barriers(list, &[(2, 0, a, null_mut())]).len(),
+        1,
+        "a UAV barrier of the list's device passes"
+    );
+}
+
+#[test]
+fn a_barriers_resources_pass_only_with_the_lists_device_on_both_sides_alive() {
+    let served = Served::new();
+    let device = served.device();
+    let other = served.device();
+    let gone = served.device();
+    let list = list(device);
+    let mine = resource(device, BUFFER, 512, 7644);
+    let theirs = resource(other, BUFFER, 512, 7645);
+    let none = null_mut();
+    let refused: Vec<String> = Vec::new();
+    // The same owner passes; another device's resource, in each place a member holds one, refuses the call.
+    assert_eq!(
+        barriers(list, &[(0, 0, mine, none)]),
+        vec![format!(
+            "ID3D12GraphicsCommandList::ResourceBarrier(barriers={:?})",
+            [shown_transition(Some(7644), 0)]
+        )],
+        "the list's device's"
+    );
+    for (each, what) in [
+        ((0, 0, theirs, none), "a transition of another device's"),
+        ((1, 0, theirs, mine), "an aliasing from another device's"),
+        ((1, 0, mine, theirs), "an aliasing to another device's"),
+        ((2, 0, theirs, none), "a UAV barrier of another device's"),
+    ] {
+        assert_eq!(
+            barriers(list, &[(2, 0, mine, none), each]),
+            refused,
+            "{what}"
+        );
+    }
+    // No owner: a resource whose device is gone, and a list whose device is gone.
+    let orphan = resource(gone, BUFFER, 512, 7646);
+    let orphan_list = self::list(gone);
+    let own = resource(gone, BUFFER, 512, 7647);
+    assert_eq!(
+        barriers(orphan_list, &[(1, 0, own, own)]).len(),
+        1,
+        "the gone device's own, while it lives"
+    );
+    assert_eq!(release(gone), 0, "the device's last reference");
+    assert_eq!(
+        barriers(list, &[(0, 0, orphan, none)]),
+        refused,
+        "a resource whose device is gone"
+    );
+    assert_eq!(
+        barriers(orphan_list, &[(2, 0, own, none)]),
+        refused,
+        "a list whose device is gone: no owner on the call's side"
+    );
+    assert_eq!(
+        barriers(orphan_list, &[(2, 0, mine, none)]),
+        refused,
+        "a list whose device is gone, a resource of a live device"
+    );
+    assert_eq!(
+        barriers(orphan_list, &[(2, 0, none, none)]).len(),
+        1,
+        "a list whose device is gone, no resource to judge"
+    );
+}
+
+/// A barrier of the Rust form: a transition (subresource 5, state 4 to 64), an aliasing or a UAV barrier, flags `flags`.
+fn barrier<'a>(
+    member: char,
+    flags: i32,
+    first: Option<&'a SystemResource<SystemDirect3D12>>,
+    second: Option<&'a SystemResource<SystemDirect3D12>>,
+) -> wcontainers_direct3d_12::structures::ResourceBarrier<'a, SystemDirect3D12> {
+    use wcontainers_direct3d_12::enumerations::{ResourceBarrierFlags, ResourceStates};
+    use wcontainers_direct3d_12::structures::{
+        ResourceAliasingBarrier, ResourceBarrierAnonymous, ResourceTransitionBarrier,
+        ResourceUavBarrier,
+    };
+    let anonymous = match member {
+        't' => ResourceBarrierAnonymous::Transition(ResourceTransitionBarrier {
+            resource: first,
+            subresource: 5,
+            state_before: ResourceStates(4),
+            state_after: ResourceStates(64),
+        }),
+        'a' => ResourceBarrierAnonymous::Aliasing(ResourceAliasingBarrier {
+            resource_before: first,
+            resource_after: second,
+        }),
+        _ => ResourceBarrierAnonymous::Uav(ResourceUavBarrier { resource: first }),
+    };
+    wcontainers_direct3d_12::structures::ResourceBarrier {
+        flags: ResourceBarrierFlags(flags),
+        anonymous,
+    }
+}
+
+#[test]
+fn the_calling_glue_passes_each_barrier_with_its_type_and_resources_only_of_the_lists_device() {
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let list = system_list(&device);
+    let a = system_resource(&device, BUFFER, 512);
+    let b = system_resource(&device, TEXTURE_2D, 64);
+    list.resource_barrier(&[
+        barrier('t', 0, Some(&a), None),
+        barrier('a', 2, Some(&a), Some(&b)),
+        barrier('u', 0, Some(&b), None),
+        barrier('a', 0, None, Some(&b)),
+        barrier('u', 1, None, None),
+    ]);
+    let (calls, text) = stand_in_pipeline();
+    let (a, b) = (a.raw().addr(), b.raw().addr());
+    assert_eq!(
+        text,
+        format!("n=5 (0,0,{a:x},5,4,64) (1,2,{a:x},{b:x}) (2,0,{b:x}) (1,0,0,{b:x}) (2,1,0)"),
+        "each barrier's type, flags and member, every resource"
+    );
+    list.resource_barrier(&[]);
+    assert_eq!(
+        stand_in_pipeline(),
+        (calls + 1, "n=0".to_string()),
+        "no barrier"
+    );
+    let calls = calls + 1;
+    let a = system_resource(&device, BUFFER, 512);
+    let theirs = system_resource(&other, BUFFER, 512);
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe {
+        standin_answer_next(STAND_IN_RESOURCE)
+    };
+    let Ok(UnknownObject::Resource(unrecorded)) =
+        api.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_RESOURCE)
+    else {
+        panic!("a resource by the export")
+    };
+    for refused in [&theirs, &unrecorded] {
+        list.resource_barrier(&[
+            barrier('u', 0, Some(&a), None),
+            barrier('t', 0, Some(refused), None),
+        ]);
+        list.resource_barrier(&[barrier('a', 0, Some(&a), Some(refused))]);
+        list.resource_barrier(&[barrier('a', 0, Some(refused), Some(&a))]);
+        list.resource_barrier(&[barrier('u', 0, Some(refused), None)]);
+    }
+    // A list no device method made (the export's): no device on the call's side.
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe {
+        standin_answer_next(STAND_IN_LIST)
+    };
+    let Ok(UnknownObject::GraphicsCommandList(no_device)) = api.create_device(
+        None,
+        FeatureLevel(0xb000),
+        &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+    ) else {
+        panic!("a list by the export")
+    };
+    no_device.resource_barrier(&[barrier('u', 0, Some(&a), None)]);
+    assert_eq!(
+        stand_in_pipeline().0,
+        calls,
+        "another device's resource, one no device made, or a list no device made: the system never called"
+    );
+    list.resource_barrier(&[barrier('u', 0, Some(&a), None)]);
+    assert_eq!(
+        stand_in_pipeline(),
+        (calls + 1, format!("n=1 (2,0,{:x})", a.raw().addr())),
+        "the list's device's, once"
+    );
 }

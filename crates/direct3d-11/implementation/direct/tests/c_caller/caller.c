@@ -9641,11 +9641,17 @@ static void call_slot(State *s, uint64_t which, void *right) {
     case 518: { /* ID3D12GraphicsCommandList::ResourceBarrier */
         void *this = pick_this(s, right);
         if (this == right) s->reached[518]++;
-        typedef void (*F)(void *, uint32_t, uint8_t *);
+        typedef void (*F)(void *, uint32_t, const uint8_t *);
         F f = (F)((*(void ***)right)[26]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (uint32_t)pick_value(s), (uint8_t *)pick_object(s, 1));
-        s->counted[REFUSED]++;
+        uint64_t n0 = pick_count_most(s, MOST);
+        uint32_t a0 = (uint32_t)n0;
+        uint8_t *a1 = elements_most(s, n0, 32, MOST);
+        f(this, a0, a1);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
+        free((void *)a1);
         break;
     }
     case 519: { /* ID3D12GraphicsCommandList::ExecuteBundle */

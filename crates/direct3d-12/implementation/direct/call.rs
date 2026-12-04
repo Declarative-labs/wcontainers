@@ -2967,8 +2967,58 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         &self,
         barriers: &[direct3d_12::structures::ResourceBarrier<'_, Self::Api>],
     ) {
-        let _ = barriers;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Ok(num_barriers) = u32::try_from(barriers.len()) else {
+            return;
+        };
+        let Some(barriers_length) = barriers.len().checked_mul(32) else {
+            return;
+        };
+        let mut barriers_bytes = vec![u8::MIN; barriers_length.next_multiple_of(8)];
+        for (value, bytes) in barriers
+            .iter()
+            .zip(barriers_bytes.as_chunks_mut::<32>().0.iter_mut())
+        {
+            encode_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(value, bytes);
+            for (at, object) in
+                objects_of_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(value)
+            {
+                let address: usize = match object {
+                    None => 0,
+                    Some(held) => {
+                        if !crate::heaps::same_owner(
+                            held.device.as_ref().map(|device| device.raw()),
+                            self.device.as_ref().map(|device| device.raw()),
+                        ) {
+                            return;
+                        }
+                        held.raw().addr()
+                    }
+                };
+                put_usize(bytes, at, address);
+            }
+        }
+        let barriers_c: Vec<u64> = barriers_bytes
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|word| u64::from_ne_bytes(*word))
+            .collect();
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::ResourceBarrier, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::ResourceBarrier` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_resource_barrier)(
+                self.object.raw(),
+                num_barriers,
+                barriers_c.as_ptr().cast::<u8>(),
+            )
+        };
+        let () = returned;
     }
     fn set_descriptor_heaps(
         &self,

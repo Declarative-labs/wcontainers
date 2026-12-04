@@ -1073,31 +1073,31 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         record_arguments(format!(
             "ID3D12Device::CreateGraphicsPipelineState(desc={:?}, riid={:?})",
             format!(
-                "GraphicsPipelineStateDesc {{ root_signature: {}, vs: {}, ps: {}, ds: {}, hs: {}, gs: {}, stream_output: {}, blend_state: {}, sample_mask: {}, rasterizer_state: {}, depth_stencil_state: {}, input_layout: {}, ib_strip_cut_value: {}, primitive_topology_type: {}, num_render_targets: {}, rtv_formats: {}, dsv_format: {}, sample_desc: {}, node_mask: {}, cached_pso: {}, flags: {} }}",
+                "GraphicsPipelineStateDesc {{ root_signature: {}, vs: {:?}, ps: {:?}, ds: {:?}, hs: {:?}, gs: {:?}, stream_output: {:?}, blend_state: {:?}, sample_mask: {:?}, rasterizer_state: {:?}, depth_stencil_state: {:?}, input_layout: {:?}, ib_strip_cut_value: {:?}, primitive_topology_type: {:?}, num_render_targets: {:?}, rtv_formats: {:?}, dsv_format: {:?}, sample_desc: {:?}, node_mask: {:?}, cached_pso: {:?}, flags: {:?} }}",
                 desc.root_signature.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named("direct3d_12::RootSignature", object.identity())
                 ),
-                format!("{:?}", desc.vs),
-                format!("{:?}", desc.ps),
-                format!("{:?}", desc.ds),
-                format!("{:?}", desc.hs),
-                format!("{:?}", desc.gs),
-                format!("{:?}", desc.stream_output),
-                format!("{:?}", desc.blend_state),
-                format!("{:?}", desc.sample_mask),
-                format!("{:?}", desc.rasterizer_state),
-                format!("{:?}", desc.depth_stencil_state),
-                format!("{:?}", desc.input_layout),
-                format!("{:?}", desc.ib_strip_cut_value),
-                format!("{:?}", desc.primitive_topology_type),
-                format!("{:?}", desc.num_render_targets),
-                format!("{:?}", desc.rtv_formats),
-                format!("{:?}", desc.dsv_format),
-                format!("{:?}", desc.sample_desc),
-                format!("{:?}", desc.node_mask),
-                format!("{:?}", desc.cached_pso),
-                format!("{:?}", desc.flags)
+                desc.vs,
+                desc.ps,
+                desc.ds,
+                desc.hs,
+                desc.gs,
+                desc.stream_output,
+                desc.blend_state,
+                desc.sample_mask,
+                desc.rasterizer_state,
+                desc.depth_stencil_state,
+                desc.input_layout,
+                desc.ib_strip_cut_value,
+                desc.primitive_topology_type,
+                desc.num_render_targets,
+                desc.rtv_formats,
+                desc.dsv_format,
+                desc.sample_desc,
+                desc.node_mask,
+                desc.cached_pso,
+                desc.flags
             ),
             riid
         ));
@@ -1206,15 +1206,15 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         record_arguments(format!(
             "ID3D12Device::CreateComputePipelineState(desc={:?}, riid={:?})",
             format!(
-                "ComputePipelineStateDesc {{ root_signature: {}, cs: {}, node_mask: {}, cached_pso: {}, flags: {} }}",
+                "ComputePipelineStateDesc {{ root_signature: {}, cs: {:?}, node_mask: {:?}, cached_pso: {:?}, flags: {:?} }}",
                 desc.root_signature.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named("direct3d_12::RootSignature", object.identity())
                 ),
-                format!("{:?}", desc.cs),
-                format!("{:?}", desc.node_mask),
-                format!("{:?}", desc.cached_pso),
-                format!("{:?}", desc.flags)
+                desc.cs,
+                desc.node_mask,
+                desc.cached_pso,
+                desc.flags
             ),
             riid
         ));
@@ -2273,25 +2273,25 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         record_arguments(format!(
             "ID3D12GraphicsCommandList::CopyTextureRegion(dst={:?}, dst_x={:?}, dst_y={:?}, dst_z={:?}, src={:?}, src_box={:?})",
             format!(
-                "TextureCopyLocation {{ resource: {}, type_: {}, anonymous: {} }}",
+                "TextureCopyLocation {{ resource: {}, type_: {:?}, anonymous: {:?} }}",
                 dst.resource.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named("direct3d_12::Resource", object.identity())
                 ),
-                format!("{:?}", dst.type_),
-                format!("{:?}", dst.anonymous)
+                dst.type_,
+                dst.anonymous
             ),
             dst_x,
             dst_y,
             dst_z,
             format!(
-                "TextureCopyLocation {{ resource: {}, type_: {}, anonymous: {} }}",
+                "TextureCopyLocation {{ resource: {}, type_: {:?}, anonymous: {:?} }}",
                 src.resource.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named("direct3d_12::Resource", object.identity())
                 ),
-                format!("{:?}", src.type_),
-                format!("{:?}", src.anonymous)
+                src.type_,
+                src.anonymous
             ),
             src_box
         ));
@@ -2327,10 +2327,7 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     ) {
         let _ = &barriers;
         record("ID3D12GraphicsCommandList::ResourceBarrier()".to_string());
-        record_arguments(format!(
-            "ID3D12GraphicsCommandList::ResourceBarrier(barriers={:?})",
-            barriers.len()
-        ));
+        record_arguments(format!("ID3D12GraphicsCommandList::ResourceBarrier(barriers={:?})", barriers.iter().map(|object| format!("ResourceBarrier {{ flags: {:?}, anonymous: {} }}", object.flags, match &object.anonymous { direct3d_12::structures::ResourceBarrierAnonymous::Transition(member) => format!("Transition(ResourceTransitionBarrier {{ resource: {}, subresource: {:?}, state_before: {:?}, state_after: {:?} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named("direct3d_12::Resource", object.identity())), member.subresource, member.state_before, member.state_after), direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(member) => format!("Aliasing(ResourceAliasingBarrier {{ resource_before: {}, resource_after: {} }})", member.resource_before.as_ref().map_or_else(|| "none".to_string(), |object| named("direct3d_12::Resource", object.identity())), member.resource_after.as_ref().map_or_else(|| "none".to_string(), |object| named("direct3d_12::Resource", object.identity()))), direct3d_12::structures::ResourceBarrierAnonymous::Uav(member) => format!("Uav(ResourceUavBarrier {{ resource: {} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named("direct3d_12::Resource", object.identity()))) })).collect::<Vec<_>>()));
     }
     fn set_descriptor_heaps(
         &self,

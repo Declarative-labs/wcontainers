@@ -247,7 +247,7 @@ impl<V: direct3d_12::GraphicsCommandList> Tables<V> {
             graphics_command_list_om_set_stencil_ref:
                 graphics_command_list_om_set_stencil_ref_refused,
             graphics_command_list_set_pipeline_state: graphics_command_list_set_pipeline_state::<V>,
-            graphics_command_list_resource_barrier: graphics_command_list_resource_barrier_refused,
+            graphics_command_list_resource_barrier: graphics_command_list_resource_barrier::<V>,
             graphics_command_list_execute_bundle: graphics_command_list_execute_bundle_refused,
             graphics_command_list_set_descriptor_heaps: graphics_command_list_set_descriptor_heaps::<
                 V,
@@ -5070,6 +5070,88 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_pipeline_state<
     guarded((), body)
 }
 
+/// `ID3D12GraphicsCommandList::ResourceBarrier` as the C side calls it.
+///
+/// # Safety
+/// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
+#[expect(
+    unsafe_code,
+    reason = "ID3D12GraphicsCommandList::ResourceBarrier, which the C side calls"
+)]
+pub(crate) unsafe extern "system" fn graphics_command_list_resource_barrier<
+    V: direct3d_12::GraphicsCommandList,
+>(
+    this: Raw,
+    num_barriers: u32,
+    barriers: *const u8,
+) {
+    #[deny(unsafe_code)]
+    let body = move || {
+        let answer = guarded(None, move || {
+            let found = object::<V>(KEY, this.addr())?;
+            let num_barriers_most = usize::try_from(num_barriers)
+                .ok()
+                .filter(|count| *count <= 1 << 16)?;
+            let barriers_count = num_barriers_most;
+            let barriers_bytes = if barriers_count == 0 {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12GraphicsCommandList::ResourceBarrier: pBarriers, as the header declares it for the C side"
+                )]
+                // SAFETY: the metadata's `NativeArrayInfo` names `NumBarriers` as the count of `pBarriers`: that many elements of 32 bytes, readable for the call.
+                unsafe {
+                    read_only_at(barriers, barriers_count * 32)
+                }
+            };
+            let barriers_read = barriers_bytes?;
+            let barriers_elements = barriers_read.as_chunks::<32>().0;
+            let mut barriers_found = Vec::new();
+            for element in barriers_elements {
+                for at in
+                    objects_at_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(element)?
+                {
+                    let address = get_usize(element, at);
+                    let object = if address == 0 {
+                        None
+                    } else {
+                        Some(object::<<V::Api as direct3d_12::Direct3D12>::Resource>(
+                            KEY, address,
+                        )?)
+                    };
+                    if object.as_ref().is_some_and(|held| {
+                        !crate::heaps::owned_by(
+                            held,
+                            related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                        )
+                    }) {
+                        return None;
+                    }
+                    barriers_found.push(object);
+                }
+            }
+            let mut barriers_objects = barriers_found
+                .iter()
+                .map(|object| object.as_ref().map(|object| object.value()));
+            let barriers: Vec<_> = barriers_elements
+                .iter()
+                .map(|element| {
+                    decode_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(
+                        element,
+                        &mut barriers_objects,
+                    )
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let () = found.value().resource_barrier(&barriers);
+            drop(found);
+            Some(())
+        });
+        let _ = answer;
+    };
+    guarded((), body)
+}
+
 /// `ID3D12GraphicsCommandList::SetDescriptorHeaps` as the C side calls it.
 ///
 /// # Safety
@@ -6024,16 +6106,6 @@ pub(crate) extern "system" fn graphics_command_list_om_set_blend_factor_refused(
 pub(crate) extern "system" fn graphics_command_list_om_set_stencil_ref_refused(
     _this: Raw,
     _p0: u32,
-) {
-    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-}
-
-/// `ID3D12GraphicsCommandList::ResourceBarrier` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers no result (nothing done). The call is counted (`refusals_reached`).
-pub(crate) extern "system" fn graphics_command_list_resource_barrier_refused(
-    _this: Raw,
-    _p0: u32,
-    _p1: *mut u8,
 ) {
     REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 }

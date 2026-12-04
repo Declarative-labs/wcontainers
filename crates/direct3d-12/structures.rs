@@ -1724,16 +1724,18 @@ pub struct ResourceAllocationInfo1 {
 
 /// The header's `D3D12_RESOURCE_BARRIER`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_barrier).
 pub struct ResourceBarrier<'a, A: crate::Direct3D12> {
-    pub type_: crate::enumerations::ResourceBarrierType,
     pub flags: crate::enumerations::ResourceBarrierFlags,
     pub anonymous: crate::structures::ResourceBarrierAnonymous<'a, A>,
 }
 
-/// A C union of `D3D12_RESOURCE_BARRIER`: every member, each read from the same bytes.
-pub struct ResourceBarrierAnonymous<'a, A: crate::Direct3D12> {
-    pub transition: crate::structures::ResourceTransitionBarrier<'a, A>,
-    pub aliasing: crate::structures::ResourceAliasingBarrier<'a, A>,
-    pub uav: crate::structures::ResourceUavBarrier<'a, A>,
+/// The member of `D3D12_RESOURCE_BARRIER`'s union that its `Type` picks, one variant per value (src/api.rs `Selected`).
+pub enum ResourceBarrierAnonymous<'a, A: crate::Direct3D12> {
+    /// `Type` 0.
+    Transition(crate::structures::ResourceTransitionBarrier<'a, A>),
+    /// `Type` 1.
+    Aliasing(crate::structures::ResourceAliasingBarrier<'a, A>),
+    /// `Type` 2.
+    Uav(crate::structures::ResourceUavBarrier<'a, A>),
 }
 
 /// The header's `D3D12_RESOURCE_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_desc).

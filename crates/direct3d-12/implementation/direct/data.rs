@@ -5312,6 +5312,410 @@ pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLa
     state_after: i32,
 }
 
+/// Reads `D3D12_RESOURCE_TRANSITION_BARRIER` from the 24 bytes C lays it out in; each field pointing at memory of its own, or an object, read as empty (the serving glue follows it).
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_resource_transition_barrier<
+    'a,
+    A: direct3d_12::Direct3D12,
+>(
+    bytes: &[u8],
+) -> direct3d_12::structures::ResourceTransitionBarrier<'a, A> {
+    direct3d_12::structures::ResourceTransitionBarrier {
+        resource: None,
+        subresource: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout,
+                subresource
+            ),
+        ),
+        state_before: direct3d_12::enumerations::ResourceStates(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout,
+                state_before
+            ),
+        )),
+        state_after: direct3d_12::enumerations::ResourceStates(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout,
+                state_after
+            ),
+        )),
+    }
+}
+
+/// Writes `D3D12_RESOURCE_TRANSITION_BARRIER` as the 24 bytes C lays it out in; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them).
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_resource_transition_barrier<
+    A: direct3d_12::Direct3D12,
+>(
+    value: &direct3d_12::structures::ResourceTransitionBarrier<'_, A>,
+    bytes: &mut [u8],
+) {
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout,
+            subresource
+        ),
+        value.subresource,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout,
+            state_before
+        ),
+        value.state_before.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout,
+            state_after
+        ),
+        value.state_after.0,
+    );
+}
+
+/// `D3D12_RESOURCE_ALIASING_BARRIER` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12ResourceAliasingBarrierLayout {
+    resource_before: usize,
+    resource_after: usize,
+}
+
+/// Reads `D3D12_RESOURCE_ALIASING_BARRIER` from the 16 bytes C lays it out in; each field pointing at memory of its own, or an object, read as empty (the serving glue follows it).
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_resource_aliasing_barrier<
+    'a,
+    A: direct3d_12::Direct3D12,
+>(
+    bytes: &[u8],
+) -> direct3d_12::structures::ResourceAliasingBarrier<'a, A> {
+    let _ = bytes;
+    direct3d_12::structures::ResourceAliasingBarrier {
+        resource_before: None,
+        resource_after: None,
+    }
+}
+
+/// Writes `D3D12_RESOURCE_ALIASING_BARRIER` as the 16 bytes C lays it out in; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them).
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_resource_aliasing_barrier<
+    A: direct3d_12::Direct3D12,
+>(
+    value: &direct3d_12::structures::ResourceAliasingBarrier<'_, A>,
+    bytes: &mut [u8],
+) {
+    let _ = (value, bytes);
+}
+
+/// `D3D12_RESOURCE_UAV_BARRIER` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12ResourceUavBarrierLayout {
+    resource: usize,
+}
+
+/// Reads `D3D12_RESOURCE_UAV_BARRIER` from the 8 bytes C lays it out in; each field pointing at memory of its own, or an object, read as empty (the serving glue follows it).
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_resource_uav_barrier<
+    'a,
+    A: direct3d_12::Direct3D12,
+>(
+    bytes: &[u8],
+) -> direct3d_12::structures::ResourceUavBarrier<'a, A> {
+    let _ = bytes;
+    direct3d_12::structures::ResourceUavBarrier { resource: None }
+}
+
+/// Writes `D3D12_RESOURCE_UAV_BARRIER` as the 8 bytes C lays it out in; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them).
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_resource_uav_barrier<
+    A: direct3d_12::Direct3D12,
+>(
+    value: &direct3d_12::structures::ResourceUavBarrier<'_, A>,
+    bytes: &mut [u8],
+) {
+    let _ = (value, bytes);
+}
+
+/// `D3D12_RESOURCE_BARRIER` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout {
+    type_: i32,
+    flags: i32,
+    anonymous: [u64; 3],
+}
+
+/// Reads `D3D12_RESOURCE_BARRIER` from the 32 bytes C lays it out in, the member its `Type` picks with the next of `objects` for each object of it; none for a `Type` that picks no member.
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier<
+    'a,
+    A: direct3d_12::Direct3D12,
+>(
+    bytes: &[u8],
+    objects: &mut impl Iterator<Item = Option<&'a <A as direct3d_12::Direct3D12>::Resource>>,
+) -> Option<direct3d_12::structures::ResourceBarrier<'a, A>> {
+    Some(direct3d_12::structures::ResourceBarrier {
+        flags: direct3d_12::enumerations::ResourceBarrierFlags(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                flags
+            ),
+        )),
+        anonymous: match get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                type_
+            ),
+        ) {
+            0 => {
+                let mut member =
+                    decode_windows_win32_graphics_direct_3d12_d_3d12_resource_transition_barrier(
+                        &bytes[offset_of!(
+                            WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                            anonymous
+                        )
+                            ..offset_of!(
+                                WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                                anonymous
+                            ) + size_of::<
+                                WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout,
+                            >()],
+                    );
+                member.resource = objects.next()?;
+                direct3d_12::structures::ResourceBarrierAnonymous::Transition(member)
+            }
+            1 => {
+                let mut member =
+                    decode_windows_win32_graphics_direct_3d12_d_3d12_resource_aliasing_barrier(
+                        &bytes[offset_of!(
+                            WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                            anonymous
+                        )
+                            ..offset_of!(
+                                WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                                anonymous
+                            ) + size_of::<
+                                WindowsWin32GraphicsDirect3d12D3d12ResourceAliasingBarrierLayout,
+                            >()],
+                    );
+                member.resource_before = objects.next()?;
+                member.resource_after = objects.next()?;
+                direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(member)
+            }
+            2 => {
+                let mut member =
+                    decode_windows_win32_graphics_direct_3d12_d_3d12_resource_uav_barrier(
+                        &bytes[offset_of!(
+                            WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                            anonymous
+                        )
+                            ..offset_of!(
+                                WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                                anonymous
+                            ) + size_of::<
+                                WindowsWin32GraphicsDirect3d12D3d12ResourceUavBarrierLayout,
+                            >()],
+                    );
+                member.resource = objects.next()?;
+                direct3d_12::structures::ResourceBarrierAnonymous::Uav(member)
+            }
+            _ => return None,
+        },
+    })
+}
+
+/// The offsets in `D3D12_RESOURCE_BARRIER`'s bytes of the objects of the member its `Type` picks, in the order `decode_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier` takes
+/// them; none for a `Type` that picks no member.
+pub(crate) fn objects_at_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(
+    bytes: &[u8],
+) -> Option<Vec<usize>> {
+    match get_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+            type_
+        ),
+    ) {
+        0 => Some(vec![
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                anonymous
+            ) + offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout,
+                resource
+            ),
+        ]),
+        1 => Some(vec![
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                anonymous
+            ) + offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceAliasingBarrierLayout,
+                resource_before
+            ),
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                anonymous
+            ) + offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceAliasingBarrierLayout,
+                resource_after
+            ),
+        ]),
+        2 => Some(vec![
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                anonymous
+            ) + offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceUavBarrierLayout,
+                resource
+            ),
+        ]),
+        _ => None,
+    }
+}
+
+/// The objects of `value`'s member, each with its offset in the bytes C lays `D3D12_RESOURCE_BARRIER` out in.
+pub(crate) fn objects_of_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier<
+    'a,
+    A: direct3d_12::Direct3D12,
+>(
+    value: &direct3d_12::structures::ResourceBarrier<'a, A>,
+) -> Vec<(usize, Option<&'a <A as direct3d_12::Direct3D12>::Resource>)> {
+    match &value.anonymous {
+        direct3d_12::structures::ResourceBarrierAnonymous::Transition(member) => vec![(
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                anonymous
+            ) + offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout,
+                resource
+            ),
+            member.resource,
+        )],
+        direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(member) => vec![
+            (
+                offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                    anonymous
+                ) + offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12ResourceAliasingBarrierLayout,
+                    resource_before
+                ),
+                member.resource_before,
+            ),
+            (
+                offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                    anonymous
+                ) + offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12ResourceAliasingBarrierLayout,
+                    resource_after
+                ),
+                member.resource_after,
+            ),
+        ],
+        direct3d_12::structures::ResourceBarrierAnonymous::Uav(member) => vec![(
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                anonymous
+            ) + offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ResourceUavBarrierLayout,
+                resource
+            ),
+            member.resource,
+        )],
+    }
+}
+
+/// Writes `D3D12_RESOURCE_BARRIER` as the 32 bytes C lays it out in.
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier<
+    A: direct3d_12::Direct3D12,
+>(
+    value: &direct3d_12::structures::ResourceBarrier<'_, A>,
+    bytes: &mut [u8],
+) {
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+            flags
+        ),
+        value.flags.0,
+    );
+    match &value.anonymous {
+        direct3d_12::structures::ResourceBarrierAnonymous::Transition(member) => {
+            put_i32(
+                bytes,
+                offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                    type_
+                ),
+                0,
+            );
+            encode_windows_win32_graphics_direct_3d12_d_3d12_resource_transition_barrier(
+                member,
+                &mut bytes[offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                    anonymous
+                )
+                    ..offset_of!(
+                        WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                        anonymous
+                    ) + size_of::<
+                        WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout,
+                    >()],
+            );
+        }
+        direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(member) => {
+            put_i32(
+                bytes,
+                offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                    type_
+                ),
+                1,
+            );
+            encode_windows_win32_graphics_direct_3d12_d_3d12_resource_aliasing_barrier(
+                member,
+                &mut bytes[offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                    anonymous
+                )
+                    ..offset_of!(
+                        WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                        anonymous
+                    ) + size_of::<
+                        WindowsWin32GraphicsDirect3d12D3d12ResourceAliasingBarrierLayout,
+                    >()],
+            );
+        }
+        direct3d_12::structures::ResourceBarrierAnonymous::Uav(member) => {
+            put_i32(
+                bytes,
+                offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                    type_
+                ),
+                2,
+            );
+            encode_windows_win32_graphics_direct_3d12_d_3d12_resource_uav_barrier(
+                member,
+                &mut bytes[offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                    anonymous
+                )
+                    ..offset_of!(
+                        WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+                        anonymous
+                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceUavBarrierLayout>()],
+            );
+        }
+    }
+}
+
 /// `D3D12_INDEX_BUFFER_VIEW` as C lays it out: its offsets and size are this type's.
 #[derive(Clone, Copy)]
 #[repr(C)]

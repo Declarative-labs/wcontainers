@@ -6522,15 +6522,22 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         "ID3D12GraphicsCommandList::SetPipelineState on GraphicsCommandList",
     );
     // ID3D12GraphicsCommandList::ResourceBarrier on GraphicsCommandList
+    let noted = answers.len();
+    answers.start();
     driven.attempt(|| {
         let Some(this) = o.k56.as_ref() else {
             return false;
         };
-        answered(direct3d_12::GraphicsCommandList::resource_barrier(
-            this,
-            &[],
-        ))
+        answered({
+            let answer = direct3d_12::GraphicsCommandList::resource_barrier(this, &[]);
+            answers.push("ID3D12GraphicsCommandList::ResourceBarrier -> nothing".to_string());
+            answer
+        })
     });
+    answers.not_called_since(
+        noted,
+        "ID3D12GraphicsCommandList::ResourceBarrier on GraphicsCommandList",
+    );
     // ID3D12GraphicsCommandList::SetDescriptorHeaps on GraphicsCommandList
     let noted = answers.len();
     answers.start();
@@ -7271,7 +7278,9 @@ const LIMITS: [(&str, &str, Option<&str>, bool); 6] = [
 
 /// The counts a glue limits that the limit drive does not reach, each with why (the C caller's limit sweep reaches the
 /// serving glue's).
-pub const LIMITS_NOT_DRIVEN: [&str; 0] = [];
+pub const LIMITS_NOT_DRIVEN: [&str; 1] = [
+    "ID3D12GraphicsCommandList::ResourceBarrier count NumBarriers: the suite makes no element of its array",
+];
 
 /// The calling glue's limit drive (`drive_limits`) on `api`, each count at its limit or one past it (`past`): what each call
 /// answered and what the implementation received, in the order called.
@@ -7424,7 +7433,7 @@ const CALLS: usize = 52;
 
 /// The number of answers the suite notes and compares: each answer of a method both glues carry to the
 /// implementation, and the caller's bytes after each such method that writes them.
-const COMPARED: usize = 47;
+const COMPARED: usize = 48;
 
 /// Makes an object of every kind the implementation makes and calls every method of every kind and every export on
 /// them: no method panics, a failure is negative, an object handed out equals its clone.
