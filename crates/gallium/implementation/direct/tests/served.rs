@@ -52,6 +52,7 @@ unsafe extern "C" {
     fn wc_caller_query_life(address: usize);
     fn wc_caller_fences(first: usize, second: usize) -> i32;
     fn wc_caller_fence_life(address: usize);
+    fn wc_caller_subdata(first: usize, second: usize) -> i32;
     fn wc_caller_mixed_view(address: usize) -> i32;
     fn wc_caller_context(address: usize) -> usize;
     fn wc_caller_context_destroy(context: usize);
@@ -2436,6 +2437,58 @@ fn panicking_fences() -> Result<(), String> {
     same(leaks_now(), false, "memory serve.c allocated is left")
 }
 
+/// How many bytes caller.c's `wc_caller_subdata` gives (its WC_SUBDATA_BYTES): byte i is i * 7 + 3, wrapped to a byte.
+const SUBDATA: usize = 300;
+
+/// Data set from client bytes reaches the implementation as given, the bytes copied exactly; none (a length of 0) is
+/// no bytes, whatever the address. A length with no bytes, no resource, another screen's resource and C's copy refused
+/// reach nothing, and the implementation panicking stays in Rust; nothing is left. Each run a process of its own.
+#[test]
+fn data_set_from_client_bytes() {
+    panicking_runs(&["subdata".to_string(), "panicking subdata".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs a subdata run in the process `one_panicking_run` makes for it (`panicking subdata`: the implementation panics at
+/// the first); None for a run of another name.
+fn subdata_run(run: &str) -> Option<Result<(), String>> {
+    let panicking = match run {
+        "subdata" => false,
+        "panicking subdata" => true,
+        _ => return None,
+    };
+    Some((|| -> Result<(), String> {
+        use wcontainers_gallium::values::MapFlags;
+        // (The first is the call after the context and the resource.)
+        let set = SCREEN_MADE.len() + 2;
+        let first = if panicking { Recording::panicking(set, set + 1, Drops::Quiet) } else { Recording::new() };
+        let second = Recording::new();
+        let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+        let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+        let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_subdata takes the two addresses serve returned (serve.c's live struct pipe_screen), sets data of the first's resource and the second's, and destroys both")]
+        // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+        let status = unsafe { wc_caller_subdata(one, two) };
+        same(status, 0, "C's status")?;
+        let resource = wcontainers_gallium_recording::Object::new("Resource", 0);
+        let top = TOP_BIT_32 + PAST_16_BITS;
+        let bytes: Vec<u8> = (0..SUBDATA).map(|at| u8::try_from((at * 7 + 3) % 256).unwrap_or(u8::MAX)).collect();
+        let expected = vec![
+            PLAIN_CONTEXT.to_string(),
+            RESOURCE_FILLED.to_string(),
+            format!("buffer_subdata arg1 {resource:?} usage {:?} offset {} data {bytes:?}", MapFlags(top + 1), top + 2),
+            format!("buffer_subdata arg1 {resource:?} usage {:?} offset {} data []", MapFlags(top + 3), top + 4),
+            format!("buffer_subdata arg1 {resource:?} usage {:?} offset {} data []", MapFlags(top + 5), top + 6),
+            "destroy".to_string(),
+            "destroy".to_string(),
+        ];
+        let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+        same(after(&first_log), Some(expected), "the first screen's implementation")?;
+        same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
+        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
+}
+
 /// A view whose flag says its union is `tex2d_from_buf` while its target is a buffer carries `tex2d_from_buf`.
 ///
 /// The flag decides, whatever the target (p_state.h:510); the implementation receives `view_filled(MIXED_VIEW)` and
@@ -3607,7 +3660,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {

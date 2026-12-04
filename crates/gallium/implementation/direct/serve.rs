@@ -184,6 +184,8 @@ pub struct Table {
     resource_copy_region: extern "C" fn(usize, usize, usize, u32, u32, u32, u32, usize, u32, FlatPipeBox),
     /// `pipe_context.flush_resource`.
     flush_resource: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.buffer_subdata`.
+    buffer_subdata: extern "C" fn(usize, usize, usize, u32, u32, *const u8, usize),
     /// `pipe_context.create_query`.
     create_query: extern "C" fn(usize, usize, u32, u32) -> usize,
     /// `pipe_context.destroy_query`.
@@ -345,6 +347,7 @@ impl<G: Servable> Served<G> {
             blit: blit::<G>,
             resource_copy_region: resource_copy_region::<G>,
             flush_resource: flush_resource::<G>,
+            buffer_subdata: buffer_subdata::<G>,
             create_query: create_query::<G>,
             destroy_query: destroy_query::<G>,
             begin_query: begin_query::<G>,
@@ -1187,6 +1190,19 @@ extern "C" fn flush_resource<G: Servable>(screen: usize, context: usize, resourc
         let Some(context) = served.contexts.get(context) else { return };
         let Some(resource) = served.resources.get(resource) else { return };
         context.flush_resource(resource.get());
+    })
+}
+
+/// Mesa's `pipe_context.buffer_subdata`, from its trampoline in serve.c.
+extern "C" fn buffer_subdata<G: Servable>(screen: usize, context: usize, resource: usize, usage: u32, offset: u32, data: *const u8, size: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(resource) = served.resources.get(resource) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_buffer_subdata passes its own copy of the client's data, size of them, written, freed only after this entry returns and written by nothing else meanwhile; none (and 0) where Mesa gave none")]
+        // SAFETY: the pointer and the length are those of serve.c's copy, live for this call; none is not read.
+        let data: &[u8] = if size == 0 { &[] } else { unsafe { core::slice::from_raw_parts(data, size) } };
+        context.buffer_subdata(resource.get(), values::MapFlags(usage), offset, data);
     })
 }
 
@@ -2410,6 +2426,37 @@ mod tests {
             format!("fence_finish ctx Some(\"context\") fence {first:?} timeout 4"),
         ];
         assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// `buffer_subdata` refuses a screen not served, a context not held and a resource not held; with every key held the
+    /// implementation receives the bytes lent, none where the length is 0 (the address then never read).
+    #[test]
+    fn subdata_refuses_each_key_not_held() {
+        use crate::flat::FlatResourceTemplate;
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let resource = resource_create::<Recording>(key, 0, FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(context != 0 && resource != 0, "a context and a resource made");
+        let made = log.calls().len();
+        let bytes = [9_u8, 8, 7, 0x80, 0xff];
+        super::buffer_subdata::<Recording>(NEVER_HANDED_OUT, context, resource, 1, 2, bytes.as_ptr(), bytes.len());
+        super::buffer_subdata::<Recording>(key, NEVER_HANDED_OUT, resource, 1, 2, bytes.as_ptr(), bytes.len());
+        super::buffer_subdata::<Recording>(key, context, NEVER_HANDED_OUT, 1, 2, bytes.as_ptr(), bytes.len());
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        super::buffer_subdata::<Recording>(key, context, resource, 0x8001_0001, 0x8001_0002, bytes.as_ptr(), bytes.len());
+        super::buffer_subdata::<Recording>(key, context, resource, 3, 4, core::ptr::null(), 0);
+        let object = wcontainers_gallium_recording::Object::new("Resource", 0);
+        let expected = [
+            format!("buffer_subdata arg1 {object:?} usage {:?} offset 2147549186 data {bytes:?}", wcontainers_gallium::values::MapFlags(0x8001_0001)),
+            format!("buffer_subdata arg1 {object:?} usage {:?} offset 4 data []", wcontainers_gallium::values::MapFlags(3)),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.alive(), 0, "nothing of the implementation left");

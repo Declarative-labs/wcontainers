@@ -46,6 +46,8 @@ uintptr_t wc_caller_query_result_size(void);
 void wc_caller_query_life(uintptr_t address);
 int wc_caller_fences(uintptr_t first, uintptr_t second);
 void wc_caller_fence_life(uintptr_t address);
+int wc_caller_subdata(uintptr_t first, uintptr_t second);
+void wc_gallium_refuse_allocation(int64_t count);
 int wc_caller_mixed_view(uintptr_t address);
 uintptr_t wc_caller_context(uintptr_t address);
 void wc_caller_context_destroy(uintptr_t context);
@@ -1359,6 +1361,50 @@ void wc_caller_fence_life(uintptr_t address)
         ctx->destroy(ctx);
     }
     screen->destroy(screen);
+}
+
+/* The bytes wc_caller_subdata gives: each a value of its own (tests/served.rs's `SUBDATA` states them). */
+#define WC_SUBDATA_BYTES 300
+
+/* Data of the first screen's resource set from client bytes (WC_SUBDATA_BYTES of them, byte i being i * 7 + 3) and
+ * from none (a length of 0, with no address and with one); then as Mesa never would: a length with no bytes, no
+ * resource, the second screen's resource, and the allocation of C's copy refused (each reaching nothing). 0 when every
+ * object was made, else 2; the resources are let go of and both screens destroyed. */
+int wc_caller_subdata(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *a = one->resource_create(one, &templat);
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    if (!ctx || !a || !other) {
+        status = 2;
+    } else {
+        uint8_t bytes[WC_SUBDATA_BYTES];
+        for (unsigned i = 0; i < WC_SUBDATA_BYTES; i++)
+            bytes[i] = (uint8_t)(i * 7 + 3);
+        const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
+        ctx->buffer_subdata(ctx, a, top + 1, top + 2, WC_SUBDATA_BYTES, bytes);
+        ctx->buffer_subdata(ctx, a, top + 3, top + 4, 0, NULL);
+        ctx->buffer_subdata(ctx, a, top + 5, top + 6, 0, bytes);
+        ctx->buffer_subdata(ctx, a, top + 7, top + 8, 1, NULL);
+        ctx->buffer_subdata(ctx, NULL, top + 7, top + 8, 1, bytes);
+        ctx->buffer_subdata(ctx, other, top + 7, top + 8, 1, bytes);
+        wc_gallium_refuse_allocation(0);
+        ctx->buffer_subdata(ctx, a, top + 7, top + 8, 1, bytes);
+        wc_gallium_refuse_allocation(-1);
+    }
+    if (other)
+        resource_let_go(two, other);
+    if (a)
+        resource_let_go(one, a);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
+    return status;
 }
 
 /* States of every kind, a resource and a view of it made and never given back, then the context destroyed, a second
