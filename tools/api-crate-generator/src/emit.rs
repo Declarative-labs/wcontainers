@@ -1561,8 +1561,7 @@ impl<'a> Generator<'a> {
         }
         // A union whose member a field picks (the selected-union line): an enum of the members, one variant each.
         if nested.kind == RecordKind::Union
-            && let Some((selector, union, members)) = self.selected(&outer.name)
-            && outer.fields.iter().any(|field| field.name == union && matches!(&field.ty, Type::Name(type_name) if type_name.namespace.is_empty() && type_name.name == nested.name))
+            && let Some((selector, _, members)) = self.selected(&outer.name)
         {
             let _ = writeln!(out, "/// The member of `{}`'s union that its `{selector}` picks, one variant per value (src/api.rs `Selected`).", outer.name);
             let top = self.top_path(api, api);
@@ -2080,9 +2079,11 @@ pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool)
     for line in unmapped.iter() {
         let _ = writeln!(report, "  {line}");
     }
-    let mut mapping = String::from("# The mapping rule\n\nWritten by tools/api-crate-generator from src/mapping.rs; do not edit.\n\n| Row | C form -> Rust form |\n|---|---|\n");
+    // Each row with how many parameters, fields and returns of the set it maps (the report's ROWS), so that a change of
+    // what any row maps changes this file.
+    let mut mapping = String::from("# The mapping rule\n\nWritten by tools/api-crate-generator from src/mapping.rs; do not edit. Uses: how many parameters, fields\nand returns of the set it was written for each row maps.\n\n| Row | C form -> Rust form | Uses |\n|---|---|---|\n");
     for row in Row::ALL {
-        let _ = writeln!(mapping, "| {row:?} | {} |", row.statement());
+        let _ = writeln!(mapping, "| {row:?} | {} | {} |", row.statement(), generator.rows.borrow().get(&row).copied().unwrap_or(0));
     }
     std::fs::write(out.join("MAPPING.md"), mapping).map_err(|error| error.to_string())?;
     // Each direct crate exports only what another crate of the set names (src/visibility.rs).

@@ -492,11 +492,12 @@ impl<'g, 'a> Writer<'g, 'a> {
                 }
                 if field.name == union_name {
                     let Type::Name(type_name) = &field.ty else { return None };
-                    let nested = record.nested.iter().find(|nested| nested.name == type_name.name && nested.kind == RecordKind::Union)?;
+                    let nested = record.nested.iter().find(|nested| nested.name == type_name.name)?;
                     // The union as bytes of its size and alignment: no member is read but the one picked.
                     let (union_size, align) = self.layouts.of_record(nested)?;
-                    let word = match align { 1 => "u8", 2 => "u16", 4 => "u32", _ => "u64" };
-                    let words = union_size / align.clamp(1, 8);
+                    // (C aligns a union at 1, 2, 4 or 8 bytes: words of that many bytes.)
+                    let word = format!("u{}", align * 8);
+                    let words = union_size / align;
                     let _ = writeln!(mirror_fields, "    {name}: [{word}; {words}],");
                     let picking = selector_at.clone()?.0;
                     let owner = self.g.record_owner(&key(&record.namespace, &record.name));
@@ -504,9 +505,6 @@ impl<'g, 'a> Writer<'g, 'a> {
                     for (value, member) in members {
                         let member_field = nested.fields.iter().find(|f| f.name == *member)?;
                         let coded = self.field_coded(&member_field.ty)?;
-                        if coded.decode_only || !coded.texts.is_empty() || !coded.addresses.is_empty() || coded.selected.is_some() {
-                            return None;
-                        }
                         let variant = names::pascal_case_of_upper_snake(member);
                         let end = end_of(&at, &coded.mirror);
                         let mut fills = Vec::new();
