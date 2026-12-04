@@ -4563,6 +4563,23 @@ fn a_barriers_resources_pass_only_with_the_lists_device_on_both_sides_alive() {
             "{what}"
         );
     }
+    // An object of another kind (the list itself) and an address that is no object of the serving glue's: refused.
+    assert_eq!(
+        barriers(list, &[(2, 0, mine, none), (2, 0, list, none)]),
+        refused,
+        "an object of another kind"
+    );
+    assert_eq!(
+        barriers(
+            list,
+            &[
+                (2, 0, mine, none),
+                (1, 0, mine, core::ptr::without_provenance_mut(0x40))
+            ]
+        ),
+        refused,
+        "an address that is no object"
+    );
     // No owner: a resource whose device is gone, and a list whose device is gone.
     let orphan = resource(gone, BUFFER, 512, 7646);
     let orphan_list = self::list(gone);
