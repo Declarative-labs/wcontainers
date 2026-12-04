@@ -145,14 +145,21 @@ fn values(start: u64, length: u64) -> MemoryDelta<'static, Arm64<User>> {
 fn a_state_needs_its_guest_pages_and_each_page_its_values_reach() {
     let one_page = mapped(&[(KIB_4, 2 * KIB_4)]);
     assert_eq!(count_resident_pages(&[], &one_page), Some(4));
-    // Four bytes across a page boundary reach two pages; empty values and permissions reach none.
+    // Four bytes across a page boundary reach two pages; empty values, inside a page or past the addressable ones, and
+    // permissions reach none.
     let permission = MemoryDelta::PermissionAssignment {
         addresses: 0..KIB_4,
         permission: PagePermission::Unmapped,
     };
     assert_eq!(
         count_resident_pages(
-            &[values(2 * KIB_4 - 2, 4), values(5 * KIB_4, 0), permission],
+            &[
+                values(2 * KIB_4 - 2, 4),
+                values(5 * KIB_4, 0),
+                values(7 * KIB_4 + 3, 0),
+                values(u64::MAX, 0),
+                permission
+            ],
             &one_page
         ),
         Some(6)

@@ -18,7 +18,7 @@ use crate::guest_layout::{HANDLER_HALF, linear};
 use crate::syndrome::{to_exception, to_syndrome};
 use crate::{
     ARENA, EntryPath, HANDLER, KvmSingleStepMachine, MemoryLoading, Refusal, WINDOW_BYTES,
-    is_one_step,
+    is_one_step, to_processor, to_registers,
 };
 
 /// Class-specific bits that each name something in some class: none, a level 0 write fault, the most a BRK comment
@@ -327,10 +327,13 @@ fn to_error(
 #[test]
 #[ignore = "needs KVM"]
 fn a_state_the_chip_cannot_run_is_refused_before_anything_is_written() {
-    let within_a_page = to_store(
-        DATA,
-        vec![to_permission(DATA + 5..DATA + PAGE_SIZE, READ_WRITE)],
-    );
+    // A permission that starts inside a page, and one that ends inside one; each is refused with its addresses.
+    let within_a_page = [DATA + 5..DATA + PAGE_SIZE, DATA..DATA + PAGE_SIZE + 5].map(|addresses| {
+        (
+            addresses.clone(),
+            to_store(DATA, vec![to_permission(addresses, READ_WRITE)]),
+        )
+    });
     let large = [
         to_store(DATA, vec![to_permission(0..1 << 40, READ_WRITE)]),
         to_store(
@@ -341,11 +344,13 @@ fn a_state_the_chip_cannot_run_is_refused_before_anything_is_written() {
     let mut monitor_held = to_store(DATA, Vec::new());
     monitor_held.processor.exclusive_monitor = ExclusiveMonitor::Exclusive { address: DATA };
     for loading in LOADINGS {
-        let refusal = to_error(loading, |_| {}, &within_a_page);
-        assert!(
-            matches!(refusal, Refusal::PermissionWithinAPage(_)),
-            "{loading:?}: {refusal:?}"
-        );
+        for (addresses, state) in &within_a_page {
+            let refusal = to_error(loading, |_| {}, state);
+            assert!(
+                matches!(&refusal, Refusal::PermissionWithinAPage(refused) if refused == addresses),
+                "{loading:?}: {refusal:?}"
+            );
+        }
         let refusal = to_error(loading, |_| {}, &monitor_held);
         assert!(
             matches!(refusal, Refusal::ExclusiveMonitorHeld(_)),
@@ -865,6 +870,43 @@ fn a_value_across_two_pages_loads_whole_in_every_loading() {
             assert_eq!(
                 after.processor.general_purpose_registers[0], loaded,
                 "{loading:?} {bytes:?}"
+            );
+        }
+    }
+}
+
+/// [ESR_EL1.EC](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/ESR-EL1--Exception-Syndrome-Register--EL1-),
+/// bits 31:26, of a breakpoint and of an instruction abort from a lower level, with IL (bit 25) set.
+const BREAKPOINT_SYNDROME: u64 = 0x30 << 26 | 1 << 25;
+const INSTRUCTION_ABORT_SYNDROME: u64 = 0x20 << 26 | 1 << 25;
+
+/// Where the chip skipped the step after the instruction, the run ends at the next word, by the breakpoint there or by
+/// a fault fetching it, and that is no exception of the instruction's; the same exception anywhere else, or without the
+/// breakpoint on, is the instruction's own and is kept.
+#[test]
+fn only_the_breakpoint_or_fetch_fault_at_the_next_word_is_no_exception() {
+    let next = CODE + INSTRUCTION_SIZE;
+    for syndrome in [BREAKPOINT_SYNDROME, INSTRUCTION_ABORT_SYNDROME] {
+        for (program_counter, breakpoint, skipped) in [
+            (next, true, true),
+            (CODE, true, false),
+            (next + INSTRUCTION_SIZE, true, false),
+            (next, false, false),
+        ] {
+            let mut registers = to_registers(&ZERO_PROCESSOR);
+            registers.syndrome = syndrome;
+            registers.fault_address = next;
+            registers.program_counter = program_counter;
+            let exception = to_processor(&registers, CODE, breakpoint).exception;
+            let expected = if skipped {
+                None
+            } else {
+                to_exception(syndrome, next)
+            };
+            assert!(skipped || expected.is_some(), "{syndrome:#x}");
+            assert_eq!(
+                exception, expected,
+                "{syndrome:#x} at {program_counter:#x}, breakpoint {breakpoint}"
             );
         }
     }
