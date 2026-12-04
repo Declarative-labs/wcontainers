@@ -1,4 +1,4 @@
-//! The planted bugs of the floating-point lanes, each doing what its `what` says: with the bug planted, the value the
+//! The planted bugs of the Advanced SIMD models, each doing what its `what` says: with the bug planted, the value the
 //! description gives; with none, the value Arm's pseudocode gives. A process of its own, since a plant holds for the
 //! whole process.
 
@@ -16,6 +16,33 @@ use wcontainers_processor_architecture_arm64::{
 
 const CODE: u64 = 1 << 12;
 const Q: Field = Field::new(30, 1);
+const SIZE: Field = Field::new(22, 2);
+const ELEMENT_H: Field = Field::new(11, 1);
+const ELEMENT_L: Field = Field::new(21, 1);
+const ELEMENT_RM: Field = Field::new(16, 4);
+const IMM5: Field = Field::new(16, 5);
+const IMM4: Field = Field::new(11, 4);
+const IMMH_IMMB: Field = Field::new(16, 7);
+const ABC: Field = Field::new(16, 3);
+const DEFGH: Field = Field::new(5, 5);
+const CMODE_SHIFT_32: Field = Field::new(13, 2);
+const CMODE_SHIFT_ONES: Field = Field::new(12, 1);
+const ROTATION_90: Field = Field::new(11, 2);
+const ROTATION_270: Field = Field::new(12, 1);
+/// FPSR.QC.
+const QC: u64 = 1 << 27;
+
+/// Elements of `esize` bits, the first in the lowest bits; each value's low `esize` bits.
+fn to_lanes(values: &[i128], esize: u32) -> u128 {
+    values.iter().enumerate().fold(0, |vector, (index, value)| {
+        vector | ((*value as u128) & ((1_u128 << esize) - 1)) << (index as u32 * esize)
+    })
+}
+
+/// The bytes of a vector register, the first the lowest.
+fn to_bytes(values: [u8; 16]) -> u128 {
+    u128::from_le_bytes(values)
+}
 
 /// Four singles in a vector register, the first in the lowest 32 bits.
 fn to_singles(values: [f32; 4]) -> u128 {
@@ -78,57 +105,528 @@ fn bug(number: u32) -> PlantedBug {
     }
 }
 
-/// Each case: the bug, its fields, the vectors V0 to V2, V0 and FPSR as Arm gives them, and as the bug's description
-/// gives them.
+/// Each case: the bug, its fields, the vectors V0 to V2, then V0 and FPSR.QC as Arm gives them and as the bug's
+/// description gives them. The values as Arm gives them are worked out in the model's own tests from Arm's pseudocode.
 #[test]
-fn each_planted_lane_bug_does_what_it_says() {
+fn each_planted_advanced_simd_bug_does_what_it_says() {
     let n = to_singles([1.0, 2.0, 3.0, 4.0]);
     let m = to_singles([10.0, 20.0, 30.0, 40.0]);
     let quad: &[(Field, u32)] = &[(Q, 1), (RM, 2)];
-    let cases: [(u32, &[(Field, u32)], [u128; 3], u128, u128); 3] = [
+    let bytes = |values: &[i128]| to_lanes(values, 8);
+    let halves = |values: &[i128]| to_lanes(values, 16);
+    let words = |values: &[i128]| to_lanes(values, 32);
+    let counting = to_bytes(core::array::from_fn(|byte| byte as u8));
+    let table = to_bytes(core::array::from_fn(|byte| 0x20 + byte as u8));
+    let second_table = to_bytes(core::array::from_fn(|byte| 0x30 + byte as u8));
+    let indices = to_bytes([0, 15, 16, 31, 32, 255, 5, 17, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let kept = 0xBBBB_BBBB_BBBB_BBBB;
+    let narrowed = 0x4444_4444_2222_2222;
+    let doublewords = to_lanes(&[0x1111_1111_2222_2222, 0x3333_3333_4444_4444], 64);
+    let sums = halves(&[0x1234, 0xFF, 0xFF80, 0x1280]);
+    let addends = halves(&[0x0101, 1, 0x80, 0]);
+    let mut looked_up = [0x20; 16];
+    looked_up[..8].copy_from_slice(&[0x20, 0x2F, 0x30, 0x3F, 0, 0, 0x25, 0x31]);
+    let mut first_only = looked_up;
+    first_only[2..8].copy_from_slice(&[0x20, 0x2F, 0, 0, 0x25, 0x21]);
+    let mut extended = [0x20; 16];
+    extended[..8].copy_from_slice(&[0x20, 0x2F, 0xAA, 0xAA, 0xAA, 0xAA, 0x25, 0xAA]);
+    let mut zeroed = extended;
+    zeroed[2..8].copy_from_slice(&[0, 0, 0, 0, 0x25, 0]);
+    let mut cls = [7; 16];
+    cls[..6].copy_from_slice(&[7, 7, 6, 0, 1, 1]);
+    let mut cls_with_sign = [8; 16];
+    cls_with_sign[..6].copy_from_slice(&[8, 8, 7, 1, 2, 2]);
+    let mut across = [1; 16];
+    across[..3].copy_from_slice(&[-0x80, 0x7F, 5]);
+    let across = bytes(&across);
+    // BFloat16 1.0, 2.0, 3.0, 4.0, 0.5, -1.0.
+    let (one, two, three, four, half, minus_one) = (0x3F80, 0x4000, 0x4040, 0x4080, 0x3F00, 0xBF80);
+    let imm8_ab: &[(Field, u32)] = &[(ABC, 0b101), (DEFGH, 0b01011)];
+    let cases: Vec<(u32, Vec<(Field, u32)>, [u128; 3], (u128, u64), (u128, u64))> = vec![
+        // SQADD: 127 + 1 saturates and sets QC; "a saturated element leaves QC clear".
+        (
+            3001,
+            vec![(Q, 1), (RM, 2)],
+            [0, bytes(&[0x7F]), bytes(&[1])],
+            (bytes(&[0x7F]), QC),
+            (bytes(&[0x7F]), 0),
+        ),
+        // UQSUB: 0 - 1 saturates to 0; "wraps instead of saturating" gives 0xFF and no QC.
+        (
+            3002,
+            vec![(Q, 1), (RM, 2)],
+            [0, bytes(&[0, 5, 0xFF]), bytes(&[1, 3, 1])],
+            (bytes(&[0, 2, 0xFE]), QC),
+            (bytes(&[0xFF, 2, 0xFE]), 0),
+        ),
+        // SQSHL: 1 << 127 saturates to 127; wrapping the shift gives i128::MIN, which saturates to -128.
+        (
+            3003,
+            vec![(Q, 1), (RM, 2)],
+            [0, bytes(&[1]), bytes(&[0x7F])],
+            (bytes(&[0x7F]), QC),
+            (bytes(&[-0x80]), QC),
+        ),
+        // SQRDMULH without its rounding constant is SQDMULH.
+        (
+            3004,
+            vec![(Q, 1), (SIZE, 1), (RM, 2)],
+            [0, halves(&[-0x8000, 0x4000, -1]), halves(&[-0x8000, 3, 1])],
+            (halves(&[0x7FFF, 2, 0]), QC),
+            (halves(&[0x7FFF, 1, -1]), QC),
+        ),
+        // SQDMLAL: 2 * -32768 * -32768 not saturated is 0x8000_0000, which adds to 0 unsaturated.
+        (
+            3005,
+            vec![(SIZE, 1), (RM, 2)],
+            [
+                words(&[0, 0x7FFF_FFF0]),
+                halves(&[-0x8000, 3]),
+                halves(&[-0x8000, 4]),
+            ],
+            (words(&[0x7FFF_FFFF, 0x7FFF_FFFF]), QC),
+            (words(&[-0x8000_0000, 0x7FFF_FFFF]), QC),
+        ),
+        // ADDHN: the low bytes of the sums 0x1335, 0x0100, 0x1_0000 and 0x1280.
+        (
+            3006,
+            vec![(RM, 2)],
+            [u128::MAX, sums, addends],
+            (bytes(&[0x13, 1, 0, 0x12]), 0),
+            (bytes(&[0x35, 0, 0, 0x80]), 0),
+        ),
+        // RADDHN without its rounding constant is ADDHN.
+        (
+            3007,
+            vec![(RM, 2)],
+            [u128::MAX, sums, addends],
+            (bytes(&[0x13, 1, 0, 0x13]), 0),
+            (bytes(&[0x13, 1, 0, 0x12]), 0),
+        ),
+        // SADDW2 adds the upper words -1 and 7; the lower half's are -2 and 3.
+        (
+            3008,
+            vec![(Q, 1), (SIZE, 2), (RM, 2)],
+            [u128::MAX, to_lanes(&[10, -1], 64), words(&[-2, 3, -1, 7])],
+            (to_lanes(&[9, 6], 64), 0),
+            (to_lanes(&[8, 2], 64), 0),
+        ),
+        // SMLAL by halfword 6 (H 1, L 1) of V2, 16; leaving out H gives halfword 2, -5.
+        (
+            3009,
+            vec![(SIZE, 1), (ELEMENT_H, 1), (ELEMENT_L, 1), (ELEMENT_RM, 2)],
+            [
+                words(&[100, 200]),
+                halves(&[-2, 3]),
+                halves(&[10, 11, -5, 13, 14, 15, 16, 17]),
+            ],
+            (words(&[68, 248]), 0),
+            (words(&[110, 185]), 0),
+        ),
+        // XTN2 keeps the lower half of Vd.
+        (
+            3010,
+            vec![(Q, 1), (SIZE, 2)],
+            [kept, doublewords, 0],
+            ((narrowed << 64) | kept, 0),
+            (narrowed << 64, 0),
+        ),
+        // SQXTUN: -300 and -5 give 0; as their absolute values, 255 and 5.
+        (
+            3011,
+            vec![],
+            [u128::MAX, halves(&[300, -300, 5, -5]), 0],
+            (bytes(&[0xFF, 0, 5, 0]), QC),
+            (bytes(&[0xFF, 0xFF, 5, 5]), QC),
+        ),
+        // SSHR by 8: -16 gives -1.
+        (
+            3012,
+            vec![(Q, 1), (IMMH_IMMB, 8)],
+            [0, bytes(&[-16, 0x40]), 0],
+            (bytes(&[-1]), 0),
+            (0, 0),
+        ),
+        // URSRA by 3 onto 1 and 2; without the destination, 30 and 9.
+        (
+            3013,
+            vec![(Q, 1), (IMMH_IMMB, 13)],
+            [bytes(&[1, 2]), bytes(&[-16, 0x44]), 0],
+            (bytes(&[0x1F, 11]), 0),
+            (bytes(&[0x1E, 9]), 0),
+        ),
+        // SRI by 8 keeps Vd; clearing it gives 0.
+        (
+            3014,
+            vec![(Q, 1), (IMMH_IMMB, 8)],
+            [bytes(&[0xAB]), bytes(&[0xF0]), 0],
+            (bytes(&[0xAB]), 0),
+            (0, 0),
+        ),
+        // SQSHRN by 3 of 12 is 1; rounded, (12 + 4) >> 3 = 2.
+        (
+            3015,
+            vec![(IMMH_IMMB, 13)],
+            [u128::MAX, halves(&[12]), 0],
+            (bytes(&[1]), 0),
+            (bytes(&[2]), 0),
+        ),
+        // SSHLL by 2 of -1; extended with zeros, 0xFF << 2.
+        (
+            3016,
+            vec![(IMMH_IMMB, 10)],
+            [0, bytes(&[-1, 3]), 0],
+            (halves(&[-4, 12]), 0),
+            (halves(&[0x3FC, 12]), 0),
+        ),
+        // CLS counting the sign bit too counts one more.
+        (
+            3017,
+            vec![(Q, 1)],
+            [0, bytes(&[0, 0xFF, 1, 0x80, 0x3F, 0xC0]), 0],
+            (to_bytes(cls), 0),
+            (to_bytes(cls_with_sign), 0),
+        ),
+        // REV32 of halfwords; inside doublewords, as REV64.
+        (
+            3018,
+            vec![(Q, 1), (SIZE, 1)],
+            [0, counting, 0],
+            (
+                to_bytes([2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13]),
+                0,
+            ),
+            (
+                to_bytes([6, 7, 4, 5, 2, 3, 0, 1, 14, 15, 12, 13, 10, 11, 8, 9]),
+                0,
+            ),
+        ),
+        // UADDLV: 273; wrapping at a byte, 0x11.
+        (
+            3019,
+            vec![(Q, 1)],
+            [u128::MAX, across, 0],
+            (0x111, 0),
+            (0x11, 0),
+        ),
+        // SMAXV: 127; unsigned, 0x80.
+        (
+            3020,
+            vec![(Q, 1)],
+            [u128::MAX, across, 0],
+            (0x7F, 0),
+            (0x80, 0),
+        ),
+        // TBL of V1 and V2 with the indices in V0: an index into V2 read from V1 instead.
+        (
+            3021,
+            vec![(Q, 1), (RM, 0)],
+            [indices, table, second_table],
+            (to_bytes(looked_up), 0),
+            (to_bytes(first_only), 0),
+        ),
+        // TBX: an index past the table keeps Vd's byte; writing zero instead.
+        (
+            3022,
+            vec![(Q, 1), (RM, 2)],
+            [to_bytes([0xAA; 16]), table, indices],
+            (to_bytes(extended), 0),
+            (to_bytes(zeroed), 0),
+        ),
+        // EXT from byte 3; one byte further, from byte 4.
+        (
+            3023,
+            vec![(Q, 1), (RM, 2), (IMM4, 3)],
+            [
+                0,
+                counting,
+                to_bytes(core::array::from_fn(|byte| 0x10 + byte as u8)),
+            ],
+            (to_bytes(core::array::from_fn(|byte| byte as u8 + 3)), 0),
+            (to_bytes(core::array::from_fn(|byte| byte as u8 + 4)), 0),
+        ),
+        // DUP of word 2; the one below, word 1.
+        (
+            3024,
+            vec![(Q, 1), (IMM5, 0b10100)],
+            [0, words(&[0x10, 0x11, 0x12, 0x13]), 0],
+            (words(&[0x12; 4]), 0),
+            (words(&[0x11; 4]), 0),
+        ),
+        // INS of word 3 (imm4 12) into word 1; imm4 as the index whatever the size, 12 % 4 = 0.
+        (
+            3026,
+            vec![(IMM5, 0b01100), (IMM4, 12)],
+            [
+                words(&[0xA0, 0xA1, 0xA2, 0xA3]),
+                words(&[0x10, 0x11, 0x12, 0x13]),
+                0,
+            ],
+            (words(&[0xA0, 0x13, 0xA2, 0xA3]), 0),
+            (words(&[0xA0, 0x10, 0xA2, 0xA3]), 0),
+        ),
+        // MOVI with ones shifted in by 8: 0xABFF; zeros shifted in, 0xAB00.
+        (
+            3027,
+            [&[(Q, 1), (CMODE_SHIFT_ONES, 0)][..], imm8_ab].concat(),
+            [0, 0, 0],
+            (words(&[0xABFF; 4]), 0),
+            (words(&[0xAB00; 4]), 0),
+        ),
+        // BIC of 0xAB << 24 from all ones; setting the bits instead leaves all ones.
+        (
+            3028,
+            [&[(Q, 1), (CMODE_SHIFT_32, 3)][..], imm8_ab].concat(),
+            [u128::MAX, 0, 0],
+            (words(&[0x54FF_FFFF; 4]), 0),
+            (u128::MAX, 0),
+        ),
         // FADDP (vector) adds the adjacent pairs of Vn, then of Vm; "every pair is taken from the first source"
         // adds those of Vn twice.
         (
             3029,
-            quad,
+            quad.to_vec(),
             [0, n, m],
-            to_singles([3.0, 7.0, 30.0, 70.0]),
-            to_singles([3.0, 7.0, 3.0, 7.0]),
+            (to_singles([3.0, 7.0, 30.0, 70.0]), 0),
+            (to_singles([3.0, 7.0, 3.0, 7.0]), 0),
         ),
         // FMAXNMV of four singles: the largest of the four, 7.5 in lane 2; "only the lower half is reduced" gives the
         // largest of lanes 0 and 1.
         (
             3030,
-            &[],
+            vec![],
             [0, to_singles([1.0, 2.0, 7.5, 0.5]), 0],
-            u128::from(7.5_f32.to_bits()),
-            u128::from(2.0_f32.to_bits()),
+            (u128::from(7.5_f32.to_bits()), 0),
+            (u128::from(2.0_f32.to_bits()), 0),
+        ),
+        // FCVTL of the lower halves 1.0, -2.0, 0.5 and infinity; the upper halves are 2.0.
+        (
+            3039,
+            vec![],
+            [
+                0,
+                halves(&[
+                    0x3C00, 0xC000, 0x3800, 0x7C00, 0x4000, 0x4000, 0x4000, 0x4000,
+                ]),
+                0,
+            ],
+            (to_singles([1.0, -2.0, 0.5, f32::INFINITY]), 0),
+            (to_singles([2.0; 4]), 0),
+        ),
+        // FMLA by single 1 (L 1) of V2, 6.0; leaving out L gives single 0, 5.0.
+        (
+            3041,
+            vec![(Q, 1), (ELEMENT_L, 1), (ELEMENT_RM, 2)],
+            [to_singles([1.0; 4]), n, to_singles([5.0, 6.0, 7.0, 8.0])],
+            (to_singles([7.0, 13.0, 19.0, 25.0]), 0),
+            (to_singles([6.0, 11.0, 16.0, 21.0]), 0),
         ),
         // FMLS (vector): Vd - Vn * Vm; "negates the addend instead of the first source" gives Vn * Vm - Vd. Signs
         // of both kinds in Vn and Vd, so a sign set is told from a sign turned.
         (
             3042,
-            quad,
+            quad.to_vec(),
             [
                 to_singles([1.0, -1.0, 1.0, -1.0]),
                 to_singles([1.0, -2.0, 3.0, -4.0]),
                 m,
             ],
-            to_singles([-9.0, 39.0, -89.0, 159.0]),
-            to_singles([9.0, -39.0, 89.0, -159.0]),
+            (to_singles([-9.0, 39.0, -89.0, 159.0]), 0),
+            (to_singles([9.0, -39.0, 89.0, -159.0]), 0),
+        ),
+        // FCMLA by 90 degrees: re += im * -m.im, im += im * m.re; with the real part, re += re * -m.im, im += re * m.re.
+        (
+            3043,
+            vec![(Q, 1), (SIZE, 2), (RM, 2), (ROTATION_90, 1)],
+            [
+                to_singles([10.0, 20.0, 30.0, 40.0]),
+                n,
+                to_singles([5.0, 6.0, 7.0, 8.0]),
+            ],
+            (to_singles([-2.0, 30.0, -2.0, 68.0]), 0),
+            (to_singles([4.0, 25.0, 6.0, 61.0]), 0),
+        ),
+        // FCADD by 270 degrees: re + m.im, im - m.re; always by 90, re - m.im, im + m.re.
+        (
+            3044,
+            vec![(Q, 1), (SIZE, 2), (RM, 2), (ROTATION_270, 1)],
+            [0, n, to_singles([5.0, 6.0, 7.0, 8.0])],
+            (to_singles([7.0, -3.0, 11.0, -3.0]), 0),
+            (to_singles([-5.0, 7.0, -5.0, 11.0]), 0),
+        ),
+        // FMLAL (Q clear) takes halves 0 and 1 (1.0, 2.0) times 2.0 onto 1.0; the upper lanes are halves 2 and 3.
+        (
+            3045,
+            vec![(RM, 2)],
+            [
+                to_singles([1.0; 4]),
+                halves(&[0x3C00, 0x4000, 0x4200, 0x4400]),
+                halves(&[0x4000; 8]),
+            ],
+            (to_singles([3.0, 5.0, 0.0, 0.0]), 0),
+            (to_singles([7.0, 9.0, 0.0, 0.0]), 0),
+        ),
+        // FCVTN2 writes the upper half, keeping the lower; the lower half instead, clearing the upper.
+        (
+            3046,
+            vec![(Q, 1)],
+            [kept, to_singles([1.0, -2.0, 0.5, 3.0]), 0],
+            ((halves(&[0x3C00, 0xC000, 0x3800, 0x4200]) << 64) | kept, 0),
+            (halves(&[0x3C00, 0xC000, 0x3800, 0x4200]), 0),
+        ),
+        // SDOT of [1, -2, 3, -4] and [5, 6, -7, 8] onto 100 is 40; unsigned, 4392.
+        (
+            3049,
+            vec![(Q, 1), (RM, 2)],
+            [
+                words(&[100, -1]),
+                bytes(&[1, -2, 3, -4, 2, 2, 2, 2]),
+                bytes(&[5, 6, -7, 8, 3, 3, 3, 3]),
+            ],
+            (words(&[40, 23]), 0),
+            (words(&[4392, 23]), 0),
+        ),
+        // USMMLA; the second matrix unsigned is UMMLA.
+        (
+            3050,
+            vec![(RM, 2)],
+            [
+                words(&[10, 20, 30, 40]),
+                bytes(&[1, 2, 3, 4, 5, 6, 7, 8, -1, -1, -1, -1, -1, -1, -1, -1]),
+                bytes(&[1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, -1]),
+            ],
+            (words(&[46, 12, 2070, -215]), 0),
+            (words(&[46, 2060, 2070, 65065]), 0),
+        ),
+        // BIF with Vm 0x0F inserts Vn's high nibble; as BIT, its low nibble.
+        (
+            3051,
+            vec![(Q, 1), (RM, 2)],
+            [
+                to_bytes([0xF0; 16]),
+                to_bytes([0xAA; 16]),
+                to_bytes([0x0F; 16]),
+            ],
+            (to_bytes([0xA0; 16]), 0),
+            (to_bytes([0xFA; 16]), 0),
+        ),
+        // SQABS of -128 saturates to 127; wrapping, 0x80 with no QC.
+        (
+            3052,
+            vec![(Q, 1)],
+            [0, bytes(&[-0x80, -5, 7]), 0],
+            (bytes(&[0x7F, 5, 7]), QC),
+            (bytes(&[-0x80, 5, 7]), 0),
+        ),
+        // SUQADD of 0xFF onto -100 is 155, saturated to 127; read signed, -1 onto -100.
+        (
+            3053,
+            vec![(Q, 1)],
+            [bytes(&[100, -100, 1]), bytes(&[100, 0xFF, 2]), 0],
+            (bytes(&[0x7F, 0x7F, 3]), QC),
+            (bytes(&[0x7F, -101, 3]), QC),
+        ),
+        // SADALP onto 10 and -5; without the destination, -3 and 200.
+        (
+            3054,
+            vec![(Q, 1)],
+            [halves(&[10, -5]), bytes(&[-1, -2, 100, 100]), 0],
+            (halves(&[7, 195]), 0),
+            (halves(&[-3, 200]), 0),
+        ),
+        // CNT; counting the clear bits.
+        (
+            3055,
+            vec![(Q, 1)],
+            [0, bytes(&[0xFF, 1, 0, 0xA5]), 0],
+            (bytes(&[8, 1, 0, 4]), 0),
+            (
+                to_bytes([0, 7, 8, 4, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]),
+                0,
+            ),
+        ),
+        // PMULL of doublewords keeps all 128 bits; keeping the low half, 3.
+        (
+            3056,
+            vec![(SIZE, 3), (RM, 2)],
+            [0, 0x8000_0000_0000_0001, 0x8000_0000_0000_0003],
+            (0x4000_0000_0000_0001_0000_0000_0000_0003, 0),
+            (3, 0),
+        ),
+        // SQRDMLAH: (2 * 16384 * 1 + 2^15) >> 16 = 1; without the rounding constant, 0.
+        (
+            3057,
+            vec![(Q, 1), (SIZE, 1), (RM, 2)],
+            [0, halves(&[0x4000]), halves(&[1])],
+            (halves(&[1]), 0),
+            (0, 0),
+        ),
+        // SHLL by 8; by 7.
+        (
+            3058,
+            vec![],
+            [0, bytes(&[1, 0xFF]), 0],
+            (halves(&[0x100, 0xFF00]), 0),
+            (halves(&[0x80, 0x7F80]), 0),
+        ),
+        // FCVTZS with 4 fraction bits (immh:immb 60 of words); with 60 - 32 = 28.
+        (
+            3059,
+            vec![(IMMH_IMMB, 60)],
+            [0, to_singles([1.5, -2.75, 0.0, 0.0]), 0],
+            (words(&[24, -44]), 0),
+            (words(&[402_653_184, -738_197_504]), 0),
+        ),
+        // BFMLALT takes the odd lanes (2 * 0.5 and 4 * -1 onto 1.0); the even ones are 1 * 3 and 3 * 1.
+        (
+            3062,
+            vec![(Q, 1), (RM, 2)],
+            [
+                to_singles([1.0; 4]),
+                halves(&[one, two, three, four]),
+                halves(&[three, half, one, minus_one]),
+            ],
+            (to_singles([2.0, -3.0, 1.0, 1.0]), 0),
+            (to_singles([4.0, 4.0, 1.0, 1.0]), 0),
+        ),
+        // BFMMLA: rows [1, 2, 3, 4] and [1, 1, 1, 1] by rows [1, 1, 1, 1] and [0.5, 0, 0, 2]; by columns the second
+        // matrix's rows are lanes 0, 1, 4, 5 and 2, 3, 6, 7.
+        (
+            3063,
+            vec![(RM, 2)],
+            [
+                0,
+                halves(&[one, two, three, four, one, one, one, one]),
+                halves(&[one, one, one, one, half, 0, 0, two]),
+            ],
+            (to_singles([10.0, 8.5, 4.0, 2.5]), 0),
+            (to_singles([4.5, 11.0, 2.5, 4.0]), 0),
+        ),
+        // FMAXP (scalar) of halves 1.0 and 2.0; with lane 2, 7.5.
+        (
+            3064,
+            vec![],
+            [0, halves(&[0x3C00, 0x4000, 0x4780]), 0],
+            (0x4000, 0),
+            (0x4780, 0),
         ),
     ];
+    let mut checked = 0;
     for (number, fields, vectors, right, planted_value) in cases {
         let bug = bug(number);
         planted::plant(planted::NONE);
-        assert_eq!(
-            run(bug.instruction, fields, vectors).0,
-            right,
-            "{number} unplanted"
-        );
+        let unplanted = run(bug.instruction, &fields, vectors);
         planted::plant(number);
-        let value = run(bug.instruction, fields, vectors).0;
+        let value = run(bug.instruction, &fields, vectors);
         planted::plant(planted::NONE);
-        assert_eq!(value, planted_value, "{number}: {}", bug.what);
+        assert_eq!((unplanted.0, unplanted.1 & QC), right, "{number} unplanted");
+        assert_eq!(
+            (value.0, value.1 & QC),
+            planted_value,
+            "{number}: {}",
+            bug.what
+        );
+        checked += 1;
     }
+    assert_eq!(checked, 50);
 }
