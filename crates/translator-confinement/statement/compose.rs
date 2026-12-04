@@ -774,7 +774,8 @@ pub open spec fn in_window_bytes(a: Allowed, first: int, bytes: nat) -> bool {
 /// `word` touches `bytes` bytes at the stack pointer plus `off`, writes no general register but `rt` and `rt2`, and
 /// goes on at the next word with the stack pointer moved by `moves`, or a fault ends the run. With `faults`, it ends
 /// the run when a byte it touches is outside the window: the slot's bytes there are never mapped (the memory map, an
-/// assumption of the chain).
+/// assumption of the chain). Only below 2^56: under TBI0 an address with a top byte (bit 55 clear) reaches the byte
+/// of the address without it, which may be in the window (Arm's model, met_access.rs).
 pub open spec fn stack_touches(
     step: spec_fn(Machine, u32) -> Stepped,
     a: Allowed,
@@ -795,7 +796,7 @@ pub open spec fn stack_touches(
         &&& s.after.x.len() == 31
         &&& forall|r: int| 0 <= r < 31 && r != rt && r != rt2 ==> s.after.x[r] == m.x[r]
         &&& s.after.ended || (s.after.pc == (m.pc + 4) as u64 && s.after.sp as int == (m.sp + moves) % two_to_64())
-        &&& faults && !in_window_bytes(a, first, bytes) ==> s.after.ended
+        &&& faults && first + bytes <= 0x100_0000_0000_0000 && !in_window_bytes(a, first, bytes) ==> s.after.ended
     }
 }
 

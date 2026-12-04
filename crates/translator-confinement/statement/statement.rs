@@ -447,3 +447,7 @@ mod process_compose;
 mod process_looks;
 #[cfg(verus_keep_ghost)]
 mod met;
+#[cfg(verus_keep_ghost)]
+mod access_model;
+#[cfg(verus_keep_ghost)]
+mod met_access;
