@@ -1202,13 +1202,13 @@ fn subdata_run(run: &str) -> Option<Result<(), String>> {
     })())
 }
 
-/// The client's bytes changed as buffer_subdata's implementation begins (caller.c's `wc_caller_scribble`).
-fn scribble(method: &'static str) {
-    if method == "buffer_subdata" {
-        #[expect(unsafe_code, reason = "caller.c: wc_caller_scribble writes its own static bytes and reads nothing of ours")]
-        // SAFETY: a plain call of our own C function, on this thread, while caller.c's subdata run is in its call.
-        unsafe { wc_caller_scribble() };
-    }
+/// The client's bytes changed as each of the implementation's calls begins (caller.c's `wc_caller_scribble`).
+///
+/// Only buffer_subdata's first call is given bytes after caller.c fills them, so it is the call whose bytes change.
+fn scribble() {
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_scribble writes its own static bytes and reads nothing of ours")]
+    // SAFETY: a plain call of our own C function, on this thread, while caller.c's subdata run is in its calls.
+    unsafe { wc_caller_scribble() };
 }
 
 /// A view whose flag says its union is `tex2d_from_buf` while its target is a buffer carries `tex2d_from_buf`.
