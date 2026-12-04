@@ -2112,8 +2112,10 @@ fn read_framebuffer<O: OpenGlEs>(gpu: &mut Gl<O>, texture: &TextureRef, mip: u32
     }
 }
 
-/// The framebuffer holding one level and layer of `texture` alone, made if new (which binds it for
-/// drawing, as `applied` records: every user binds what it draws into through `applied`).
+/// The framebuffer holding one level and layer of `texture` alone, made if new.
+///
+/// Making it binds it for drawing, as `applied` records: every user binds what it draws into through
+/// `applied`.
 fn texture_framebuffer<O: OpenGlEs>(
     gpu: &mut Gl<O>,
     texture: &TextureRef,
