@@ -8,7 +8,35 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-04 afternoon: the width class planted from the code (newest)
+## X2, 2026-12-04 evening: copies between views of guest memory (newest)
+
+His main made `VolatileBytesMut::copy_from` required; `DirectBytes` and the executor's `WasmtimeBytes` had none, so
+the executor suite did not build (E0046). His main `6e3d8f3f3` now holds his implementations and is merged
+(`02e477a81`); every file beside an `interface.rs` of his is byte-identical to it (106 files, 0 differ, MEASURED).
+
+- `DirectBytes::copy_from` forwards to the pointer bytes' copy (his `memmove`), which allows overlapping views: no new
+  `unsafe`. `WasmtimeBytes::copy_from` reads the source into a buffer before writing, so overlapping views of a guest
+  memory copy as the interface states; the buffer is bounded by the view's length.
+- Tests state the count and every byte against a reference that shares no code with the copy (the memory file read
+  through the file for the direct crate; a closed form of the numbered bytes for the executor, across window 0's end):
+  disjoint views, overlap toward the end and toward the start, two views of the same bytes (one value cannot be both
+  `&mut self` and `&Self`), each end, offsets past either end and at `u64::MAX`, `usize::MAX` and zero length.
+- cargo-mutants 27.1.0 over the whole of `direct/implementation.rs` first missed 10 older mutants. Each is now caught
+  or its code is gone: the flag `|` (identical to `^` for disjoint flags) is `union`; the empty-range test of
+  `map_file` is left to the kernel (mmap(2): EINVAL for length 0); a host memory needs a maximum within its length,
+  which covers its minimum; new tests state a part-page length or guard refused, an empty and a reversed range
+  refused, the last page mapped, a memory with no maximum refused, a refused memory leaving its host memory to no
+  later memory, and the reservation unmapped once its last holder drops (`/proc/self/maps`).
+- Final counts (MEASURED at `f09a8767b`): direct, 81 mutants, 73 caught, 8 unviable, 0 missed; the changed lines of
+  `space.rs`, 2 caught. Generated plants: 26 for the direct glue (one per argument and result), 20 for
+  `WasmtimeBytes::copy_from` (one per use of each number, the source, each method and the result): 45 caught, 1 not
+  compiled (the borrow rules refuse a view as its own source).
+- The plants of runs 59 and 60 and the check's, run against the executor suite and the translator suites: width 42,
+  order 6, run 59's 19 that still apply and its 23 on `full/proof.rs` as at `0aee97a17`, the check's 22. The executor
+  suite caught 1 (O11); the generators caught all but T03, N15, and O03 and O04 (whose code is gone). T03 and N15
+  stand as equivalent, as the checks read them.
+
+## X2, 2026-12-04 afternoon: the width class planted from the code
 
 The check of run 59 found A05: in `step_value` the `narrow` test with its S32 arm dropped survived every suite, so an
 immediate step under a signed 32-bit count was read as all 64 bits (a lost proof, not an escape). The morning's
