@@ -7,7 +7,7 @@ use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// The bytes each call of `owned` hands out, and the number of calls the tests make at most.
 const CHUNK: usize = 1 << 16;
-const CHUNKS: usize = 18;
+const CHUNKS: usize = 21;
 
 /// Memory no code here forms a reference over; each call of `owned` takes the next chunk of it.
 static mut MEMORY: [u8; CHUNK * CHUNKS] = [0; CHUNK * CHUNKS];

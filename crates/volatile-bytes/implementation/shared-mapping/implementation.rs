@@ -135,6 +135,10 @@ impl VolatileBytesMut for SharedMapping {
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         self.bytes.write_at(offset, bytes)
     }
+
+    fn copy_from(&mut self, offset: u64, source: &SharedMapping, source_offset: u64, length: usize) -> usize {
+        self.bytes.copy_from(offset, &source.bytes, source_offset, length)
+    }
 }
 
 /// Forwards to the base type; each view holds the `Arc` of the map.
