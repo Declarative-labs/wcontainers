@@ -453,10 +453,77 @@ static uint32_t release(void *this) {
     return left;
 }
 
+/* IDXGIDevice's face of the stand-in device, asked by the interface id the test names (dxgi.h's table: CreateSurface at
+   slot 8): CreateSurface counts its calls and keeps the count of surfaces asked, and makes none (E_NOTIMPL). */
+static Entry dxgi_device_table[16];
+static Object dxgi_device = {dxgi_device_table, 1, KIND_DEVICE, {0}};
+static uint8_t dxgi_device_iid[16];
+static int dxgi_device_answered;
+static atomic_ullong surfaces_asked, surfaces_count;
+
+void exact_system_answer_dxgi_device(const uint8_t *iid) {
+    memcpy(dxgi_device_iid, iid, 16);
+    dxgi_device_answered = 1;
+}
+
+/* The calls of CreateSurface the stand-in saw, and the count of surfaces the last one asked. */
+void exact_system_surfaces(uint64_t *out) {
+    out[0] = atomic_load(&surfaces_asked);
+    out[1] = atomic_load(&surfaces_count);
+}
+
+static HRESULT create_surface(void *this, const void *desc, uint32_t count, uint32_t usage, const void *shared, void **out) {
+    (void)this, (void)desc, (void)usage, (void)shared, (void)out;
+    atomic_fetch_add(&surfaces_asked, 1);
+    atomic_store(&surfaces_count, count);
+    return E_NOTIMPL;
+}
+
+/* The lists the stand-in answers how many of first (the context's RSGetViewports and RSGetScissorRects, slots 95 and 96;
+   IDXGIOutput's GetDisplayModeList and IDXGIOutput1's GetDisplayModeList1, slots 8 and 19): asked with no array, each
+   answers the count the test set; asked with an array, it keeps the room it was given and answers no element. */
+static atomic_uint rooms_answer;
+static atomic_ullong rooms_asked, rooms_given, rooms_last;
+static Entry output_table[32];
+
+void exact_system_rooms(uint32_t answer) { atomic_store(&rooms_answer, answer); }
+
+/* The calls of those lists the stand-in saw, those given an array, and the room the last of these was given. */
+void exact_system_rooms_seen(uint64_t *out) {
+    out[0] = atomic_load(&rooms_asked);
+    out[1] = atomic_load(&rooms_given);
+    out[2] = atomic_load(&rooms_last);
+}
+
+static void room(uint32_t *count, const void *array) {
+    atomic_fetch_add(&rooms_asked, 1);
+    if (!count) return;
+    if (!array) {
+        *count = atomic_load(&rooms_answer);
+        return;
+    }
+    atomic_fetch_add(&rooms_given, 1);
+    atomic_store(&rooms_last, *count);
+    *count = 0;
+}
+
+static void rs_get_viewports(void *this, uint32_t *count, void *viewports) { (void)this, room(count, viewports); }
+static void rs_get_scissor_rects(void *this, uint32_t *count, void *rects) { (void)this, room(count, rects); }
+static HRESULT get_display_mode_list(void *this, int32_t format, uint32_t flags, uint32_t *count, void *modes) {
+    (void)this, (void)format, (void)flags;
+    room(count, modes);
+    return S_OK;
+}
+
 static HRESULT query_interface(void *this, const uint8_t *iid, void **out) {
     if (!out) return E_POINTER;
     Object *object = this;
     *out = NULL;
+    if (object == &device && dxgi_device_answered && memcmp(iid, dxgi_device_iid, 16) == 0) {
+        add_ref(&dxgi_device);
+        *out = &dxgi_device;
+        return S_OK;
+    }
     if (object->kind == KIND_CONTEXT) {
         for (size_t at = 0; at < answered_count[KIND_MULTITHREAD]; at++)
             if (memcmp(iid, answered[KIND_MULTITHREAD][at], 16) == 0) {
@@ -619,6 +686,21 @@ static void tables(void) {
     resource_table[3] = (Entry)get_device;
     resource_table[7] = (Entry)get_type;
     resource_table[10] = (Entry)get_desc;
+    fill(dxgi_device_table, sizeof dxgi_device_table / sizeof *dxgi_device_table);
+    dxgi_device_table[8] = (Entry)create_surface;
+    context_table[95] = (Entry)rs_get_viewports;
+    context_table[96] = (Entry)rs_get_scissor_rects;
+    fill(output_table, sizeof output_table / sizeof *output_table);
+    output_table[8] = (Entry)get_display_mode_list;
+    output_table[19] = (Entry)get_display_mode_list;
+}
+
+/* An output of the stand-in (IDXGIOutput6's table, its lists answered as above), one reference handed out. */
+static Object output = {output_table, 1, KIND_DEVICE, {0}};
+void *exact_system_output(void) {
+    if (!device_table[0]) tables();
+    add_ref(&output);
+    return &output;
 }
 
 /* D3D11CreateDevice of the stand-in: the one device and its immediate context, at the first level asked for. */

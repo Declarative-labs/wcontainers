@@ -286,7 +286,11 @@ impl Writer<'_, '_> {
                 let _ = writeln!(inner, "            let {name}_count = {};", fail(&usize_of, "E_INVALIDARG"));
                 return;
             };
-            if limited_in.insert(count) {
+            // A count that also counts an array out was judged once above (`pre`, the same limit: `count_limit` gives the
+            // element limit to a count of any array out); its judgment is taken, not made again.
+            if limited_out.contains(&count) && limited_in.insert(count) {
+                let _ = writeln!(inner, "            let {count_name}_most = {};", fail(&format!("{count_name}_most"), "E_INVALIDARG"));
+            } else if limited_in.insert(count) {
                 let _ = writeln!(inner, "            let {count_name}_most = {};", fail(&format!("{usize_of}.filter(|count| *count <= {most})"), "E_INVALIDARG"));
             }
             let _ = writeln!(inner, "            let {name}_count = {count_name}_most;");

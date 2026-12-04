@@ -64,6 +64,11 @@ unsafe extern "C" {
     fn exact_system_map_with(row_pitch: u32, depth_pitch: u32, length: u64);
     fn exact_system_seen(out: *mut u64);
     fn exact_system_map_null(null: i32);
+    fn exact_system_answer_dxgi_device(iid: *const u8);
+    fn exact_system_rooms(answer: u32);
+    fn exact_system_rooms_seen(out: *mut u64);
+    fn exact_system_output() -> Raw;
+    fn exact_system_surfaces(out: *mut u64);
     fn exact_create_device_levels(create: usize, count: u32, level: *mut i32, device: *mut usize, context: *mut usize) -> i32;
     fn exact_clear_render_target_view(context: usize, view: usize);
     fn exact_discard_view(context: usize, view: usize);
@@ -1525,3 +1530,103 @@ fn each_subresource_is_lent_and_ended_on_its_own() {
     // SAFETY: references the serving glue handed out, each released once.
     let _ = unsafe { (exact_release(texture), exact_release(buffer), exact_release(context), exact_release(device)) };
 }
+
+/// IDXGIDevice::CreateSurface through each calling glue that carries it (Direct3D 11's device's face, and DXGI's own device;
+/// an array of surfaces out, counted by NumSurfaces): a count at the glue's limit (1 << 16 elements) reaches the system as
+/// given; one past it is refused (E_INVALIDARG) before the system is called, which the serving glue's own refusal of it
+/// could not show.
+#[test]
+fn the_calling_glue_passes_a_surface_count_at_its_limit_and_refuses_one_past_it() {
+    let _serial = serial();
+    let (device, _context) = stand_in();
+    let iid = id_bytes(&[wcontainers_directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4]);
+    #[expect(unsafe_code, reason = "exact.c's stand-in, told the interface id its IDXGIDevice face answers")]
+    // SAFETY: `iid` holds 16 bytes.
+    unsafe { exact_system_answer_dxgi_device(iid.as_ptr()) };
+    let asked = || {
+        let mut out = [0_u64; 2];
+        #[expect(unsafe_code, reason = "exact.c's stand-in's count of CreateSurface")]
+        // SAFETY: two words.
+        unsafe { exact_system_surfaces(out.as_mut_ptr()) };
+        out
+    };
+    let desc = wcontainers_directx_graphics_infrastructure::structures::SurfaceDesc {
+        width: 64,
+        height: 32,
+        format: wcontainers_directx_graphics_infrastructure::enumerations::Format(28),
+        sample_desc: wcontainers_directx_graphics_infrastructure::structures::SampleDesc { count: 1, quality: 0 },
+    };
+    let usage = wcontainers_directx_graphics_infrastructure::enumerations::Usage(0);
+    let (not_implemented, refused) = (wcontainers_component_object_model::constants::E_NOTIMPL, wcontainers_component_object_model::constants::E_INVALIDARG);
+    let before = asked();
+    let at = wcontainers_directx_graphics_infrastructure::Device::create_surface(&device, &desc, 1 << 16, usage, None);
+    assert_eq!(at.err(), Some(not_implemented), "at the limit: the system's own answer");
+    assert_eq!(asked(), [before[0] + 1, 1 << 16], "at the limit: the system asked for every surface");
+    let past = wcontainers_directx_graphics_infrastructure::Device::create_surface(&device, &desc, (1 << 16) + 1, usage, None);
+    assert_eq!(past.err(), Some(refused), "one past the limit: refused");
+    assert_eq!(asked(), [before[0] + 1, 1 << 16], "one past the limit: the system never asked");
+    // DXGI's own calling glue, over the stand-in device's IDXGIDevice face.
+    let mut face = 0_usize;
+    #[expect(unsafe_code, reason = "exact.c's QueryInterface of the stand-in device")]
+    // SAFETY: the stand-in device lives while `device` does; `iid` holds 16 bytes; the out is ours.
+    let status = unsafe { exact_query(device.raw().addr(), iid.as_ptr(), &mut face) };
+    assert_eq!(status, 0, "the stand-in device answers IDXGIDevice4");
+    #[expect(unsafe_code, reason = "DXGI's calling glue over exact.c's stand-in device's IDXGIDevice face")]
+    // SAFETY: `face` is the reference QueryInterface handed out, to an object whose table is laid out as IDXGIDevice's (the
+    // stand-in serves CreateSurface at its slot), given up here.
+    let dxgi = unsafe { wcontainers_directx_graphics_infrastructure_direct::SystemDevice::<wcontainers_directx_graphics_infrastructure_direct::SystemDirectXGraphicsInfrastructure>::from_owned(core::ptr::with_exposed_provenance_mut(face)) }.expect("DXGI's device");
+    let before = asked();
+    let at = wcontainers_directx_graphics_infrastructure::Device::create_surface(&dxgi, &desc, 1 << 16, usage, None);
+    assert_eq!(at.err(), Some(not_implemented), "DXGI's glue at the limit: the system's own answer");
+    assert_eq!(asked(), [before[0] + 1, 1 << 16], "DXGI's glue at the limit: the system asked for every surface");
+    let past = wcontainers_directx_graphics_infrastructure::Device::create_surface(&dxgi, &desc, (1 << 16) + 1, usage, None);
+    assert_eq!(past.err(), Some(refused), "DXGI's glue one past the limit: refused");
+    assert_eq!(asked(), [before[0] + 1, 1 << 16], "DXGI's glue one past the limit: the system never asked");
+}
+
+/// The lists the system answers how many of first, through the calling glues (Direct3D 11's RSGetViewports and
+/// RSGetScissorRects; DXGI's GetDisplayModeList and GetDisplayModeList1): a count at the glue's limit (1 << 16 elements)
+/// is given back to the system as the room of the second call, every element of it; one past it, the call ends after the
+/// first, the system never asked for the list (which the serving glue's own refusal of that room could not show).
+#[test]
+fn the_calling_glue_takes_a_list_the_system_counts_up_to_its_limit_and_refuses_one_past_it() {
+    let _serial = serial();
+    let (_device, context) = stand_in();
+    #[expect(unsafe_code, reason = "DXGI's calling glue over exact.c's stand-in output")]
+    // SAFETY: the stand-in's output, one reference handed out and given up here; its table is laid out as IDXGIOutput6's,
+    // its two lists served at their slots.
+    let output = unsafe { wcontainers_directx_graphics_infrastructure_direct::SystemOutput::<wcontainers_directx_graphics_infrastructure_direct::SystemDirectXGraphicsInfrastructure>::from_owned(exact_system_output()) }.expect("the stand-in's output");
+    let seen = || {
+        let mut out = [0_u64; 3];
+        #[expect(unsafe_code, reason = "exact.c's stand-in's count of the lists it was asked")]
+        // SAFETY: three words.
+        unsafe { exact_system_rooms_seen(out.as_mut_ptr()) };
+        out
+    };
+    let answer = |count: u32| {
+        #[expect(unsafe_code, reason = "exact.c's stand-in, told how many elements each list holds")]
+        // SAFETY: a number.
+        unsafe { exact_system_rooms(count) };
+    };
+    use wcontainers_directx_graphics_infrastructure::{Output as _, Output1 as _};
+    let format = wcontainers_directx_graphics_infrastructure::enumerations::Format(28);
+    let flags = wcontainers_directx_graphics_infrastructure::enumerations::EnumModes(0);
+    let lists: [(&str, &dyn Fn() -> usize); 4] = [
+        ("RSGetViewports", &|| context.rs_get_viewports().len()),
+        ("RSGetScissorRects", &|| context.rs_get_scissor_rects().len()),
+        ("GetDisplayModeList", &|| output.get_display_mode_list(format, flags).map_or(usize::MAX, |modes| modes.len())),
+        ("GetDisplayModeList1", &|| output.get_display_mode_list1(format, flags).map_or(usize::MAX, |modes| modes.len())),
+    ];
+    for (name, list) in lists {
+        answer(1 << 16);
+        let before = seen();
+        assert_eq!(list(), 0, "{name} at the limit: the system's answer of no element");
+        assert_eq!(seen(), [before[0] + 2, before[1] + 1, 1 << 16], "{name} at the limit: the room given is every element counted");
+        answer((1 << 16) + 1);
+        let before = seen();
+        let _ = list();
+        assert_eq!(seen(), [before[0] + 1, before[1], before[2]], "{name} one past the limit: the list never asked for");
+    }
+    answer(0);
+}
+
