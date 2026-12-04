@@ -1552,9 +1552,6 @@ pub(crate) fn draw_call(rec: &mut Recorder, call: &DrawCall<'_, Recorder>) -> Re
     if call.restart && call.topology == Topology::TriangleList {
         return Err("restart on a list topology".into());
     }
-    if state.blend.alpha_to_coverage {
-        return Err("alpha to coverage is not drawn by the recording back end yet".into());
-    }
     // A draw fetching past a stream is dropped whole, after every rule above and the attachment
     // rules below are held.
     let dropped = fetches_past_a_stream(rec, call, &state)?;
@@ -2043,6 +2040,18 @@ fn raster_triangle(
                             other => return Err(format!("fragment output {other:?}")),
                         }
                     }
+                }
+                // Alpha to coverage keeps the first samples, as many as location 0's alpha (clamped to
+                // 0 to 1) times the samples, rounded: none at 0 and all at 1, as WebGPU, Direct3D and
+                // OpenGL require, and their own mask between the two.
+                if state.blend.alpha_to_coverage {
+                    let alpha = outs
+                        .iter()
+                        .find(|(location, _)| *location == 0)
+                        .and_then(|(_, value)| value.get(3).copied())
+                        .unwrap_or(1.0);
+                    let kept = (alpha.clamp(0.0, 1.0) * positions.len() as f64).round() as u32;
+                    mask &= ((1u64 << kept) - 1) as u32;
                 }
                 // Each covered sample is tested and written on its own, with its own depth.
                 for (j, &p) in positions.iter().enumerate() {
