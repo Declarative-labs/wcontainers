@@ -143,7 +143,7 @@ pub proof fn lemma_move_words(half: u64, k: u64)
 
 /// THE TWO FLOOR MEANINGS CAN HOLD AT ONCE: [`floor_toy`] meets both, so a piece holding a resumed call and another
 /// call does not make its hypotheses contradictory (without `floor_means`'s guard on the resumed entries they would be).
-proof fn floor_and_resume_meanings_can_hold()
+pub proof fn floor_and_resume_meanings_can_hold()
     ensures
         floor_means(floor_toy()),
         resume_means(floor_toy()),

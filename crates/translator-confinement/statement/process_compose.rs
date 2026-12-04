@@ -216,7 +216,7 @@ pub open spec fn process_floor_toy_step(m: Machine, w: u32) -> Stepped {
 
 /// THE TWO FLOOR MEANINGS CAN HOLD AT ONCE (without `process_floor_means`'s guard on the entries the floor goes on
 /// from they could not).
-proof fn process_floor_and_resume_meanings_can_hold()
+pub proof fn process_floor_and_resume_meanings_can_hold()
     ensures
         process_floor_means(|m: Machine, w: u32| process_floor_toy_step(m, w)),
         process_resume_means(|m: Machine, w: u32| process_floor_toy_step(m, w)),
