@@ -5241,6 +5241,33 @@ fn a_narrow_constant_step_of_a_signed_count_counts_as_its_32_bits_x86_64() {
     );
 }
 
+/// A moving 64-bit index below 0 is read as the address sums read it, with no bound on its own value.
+///
+/// `movz x5, #4` and `movn x6, #31`, which sets x6 to -32, then four turns of `ldr x2, [x4, x6]`, x6 moved up by 8 and
+/// x5 counted down and compared with a branch back while not 0: four loads from x4 - 32 to x4 - 1. From x4 at [`STACK`]
+/// with the page below allowed the proof holds and the run finishes; from a byte higher the proof fails and the fourth
+/// load faults at [`STACK`], checked.
+#[test]
+fn a_moving_64_bit_index_below_0_is_proven() {
+    let code = assembled(|ops| {
+        let top = ops.new_dynamic_label();
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; movn x6, #31
+            ; =>top
+            ; ldr x2, [x4, x6]
+            ; add x6, x6, #8
+            ; subs x5, x5, #1
+            ; b.ne =>top
+        );
+    });
+    assert_eq!(
+        [proven(&code, 0, &[page(-1)]), proven(&code, 1, &[page(-1)]),],
+        [(Stopped::Finished(0), 0), (read_fault(STACK), 1)],
+        "from x4 at the page's end, then from a byte higher",
+    );
+}
+
 /// A register step of a 64-bit counter counts all its 64 bits.
 ///
 /// x5 from 0 moved each turn by x6, which is 2^32 + 1 (its low 32 bits 1), while below x7, which is 4, unsigned (`b.lo`)
