@@ -215,6 +215,171 @@ fn live_for() -> Arc<Live> {
     }
 }
 
+/// The bytes every Map lends, and the pitches it answers.
+const MAPPED_LENGTH: usize = 65536;
+const MAPPED_ROW_PITCH: u32 = 4096;
+const MAPPED_DEPTH_PITCH: u32 = 65536;
+
+/// Bytes the recorder lends for a Map: shared by every clone, zero at first.
+#[derive(Clone, Debug)]
+pub struct RecordedBytes(Arc<Mutex<Vec<u8>>>);
+
+thread_local! {
+    /// The bytes the next Map on this thread lends, when a test chose them.
+    static NEXT_LENT: core::cell::RefCell<Option<Vec<u8>>> = const { core::cell::RefCell::new(None) };
+    /// The bytes the last Map on this thread lent, which a test reads after its Unmap.
+    static LAST_LENT: core::cell::RefCell<Option<RecordedBytes>> = const { core::cell::RefCell::new(None) };
+    /// What those bytes held when the recorder's Unmap ran, on this thread.
+    static AT_UNMAP: core::cell::RefCell<Option<Vec<u8>>> = const { core::cell::RefCell::new(None) };
+    /// The row and depth pitches the next Map on this thread answers, when a test chose them.
+    static NEXT_PITCHES: core::cell::Cell<Option<(u32, u32)>> = const { core::cell::Cell::new(None) };
+    /// What the next recorder's Unmap on this thread runs while it is under way, when a test chose it.
+    static DURING_NEXT_UNMAP: core::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { core::cell::RefCell::new(None) };
+}
+
+impl RecordedBytes {
+    /// New zero bytes of the length every Map lends.
+    pub fn new() -> RecordedBytes {
+        RecordedBytes(Arc::new(Mutex::new(vec![0; MAPPED_LENGTH])))
+    }
+
+    /// Has the next Map on this thread lend these bytes, in place of new zero bytes.
+    pub fn lend_next(bytes: Vec<u8>) {
+        NEXT_LENT.with(|next| *next.borrow_mut() = Some(bytes));
+    }
+
+    /// Returns what the bytes the last Map on this thread lent hold now, none before any Map.
+    pub fn last_lent() -> Option<Vec<u8>> {
+        LAST_LENT.with(|last| {
+            last.borrow().as_ref().map(|bytes| {
+                bytes
+                    .0
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone()
+            })
+        })
+    }
+
+    /// Returns what the bytes the last Map on this thread lent held when the recorder's Unmap ran (none before any
+    /// Unmap): the glue writes the program's bytes back before it, while the memory is still lent.
+    pub fn at_last_unmap() -> Option<Vec<u8>> {
+        AT_UNMAP.with(|seen| seen.borrow().clone())
+    }
+
+    /// Has the next recorder's Unmap on this thread run `during` while it is under way (another thread's calls, made and
+    /// waited for there, come while the Unmap has not ended).
+    pub fn during_next_unmap(during: impl FnOnce() + 'static) {
+        DURING_NEXT_UNMAP.with(|next| *next.borrow_mut() = Some(Box::new(during)));
+    }
+
+    /// Notes what the bytes the last Map lent hold, at the recorder's Unmap, and runs what a test chose to run during it.
+    pub fn unmapped() {
+        let held = RecordedBytes::last_lent();
+        AT_UNMAP.with(|seen| *seen.borrow_mut() = held);
+        if let Some(during) = DURING_NEXT_UNMAP.with(|next| next.borrow_mut().take()) {
+            during();
+        }
+    }
+
+    /// Has the next Map on this thread answer these row and depth pitches, in place of the recorder's own.
+    pub fn pitches_next(row_pitch: u32, depth_pitch: u32) {
+        NEXT_PITCHES.with(|next| next.set(Some((row_pitch, depth_pitch))));
+    }
+
+    /// The pitches a Map answers where its record has them: the ones a test chose for it, else the recorder's own.
+    pub fn pitches() -> (u32, u32) {
+        NEXT_PITCHES
+            .with(|next| next.take())
+            .unwrap_or((MAPPED_ROW_PITCH, MAPPED_DEPTH_PITCH))
+    }
+
+    /// The bytes a Map lends: the ones a test chose for it, else new zero bytes; kept as the last lent.
+    fn lent() -> RecordedBytes {
+        let chosen = NEXT_LENT.with(|next| next.borrow_mut().take());
+        let bytes = chosen.map_or_else(RecordedBytes::new, |chosen| {
+            RecordedBytes(Arc::new(Mutex::new(chosen)))
+        });
+        LAST_LENT.with(|last| *last.borrow_mut() = Some(bytes.clone()));
+        bytes
+    }
+}
+
+impl Default for RecordedBytes {
+    fn default() -> RecordedBytes {
+        RecordedBytes::new()
+    }
+}
+
+impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
+    fn len(&self) -> u64 {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64
+    }
+
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let from = usize::try_from(offset)
+            .ok()
+            .and_then(|offset| held.get(offset..offset.checked_add(LENGTH)?))?;
+        from.try_into().ok()
+    }
+
+    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let from = usize::try_from(offset)
+            .ok()
+            .and_then(|offset| held.get(offset..))
+            .unwrap_or_default();
+        let count = into.len().min(from.len());
+        into[..count].copy_from_slice(&from[..count]);
+        count
+    }
+}
+
+impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(to) = usize::try_from(offset)
+            .ok()
+            .and_then(|offset| held.get_mut(offset..offset.checked_add(LENGTH)?))
+        else {
+            return false;
+        };
+        to.copy_from_slice(&bytes);
+        true
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let to = usize::try_from(offset)
+            .ok()
+            .and_then(|offset| held.get_mut(offset..))
+            .unwrap_or_default();
+        let count = bytes.len().min(to.len());
+        to[..count].copy_from_slice(&bytes[..count]);
+        count
+    }
+
+    fn copy_from(
+        &mut self,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) -> usize {
+        let moved: Vec<u8> = source
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .skip(source_offset as usize)
+            .take(length)
+            .copied()
+            .collect();
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &moved)
+    }
+}
+
 /// A recorded object of the kind `CommandAllocator`.
 pub struct RecordedCommandAllocator<A> {
     live: Arc<Live>,
@@ -758,6 +923,7 @@ pub trait Recorded:
         QueryHeap = RecordedQueryHeap<Self>,
         Resource = RecordedResource<Self>,
         RootSignature = RecordedRootSignature<Self>,
+        Mapped = RecordedBytes,
     > + direct3d_common_recorder::Recorded
 {
 }
@@ -2720,21 +2886,26 @@ impl<A: Recorded> direct3d_12::Resource for RecordedResource<A> {
         &self,
         subresource: u32,
         read_range: Option<&direct3d_12::structures::Range>,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
-    ) -> Result<(), component_object_model::structures::HResult> {
+    ) -> Result<
+        <Self::Api as direct3d_12::Direct3D12>::Mapped,
+        component_object_model::structures::HResult,
+    > {
         let _ = &subresource;
         let _ = &read_range;
-        let _ = &data;
-        record("ID3D12Resource::Map()".to_string());
+        record(format!(
+            "ID3D12Resource::Map(subresource={:?})",
+            subresource
+        ));
         record_arguments(format!(
-            "ID3D12Resource::Map(subresource={:?}, read_range={:?}, data=an object or the caller's bytes)",
+            "ID3D12Resource::Map(subresource={:?}, read_range={:?})",
             subresource, read_range
         ));
-        Err(E_NOTIMPL)
+        Ok(RecordedBytes::lent())
     }
     fn unmap(&self, subresource: u32, written_range: Option<&direct3d_12::structures::Range>) {
         let _ = &subresource;
         let _ = &written_range;
+        RecordedBytes::unmapped();
         record(format!(
             "ID3D12Resource::Unmap(subresource={:?})",
             subresource
@@ -2796,6 +2967,7 @@ impl direct3d_12::Direct3D12 for Recorder {
     type QueryHeap = RecordedQueryHeap<Self>;
     type Resource = RecordedResource<Self>;
     type RootSignature = RecordedRootSignature<Self>;
+    type Mapped = RecordedBytes;
 
     fn create_device(
         &self,
@@ -2943,3 +3115,7 @@ impl direct3d_common::Direct3DCommon for Recorder {
 }
 
 impl direct3d_common_recorder::Recorded for Recorder {}
+
+#[cfg(test)]
+#[path = "copy_tests.rs"]
+mod copy_tests;

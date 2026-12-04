@@ -51,6 +51,11 @@ impl BufferRecord {
             width: desc.width,
         })
     }
+
+    /// The buffer's width in bytes, as its description gave it.
+    pub(crate) fn width(&self) -> u64 {
+        self.width
+    }
 }
 
 /// The system's GPU address of byte `offset` of a buffer the calling glue recorded, from which the system reads `need`

@@ -195,6 +195,9 @@ enum Part {
     /// Memory lent until a later call (an exception line): Map's record out, with the indices of the resource and the
     /// subresource, and the names of the record's three fields.
     LentOut { coded: Coded, resource: usize, subresource: usize, fields: [String; 3] },
+    /// Memory lent until a later call (the Mapped line): the `void**` the system writes the memory's address through, with
+    /// the index of the subresource; the trait returns the top trait's `Mapped`.
+    MappedOut { subresource: usize },
     /// An `IUnknown*` in: one of the API's kinds, or any other COM object.
     UnknownIn { optional: bool },
     /// The interface id a bound object is asked for (an exception line).
@@ -1235,7 +1238,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
         let not_yet = self.g.not_yet_of(place);
         if not_yet.is_some() {
-            let outs = parts.iter().any(|(_, part)| matches!(part, Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. }));
+            let outs = parts.iter().any(|(_, part)| matches!(part, Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::MappedOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. }));
             if !status || returned.is_some() || outs {
                 return Err("a not-yet exception line on a method with no status, or with an out-parameter but bytes".to_string());
             }
@@ -1293,6 +1296,11 @@ impl<'g, 'a> Writer<'g, 'a> {
                 path: self.record_path(&record_key),
                 fields: [names::value_name(bytes), names::value_name(pitch), names::value_name(slice_pitch)],
             }));
+        }
+        if let Some(Exception::Mapped { subresource, data, .. }) = self.g.mapped_line_of(place)
+            && param.name == *data
+        {
+            return Ok(Some(Part::MappedOut { subresource: position(subresource)? }));
         }
         if let Some(Exception::Lent { record, resource, subresource, field, row_pitch, depth_pitch, .. }) = self.g.lent_of(place)
             && let Some((inner, 1, _)) = pointee(&param.ty)

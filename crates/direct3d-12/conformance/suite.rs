@@ -8078,7 +8078,6 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k59.as_ref() else {
             return false;
         };
-        let mut lying = bytes();
         failure_is_negative(direct3d_12::Resource::map(
             this,
             64_u32,
@@ -8086,30 +8085,22 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                 begin: 120_usize,
                 end: 1_usize,
             }),
-            &mut lying,
         ))
     });
     // ID3D12Resource::Unmap on Resource
-    let noted = answers.len();
-    answers.start();
     driven.attempt(|| {
         let Some(this) = o.k59.as_ref() else {
             return false;
         };
-        answered({
-            let answer = direct3d_12::Resource::unmap(
-                this,
-                64_u32,
-                Some(&direct3d_12::structures::Range {
-                    begin: 89_usize,
-                    end: 96_usize,
-                }),
-            );
-            answers.push("ID3D12Resource::Unmap -> nothing".to_string());
-            answer
-        })
+        answered(direct3d_12::Resource::unmap(
+            this,
+            64_u32,
+            Some(&direct3d_12::structures::Range {
+                begin: 89_usize,
+                end: 96_usize,
+            }),
+        ))
     });
-    answers.not_called_since(noted, "ID3D12Resource::Unmap on Resource");
     // ID3D12Resource::GetDesc on Resource
     let noted = answers.len();
     answers.start();
@@ -8640,7 +8631,7 @@ const CALLS: usize = 52;
 
 /// The number of answers the suite notes and compares: each answer of a method both glues carry to the
 /// implementation, and the caller's bytes after each such method that writes them.
-const COMPARED: usize = 49;
+const COMPARED: usize = 48;
 
 /// Makes an object of every kind the implementation makes and calls every method of every kind and every export on
 /// them: no method panics, a failure is negative, an object handed out equals its clone.

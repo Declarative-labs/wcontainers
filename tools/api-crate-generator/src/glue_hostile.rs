@@ -254,10 +254,20 @@ fn named(kind: &str, identity: u64) -> String {
 }
 
 /// Notes the objects of a list passed to `place` that reached the implementation, from `shown`, its text: each object
-/// named in it (`named`), or of another implementation (`foreign`); `none` (an object left out) counts none.
+/// named in it (`named`, which alone writes `#`); `none` (an object left out) counts none.
 pub fn record_objects(place: &str, shown: &str) {
-    let count = shown.matches('#').count() + shown.matches("foreign").count();
+    let count = shown.matches('#').count();
     *OBJECTS.lock().unwrap_or_else(PoisonError::into_inner).entry(place.to_string()).or_default() += u64::try_from(count).unwrap_or(u64::MAX);
+}
+
+#[cfg(test)]
+#[test]
+fn a_list_counts_each_object_named_in_it_and_none_left_out() {
+    let shown = format!("{:?}", ["none".to_string(), named("api::Kind", 7), "none".to_string(), named("api::Other", 12)]);
+    record_objects("a list of four, two left out", &shown);
+    record_objects("a list of four, two left out", &format!("{:?}", ["none".to_string()]));
+    assert_eq!(objects_reached("a list of four, two left out"), 2);
+    assert_eq!(objects_reached("a place no list reached"), 0);
 }
 
 /// The last call of each place that reached the implementation, with the values passed by value.

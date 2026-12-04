@@ -66,6 +66,14 @@ impl Writer<'_, '_> {
         if of_device { "Some(self.object.raw())".to_string() } else { "self.device.as_ref().map(|device| device.raw())".to_string() }
     }
 
+    /// The calling glue's field of the table entry of the Mapped line's Unmap, for the Map at `place`.
+    fn mapped_until_slot(&self, place: &str) -> Option<String> {
+        let Some(Exception::Mapped { until, .. }) = self.g.mapped_line_of(place) else { return None };
+        let (interface, method) = until.split_once("::")?;
+        let trait_name = self.g.trait_names.iter().find(|(k, _)| k.1 == interface).map(|(_, name)| name.clone())?;
+        Some(format!("{}_{}", snake(&trait_name), snake(method)))
+    }
+
     /// The kinds of the GPU address line in this API, when its crate holds the line (src/api.rs `Exception::Addresses`): the
     /// descriptor line's device kind, whose rule of owners it shares, and the resource kind.
     pub(super) fn address_kinds(&self, api: usize) -> Option<(usize, usize)> {
@@ -411,6 +419,15 @@ impl Writer<'_, '_> {
                 } else {
                     let _ = writeln!(body, "        if !crate::lengths::{rule}({name}) {{ {fail} }}");
                 }
+            }
+            if let Exception::Mapped { until, subresource, .. } = exception
+                && *until == place
+            {
+                let subresource = crate::names::value_name(subresource);
+                let _ = writeln!(body, "        // The Mapped line (src/api.rs): an Unmap passes only after a Map of this subresource through this glue; the last");
+                let _ = writeln!(body, "        // one's view is revoked before the system's Unmap (crate::mapped).");
+                let _ = writeln!(body, "        let Some(last) = crate::mapped::lent_key(self.object.raw().addr(), {subresource}).and_then(|key| crate::mapped::VIEWS.ended(key)) else {{ {fail} }};");
+                let _ = writeln!(body, "        if let Some(view) = last {{\n            view.revoke(crate::KEY);\n        }}");
             }
             if let Exception::Lent { until, resource, subresource, .. } = exception
                 && *until == place
@@ -921,6 +938,27 @@ impl Writer<'_, '_> {
                     let _ = writeln!(after, "        let {name} = {record_path} {{ {data}: lent, {row}: {name}_record.{row}, {depth}: {name}_record.{depth} }};");
                     outs.push(name.clone());
                 }
+                Part::MappedOut { subresource } => {
+                    // The Mapped line (src/api.rs): only a buffer the glue recorded is lent, its one subresource, its width long
+                    // (templates/direct3d-12-direct/mapped.rs); the view is shared by nested Maps and ended at the last Unmap.
+                    let subresource_name = &glued.parts[*subresource].0;
+                    let until_slot = self.mapped_until_slot(place).unwrap_or_default();
+                    let _ = writeln!(body, "        let Some(mapped_length) = crate::mapped::mapped_length(self.buffer.as_deref(), {subresource_name}) else {{ {fail} }};");
+                    let _ = writeln!(body, "        let mut {name}: usize = 0;");
+                    args.push(format!("(&raw mut {name}).cast::<u8>()"));
+                    let _ = writeln!(after, "        let fresh = if {name} == 0 {{\n            None\n        }} else {{");
+                    let _ = writeln!(after, "            #[expect(unsafe_code, reason = \"{place}: {}, memory the system lends until its Unmap\")]", param.name);
+                    let _ = writeln!(after, "            // SAFETY: the Mapped line (src/api.rs): after a success the system lends the buffer's data, `mapped_length` bytes (its width, recorded at its making), at `{name}` until its Unmap of this subresource ends the last Map; this glue records the view only now, after the system's Map, and revokes it before the system's Unmap of the last Map through it (crate::mapped), so the system's count is never below the glue's; the view holds the resource.");
+                    let _ = writeln!(after, "            Some(unsafe {{ ForeignLent::new({name}, mapped_length, vec![Box::new(self.clone())]) }})\n        }};");
+                    let _ = writeln!(after, "        let (view, unused) = match fresh {{\n            Some(fresh) => crate::mapped::VIEWS.shared(self.object.raw().addr(), {name}, fresh),\n            None => (None, None),\n        }};");
+                    let _ = writeln!(after, "        drop(unused);");
+                    let _ = writeln!(after, "        let Some({name}) = view else {{");
+                    let _ = writeln!(after, "            #[expect(unsafe_code, reason = \"{place}: the system's Unmap of memory no view holds, a Map this glue refuses\")]");
+                    let _ = writeln!(after, "            // SAFETY: a live object whose table holds `{until_slot}` where the metadata orders it; no view holds the memory of this Map (it lent none, or another address than the view's), and a null range is the header's \"the CPU might have modified any data\".");
+                    let _ = writeln!(after, "            unsafe {{ (self.object.entry_points().{until_slot})(self.object.raw(), {subresource_name}, null()) }};");
+                    let _ = writeln!(after, "            return Err(E_FAIL);\n        }};");
+                    outs.push(name.clone());
+                }
                 Part::ObjectOut { kinds, .. } if kinds.len() > 1 => {
                     // An object of one of several kinds: asked for each kind's newest interface, the most derived first.
                     let _ = writeln!(body, "        let mut {name}: Raw = null_mut();");
@@ -1284,7 +1322,7 @@ impl Writer<'_, '_> {
         for exception in spec.exceptions {
             match exception {
                 Exception::BoundObject { name, .. } => bindings.push(format!("{name}: Adopt")),
-                Exception::Lent { .. } if !bindings.iter().any(|b| b.starts_with("Mapped")) => bindings.push("Mapped = ForeignLent".to_string()),
+                Exception::Lent { .. } | Exception::Mapped { .. } if !bindings.iter().any(|b| b.starts_with("Mapped")) => bindings.push("Mapped = ForeignLent".to_string()),
                 _ => {}
             }
         }
@@ -1396,7 +1434,7 @@ impl Writer<'_, '_> {
                             top_bindings.push(format!("    type {name} = System{}<Self>;", g.kinds[kind_index].name));
                         }
                     }
-                    Exception::Lent { .. } if !top_bindings.iter().any(|b| b.contains("type Mapped")) => top_bindings.push("    type Mapped = ForeignLent;".to_string()),
+                    Exception::Lent { .. } | Exception::Mapped { .. } if !top_bindings.iter().any(|b| b.contains("type Mapped")) => top_bindings.push("    type Mapped = ForeignLent;".to_string()),
                     _ => {}
                 }
             }

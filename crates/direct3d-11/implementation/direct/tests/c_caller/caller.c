@@ -10159,16 +10159,11 @@ static void call_slot(State *s, uint64_t which, void *right) {
     case 558: { /* ID3D12Resource::Unmap */
         void *this = pick_this(s, right);
         if (this == right) s->reached[558]++;
-        typedef void (*F)(void *, uint32_t, const uint8_t *);
+        typedef void (*F)(void *, uint32_t, uint8_t *);
         F f = (F)((*(void ***)right)[9]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        uint32_t a0 = (uint32_t)pick_value(s);
-        uint8_t *a1 = maybe_bytes(s, 16);
-        f(this, a0, a1);
-        int ok = 1;
-        s->counted[ok ? SUCCEEDED : FAILED]++;
-        s->last_ok = ok;
-        free((void *)a1);
+        f(this, (uint32_t)pick_value(s), (uint8_t *)pick_object(s, 1));
+        s->counted[REFUSED]++;
         break;
     }
     case 559: { /* ID3D12Resource::GetDesc */

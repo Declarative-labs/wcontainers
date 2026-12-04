@@ -233,6 +233,17 @@ pub enum Exception {
         read_only: i32,
         discard: i32,
     },
+    /// `method` (Map) lends the system's memory through its `void**` `data` until `until` (Unmap) of the same object and
+    /// `subresource`: the method returns the top trait's `Mapped` type. The calling glue lends only a buffer's one
+    /// subresource (0), its length the width it recorded at the buffer's making (the GPU address line's record): any other
+    /// is refused (E_INVALIDARG) before the system is called. It holds the system's memory as revocable bytes, one view per
+    /// subresource that every nested Map shares (each Map and Unmap still the system's, d3d12.h counting them); the view is
+    /// revoked before the system's Unmap that ends the last Map through the glue, an Unmap with none is refused, and a nested
+    /// Map the system answers another address for is ended again and refused (E_FAIL). The serving glue refuses both: it
+    /// could lend C only a copy of its own, and a program can tell a copy from the mapped memory (d3d12.h lets a resource stay
+    /// mapped while the GPU reads or writes it), so Map answers E_NOTIMPL, writing null through `data`, and Unmap does
+    /// nothing; neither asks the implementation (and neither counts as a refusal by form).
+    Mapped { method: &'static str, until: &'static str, subresource: &'static str, data: &'static str },
     /// `method`'s `riid` and `void**` return an object of the top trait's associated type `name`, which an API built on
     /// this one binds to a kind of its own (the swap chain's buffer, which is a Direct3D texture): the glue asks that
     /// object for `riid` itself.
@@ -919,6 +930,11 @@ const DIRECT3D_12_EXCEPTIONS: &[Exception] = &[
         made_by: "ID3D12Device::CreateCommittedResource",
         desc: "pDesc",
     },
+    // https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map: "ppData: A pointer to a memory block
+    // that receives a pointer to the resource data"; "Nested Map calls are supported and are ref-counted. The first call to
+    // Map allocates a CPU virtual address range for the resource. The last call to Unmap deallocates" it; a buffer's data is
+    // its Width bytes (a buffer has one subresource, 0).
+    Exception::Mapped { method: "ID3D12Resource::Map", until: "ID3D12Resource::Unmap", subresource: "Subresource", data: "ppData" },
     // ...-setgraphicsrootconstantbufferview, ...-setcomputerootconstantbufferview,
     // ...-setcomputerootunorderedaccessview: "The GPU virtual address of the constant buffer" (of the buffer); how much is
     // read is the root signature's and the shader's, so the address is only held within the resource.
@@ -982,7 +998,7 @@ const DIRECT3D_12_EFFECTS: &[Effects] = &[
     Effects { interfaces: &["ID3D12DescriptorHeap"], why: "describes itself and answers its handles' starts" },
     Effects { interfaces: &["ID3D12Fence"], why: "a fence's value and an event it signals (a handle the kernel checks)" },
     Effects { interfaces: &["ID3D12GraphicsCommandList"], why: "records work for the GPU, run only when a queue executes the list: binds, draws, copies and barriers on the GPU's memory" },
-    Effects { interfaces: &["ID3D12Resource"], why: "describes itself and answers its GPU address; Map and Unmap lend memory until Unmap, a kind refused with no exception line" },
+    Effects { interfaces: &["ID3D12Resource"], why: "describes itself and answers its GPU address; Map lends memory until Unmap, the Mapped line's (the calling glue a buffer's own memory, the serving glue refusing both)" },
 ];
 
 /// What the shader tests call of Direct3D 12 (NEEDED-FROM-API-CRATES.md D3, its 30 methods), and what makes and runs the

@@ -515,7 +515,7 @@ pub(crate) struct ResourceTable {
         unsafe extern "system" fn(Raw, *mut u8, Raw) -> i32,
     pub(crate) object_set_name: unsafe extern "system" fn(Raw, *const u8) -> i32,
     pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut u8, *mut u8) -> i32,
-    pub(crate) resource_map: unsafe extern "system" fn(Raw, u32, *mut u8, *mut u8) -> i32,
+    pub(crate) resource_map: unsafe extern "system" fn(Raw, u32, *const u8, *mut u8) -> i32,
     pub(crate) resource_unmap: unsafe extern "system" fn(Raw, u32, *const u8),
     pub(crate) resource_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> *mut u8,
     pub(crate) resource_get_gpu_virtual_address: unsafe extern "system" fn(Raw) -> u64,

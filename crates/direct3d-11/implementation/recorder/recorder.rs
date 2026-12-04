@@ -288,8 +288,8 @@ impl RecordedBytes {
         NEXT_PITCHES.with(|next| next.set(Some((row_pitch, depth_pitch))));
     }
 
-    /// The pitches a Map answers: the ones a test chose for it, else the recorder's own.
-    fn pitches() -> (u32, u32) {
+    /// The pitches a Map answers where its record has them: the ones a test chose for it, else the recorder's own.
+    pub fn pitches() -> (u32, u32) {
         NEXT_PITCHES
             .with(|next| next.take())
             .unwrap_or((MAPPED_ROW_PITCH, MAPPED_DEPTH_PITCH))

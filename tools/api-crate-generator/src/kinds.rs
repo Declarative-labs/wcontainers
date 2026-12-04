@@ -383,6 +383,10 @@ impl Classifier<'_, '_> {
         if let Some(Exception::InitialData { bytes, .. }) = self.g.initial_data(place, &param.name) {
             return self.of_pointer(&param.ty, &param.attributes, false, None, &param_place, &Override::InitialBytes((*bytes).to_string()), false);
         }
+        if self.g.mapped_data(place, &param.name) {
+            // The Mapped line's `void**`: memory the system lends until the line's Unmap (src/api.rs).
+            return Kind::LentUntil { what: "memory the system lends until its Unmap".to_string(), line: true };
+        }
         if let Some(Exception::Lent { record, field, until, .. }) = self.g.lent_of(place)
             && let Some((inner, 1, _)) = pointee(&param.ty)
             && named(inner).is_some_and(|k| k.1 == *record)

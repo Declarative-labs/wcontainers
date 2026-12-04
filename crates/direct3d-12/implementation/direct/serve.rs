@@ -384,7 +384,7 @@ impl<V: direct3d_12::Resource> Tables<V> {
         object_set_name: object_set_name_refused,
         device_child_get_device: device_child_get_device_refused,
         resource_map: resource_map_refused,
-        resource_unmap: resource_unmap::<V>,
+        resource_unmap: resource_unmap_refused,
         resource_get_desc: resource_get_desc::<V>,
         resource_get_gpu_virtual_address: resource_get_gpu_virtual_address_answered::<V>,
         resource_write_to_subresource: resource_write_to_subresource_refused,
@@ -6583,45 +6583,6 @@ pub(crate) unsafe extern "system" fn pipeline_state_get_cached_blob_refused(
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
-/// `ID3D12Resource::Unmap` as the C side calls it.
-///
-/// # Safety
-/// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
-#[expect(unsafe_code, reason = "ID3D12Resource::Unmap, which the C side calls")]
-pub(crate) unsafe extern "system" fn resource_unmap<V: direct3d_12::Resource>(
-    this: Raw,
-    subresource: u32,
-    written_range: *const u8,
-) {
-    #[deny(unsafe_code)]
-    let body = move || {
-        let answer = guarded(None, move || {
-            let found = object::<V>(KEY, this.addr())?;
-            let subresource = subresource;
-            let mut written_range_bytes =
-                [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12RangeLayout>()];
-            let written_range_null = written_range.is_null();
-            #[expect(
-                unsafe_code,
-                reason = "ID3D12Resource::Unmap: pWrittenRange, as the header declares it for the C side"
-            )]
-            // SAFETY: the metadata's `pWrittenRange` is `In` and `Const`: one `Range` of 16 bytes, readable for the call.
-            let written_range_read = unsafe { read_bytes(written_range, &mut written_range_bytes) };
-            let written_range = written_range_read.then(|| {
-                decode_windows_win32_graphics_direct_3d12_d_3d12_range(&written_range_bytes)
-            });
-            if !written_range_read && !written_range_null {
-                return None;
-            }
-            let () = found.value().unmap(subresource, written_range.as_ref());
-            drop(found);
-            Some(())
-        });
-        let _ = answer;
-    };
-    guarded((), body)
-}
-
 /// `ID3D12Resource::GetDesc` as the C side calls it.
 ///
 /// # Safety
@@ -6664,19 +6625,18 @@ pub(crate) unsafe extern "system" fn resource_get_desc<V: direct3d_12::Resource>
     guarded(ret_val, body)
 }
 
-/// `ID3D12Resource::Map` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
+/// `ID3D12Resource::Map` as the C side calls it, refused by the Mapped line (src/api.rs): the serving glue lends C no copy of its own
+/// as mapped memory, which a program could tell apart; nothing is read and the implementation is never asked.
 ///
 /// # Safety
-/// Every pointer it writes through is what the metadata describes for this entry: writable for the call, or null.
+/// `ppData` is what the metadata describes: one pointer to write, or null, for the call.
 #[expect(unsafe_code, reason = "ID3D12Resource::Map, which the C side calls")]
 pub(crate) unsafe extern "system" fn resource_map_refused(
     _this: Raw,
     _p0: u32,
-    _p1: *mut u8,
+    _p1: *const u8,
     p2: *mut u8,
 ) -> i32 {
-    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     #[expect(
         unsafe_code,
         reason = "ID3D12Resource::Map: ppData, as the header declares it for the C side"
@@ -6685,6 +6645,10 @@ pub(crate) unsafe extern "system" fn resource_map_refused(
     let _ = unsafe { write_bytes(p2, &[u8::MIN; size_of::<usize>()]) };
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
+
+/// `ID3D12Resource::Unmap` as the C side calls it, refused by the Mapped line (src/api.rs): the serving glue lends C no copy of its own
+/// as mapped memory, which a program could tell apart; nothing is read and the implementation is never asked.
+pub(crate) extern "system" fn resource_unmap_refused(_this: Raw, _p0: u32, _p1: *const u8) {}
 
 /// `ID3D12Resource::GetGPUVirtualAddress` as the C side calls it, answered by the serving glue (the GPU address line, src/api.rs): the start of
 /// the range it gave the buffer when it served it; zero for an object it gave none (a texture, as d3d12.h answers). The

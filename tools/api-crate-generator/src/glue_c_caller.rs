@@ -407,6 +407,10 @@ impl Writer<'_, '_> {
                     let _ = writeln!(text, "        uint8_t *{a} = out_bytes_fixed(s, {size});");
                     frees.push(a.clone());
                 }
+                Part::MappedOut { .. } => {
+                    let _ = writeln!(text, "        uint8_t *{a} = out_bytes_fixed(s, sizeof(void *));");
+                    frees.push(a.clone());
+                }
                 Part::StructOut { coded } | Part::LentOut { coded, .. } => {
                     let _ = writeln!(text, "        uint8_t *{a} = out_bytes_fixed(s, {});", coded.size);
                     frees.push(a.clone());
@@ -527,20 +531,22 @@ impl Writer<'_, '_> {
                 case_names.push(format!("{}::{}", key.1, slot.method.name));
                 case_apis.push(g.interface_api[key]);
                 let case_place = format!("{}::{}", key.1, slot.method.name);
+                // The Mapped line's Map and Unmap: the serving glue refuses both (src/api.rs `Exception::Mapped`).
+                let serving_glued = slot.glued.as_ref().filter(|_| g.mapped_line_of(&case_place).is_none());
                 case_asks.push(!g.exceptions().any(|exception| matches!(exception, crate::api::Exception::Kept { getter } if *getter == case_place)));
-                case_makes.push(slot.glued.as_ref().map(|glued| self.kinds_made(glued, g.interface_api[key])).unwrap_or_default());
-                case_riid.push(slot.glued.as_ref().is_some_and(takes_riid));
-                case_object_out.push(slot.glued.as_ref().is_some_and(|glued| glued.parts.iter().any(|(_, part)| matches!(part, Part::ObjectOut { .. } | Part::ObjectsOut { .. }))));
-                case_null_answered.push(match &slot.glued {
+                case_makes.push(serving_glued.map(|glued| self.kinds_made(glued, g.interface_api[key])).unwrap_or_default());
+                case_riid.push(serving_glued.is_some_and(takes_riid));
+                case_object_out.push(serving_glued.is_some_and(|glued| glued.parts.iter().any(|(_, part)| matches!(part, Part::ObjectOut { .. } | Part::ObjectsOut { .. }))));
+                case_null_answered.push(match serving_glued {
                     Some(glued) => null_answered(glued, slot.method, &case_place)?,
                     None => 0,
                 });
                 case_optional_outs.push(optional_outs(slot.method));
-                case_glued.push(slot.glued.is_some());
-                case_compared.push(slot.glued.as_ref().map_or(0, |glued| compared_outs(glued, *case_null_answered.last().unwrap_or(&0))));
-                case_checked.push(slot.glued.as_ref().is_some_and(|glued| self.has_checked(glued, slot.method, &format!("{}::{}", key.1, slot.method.name))));
-                case_outs.push(slot.glued.as_ref().map_or(0, |glued| glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position))));
-                match &slot.glued {
+                case_glued.push(serving_glued.is_some());
+                case_compared.push(serving_glued.map_or(0, |glued| compared_outs(glued, *case_null_answered.last().unwrap_or(&0))));
+                case_checked.push(serving_glued.is_some_and(|glued| self.has_checked(glued, slot.method, &format!("{}::{}", key.1, slot.method.name))));
+                case_outs.push(serving_glued.map_or(0, |glued| glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position))));
+                match serving_glued {
                     Some(glued) => {
                         let (call, picks) = self.c_call(plan, glued, slot.method, &format!("{}::{}", key.1, slot.method.name), &format!("(*(void ***)right)[{place}]"), Some("this"))?;
                         cases.push_str(&call);
@@ -876,7 +882,7 @@ fn compared_outs(glued: &Glued, optional: u32) -> u32 {
 
 /// Whether a part is a pointer the callee writes through (an out-pointer, which the sweep passes null).
 fn is_out_pointer(part: &Part) -> bool {
-    matches!(part, Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::FixedOut { .. } | Part::BytesOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. } | Part::CountByPointer)
+    matches!(part, Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::MappedOut { .. } | Part::FixedOut { .. } | Part::BytesOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. } | Part::CountByPointer)
 }
 
 /// A call of an entry that refuses its method: arguments of the right types and any values where it reads and writes

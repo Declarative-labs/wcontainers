@@ -17,6 +17,8 @@ mod data;
 mod descriptors;
 #[path = "heaps.rs"]
 mod heaps;
+#[path = "mapped.rs"]
+mod mapped;
 #[path = "serve.rs"]
 mod serve;
 
@@ -32,6 +34,7 @@ pub use buffers::buffers_ranged;
 )]
 pub use call::*;
 pub use heaps::heaps_numbered;
+pub use mapped::mapped_outstanding;
 #[allow(
     unused_imports,
     reason = "what another crate of the set names is public; a module may have none"

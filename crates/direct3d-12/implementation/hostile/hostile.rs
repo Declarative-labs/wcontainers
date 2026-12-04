@@ -293,14 +293,35 @@ fn named(kind: &str, identity: u64) -> String {
 }
 
 /// Notes the objects of a list passed to `place` that reached the implementation, from `shown`, its text: each object
-/// named in it (`named`), or of another implementation (`foreign`); `none` (an object left out) counts none.
+/// named in it (`named`, which alone writes `#`); `none` (an object left out) counts none.
 pub fn record_objects(place: &str, shown: &str) {
-    let count = shown.matches('#').count() + shown.matches("foreign").count();
+    let count = shown.matches('#').count();
     *OBJECTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .entry(place.to_string())
         .or_default() += u64::try_from(count).unwrap_or(u64::MAX);
+}
+
+#[cfg(test)]
+#[test]
+fn a_list_counts_each_object_named_in_it_and_none_left_out() {
+    let shown = format!(
+        "{:?}",
+        [
+            "none".to_string(),
+            named("api::Kind", 7),
+            "none".to_string(),
+            named("api::Other", 12)
+        ]
+    );
+    record_objects("a list of four, two left out", &shown);
+    record_objects(
+        "a list of four, two left out",
+        &format!("{:?}", ["none".to_string()]),
+    );
+    assert_eq!(objects_reached("a list of four, two left out"), 2);
+    assert_eq!(objects_reached("a place no list reached"), 0);
 }
 
 /// The last call of each place that reached the implementation, with the values passed by value.
@@ -533,6 +554,79 @@ fn count_asked() {
 /// thread tells by it whether one call of its own reached the implementation, whatever other threads call.
 pub fn asked_here() -> u64 {
     ASKED_HERE.with(Cell::get)
+}
+
+/// The bytes every Map lends, and the pitches it answers.
+const MAPPED_LENGTH: usize = 65536;
+const MAPPED_ROW_PITCH: u32 = 4096;
+const MAPPED_DEPTH_PITCH: u32 = 65536;
+
+/// Bytes the hostile implementation lends for a Map.
+#[derive(Debug)]
+pub struct HostileBytes(Arc<Mutex<Vec<u8>>>);
+
+impl HostileBytes {
+    /// New bytes, of the length every Map lends, whose answers lie.
+    pub fn new() -> HostileBytes {
+        HostileBytes(Arc::new(Mutex::new(vec![0; MAPPED_LENGTH])))
+    }
+}
+
+impl Default for HostileBytes {
+    fn default() -> HostileBytes {
+        HostileBytes::new()
+    }
+}
+
+impl wcontainers_volatile_bytes::VolatileBytes for HostileBytes {
+    fn len(&self) -> u64 {
+        lie(Site::Mapped, "Mapped::len");
+        lying_length(MAPPED_LENGTH as u64)
+    }
+
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let _ = offset;
+        lie(Site::Mapped, "Mapped::read_array_at");
+        Some([u8::try_from(TURN.fetch_add(1, Ordering::SeqCst) % 251).unwrap_or(0); LENGTH])
+    }
+
+    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+        let _ = offset;
+        lie(Site::Mapped, "Mapped::read");
+        into.fill(u8::try_from(TURN.fetch_add(1, Ordering::SeqCst) % 251).unwrap_or(0));
+        into.len().saturating_mul(2)
+    }
+}
+
+impl wcontainers_volatile_bytes::VolatileBytesMut for HostileBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let _ = (offset, bytes);
+        lie(Site::Mapped, "Mapped::write_array_at");
+        true
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+        let _ = offset;
+        lie(Site::Mapped, "Mapped::write");
+        bytes.len().saturating_add(9)
+    }
+
+    /// Copies nothing and answers one more than it was asked.
+    fn copy_from(
+        &mut self,
+        _offset: u64,
+        _source: &Self,
+        _source_offset: u64,
+        length: usize,
+    ) -> usize {
+        length.saturating_add(1)
+    }
+}
+
+impl Drop for HostileBytes {
+    fn drop(&mut self) {
+        lie(Site::Drop, "Mapped::drop");
+    }
 }
 
 /// A recorded object of the kind `CommandAllocator`.
@@ -1048,6 +1142,7 @@ pub trait Hostile:
         QueryHeap = HostileQueryHeap<Self>,
         Resource = HostileResource<Self>,
         RootSignature = HostileRootSignature<Self>,
+        Mapped = HostileBytes,
     > + direct3d_common_hostile::Hostile
 {
 }
@@ -2704,14 +2799,17 @@ impl<A: Hostile> direct3d_12::Resource for HostileResource<A> {
         &self,
         subresource: u32,
         read_range: Option<&direct3d_12::structures::Range>,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
-    ) -> Result<(), component_object_model::structures::HResult> {
+    ) -> Result<
+        <Self::Api as direct3d_12::Direct3D12>::Mapped,
+        component_object_model::structures::HResult,
+    > {
         let _ = &subresource;
         let _ = &read_range;
-        let _ = &data;
-        record("ID3D12Resource::Map()".to_string());
-        touch(data);
-        Err(E_NOTIMPL)
+        record(format!(
+            "ID3D12Resource::Map(subresource={:?})",
+            subresource
+        ));
+        Ok(HostileBytes::new())
     }
     fn unmap(&self, subresource: u32, written_range: Option<&direct3d_12::structures::Range>) {
         let _ = &subresource;
@@ -2772,6 +2870,7 @@ impl direct3d_12::Direct3D12 for HostileLibrary {
     type QueryHeap = HostileQueryHeap<Self>;
     type Resource = HostileResource<Self>;
     type RootSignature = HostileRootSignature<Self>;
+    type Mapped = HostileBytes;
 
     fn create_device(
         &self,
@@ -8671,6 +8770,23 @@ pub fn drive_where(
             true
         });
     }
+    // ID3D12Resource::Map on Resource
+    if wanted(ID_3D12_RESOURCE) {
+        driven.attempt(|| {
+            let Some(this) = o.k59.as_ref() else {
+                return false;
+            };
+            let _ = direct3d_12::Resource::map(
+                this,
+                64_u32,
+                Some(&direct3d_12::structures::Range {
+                    begin: 120_usize,
+                    end: 1_usize,
+                }),
+            );
+            true
+        });
+    }
     // ID3D12Resource::Unmap on Resource
     if wanted(ID_3D12_RESOURCE) {
         driven.attempt(|| {
@@ -8802,7 +8918,7 @@ pub const EFFECTS: &[(&[&str], &str)] = &[
     ),
     (
         &["ID3D12Resource"],
-        "describes itself and answers its GPU address; Map and Unmap lend memory until Unmap, a kind refused with no exception line",
+        "describes itself and answers its GPU address; Map lends memory until Unmap, the Mapped line's (the calling glue a buffer's own memory, the serving glue refusing both)",
     ),
 ];
 
@@ -9707,29 +9823,8 @@ fn fuzz_45(o: &Objects, r: &mut Rng) -> bool {
     true
 }
 
-/// ID3D12Resource::Unmap on Resource, of random arguments.
-fn fuzz_46(o: &Objects, r: &mut Rng) -> bool {
-    let Some(this) = o.k59.as_ref() else {
-        return false;
-    };
-    let count = r.below(SLICE_LENGTHS);
-    let v1 = if r.coin() {
-        Some(
-            &data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_range(&r.bytes(16)),
-        )
-    } else {
-        None
-    };
-    let _ = <direct3d_12_direct::SystemResource<Api> as direct3d_12::Resource>::unmap(
-        this,
-        r.value::<u32>(),
-        v1,
-    );
-    true
-}
-
 /// ID3D12Resource::GetDesc on Resource, of random arguments.
-fn fuzz_47(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_46(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k59.as_ref() else {
         return false;
     };
@@ -9739,7 +9834,7 @@ fn fuzz_47(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// D3D12CreateDevice, of random arguments.
-fn fuzz_48(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_47(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let _ = <Api as direct3d_12::Direct3D12>::create_device(
         &o.api,
@@ -9773,12 +9868,12 @@ fn drop_some(o: &mut Objects, r: &mut Rng, one_in: usize) {
 }
 
 /// Every method's fuzzer, picked from at random.
-const FUZZERS: [fn(&Objects, &mut Rng) -> bool; 49] = [
+const FUZZERS: [fn(&Objects, &mut Rng) -> bool; 48] = [
     fuzz_0, fuzz_1, fuzz_2, fuzz_3, fuzz_4, fuzz_5, fuzz_6, fuzz_7, fuzz_8, fuzz_9, fuzz_10,
     fuzz_11, fuzz_12, fuzz_13, fuzz_14, fuzz_15, fuzz_16, fuzz_17, fuzz_18, fuzz_19, fuzz_20,
     fuzz_21, fuzz_22, fuzz_23, fuzz_24, fuzz_25, fuzz_26, fuzz_27, fuzz_28, fuzz_29, fuzz_30,
     fuzz_31, fuzz_32, fuzz_33, fuzz_34, fuzz_35, fuzz_36, fuzz_37, fuzz_38, fuzz_39, fuzz_40,
-    fuzz_41, fuzz_42, fuzz_43, fuzz_44, fuzz_45, fuzz_46, fuzz_47, fuzz_48,
+    fuzz_41, fuzz_42, fuzz_43, fuzz_44, fuzz_45, fuzz_46, fuzz_47,
 ];
 
 /// Calls `calls` methods picked at random, each of random arguments; every `REMAKE_EVERY` calls drops some objects and

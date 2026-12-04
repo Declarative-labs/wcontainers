@@ -2854,3 +2854,217 @@ fn the_calling_glue_refuses_every_object_adopted_with_no_device_to_a_call_of_an_
     list.copy_texture_region(&location(Some(&buffer), true), 1, 2, 0, &location(Some(&buffer), false), None);
     assert_eq!(stand_in_pipeline().0, pipeline_calls, "ResourceBarrier and CopyTextureRegion: the system never called");
 }
+
+// ---- The Mapped line (src/api.rs `Exception::Mapped`): Map and Unmap. Each outcome is d3d12.h's documentation's
+// (nf-d3d12-id3d12resource-map: "ppData: A pointer to a memory block that receives a pointer to the resource data";
+// "Nested Map calls are supported and are ref-counted ... The last call to Unmap deallocates" the range; a buffer's data is
+// its Width bytes, its one subresource 0), and the stand-in lends each buffer's memory of exactly its width, so that a view
+// past it is an AddressSanitizer report.
+
+#[expect(unsafe_code, reason = "descriptors.c, which build.rs compiles under the c-caller feature")]
+unsafe extern "C" {
+    fn standin_map_lie(lie: i32);
+    fn standin_map_calls() -> u32;
+    fn standin_unmap_calls() -> u32;
+    fn standin_map_text() -> *const core::ffi::c_char;
+    fn standin_unmap_text() -> *const core::ffi::c_char;
+    fn standin_resource_maps(resource: Raw) -> i64;
+    fn standin_resource_byte(resource: Raw, at: u64) -> u8;
+    fn standin_resource_set(resource: Raw, at: u64, value: u8);
+    fn obj_map(resource: Raw, ask: i32, written: *mut Raw) -> i32;
+    fn obj_unmap(resource: Raw);
+}
+
+/// The stand-in's Map and Unmap so far: how many of each came, and what the last of each was passed.
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn map_record() -> (u32, u32, String, String) {
+    // SAFETY: the stand-in's record, read on the test's one thread; each text ends at a zero byte.
+    unsafe {
+        (
+            standin_map_calls(),
+            standin_unmap_calls(),
+            core::ffi::CStr::from_ptr(standin_map_text()).to_string_lossy().into_owned(),
+            core::ffi::CStr::from_ptr(standin_unmap_text()).to_string_lossy().into_owned(),
+        )
+    }
+}
+
+/// The stand-in's count of `resource`'s Maps no Unmap has ended.
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn system_maps(resource: &SystemResource<SystemDirect3D12>) -> i64 {
+    // SAFETY: a resource the stand-in made, alive while `resource` is.
+    unsafe { standin_resource_maps(resource.raw()) }
+}
+
+/// Byte `at` of `resource`'s memory, as the GPU reads it.
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn system_byte(resource: &SystemResource<SystemDirect3D12>, at: u64) -> u8 {
+    // SAFETY: a resource the stand-in made, alive while `resource` is; `at` is within its width.
+    unsafe { standin_resource_byte(resource.raw(), at) }
+}
+
+/// Writes byte `at` of `resource`'s memory, as the GPU writes it.
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn system_writes(resource: &SystemResource<SystemDirect3D12>, at: u64, value: u8) {
+    // SAFETY: as `system_byte`.
+    unsafe { standin_resource_set(resource.raw(), at, value) }
+}
+
+/// The stand-in's next Map: 1 fails (E_FAIL), 2 succeeds lending no address, 3 lends another address than the first.
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn next_map_lies(lie: i32) {
+    // SAFETY: the stand-in's next Map, on the test's one thread.
+    unsafe { standin_map_lie(lie) }
+}
+
+/// What a view reads at `at` (one byte), and how many bytes it read.
+fn view_byte(view: &impl wcontainers_volatile_bytes::VolatileBytes, at: u64) -> (usize, u8) {
+    let mut byte = [0_u8; 1];
+    let count = view.read_at(at, &mut byte);
+    (count, byte[0])
+}
+
+#[test]
+fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_maps_until_the_last_unmap() {
+    use wcontainers_direct3d_12::Resource as _;
+    use wcontainers_direct3d_12::structures::Range;
+    use wcontainers_volatile_bytes::{VolatileBytes as _, VolatileBytesMut as _};
+    let api = system();
+    let device = system_device(&api);
+    let buffer = system_resource(&device, BUFFER, 64);
+    let (maps, unmaps, _, _) = map_record();
+    let outstanding = wcontainers_direct3d_12_direct::mapped_outstanding();
+    let mut first = buffer.map(0, Some(&Range { begin: 1, end: 9 })).expect("a buffer's memory lent");
+    assert_eq!((map_record().0, map_record().1, map_record().2), (maps + 1, unmaps, "map 0 range=1,9 data".to_string()), "the system's Map, passed the read range as given");
+    assert_eq!(system_maps(&buffer), 1);
+    assert_eq!(first.len(), 64, "its width");
+    system_writes(&buffer, 63, 0xab);
+    assert_eq!(view_byte(&first, 63), (1, 0xab), "what the GPU wrote, read in place: the last byte");
+    assert_eq!(view_byte(&first, 64), (0, 0), "nothing past the width");
+    assert_eq!(first.write_at(0, &[7, 8]), 2);
+    assert_eq!((system_byte(&buffer, 0), system_byte(&buffer, 1)), (7, 8), "what the view wrote, the GPU reads in place");
+    buffer.unmap(1, None);
+    assert_eq!((map_record().1, system_maps(&buffer)), (unmaps, 1), "an Unmap of another subresource, which no Map lent: refused");
+    assert_eq!(view_byte(&first, 0), (1, 7));
+    let second = buffer.map(0, None).expect("a nested Map");
+    assert_eq!(map_record().2, "map 0 range=null data", "the nested Map is the system's too, a null read range as given");
+    assert_eq!(system_maps(&buffer), 2, "the system counts both");
+    assert_eq!(view_byte(&second, 0), (1, 7), "the same memory");
+    assert_eq!(wcontainers_direct3d_12_direct::mapped_outstanding(), outstanding + 2);
+    buffer.unmap(0, Some(&Range { begin: 2, end: 4 }));
+    assert_eq!(map_record().3, "unmap 0 range=2,4", "the system's Unmap, passed the written range as given");
+    assert_eq!(system_maps(&buffer), 1);
+    assert_eq!(view_byte(&first, 0), (1, 7), "one Map left: both views still lend the memory");
+    assert_eq!(view_byte(&second, 63), (1, 0xab));
+    buffer.unmap(0, None);
+    assert_eq!((map_record().1, map_record().3.as_str(), system_maps(&buffer)), (unmaps + 2, "unmap 0 range=null", 0), "the last Unmap is the system's");
+    // A revoked view reads zeros and keeps no write (component-object-model's `ForeignLent`): the memory holds 7 still.
+    assert_eq!(view_byte(&first, 0), (1, 0), "the last Unmap revoked the view first: zeros read, not the memory's 7");
+    assert_eq!(view_byte(&second, 0), (1, 0));
+    assert_eq!(first.write_at(0, &[9]), 1);
+    assert_eq!(system_byte(&buffer, 0), 7, "no write reaches the memory");
+    assert_eq!(wcontainers_direct3d_12_direct::mapped_outstanding(), outstanding);
+    buffer.unmap(0, None);
+    assert_eq!(map_record().1, unmaps + 2, "an Unmap with no Map through the glue: refused, the system never called");
+    assert_eq!(system_maps(&buffer), 0);
+    let again = buffer.map(0, None).expect("mapped again");
+    assert_eq!(view_byte(&again, 0), (1, 7), "a view of its own after the last Unmap");
+    buffer.unmap(0, None);
+    assert_eq!(system_maps(&buffer), 0);
+}
+
+#[test]
+fn the_calling_glue_lends_nothing_but_a_recorded_buffers_one_subresource() {
+    use wcontainers_direct3d_12::Resource as _;
+    let api = system();
+    let device = system_device(&api);
+    let buffer = system_resource(&device, BUFFER, 64);
+    let texture = system_resource(&device, TEXTURE_2D, 64);
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe { standin_answer_next(STAND_IN_RESOURCE) };
+    let Ok(UnknownObject::Resource(unrecorded)) = api.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_RESOURCE) else { panic!("a resource by the export") };
+    let (maps, unmaps, _, _) = map_record();
+    let refused = Some(wcontainers_component_object_model::constants::E_INVALIDARG);
+    assert_eq!(buffer.map(1, None).err(), refused, "a buffer has one subresource");
+    assert_eq!(buffer.map(u32::MAX, None).err(), refused);
+    assert_eq!(texture.map(0, None).err(), refused, "a texture, whose layout the line does not describe");
+    assert_eq!(unrecorded.map(0, None).err(), refused, "a resource the glue did not record");
+    assert_eq!((map_record().0, map_record().1), (maps, unmaps), "the system never called");
+    assert_eq!((system_maps(&buffer), system_maps(&texture)), (0, 0));
+}
+
+#[test]
+fn a_map_the_system_fails_lends_no_address_for_or_lends_another_address_for_is_refused_and_ended() {
+    use wcontainers_direct3d_12::Resource as _;
+    use wcontainers_volatile_bytes::VolatileBytes as _;
+    let api = system();
+    let device = system_device(&api);
+    let buffer = system_resource(&device, BUFFER, 64);
+    let outstanding = wcontainers_direct3d_12_direct::mapped_outstanding();
+    let (maps, unmaps, _, _) = map_record();
+    let failed = wcontainers_component_object_model::constants::E_FAIL;
+    next_map_lies(1);
+    assert_eq!(buffer.map(0, None).err(), Some(failed), "the system's failure, as it answered");
+    assert_eq!((map_record().0, map_record().1, system_maps(&buffer)), (maps + 1, unmaps, 0), "a failed Map is not ended");
+    next_map_lies(2);
+    assert_eq!(buffer.map(0, None).err(), Some(failed), "a success lending no address: refused");
+    assert_eq!((map_record().0, map_record().1, system_maps(&buffer)), (maps + 2, unmaps + 1, 0), "and ended again");
+    let first = buffer.map(0, None).expect("lent");
+    next_map_lies(3);
+    assert_eq!(buffer.map(0, None).err(), Some(failed), "a nested Map at another address: refused");
+    assert_eq!((map_record().1, system_maps(&buffer)), (unmaps + 2, 1), "and ended again, the first left mapped");
+    system_writes(&buffer, 5, 0x5a);
+    assert_eq!(view_byte(&first, 5), (1, 0x5a), "the first view still lends the memory");
+    assert_eq!(first.len(), 64);
+    assert_eq!(wcontainers_direct3d_12_direct::mapped_outstanding(), outstanding + 1);
+    buffer.unmap(0, None);
+    assert_eq!((map_record().1, system_maps(&buffer)), (unmaps + 3, 0));
+    assert_eq!(view_byte(&first, 5), (1, 0), "revoked at the last Unmap: zeros, not the memory's 0x5a");
+    assert_eq!(wcontainers_direct3d_12_direct::mapped_outstanding(), outstanding);
+}
+
+#[test]
+fn the_serving_glue_refuses_map_and_unmap_and_asks_nothing_of_the_implementation() {
+    let served = Served::new();
+    let device = served.device();
+    let buffer = resource(device, BUFFER, 64, FAR + 100);
+    let (maps, unmaps) = (calls("ID3D12Resource::Map").len(), calls("ID3D12Resource::Unmap").len());
+    let refusals = wcontainers_direct3d_12_direct::refusals_reached();
+    let not_implemented = wcontainers_component_object_model::constants::E_NOTIMPL.0;
+    let mut written: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `buffer` is a resource the serving glue served; `written` is ours.
+    let status = unsafe { obj_map(buffer, 1, &raw mut written) };
+    assert_eq!((status, written), (not_implemented, null_mut()), "a Map asking for the memory: refused, null written");
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: as above; no address asked.
+    let status = unsafe { obj_map(buffer, 0, &raw mut written) };
+    assert_eq!(status, not_implemented, "a Map asking for none: refused");
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `buffer` is a resource the serving glue served.
+    unsafe { obj_unmap(buffer) };
+    assert_eq!((calls("ID3D12Resource::Map").len(), calls("ID3D12Resource::Unmap").len()), (maps, unmaps), "the implementation never asked");
+    assert_eq!(wcontainers_direct3d_12_direct::refusals_reached(), refusals, "not a refusal by form: the calling glue calls these");
+    assert_eq!(release(buffer), 0);
+    assert_eq!(release(device), 0);
+}
+
+#[test]
+fn a_view_keeps_its_resource_and_memory_after_the_callers_last_handle_is_dropped() {
+    use wcontainers_direct3d_12::Resource as _;
+    let api = system();
+    let device = system_device(&api);
+    let buffer = system_resource(&device, BUFFER, 64);
+    system_writes(&buffer, 3, 0x33);
+    let view = buffer.map(0, None).expect("lent");
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's count, read on the test's one thread.
+    let live = unsafe { standin_live() };
+    drop(buffer);
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: as above.
+    let after = unsafe { standin_live() };
+    assert_eq!(after, live, "the view holds the resource: the system's object is not given back");
+    assert_eq!(view_byte(&view, 3), (1, 0x33), "and its memory is still lent");
+}

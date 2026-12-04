@@ -1710,6 +1710,7 @@ pub trait System:
         QueryHeap = SystemQueryHeap<Self>,
         Resource = SystemResource<Self>,
         RootSignature = SystemRootSignature<Self>,
+        Mapped = ForeignLent,
     > + direct3d_common_direct::System
 {
 }
@@ -3965,15 +3966,74 @@ impl<A: System> direct3d_12::Resource for SystemResource<A> {
         &self,
         subresource: u32,
         read_range: Option<&direct3d_12::structures::Range>,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
-    ) -> Result<(), component_object_model::structures::HResult> {
-        let _ = subresource;
-        let _ = read_range;
-        let _ = data;
-        // Refused by its kinds (src/kinds.rs), the system never called: ppData: an address the system writes (a 2-deep pointer), valid until a later call the metadata does not name.
-        Err(E_NOTIMPL)
+    ) -> Result<
+        <Self::Api as direct3d_12::Direct3D12>::Mapped,
+        component_object_model::structures::HResult,
+    > {
+        let read_range_bytes = read_range.map(|value| {
+            let mut bytes = Aligned::<
+                { size_of::<WindowsWin32GraphicsDirect3d12D3d12RangeLayout>() },
+            >::default();
+            encode_windows_win32_graphics_direct_3d12_d_3d12_range(value, &mut bytes.0);
+            bytes
+        });
+        let Some(mapped_length) = crate::mapped::mapped_length(self.buffer.as_deref(), subresource)
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let mut data: usize = 0;
+        #[expect(unsafe_code, reason = "ID3D12Resource::Map, called out")]
+        // SAFETY: a live object whose table holds `ID3D12Resource::Map` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self.object.entry_points().resource_map)(
+                self.object.raw(),
+                subresource,
+                read_range_bytes
+                    .as_ref()
+                    .map_or(null(), |bytes| bytes.0.as_ptr()),
+                (&raw mut data).cast::<u8>(),
+            )
+        };
+        succeeded(returned)?;
+        let fresh = if data == 0 {
+            None
+        } else {
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12Resource::Map: ppData, memory the system lends until its Unmap"
+            )]
+            // SAFETY: the Mapped line (src/api.rs): after a success the system lends the buffer's data, `mapped_length` bytes (its width, recorded at its making), at `data` until its Unmap of this subresource ends the last Map; this glue records the view only now, after the system's Map, and revokes it before the system's Unmap of the last Map through it (crate::mapped), so the system's count is never below the glue's; the view holds the resource.
+            Some(unsafe { ForeignLent::new(data, mapped_length, vec![Box::new(self.clone())]) })
+        };
+        let (view, unused) = match fresh {
+            Some(fresh) => crate::mapped::VIEWS.shared(self.object.raw().addr(), data, fresh),
+            None => (None, None),
+        };
+        drop(unused);
+        let Some(data) = view else {
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12Resource::Map: the system's Unmap of memory no view holds, a Map this glue refuses"
+            )]
+            // SAFETY: a live object whose table holds `resource_unmap` where the metadata orders it; no view holds the memory of this Map (it lent none, or another address than the view's), and a null range is the header's "the CPU might have modified any data".
+            unsafe {
+                (self.object.entry_points().resource_unmap)(self.object.raw(), subresource, null())
+            };
+            return Err(E_FAIL);
+        };
+        Ok(data)
     }
     fn unmap(&self, subresource: u32, written_range: Option<&direct3d_12::structures::Range>) {
+        // The Mapped line (src/api.rs): an Unmap passes only after a Map of this subresource through this glue; the last
+        // one's view is revoked before the system's Unmap (crate::mapped).
+        let Some(last) = crate::mapped::lent_key(self.object.raw().addr(), subresource)
+            .and_then(|key| crate::mapped::VIEWS.ended(key))
+        else {
+            return;
+        };
+        if let Some(view) = last {
+            view.revoke(crate::KEY);
+        }
         let written_range_bytes = written_range.map(|value| {
             let mut bytes = Aligned::<
                 { size_of::<WindowsWin32GraphicsDirect3d12D3d12RangeLayout>() },
@@ -4058,6 +4118,7 @@ impl direct3d_12::Direct3D12 for SystemDirect3D12 {
     type QueryHeap = SystemQueryHeap<Self>;
     type Resource = SystemResource<Self>;
     type RootSignature = SystemRootSignature<Self>;
+    type Mapped = ForeignLent;
 
     fn create_device(
         &self,

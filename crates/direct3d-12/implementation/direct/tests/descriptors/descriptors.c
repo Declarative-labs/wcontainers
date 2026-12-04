@@ -668,6 +668,8 @@ typedef struct StandIn {
     uint64_t start;
     /* A resource's width (its memory's bytes); its GPU address is `start`, its memory's address. */
     uint64_t width;
+    /* A resource's Maps that no Unmap has ended (d3d12.h: nested Maps are counted). */
+    long maps;
 } StandIn;
 
 /* Where a shader-visible heap's GPU descriptors are: its memory's address plus this (never an address of the process's),
@@ -972,6 +974,73 @@ static HRESULT create_resource(void *self, const HEAP_PROPERTIES *properties, in
 
 static uint64_t gpu_address(void *self) { return ((StandIn *)self)->start; }
 
+/* ---- Map and Unmap (the Mapped line): a resource's memory (exactly its width) lent, its Maps counted. ---- */
+
+#define E_FAIL ((HRESULT)0x80004005u)
+
+typedef struct {
+    size_t begin, end;
+} RANGE;
+
+/* What the next Map does: 0 lends the resource's memory, 1 fails (E_FAIL, null written), 2 succeeds writing null, 3 lends
+   another address (one byte on); and what Map and Unmap were last passed, and how many came. */
+static int MAP_LIE;
+static uint32_t MAP_CALLS, UNMAP_CALLS;
+static char MAP_TEXT[128], UNMAP_TEXT[128];
+
+static void range_text(char *into, size_t room, const char *what, uint32_t subresource, const RANGE *range, int data) {
+    if (range)
+        snprintf(into, room, "%s %u range=%zu,%zu%s", what, subresource, range->begin, range->end, data ? " data" : "");
+    else
+        snprintf(into, room, "%s %u range=null%s", what, subresource, data ? " data" : "");
+}
+
+static HRESULT map_resource(void *self, uint32_t subresource, const RANGE *read, void **data) {
+    StandIn *resource = self;
+    int lie = MAP_LIE;
+    MAP_LIE = 0;
+    MAP_CALLS++;
+    range_text(MAP_TEXT, sizeof MAP_TEXT, "map", subresource, read, data != NULL);
+    if (lie == 1) {
+        if (data) *data = NULL;
+        return E_FAIL;
+    }
+    resource->maps++;
+    if (data) *data = lie == 2 ? NULL : lie == 3 ? resource->memory + 1 : resource->memory;
+    return S_OK;
+}
+
+static void unmap_resource(void *self, uint32_t subresource, const RANGE *written) {
+    StandIn *resource = self;
+    UNMAP_CALLS++;
+    resource->maps--;
+    range_text(UNMAP_TEXT, sizeof UNMAP_TEXT, "unmap", subresource, written, 0);
+}
+
+void standin_map_lie(int lie) { MAP_LIE = lie; }
+uint32_t standin_map_calls(void) { return MAP_CALLS; }
+uint32_t standin_unmap_calls(void) { return UNMAP_CALLS; }
+const char *standin_map_text(void) { return MAP_TEXT; }
+const char *standin_unmap_text(void) { return UNMAP_TEXT; }
+long standin_resource_maps(void *resource) { return ((StandIn *)resource)->maps; }
+/* A byte of a resource's memory, read and written as the GPU would, within exactly its width. */
+uint8_t standin_resource_byte(void *resource, uint64_t at) { return ((StandIn *)resource)->memory[at]; }
+void standin_resource_set(void *resource, uint64_t at, uint8_t value) { ((StandIn *)resource)->memory[at] = value; }
+
+/* Map of the serving glue's resource, subresource 0, reading bytes 1 to 9, through `data` (null: none asked); the address
+   it wrote is left in `*written` (where `data` is not null, set first to a mark, 1). */
+HRESULT obj_map(void *resource, int ask, void **written) {
+    RANGE read = {1, 9};
+    *written = (void *)(uintptr_t)1;
+    return SLOT(resource, 8, HRESULT (*)(void *, uint32_t, const RANGE *, void **))(resource, 0, &read, ask ? written : NULL);
+}
+
+/* Unmap of the serving glue's resource, subresource 0, having written bytes 2 to 4. */
+void obj_unmap(void *resource) {
+    RANGE written = {2, 4};
+    SLOT(resource, 9, void (*)(void *, uint32_t, const RANGE *))(resource, 0, &written);
+}
+
 /* The root views: one byte read at the address (the least a view reads). Each view below is received field by field: its
    address, its size, and its stride, format or filled size's address. */
 static void root_view(uint32_t index, uint64_t address) {
@@ -1192,6 +1261,8 @@ static void tables(void) {
     LIST_TABLE[48] = (Entry)clear;
     DEVICE_TABLE[27] = (Entry)create_resource;
     RESOURCE_TABLE[11] = (Entry)gpu_address;
+    RESOURCE_TABLE[8] = (Entry)map_resource;
+    RESOURCE_TABLE[9] = (Entry)unmap_resource;
     LIST_TABLE[37] = (Entry)compute_cbv;
     LIST_TABLE[38] = (Entry)graphics_cbv;
     LIST_TABLE[41] = (Entry)compute_uav;

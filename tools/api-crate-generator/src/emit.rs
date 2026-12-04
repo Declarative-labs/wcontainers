@@ -498,6 +498,16 @@ impl<'a> Generator<'a> {
         self.exceptions().find(|e| matches!(e, Exception::Lent { method: m, .. } if *m == method))
     }
 
+    /// The Mapped line (src/api.rs `Exception::Mapped`) whose Map or whose Unmap `place` is, if any.
+    fn mapped_line_of(&self, place: &str) -> Option<&'static Exception> {
+        self.exceptions().find(|e| matches!(e, Exception::Mapped { method, until, .. } if *method == place || *until == place))
+    }
+
+    /// Whether `place`'s parameter `param` is the `void**` through which the Mapped line's Map lends memory.
+    fn mapped_data(&self, place: &str, param: &str) -> bool {
+        self.exceptions().any(|e| matches!(e, Exception::Mapped { method, data, .. } if *method == place && *data == param))
+    }
+
     /// The lent-memory exception line whose record is this one, if any.
     fn lent_record(&self, record: &str) -> Option<&'static Exception> {
         self.exceptions().find(|e| matches!(e, Exception::Lent { record: r, .. } if *r == record))
@@ -1077,6 +1087,9 @@ impl<'a> Generator<'a> {
             let path = self.data_path(self.record_owner(&record_key), Module::Structures, &self.record_name(&record_key), at.api);
             return Some(Passed::In(format!("&[{path}]")));
         }
+        if self.mapped_data(method, &param.name) {
+            return Some(Passed::Out(format!("<{} as {}>::Mapped", at.api_type, self.top_path(at.api, at.api))));
+        }
         if let Some(Exception::Lent { record, .. }) = self.lent_of(method) {
             let (inner, _, _) = pointee(&param.ty)?;
             let record_key = named(inner).filter(|k| k.1 == *record)?;
@@ -1339,7 +1352,7 @@ impl<'a> Generator<'a> {
                 let _ = writeln!(out, "    type {name}: {}{};", self.trait_path(&newest, api).trim_start_matches("crate::"), self.api_binding(&newest));
             }
         }
-        if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. })) {
+        if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. } | Exception::Mapped { .. })) {
             let _ = writeln!(out, "    /// Memory a Map lends until its Unmap, which the caller may read and write meanwhile (an exception line of");
             let _ = writeln!(out, "    /// src/api.rs).");
             let _ = writeln!(out, "    type Mapped: wcontainers_volatile_bytes::VolatileBytesMut + Send + Sync + 'static;");

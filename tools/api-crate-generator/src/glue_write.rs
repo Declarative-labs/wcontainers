@@ -82,7 +82,7 @@ impl Writer<'_, '_> {
                 Part::ObjectIn { .. } | Part::UnknownIn { .. } => "Raw".to_string(),
                 Part::ObjectsIn { .. } => "*const Raw".to_string(),
                 Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::ObjectsOut { .. } => "*mut Raw".to_string(),
-                Part::ValueOut { .. } | Part::StructOut { .. } | Part::BytesOut { .. } | Part::LentOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::CountByPointer => "*mut u8".to_string(),
+                Part::ValueOut { .. } | Part::StructOut { .. } | Part::BytesOut { .. } | Part::LentOut { .. } | Part::MappedOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::CountByPointer => "*mut u8".to_string(),
             };
             parameters.push((name.clone(), c));
         }
@@ -685,7 +685,7 @@ impl Writer<'_, '_> {
                 }
                 Part::RangeFlag => {}
                 Part::CountByPointer => {}
-                Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. } => {
+                Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::MappedOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. } => {
                     outs.push((name.clone(), part, metadata.clone()));
                 }
             }
@@ -1587,6 +1587,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         // Serving entries for this interface's own methods.
         for slot in slots.iter().filter(|slot| slot.interface == *interface_key) {
             if let Some(glued) = &slot.glued
+                && writer.g.mapped_line_of(&format!("{}::{}", slot.interface.1, slot.method.name)).is_none()
                 && entries_written.insert(slot.name.clone())
             {
                 let bound = writer.trait_path(&slot.interface);
@@ -1598,6 +1599,20 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         }
         // Entries that refuse a method no form of the glue carries: nothing read, COM's null through each out-pointer and
         // zeros through each value out of a fixed size, and the API's refusal answered (E_NOTIMPL, or no result).
+        // The Mapped line's Map and Unmap: refused by the serving glue (src/api.rs `Exception::Mapped`), whose entry keeps the
+        // C signature the calling glue calls the system with.
+        for slot in slots.iter().filter(|slot| slot.interface == *interface_key) {
+            let place = format!("{}::{}", slot.interface.1, slot.method.name);
+            let Some(glued) = &slot.glued else { continue };
+            if writer.g.mapped_line_of(&place).is_none() || !entries_written.insert(slot.name.clone()) {
+                continue;
+            }
+            serve.push_str(&writer.mapped_refusal_entry(&format!("{}_refused", slot.name), &place, glued, slot.method));
+            let mut outcomes = writer.outcomes.borrow_mut();
+            let outcome = outcomes.entry(place.clone()).or_default();
+            outcome.reason.get_or_insert_with(|| "the Mapped line's: the serving glue could lend C only a copy of its own as the mapped memory, which a program can tell apart (d3d12.h lets a resource stay mapped while the GPU uses it), so it refuses Map and Unmap; the calling glue lends a buffer's own memory".to_string());
+            outcome.serving.insert(if glued.status { "refused by the Mapped line: reads nothing, writes null through the address it would lend, answers E_NOTIMPL; the implementation is never asked".to_string() } else { "refused by the Mapped line: reads nothing, does nothing; the implementation is never asked".to_string() });
+        }
         for slot in slots.iter().filter(|slot| slot.interface == *interface_key && slot.glued.is_none()) {
             let Ok(refusal) = writer.refusal(slot.method) else { continue };
             if !entries_written.insert(slot.name.clone()) {
@@ -1644,7 +1659,9 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(tables, "    /// `{}`'s table for objects of type `V`.", interface_key.1);
         let _ = writeln!(tables, "    pub const {}: &'static {table} = &{table} {{\n        unknown: unknown_table::<V>(),", upper(trait_name));
         for slot in &slots {
-            if slot.glued.is_some() {
+            if slot.glued.is_some() && writer.g.mapped_line_of(&format!("{}::{}", slot.interface.1, slot.method.name)).is_some() {
+                let _ = writeln!(tables, "        {}: {}_refused,", slot.name, slot.name);
+            } else if slot.glued.is_some() {
                 let _ = writeln!(tables, "        {}: {}::<V>,", slot.name, slot.name);
             } else if writer.answers(&format!("{}::{}", slot.interface.1, slot.method.name)) {
                 let _ = writeln!(tables, "        {}: {}_answered::<V>,", slot.name, slot.name);
@@ -1981,10 +1998,15 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let addresses = writer.address_kinds(api).is_some();
     let lengths_module = if descriptors { format!("{lengths_module}#[path = \"descriptors.rs\"]\nmod descriptors;\n#[path = \"heaps.rs\"]\nmod heaps;\n") } else { lengths_module.to_string() };
     let lengths_module = if addresses { format!("#[path = \"addresses.rs\"]\nmod addresses;\n#[path = \"buffers.rs\"]\nmod buffers;\n{lengths_module}") } else { lengths_module };
+    // The Mapped line's records (templates/direct3d-12-direct/mapped.rs), where the API has the line: its lengths are the
+    // GPU address line's records of buffers.
+    let mapped = addresses && spec.exceptions.iter().any(|e| matches!(e, Exception::Mapped { .. }));
+    let lengths_module = if mapped { format!("{lengths_module}#[path = \"mapped.rs\"]\nmod mapped;\n") } else { lengths_module };
     let lib = format!(
         "//! {HEADER}\n//!\n//! {} through its C ABI: the serving glue (raw C calls in, any implementation of the traits out) and the\n//! calling glue (the C side's objects as an implementation of the traits). Every `unsafe` of the API is here, each marked.\n\n#[path = \"abi.rs\"]\npub mod abi;\n#[path = \"call.rs\"]\nmod call;\n#[path = \"data.rs\"]\nmod data;\n{lengths_module}#[path = \"serve.rs\"]\nmod serve;\n\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use abi::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use call::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use serve::*;\n{heaps_use}\nuse wcontainers_component_object_model_direct::GlueKey;\n\n#[expect(unsafe_code, reason = \"the glue's key, which only this crate's glue holds\")]\n// SAFETY: kept in this private static and passed only to the COM crate's glue functions.\nstatic KEY: GlueKey = unsafe {{ GlueKey::new() }};\n",
         spec.summary.trim_end_matches('.'),
         heaps_use = match (descriptors, addresses) {
+            (true, true) if mapped => "pub use buffers::buffers_ranged;\npub use heaps::heaps_numbered;\npub use mapped::mapped_outstanding;\n",
             (true, true) => "pub use buffers::buffers_ranged;\npub use heaps::heaps_numbered;\n",
             (true, false) => "pub use heaps::heaps_numbered;\n",
             _ => "",
@@ -2036,6 +2058,10 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         files.push(("addresses_tests.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/addresses_tests.rs"))));
         files.push(("buffers.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/buffers.rs"))));
         files.push(("buffers_tests.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/buffers_tests.rs"))));
+    }
+    if mapped {
+        files.push(("mapped.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/mapped.rs"))));
+        files.push(("mapped_tests.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/mapped_tests.rs"))));
     }
     let mut all = String::new();
     for (name, text) in &files {
@@ -2172,6 +2198,34 @@ fn refusal_entry(fn_name: &str, place: &str, refusal: &super::Refusal) -> String
     }
     let _ = writeln!(text, "    {}\n}}\n", refusal.answer);
     text
+}
+
+impl Writer<'_, '_> {
+    /// The serving entry of the Mapped line's Map or Unmap (src/api.rs `Exception::Mapped`), in the C signature both glues
+    /// share: it reads nothing and asks nothing of the implementation; Map writes null through the address it would lend
+    /// (COM's null on failure) and answers E_NOTIMPL, Unmap does nothing. Not counted as a refusal by form: the calling glue
+    /// calls it, as it calls the system's.
+    fn mapped_refusal_entry(&self, fn_name: &str, place: &str, glued: &Glued, method: &Method) -> String {
+        let mut text = String::new();
+        let (parameters, returned) = self.c_signature(glued, method);
+        let data = glued.parts.iter().position(|(_, part)| matches!(part, Part::MappedOut { .. }));
+        let list: Vec<String> = parameters.iter().enumerate().map(|(at, (_, c))| if Some(at) == data { format!("p{at}: {c}") } else { format!("_p{at}: {c}") }).collect();
+        let returns = if returned == "()" { String::new() } else { format!(" -> {returned}") };
+        let _ = writeln!(text, "/// `{place}` as the C side calls it, refused by the Mapped line (src/api.rs): the serving glue lends C no copy of its own\n/// as mapped memory, which a program could tell apart; nothing is read and the implementation is never asked.");
+        let Some(data) = data else {
+            let _ = writeln!(text, "pub extern \"system\" fn {fn_name}(_this: Raw, {}){returns} {{}}\n", list.join(", "));
+            return text;
+        };
+        let param = method.params.get(data).map_or("", |param| param.name.as_str());
+        let _ = writeln!(text, "///\n/// # Safety\n/// `{param}` is what the metadata describes: one pointer to write, or null, for the call.");
+        let _ = writeln!(text, "#[expect(unsafe_code, reason = \"{place}, which the C side calls\")]");
+        let _ = writeln!(text, "pub unsafe extern \"system\" fn {fn_name}(_this: Raw, {}){returns} {{", list.join(", "));
+        let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{place}: {param}, as the header declares it for the C side\")]");
+        let _ = writeln!(text, "    // SAFETY: the metadata's `{param}` is `Out`: one pointer to write (COM's null on failure), or null, for the call.");
+        let _ = writeln!(text, "    let _ = unsafe {{ write_bytes(p{data}, &[u8::MIN; size_of::<usize>()]) }};");
+        let _ = writeln!(text, "    wcontainers_component_object_model::constants::E_NOTIMPL.0\n}}\n");
+        text
+    }
 }
 
 /// The system's own library on Windows, linked by name (`dll`, e.g. `d3d11.dll`), and the safe constructor of the

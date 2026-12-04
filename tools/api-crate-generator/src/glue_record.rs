@@ -255,8 +255,8 @@ impl RecordedBytes {
         NEXT_PITCHES.with(|next| next.set(Some((row_pitch, depth_pitch))));
     }
 
-    /// The pitches a Map answers: the ones a test chose for it, else the recorder's own.
-    fn pitches() -> (u32, u32) {
+    /// The pitches a Map answers where its record has them: the ones a test chose for it, else the recorder's own.
+    pub fn pitches() -> (u32, u32) {
         NEXT_PITCHES.with(|next| next.take()).unwrap_or((MAPPED_ROW_PITCH, MAPPED_DEPTH_PITCH))
     }
 
@@ -619,7 +619,7 @@ impl Writer<'_, '_> {
             .map(|glued| glued.parts.iter().filter(|(name, part)| matches!(part, Part::Value { .. }) && inputs.iter().any(|(input, _)| input == name)).map(|(name, _)| name.clone()).collect())
             .unwrap_or_default();
         // The call that ends a lending notes what the memory lent holds when it runs.
-        if !self.hostile.get() && self.g.exceptions().any(|exception| matches!(exception, Exception::Lent { until, .. } if *until == place)) {
+        if !self.hostile.get() && self.g.exceptions().any(|exception| matches!(exception, Exception::Lent { until, .. } | Exception::Mapped { until, .. } if *until == place)) {
             let _ = writeln!(text, "        RecordedBytes::unmapped();");
         }
         if value_names.is_empty() {
@@ -759,6 +759,7 @@ impl Writer<'_, '_> {
                     }
                     _ => answers.push(if known { KNOWN_MARK.to_string() } else { "Default::default()".to_string() }),
                 },
+                Part::MappedOut { .. } => answers.push(if self.hostile.get() { "RecordedBytes::new()".to_string() } else { "RecordedBytes::lent()".to_string() }),
                 Part::LentOut { coded, fields: [data, row, depth], .. } => {
                     let path = coded.path.trim_end_matches("<usize>");
                     if self.hostile.get() {
@@ -885,7 +886,7 @@ impl Writer<'_, '_> {
         if named {
             text.push_str(RECORDER_ANSWERS);
         }
-        let lends = spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. }));
+        let lends = spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. } | Exception::Mapped { .. }));
         if lends {
             let _ = writeln!(text, "\n/// The bytes every Map lends, and the pitches it answers.\nconst MAPPED_LENGTH: usize = {};\nconst MAPPED_ROW_PITCH: u32 = {};\nconst MAPPED_DEPTH_PITCH: u32 = {};", MAPPED.0, MAPPED.1, MAPPED.2);
             text.push_str(if hostile { super::hostile::HOSTILE_BYTES } else { RECORDED_BYTES });
@@ -923,7 +924,7 @@ impl Writer<'_, '_> {
                     let _ = kind;
                     let _ = name;
                 }
-                Exception::Lent { .. } if !bindings.iter().any(|b| b.starts_with("Mapped")) => bindings.push("Mapped = RecordedBytes".to_string()),
+                Exception::Lent { .. } | Exception::Mapped { .. } if !bindings.iter().any(|b| b.starts_with("Mapped")) => bindings.push("Mapped = RecordedBytes".to_string()),
                 _ => {}
             }
         }
@@ -1001,7 +1002,7 @@ impl Writer<'_, '_> {
                             top_bindings.push(format!("    type {name} = Recorded{}<Self>;", g.kinds[kind_index].name));
                         }
                     }
-                    Exception::Lent { .. } if !top_bindings.iter().any(|b| b.contains("type Mapped")) => top_bindings.push("    type Mapped = RecordedBytes;".to_string()),
+                    Exception::Lent { .. } | Exception::Mapped { .. } if !top_bindings.iter().any(|b| b.contains("type Mapped")) => top_bindings.push("    type Mapped = RecordedBytes;".to_string()),
                     _ => {}
                 }
             }
@@ -1085,7 +1086,7 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     }
     let folder = crate_folder.join("implementation").join("recorder");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-    if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. })) {
+    if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. } | Exception::Mapped { .. })) {
         text.push_str(super::hostile::write_copy_tests(&folder, "RecordedBytes", "RecordedBytes(std::sync::Arc::new(std::sync::Mutex::new(bytes.to_vec())))")?);
     }
     std::fs::write(folder.join("recorder.rs"), &text).map_err(|error| error.to_string())?;

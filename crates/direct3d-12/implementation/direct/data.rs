@@ -5952,22 +5952,6 @@ pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12RangeLayout {
     end: usize,
 }
 
-/// Reads `D3D12_RANGE` from the 16 bytes C lays it out in.
-pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_range(
-    bytes: &[u8],
-) -> direct3d_12::structures::Range {
-    direct3d_12::structures::Range {
-        begin: get_usize(
-            bytes,
-            offset_of!(WindowsWin32GraphicsDirect3d12D3d12RangeLayout, begin),
-        ),
-        end: get_usize(
-            bytes,
-            offset_of!(WindowsWin32GraphicsDirect3d12D3d12RangeLayout, end),
-        ),
-    }
-}
-
 /// Writes `D3D12_RANGE` as the 16 bytes C lays it out in.
 pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_range(
     value: &direct3d_12::structures::Range,
