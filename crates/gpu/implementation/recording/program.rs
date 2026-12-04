@@ -62,7 +62,8 @@ impl Value {
         }
     }
 
-    /// Numeric components as f64 (integers exact), for writing outputs.
+    /// Numeric components as f64 (integers exact), for writing outputs and crossing vectors: what
+    /// those take is never boolean in a validated module.
     pub(crate) fn numbers(&self) -> Result<Vec<f64>, Error> {
         self.components()
             .iter()
@@ -70,7 +71,6 @@ impl Value {
                 Value::F32(v) => Ok(f64::from(v)),
                 Value::I32(v) => Ok(f64::from(v)),
                 Value::U32(v) => Ok(f64::from(v)),
-                Value::Bool(v) => Ok(f64::from(u8::from(v))),
                 _ => Err(format!("expected numbers, found {c:?}")),
             })
             .collect()

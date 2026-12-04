@@ -1114,7 +1114,8 @@ pub(crate) fn copy_texture_impl(
             (t.desc.width >> r.mip).max(1),
             (t.desc.height >> r.mip).max(1),
         );
-        r.origin.x == 0 && r.origin.y == 0 && extent.width == w && extent.height == h
+        // A region within the texture that is as wide and high as its level starts at 0.
+        extent.width == w && extent.height == h
     };
     let whole = covers(d, dst) && covers(s, src);
     // WebGPU refuses one subresource as both source and destination.
@@ -1395,9 +1396,8 @@ fn aspect_as_colour(
     let Some((read, colour)) = AspectRead::of(format, stencil) else {
         return Ok(None);
     };
-    let whole = region.origin.x == 0
-        && region.origin.y == 0
-        && extent.width == (t.desc.width >> region.mip).max(1)
+    // A region within the texture that is as wide and high as its level starts at 0.
+    let whole = extent.width == (t.desc.width >> region.mip).max(1)
         && extent.height == (t.desc.height >> region.mip).max(1);
     if whole && read != AspectRead::Unorm24 {
         return Ok(None);
@@ -1534,9 +1534,8 @@ pub(crate) fn copy_rows(
     };
     let stencil =
         region.stencil || FORMAT_FACTS[t.desc.format as usize].kind == FormatKind::Stencil;
-    let whole = region.origin.x == 0
-        && region.origin.y == 0
-        && extent.width == (t.desc.width >> region.mip).max(1)
+    // A region within the texture that is as wide and high as its level starts at 0.
+    let whole = extent.width == (t.desc.width >> region.mip).max(1)
         && extent.height == (t.desc.height >> region.mip).max(1);
     if !to_texture {
         match aspect_as_colour(gpu, region, extent) {
