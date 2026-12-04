@@ -288,6 +288,7 @@ shared!(
     a_pass_without_attachments_writes_no_earlier_target,
     each_draw_samples_its_own_aspect,
     each_draw_samples_its_own_aspect_on_a_later_unit,
+    each_draw_reads_its_own_set_above_the_first,
     programs_combine_and_convert_booleans_known_at_run_time,
     stencil_copies_take_each_field_of_their_own_region,
     generate_mips_fills_the_levels_each_call_names,

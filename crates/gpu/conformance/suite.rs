@@ -11608,6 +11608,142 @@ fn loaded() -> u32 {
     ok(&mut b);
 }
 
+/// Two draws of one program that differ only in the set at index 1, 2 or 3 each read their own set.
+pub fn each_draw_reads_its_own_set_above_the_first<B: Gpu>(mut b: B) {
+    // Each draw reads its own binding sets: for each index k of 1, 2 and 3, one program reads red from a
+    // texture of set 0 and green from a texture and blue from a uniform of set k; two draws in one pass
+    // bind the same set 0 and each its own set k, and write into their own column.
+
+    // Set 0's texture holds red 30. The first set k holds green 100 and a uniform of 0.2, the second green
+    // 200 and 0.6, so the columns hold (30, 100, 51, 255) and (30, 200, 153, 255).
+    let n: u32 = 2;
+    needs(&b, Format::Rgba8Unorm, FormatUse::SAMPLE);
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let filled = |b: &mut B, texel: [u8; 4]| {
+        let t = texture(b, Format::Rgba8Unorm, (1, 1), 1, 1, usage);
+        b.write_texture(
+            &region(&t, 0, 0, 0, 0),
+            extent(1, 1, 1),
+            &texel,
+            4,
+            1,
+            WriteMode::Ordered,
+        );
+        let v = view(b, &t, Format::Rgba8Unorm);
+        (t, v)
+    };
+    let (_t0, v0) = filled(&mut b, [30, 0, 0, 255]);
+    let own = [
+        filled(&mut b, [0, 100, 0, 255]),
+        filled(&mut b, [0, 200, 0, 255]),
+    ];
+    let step = u64::from(b.caps().limits.min_uniform_offset_alignment.max(256));
+    let uniforms = buffer(
+        &mut b,
+        step * 2,
+        BufferUsage::UNIFORM | BufferUsage::COPY_DST,
+    );
+    for (i, value) in [0.2f32, 0.6].iter().enumerate() {
+        b.write_buffer(
+            &uniforms,
+            step * i as u64,
+            &floats(&[*value, 0.0, 0.0, 0.0]),
+            WriteMode::Ordered,
+        );
+    }
+    let first = b
+        .create_binding_set(&[BindingEntry {
+            binding: 32,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(&v0),
+        }])
+        .expect("create_binding_set");
+    let sets: Vec<_> = (0..2)
+        .map(|i| {
+            b.create_binding_set(&[
+                BindingEntry {
+                    binding: 0,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::UniformBuffer(BufferRange {
+                        buffer: &uniforms,
+                        offset: step * i as u64,
+                        size: 16,
+                    }),
+                },
+                BindingEntry {
+                    binding: 32,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Texture(&own[i].1),
+                },
+            ])
+            .expect("create_binding_set")
+        })
+        .collect();
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(n, n);
+    let vb = vertex_buffer(
+        &mut b,
+        &column_quads(n, &[(0, 1, 0.0, false), (1, 2, 0.0, false)]),
+    );
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    for k in 1..MAX_BINDING_SETS {
+        let source = format!(
+            "
+@group(0) @binding(32) var first: texture_2d<f32>;
+@group({k}) @binding(32) var own: texture_2d<f32>;
+@group({k}) @binding(0) var<uniform> u: vec4<f32>;
+@vertex fn vs(@location(0) p: vec2<f32>, @location(1) x: f32) -> @builtin(position) vec4<f32> {{
+    return vec4<f32>(p, 0.5, 1.0);
+}}
+@fragment fn fs() -> @location(0) vec4<f32> {{
+    let r = textureLoad(first, vec2<i32>(0, 0), 0).r;
+    return vec4<f32>(r, textureLoad(own, vec2<i32>(0, 0), 0).g, u.x, 1.0);
+}}
+"
+        );
+        let p = program(&mut b, &source, "vs", "fs");
+        let (t, v) = rgba8_target(&mut b, n);
+        let calls: Vec<_> = (0..2)
+            .map(|i| {
+                let mut bindings = [None; MAX_BINDING_SETS];
+                bindings[0] = Some(&first);
+                bindings[k] = Some(&sets[i]);
+                DrawCall {
+                    bindings,
+                    ..call(
+                        &p,
+                        &bl,
+                        &ds,
+                        &rs,
+                        &vl,
+                        &streams,
+                        &vp,
+                        Topology::TriangleStrip,
+                        vertices(4 * i as u32, 4),
+                    )
+                }
+            })
+            .collect();
+        pass_of(&mut b, &pass_with::<B>(&v, None), &calls);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        let want = picture(n, |x, _| {
+            if x == 0 {
+                [30, 100, 51, 255]
+            } else {
+                [30, 200, 153, 255]
+            }
+        });
+        assert_eq!(got, want, "the second draw's set at index {k}");
+    }
+    ok(&mut b);
+}
+
 /// Copies over a target after draws with blending, a write mask, culling or edges, and states the picture each time.
 pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
     // A copy takes none of the state of the draw before it: a 4 by 4 `rgba8unorm` target cleared to 0.6 is
@@ -12433,6 +12569,11 @@ macro_rules! tests {
         #[test]
         fn each_draw_samples_its_own_aspect_on_a_later_unit() {
             $crate::each_draw_samples_its_own_aspect_on_a_later_unit($value);
+        }
+
+        #[test]
+        fn each_draw_reads_its_own_set_above_the_first() {
+            $crate::each_draw_reads_its_own_set_above_the_first($value);
         }
 
         #[test]
