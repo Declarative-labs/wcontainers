@@ -137,12 +137,6 @@ struct wc_sampler_view_keys {
     uintptr_t keys[PIPE_MAX_SHADER_SAMPLER_VIEWS];
 };
 
-struct wc_stream_output_target_list {
-    uint32_t count;
-    uintptr_t keys[PIPE_MAX_SO_BUFFERS];
-    uint32_t offsets[PIPE_MAX_SO_BUFFERS];
-};
-
 /* Rust's table (serve.rs `Table`, the same order). */
 struct wc_table {
     uintptr_t (*context_create)(uintptr_t screen, uintptr_t context, uintptr_t priv, uint32_t flags);
@@ -206,7 +200,7 @@ struct wc_table {
     void (*delete_compute_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
     uintptr_t (*create_stream_output_target)(uintptr_t screen, uintptr_t context, uintptr_t read, uint32_t buffer_offset, uint32_t buffer_size);
     uint8_t (*stream_output_target_destroy)(uintptr_t screen, uintptr_t context, uintptr_t object);
-    void (*set_stream_output_targets)(uintptr_t screen, uintptr_t context, struct wc_stream_output_target_list list, uint32_t output_prim);
+    void (*set_stream_output_targets)(uintptr_t screen, uintptr_t context, const uintptr_t *keys, const uint32_t *offsets, uintptr_t count, uint32_t output_prim);
     void (*draw_vbo)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_draw_info info, uint32_t drawid_offset, uint8_t indirect_given, struct wc_flat_pipe_draw_indirect_info indirect, const struct wc_flat_pipe_draw_start_count_bias *draws, uintptr_t num_draws, const uint8_t *indices, uintptr_t index_bytes);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
@@ -988,14 +982,13 @@ static void wc_set_stream_output_targets(struct pipe_context *pipe, unsigned cou
     struct wc_context *c = (struct wc_context *)pipe;
     if (count > PIPE_MAX_SO_BUFFERS || (count && (!objects || !offsets)))
         return;
-    struct wc_stream_output_target_list list;
-    memset(&list, 0, sizeof list);
-    list.count = count;
+    uintptr_t keys[PIPE_MAX_SO_BUFFERS];
+    uint32_t copied[PIPE_MAX_SO_BUFFERS];
     for (unsigned i = 0; i < count; i++) {
-        list.keys[i] = objects[i] ? ((struct wc_stream_output_target *)objects[i])->key : 0;
-        list.offsets[i] = offsets[i];
+        keys[i] = objects[i] ? ((struct wc_stream_output_target *)objects[i])->key : 0;
+        copied[i] = offsets[i];
     }
-    c->screen->table->set_stream_output_targets(c->screen->key, c->key, list, (uint32_t)output_prim);
+    c->screen->table->set_stream_output_targets(c->screen->key, c->key, keys, copied, count, (uint32_t)output_prim);
 }
 
 static void wc_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info, unsigned drawid_offset, const struct pipe_draw_indirect_info *indirect, const struct pipe_draw_start_count_bias *draws, unsigned num_draws)

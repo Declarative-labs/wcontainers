@@ -2487,9 +2487,8 @@ fn a_panicking_draw_stays_in_rust() {
 
 /// Stream output targets made of a resource, bound, refused and let go of.
 ///
-/// Mesa's target is as a driver makes it; one of no resource or of another screen's is none. Each list within the
-/// bound reaches the implementation as given; one past it, with no list or no offsets, or naming another screen's
-/// target is refused. A target let go of through another screen's context lives on. A process of its own.
+/// Mesa's target is as a driver makes it; one of no resource or another screen's is none. Lists within the bound
+/// reach the implementation as given; `target_lists` says which are refused. A process of its own.
 #[test]
 fn targets_made_bound_and_let_go() {
     panicking_runs(&["targets".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
@@ -2505,10 +2504,12 @@ fn targets_refused_are_none() {
 }
 
 /// Mesa's bound of the stream output targets bound, PIPE_MAX_SO_BUFFERS (p_state.h:75).
-const SO_BUFFERS: u32 = 4;
+///
+/// https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.3.1/src/gallium/include/pipe/p_state.h#L75
+const SO_BUFFERS: usize = 4;
 
 /// The room of caller.c's lists of targets (WC_TARGETS_ROOM): one past the bound.
-const TARGETS_ROOM: usize = 5;
+const TARGETS_ROOM: usize = SO_BUFFERS + 1;
 
 /// A target's range made by the targets' run: an offset and a size, each with its top bit and past 16 bits.
 const TARGET_RANGE: (u32, u32) = (TOP_BIT_32 + PAST_16_BITS + 2001, TOP_BIT_32 + PAST_16_BITS + 2002);
@@ -2516,8 +2517,8 @@ const TARGET_RANGE: (u32, u32) = (TOP_BIT_32 + PAST_16_BITS + 2001, TOP_BIT_32 +
 /// The offsets each list of the targets' run gives, each its own value with its top bit and past 16 bits.
 const TARGET_OFFSETS: [u32; TARGETS_ROOM] = [TOP_BIT_32 + PAST_16_BITS + 2011, TOP_BIT_32 + PAST_16_BITS + 2012, TOP_BIT_32 + PAST_16_BITS + 2013, TOP_BIT_32 + PAST_16_BITS + 2014, TOP_BIT_32 + PAST_16_BITS + 2015];
 
-/// A primitive Mesa may pass with its byte's top bit (`enum mesa_prim` is one byte in Mesa).
-const PRIMITIVE_TOP_BIT: u32 = 0x85;
+/// A primitive Mesa may pass with its byte's top bit (`enum mesa_prim` is one byte in Mesa): triangles with that bit.
+const PRIMITIVE_TOP_BIT: u32 = (1 << (u8::BITS - 1)) | wcontainers_gallium::values::MesaPrim::MESA_PRIM_TRIANGLES.0;
 
 /// A stream output target of `resource` and the range given, made through `context` by caller.c; 0 for none.
 fn target_made(context: usize, resource: usize, (offset, size): (u32, u32)) -> usize {
@@ -2526,8 +2527,10 @@ fn target_made(context: usize, resource: usize, (offset, size): (u32, u32)) -> u
     unsafe { wc_caller_target(context, resource, offset, size) }
 }
 
-/// One list of `target_lists`: its name, the count, the targets, whether the list and the offsets are given, the
-/// primitive, and the targets the implementation must receive (each this screen's number, or none); None: refused.
+/// One list of `target_lists`.
+///
+/// Its name, the count, the targets, whether the list and the offsets are given, the primitive, and the targets the
+/// implementation must receive (each this screen's number, or none); None: refused.
 type TargetList = (&'static str, u32, [usize; TARGETS_ROOM], bool, bool, u32, Option<Vec<Option<usize>>>);
 
 /// Every list the targets' run binds: `first` and `second` this screen's (numbered 1 and 2), `elsewhere` another's.
@@ -2536,17 +2539,18 @@ type TargetList = (&'static str, u32, [usize; TARGETS_ROOM], bool, bool, u32, Op
 /// or no offsets with a count, another screen's target in any slot).
 fn target_lists(first: usize, second: usize, elsewhere: usize) -> Vec<TargetList> {
     let triangles = wcontainers_gallium::values::MesaPrim::MESA_PRIM_TRIANGLES.0;
+    let (bound, past) = (u32::try_from(SO_BUFFERS).unwrap_or(u32::MAX), u32::try_from(TARGETS_ROOM).unwrap_or(u32::MAX));
     vec![
-        ("the bound, the second and the last none", SO_BUFFERS, [first, 0, second, 0, first], true, true, triangles, Some(vec![Some(1), None, Some(2), None])),
+        ("the bound, the second and the last none", bound, [first, 0, second, 0, first], true, true, triangles, Some(vec![Some(1), None, Some(2), None])),
         ("one, a primitive with its byte's top bit", 1, [second, first, 0, 0, 0], true, true, PRIMITIVE_TOP_BIT, Some(vec![Some(2)])),
         ("none, no list and no offsets", 0, [0; TARGETS_ROOM], false, false, triangles, Some(Vec::new())),
         ("none, with a list", 0, [first; TARGETS_ROOM], true, true, triangles, Some(Vec::new())),
-        ("one past the bound", SO_BUFFERS + 1, [first; TARGETS_ROOM], true, true, triangles, None),
+        ("one past the bound", past, [first; TARGETS_ROOM], true, true, triangles, None),
         ("u32::MAX", u32::MAX, [first; TARGETS_ROOM], true, true, triangles, None),
         ("no list", 1, [first; TARGETS_ROOM], false, true, triangles, None),
         ("no offsets", 1, [first; TARGETS_ROOM], true, false, triangles, None),
         ("another screen's target first", 2, [elsewhere, first, 0, 0, 0], true, true, triangles, None),
-        ("another screen's target last", SO_BUFFERS, [first, 0, second, elsewhere, 0], true, true, triangles, None),
+        ("another screen's target last", bound, [first, 0, second, elsewhere, 0], true, true, triangles, None),
     ]
 }
 
@@ -2557,8 +2561,9 @@ fn targets_bound(context: usize, count: u32, targets: &[usize; TARGETS_ROOM], ta
     unsafe { wc_caller_targets(context, count, targets.as_ptr(), i32::from(targets_given), TARGET_OFFSETS.as_ptr(), i32::from(offsets_given), output_prim) };
 }
 
-/// What the implementation must receive of a list bound: the targets numbered (none for none), the first `count`
-/// offsets, and the primitive.
+/// What the implementation must receive of a list bound.
+///
+/// The targets numbered (none for none), as many of `TARGET_OFFSETS` as there are targets, and the primitive.
 fn targets_received(numbers: &[Option<usize>], output_prim: u32) -> String {
     let objects: Vec<Option<Arc<wcontainers_gallium_recording::Object>>> = numbers.iter().map(|number| number.map(|number| Arc::new(wcontainers_gallium_recording::Object::new("StreamOutputTarget", number)))).collect();
     let lent: Vec<Option<&Arc<wcontainers_gallium_recording::Object>>> = objects.iter().map(Option::as_ref).collect();
@@ -2714,9 +2719,9 @@ type DrawLengthCase = (String, i64, CallerDraw, Vec<CallerStartCountBias>, u128)
 /// The cases of `draw_lengths_asked_in_full_where_32_bits_would_wrap`: the list at `list`, the indices at `indices`.
 ///
 /// Neither is read: each allocation is refused first. The list is its count times a draw's bytes, the indices the
-/// furthest end times the index size. A product in a size_t (64 bits) cannot wrap: each term is of 32 bits, and the
-/// largest of each, u32::MAX, is given.
+/// furthest end times the index size.
 fn draw_length_cases(list: usize, indices: usize) -> Vec<DrawLengthCase> {
+    // (A product in a size_t, 64 bits, cannot wrap: each term is of 32 bits, and the largest of each, u32::MAX, is given.)
     let mut cases: Vec<DrawLengthCase> = Vec::new();
     let wrapping = 1_u128 << u32::BITS;
     // (The last count whose list fits 32 bits, the first past them, rounding up, and u32::MAX.)

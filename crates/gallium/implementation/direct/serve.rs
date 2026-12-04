@@ -106,20 +106,6 @@ pub struct SamplerViewKeys {
     pub keys: [usize; 128],
 }
 
-/// The keys of StreamOutputTargets bound from the first slot by `set_stream_output_targets`, with an offset each, as serve.c's `struct wc_stream_output_target_list`.
-///
-/// `count` of each, at most 4 (PIPE_MAX_SO_BUFFERS).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct StreamOutputTargetList {
-    /// How many slots are given.
-    pub count: u32,
-    /// The keys (zero names none).
-    pub keys: [usize; 4],
-    /// The offsets, one per slot.
-    pub offsets: [u32; 4],
-}
-
 /// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).
 #[repr(C)]
 pub struct Table {
@@ -246,7 +232,7 @@ pub struct Table {
     /// `pipe_context.stream_output_target_destroy`.
     stream_output_target_destroy: extern "C" fn(usize, usize, usize) -> u8,
     /// `pipe_context.set_stream_output_targets`.
-    set_stream_output_targets: extern "C" fn(usize, usize, StreamOutputTargetList, u32),
+    set_stream_output_targets: extern "C" fn(usize, usize, *const usize, *const u32, usize, u32),
     /// `pipe_context.draw_vbo`.
     draw_vbo: extern "C" fn(usize, usize, FlatDrawInfo, u32, u8, FlatDrawIndirectInfo, *const FlatDrawStartCountBias, usize, *const u8, usize),
     /// `pipe_screen.shader_caps`, by stage.
@@ -1115,12 +1101,16 @@ extern "C" fn stream_output_target_destroy<G: Servable>(screen: usize, _context:
 }
 
 /// Mesa's `pipe_context.set_stream_output_targets`, from its trampoline in serve.c.
-extern "C" fn set_stream_output_targets<G: Servable>(screen: usize, context: usize, list: StreamOutputTargetList, output_prim: u32) {
+extern "C" fn set_stream_output_targets<G: Servable>(screen: usize, context: usize, keys: *const usize, offsets: *const u32, count: usize, output_prim: u32) {
     registry::guarded((), || {
         let Some(served) = registry::screen::<Served<G>>(screen) else { return };
         let Some(context) = served.contexts.get(context) else { return };
-        let count = usize::try_from(list.count).unwrap_or(usize::MAX);
-        let (Some(keys), Some(offsets)) = (list.keys.get(..count), list.offsets.get(..count)) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_set_stream_output_targets passes its own array of the count's keys, written, live until this entry returns and written by nothing else meanwhile (a count of 0: the array is still its own)")]
+        // SAFETY: the pointer and the count are those of serve.c's array of keys, live for this call.
+        let keys = unsafe { core::slice::from_raw_parts(keys, count) };
+        #[expect(unsafe_code, reason = "serve.c's wc_set_stream_output_targets passes its own array of the count's offsets, written, live until this entry returns and written by nothing else meanwhile (a count of 0: the array is still its own)")]
+        // SAFETY: the pointer and the count are those of serve.c's array of offsets, live for this call.
+        let offsets = unsafe { core::slice::from_raw_parts(offsets, count) };
         let mut objects = Vec::with_capacity(keys.len());
         for &key in keys {
             if key == 0 {
@@ -1988,10 +1978,9 @@ mod tests {
         assert_eq!(log.alive(), 0, "nothing of the implementation left");
     }
 
-    /// A stream output target of a resource not held, on a context not held or on a screen not served is none (0) and
-    /// reaches nothing; of a resource held, the implementation receives it and the range as given.
+    /// Targets of what is not held are none; of a resource held, the implementation receives it and the range.
     ///
-    /// Bound: a key or a context not held refuses the list, as does a count past its room; each slot reaches the
+    /// A resource, a context or a screen not held: none (0), reaching nothing. Bound: a key or a context not held refuses the list, as does a count past its room; each slot reaches the
     /// implementation (key 0 as none) with its offset and the primitive. A target let go of answers 1 once, then 0.
     #[test]
     fn targets_refused_bound_and_let_go() {
@@ -2008,23 +1997,24 @@ mod tests {
         assert_eq!(super::create_stream_output_target::<Recording>(NEVER_HANDED_OUT, context, resource, offset, size), 0, "a target on a screen not served");
         let target = super::create_stream_output_target::<Recording>(key, context, resource, offset, size);
         assert!(target != 0, "a target made");
-        let offsets = [0x8001_0011, 0x8001_0012, 0x8001_0013, 0x8001_0014];
-        let list = |count, keys| super::StreamOutputTargetList { count, keys, offsets };
-        super::set_stream_output_targets::<Recording>(key, context, list(2, [target, NEVER_HANDED_OUT, 0, 0]), 1);
-        super::set_stream_output_targets::<Recording>(key, NEVER_HANDED_OUT, list(1, [target, 0, 0, 0]), 1);
-        super::set_stream_output_targets::<Recording>(NEVER_HANDED_OUT, context, list(1, [target, 0, 0, 0]), 1);
-        super::set_stream_output_targets::<Recording>(key, context, list(5, [target, 0, 0, 0]), 1);
-        super::set_stream_output_targets::<Recording>(key, context, list(4, [target, 0, target, 0]), 0x8001_0005);
-        super::set_stream_output_targets::<Recording>(key, context, list(0, [target, 0, 0, 0]), 0);
+        let offsets: [u32; 4] = [0x8001_0011, 0x8001_0012, 0x8001_0013, 0x8001_0014];
+        let bind = |screen: usize, context: usize, keys: [usize; 4], count: usize, output_prim: u32| super::set_stream_output_targets::<Recording>(screen, context, keys.as_ptr(), offsets.as_ptr(), count, output_prim);
+        bind(key, context, [target, NEVER_HANDED_OUT, 0, 0], 2, 1);
+        bind(key, NEVER_HANDED_OUT, [target, 0, 0, 0], 1, 1);
+        bind(NEVER_HANDED_OUT, context, [target, 0, 0, 0], 1, 1);
+        bind(key, context, [target, 0, target, 0], 4, 0x8001_0005);
+        bind(key, context, [target, NEVER_HANDED_OUT, 0, 0], 1, 0x8001_0006);
+        bind(key, context, [NEVER_HANDED_OUT, 0, 0, 0], 0, 0);
         let resource_object = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
         let target_object = Arc::new(wcontainers_gallium_recording::Object::new("StreamOutputTarget", 1));
         let bound = [Some(&target_object), None, Some(&target_object), None];
         let expected = [
             format!("create_stream_output_target arg1 {resource_object:?} buffer_offset {offset} buffer_size {size}"),
             format!("set_stream_output_targets targets {bound:?} offsets {offsets:?} output_prim {:?}", wcontainers_gallium::values::MesaPrim(0x8001_0005)),
+            format!("set_stream_output_targets targets {:?} offsets {:?} output_prim {:?}", &bound[..1], &offsets[..1], wcontainers_gallium::values::MesaPrim(0x8001_0006)),
             format!("set_stream_output_targets targets [] offsets [] output_prim {:?}", wcontainers_gallium::values::MesaPrim(0)),
         ];
-        assert_eq!(log.calls().get(2..), Some(&expected[..]), "after the context and the resource: the target made, then the two lists within their room");
+        assert_eq!(log.calls().get(2..), Some(&expected[..]), "after the context and the resource: the target made, then the three lists held");
         assert_eq!(super::stream_output_target_destroy::<Recording>(key, 0, NEVER_HANDED_OUT), 0, "a target not held let go of");
         assert_eq!(super::stream_output_target_destroy::<Recording>(key, 0, target), 1, "the target let go of");
         assert_eq!(super::stream_output_target_destroy::<Recording>(key, 0, target), 0, "the target let go of again");

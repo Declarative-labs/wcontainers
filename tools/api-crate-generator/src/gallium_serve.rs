@@ -81,7 +81,8 @@ enum Served {
     ContextMakeRange(&'static str, &'static str),
     /// Counted objects bound from the first slot, each with an offset Mesa passes, and a primitive: a bounded list.
     ///
-    /// (kind, bound). A slot of none given is key 0; no list or no offsets with a count is refused.
+    /// (kind, bound). A slot of none given is key 0; no list or no offsets with a count is refused. C copies the keys and
+    /// the offsets, `count` of each, into arrays of its own, which Rust lends: no slot past the count crosses.
     BindTargets(&'static str, &'static str),
     /// A program made from Mesa's `nir_shader` of one stage, which the driver owns once given, and plain data beside it.
     ///
@@ -296,13 +297,6 @@ fn keys_types(kind: &str) -> (String, String) {
     (format!("wc_{}_keys", crate::names::snake_case(kind)), format!("{kind}Keys"))
 }
 
-/// The names of a bounded list of counted objects with their offsets in serve.c and serve.rs.
-///
-/// `StreamOutputTarget`: `struct wc_stream_output_target_list`, `StreamOutputTargetList`.
-fn targets_types(kind: &str) -> (String, String) {
-    (format!("wc_{}_list", crate::names::snake_case(kind)), format!("{kind}List"))
-}
-
 /// serve.c's structure of a counted object of `kind`: Mesa's structure, then its key (`Resource` is `wc_resource`).
 fn c_counted(kind: &str) -> String {
     format!("wc_{}", crate::names::snake_case(kind))
@@ -349,10 +343,8 @@ fn entry_types(how: Served) -> Option<(String, String, String, &'static str)> {
             ("void".into(), format!("int32_t shader, uint32_t start_slot, uint32_t unbind, struct {c_keys} slots"), format!("shader: i32, start_slot: u32, unbind: u32, slots: {rust_keys}"), "")
         }
         Served::ContextMakeRange(..) => ("uintptr_t".into(), "uintptr_t read, uint32_t buffer_offset, uint32_t buffer_size".into(), "read: usize, buffer_offset: u32, buffer_size: u32".into(), "usize"),
-        Served::BindTargets(kind, _) => {
-            let (c_list, rust_list) = targets_types(kind);
-            ("void".into(), format!("struct {c_list} list, uint32_t output_prim"), format!("list: {rust_list}, output_prim: u32"), "")
-        }
+        // (The keys and the offsets are serve.c's own copies, for the call: their addresses and how many there are.)
+        Served::BindTargets(..) => ("void".into(), "const uintptr_t *keys, const uint32_t *offsets, uintptr_t count, uint32_t output_prim".into(), "keys: *const usize, offsets: *const u32, count: usize, output_prim: u32".into(), ""),
         Served::Unreference(_) => return None,
         Served::MakeProgram(_, structure, _, _) => ("uintptr_t".into(), format!("struct nir_shader *program, struct {} state", c_flat(structure)), format!("program: *mut core::ffi::c_void, state: {}", rust_flat(structure)), "usize"),
         // (The draws and the indices are serve.c's own copies, for the call: their address and how many there are. No
@@ -518,9 +510,10 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
             field_of(read),
             field_of(kind)
         ),
-        // (The list's keys and offsets, `count` of each: an object not held refuses the whole list.)
+        // (serve.c's copies of the keys and the offsets, `count` of each, lent for the call: an object not held refuses the
+        // whole list.)
         Served::BindTargets(kind, _) => format!(
-            "{find_screen}{find_context}    let count = usize::try_from(list.count).unwrap_or(usize::MAX);\n    let (Some(keys), Some(offsets)) = (list.keys.get(..count), list.offsets.get(..count)) else {{ return 0 }};\n    let mut objects = Vec::with_capacity(keys.len());\n    for &key in keys {{\n        if key == 0 {{\n            objects.push(None);\n        }} else {{\n            let Some(object) = served.{}.get(key) else {{ return 0 }};\n            objects.push(Some(object));\n        }}\n    }}\n    let lent: Vec<_> = objects.iter().map(|object| object.as_deref().map(Shield::get)).collect();\n    context.{pointer}(&lent, offsets, values::MesaPrim(output_prim));\n    1\n",
+            "{find_screen}{find_context}    #[expect(unsafe_code, reason = \"serve.c's wc_{pointer} passes its own array of the count's keys, written, live until this entry returns and written by nothing else meanwhile (a count of 0: the array is still its own)\")]\n    // SAFETY: the pointer and the count are those of serve.c's array of keys, live for this call.\n    let keys = unsafe {{ core::slice::from_raw_parts(keys, count) }};\n    #[expect(unsafe_code, reason = \"serve.c's wc_{pointer} passes its own array of the count's offsets, written, live until this entry returns and written by nothing else meanwhile (a count of 0: the array is still its own)\")]\n    // SAFETY: the pointer and the count are those of serve.c's array of offsets, live for this call.\n    let offsets = unsafe {{ core::slice::from_raw_parts(offsets, count) }};\n    let mut objects = Vec::with_capacity(keys.len());\n    for &key in keys {{\n        if key == 0 {{\n            objects.push(None);\n        }} else {{\n            let Some(object) = served.{}.get(key) else {{ return 0 }};\n            objects.push(Some(object));\n        }}\n    }}\n    let lent: Vec<_> = objects.iter().map(|object| object.as_deref().map(Shield::get)).collect();\n    context.{pointer}(&lent, offsets, values::MesaPrim(output_prim));\n    1\n",
             field_of(kind)
         ),
         Served::Unreference(_) => return None,
@@ -689,15 +682,13 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
             )
         }
         // (Each object and each offset read once, from the first slot; the count past the bound is refused, and a count
-        // with no list or no offsets: Mesa's drivers read both for every slot, llvmpipe_set_so_targets.)
-        Served::BindTargets(kind, bound) => {
-            let (c_list, _) = targets_types(kind);
-            format!(
-                "static void wc_{name}(struct pipe_context *pipe, unsigned count, struct {structure} **objects, const unsigned *offsets, enum mesa_prim output_prim)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (count > {bound} || (count && (!objects || !offsets)))\n        return;\n    struct {c_list} list;\n    memset(&list, 0, sizeof list);\n    list.count = count;\n    for (unsigned i = 0; i < count; i++) {{\n        list.keys[i] = objects[i] ? ((struct {counted} *)objects[i])->key : 0;\n        list.offsets[i] = offsets[i];\n    }}\n    c->screen->table->{name}(c->screen->key, c->key, list, (uint32_t)output_prim);\n}}\n",
-                structure = counted(kind)?.structure,
-                counted = c_counted(kind)
-            )
-        }
+        // with no list or no offsets: Mesa's drivers read both for every slot, llvmpipe_set_so_targets. Only the first
+        // `count` of C's arrays are written, and only they are lent.)
+        Served::BindTargets(kind, bound) => format!(
+            "static void wc_{name}(struct pipe_context *pipe, unsigned count, struct {structure} **objects, const unsigned *offsets, enum mesa_prim output_prim)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (count > {bound} || (count && (!objects || !offsets)))\n        return;\n    uintptr_t keys[{bound}];\n    uint32_t copied[{bound}];\n    for (unsigned i = 0; i < count; i++) {{\n        keys[i] = objects[i] ? ((struct {counted} *)objects[i])->key : 0;\n        copied[i] = offsets[i];\n    }}\n    c->screen->table->{name}(c->screen->key, c->key, keys, copied, count, (uint32_t)output_prim);\n}}\n",
+            structure = counted(kind)?.structure,
+            counted = c_counted(kind)
+        ),
         // (A structure of another form carries no program the driver owns: refused, nothing freed. A program of another
         // stage is the driver's too, and given back: p_state.h:300.)
         Served::MakeProgram(_, structure, stage, _) => {
@@ -733,7 +724,7 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
 /// is at most a count of 32 bits of flat draws.
 const DRAW_ASSERTION_C: &str = "/* The indices draw_vbo copies are at most 4 bytes (the largest index size) times the largest end of a draw (2^32 - 1). */\n_Static_assert(SIZE_MAX / 4 >= UINT32_MAX, \"draw_vbo's length of user indices fits a size_t\");\n/* Its list is at most 2^32 - 1 draws (a count of 32 bits) of its flat draw each. */\n_Static_assert(SIZE_MAX / sizeof(struct wc_flat_pipe_draw_start_count_bias) >= UINT32_MAX, \"draw_vbo's list of draws fits a size_t\");\n";
 
-/// serve.c's allocations, each through `wc_calloc`, which a test can ask to refuse as if out of memory.
+/// The allocations of serve.c, each through `wc_calloc`, which a test can ask to refuse as if out of memory.
 ///
 /// `wc_gallium_refuse_allocation`: each refused leaves nothing and gives Mesa none. Its count and size are kept
 /// (`wc_gallium_refused_count`, `_size`), so a test states a length past 32 bits asked in full.
@@ -846,12 +837,11 @@ const DRAW_TESTS: &str = r#"
     }
 "#;
 
-/// serve.rs's unit test of the stream output targets' entries, called directly.
+/// The unit test of serve.rs for the stream output targets' entries, called directly.
 const TARGET_TESTS: &str = r#"
-    /// A stream output target of a resource not held, on a context not held or on a screen not served is none (0) and
-    /// reaches nothing; of a resource held, the implementation receives it and the range as given.
+    /// Targets of what is not held are none; of a resource held, the implementation receives it and the range.
     ///
-    /// Bound: a key or a context not held refuses the list, as does a count past its room; each slot reaches the
+    /// A resource, a context or a screen not held: none (0), reaching nothing. Bound: a key or a context not held refuses the list, as does a count past its room; each slot reaches the
     /// implementation (key 0 as none) with its offset and the primitive. A target let go of answers 1 once, then 0.
     #[test]
     fn targets_refused_bound_and_let_go() {
@@ -868,23 +858,24 @@ const TARGET_TESTS: &str = r#"
         assert_eq!(super::create_stream_output_target::<Recording>(NEVER_HANDED_OUT, context, resource, offset, size), 0, "a target on a screen not served");
         let target = super::create_stream_output_target::<Recording>(key, context, resource, offset, size);
         assert!(target != 0, "a target made");
-        let offsets = [0x8001_0011, 0x8001_0012, 0x8001_0013, 0x8001_0014];
-        let list = |count, keys| super::StreamOutputTargetList { count, keys, offsets };
-        super::set_stream_output_targets::<Recording>(key, context, list(2, [target, NEVER_HANDED_OUT, 0, 0]), 1);
-        super::set_stream_output_targets::<Recording>(key, NEVER_HANDED_OUT, list(1, [target, 0, 0, 0]), 1);
-        super::set_stream_output_targets::<Recording>(NEVER_HANDED_OUT, context, list(1, [target, 0, 0, 0]), 1);
-        super::set_stream_output_targets::<Recording>(key, context, list(5, [target, 0, 0, 0]), 1);
-        super::set_stream_output_targets::<Recording>(key, context, list(4, [target, 0, target, 0]), 0x8001_0005);
-        super::set_stream_output_targets::<Recording>(key, context, list(0, [target, 0, 0, 0]), 0);
+        let offsets: [u32; 4] = [0x8001_0011, 0x8001_0012, 0x8001_0013, 0x8001_0014];
+        let bind = |screen: usize, context: usize, keys: [usize; 4], count: usize, output_prim: u32| super::set_stream_output_targets::<Recording>(screen, context, keys.as_ptr(), offsets.as_ptr(), count, output_prim);
+        bind(key, context, [target, NEVER_HANDED_OUT, 0, 0], 2, 1);
+        bind(key, NEVER_HANDED_OUT, [target, 0, 0, 0], 1, 1);
+        bind(NEVER_HANDED_OUT, context, [target, 0, 0, 0], 1, 1);
+        bind(key, context, [target, 0, target, 0], 4, 0x8001_0005);
+        bind(key, context, [target, NEVER_HANDED_OUT, 0, 0], 1, 0x8001_0006);
+        bind(key, context, [NEVER_HANDED_OUT, 0, 0, 0], 0, 0);
         let resource_object = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
         let target_object = Arc::new(wcontainers_gallium_recording::Object::new("StreamOutputTarget", 1));
         let bound = [Some(&target_object), None, Some(&target_object), None];
         let expected = [
             format!("create_stream_output_target arg1 {resource_object:?} buffer_offset {offset} buffer_size {size}"),
             format!("set_stream_output_targets targets {bound:?} offsets {offsets:?} output_prim {:?}", wcontainers_gallium::values::MesaPrim(0x8001_0005)),
+            format!("set_stream_output_targets targets {:?} offsets {:?} output_prim {:?}", &bound[..1], &offsets[..1], wcontainers_gallium::values::MesaPrim(0x8001_0006)),
             format!("set_stream_output_targets targets [] offsets [] output_prim {:?}", wcontainers_gallium::values::MesaPrim(0)),
         ];
-        assert_eq!(log.calls().get(2..), Some(&expected[..]), "after the context and the resource: the target made, then the two lists within their room");
+        assert_eq!(log.calls().get(2..), Some(&expected[..]), "after the context and the resource: the target made, then the three lists held");
         assert_eq!(super::stream_output_target_destroy::<Recording>(key, 0, NEVER_HANDED_OUT), 0, "a target not held let go of");
         assert_eq!(super::stream_output_target_destroy::<Recording>(key, 0, target), 1, "the target let go of");
         assert_eq!(super::stream_output_target_destroy::<Recording>(key, 0, target), 0, "the target let go of again");
@@ -932,12 +923,6 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
             let (c_keys, rust_keys) = keys_types(kind);
             let _ = writeln!(lists_rust, "/// The keys of {kind}s bound at slots by `{pointer}`, as serve.c's `struct {c_keys}`.\n///\n/// `count` of them, at most {most} ({bound_name}), and whether Mesa gave a list at all (`given`, 0 or 1; none unbinds the\n/// slots).\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct {rust_keys} {{\n    /// How many slots are given.\n    pub count: u32,\n    /// Whether a list was given (else no key is).\n    pub given: u8,\n    /// The keys (zero names none).\n    pub keys: [usize; {most}],\n}}\n");
             let _ = writeln!(lists_c, "struct {c_keys} {{\n    uint32_t count;\n    uint8_t given;\n    uintptr_t keys[{bound_name}];\n}};\n");
-        }
-        if let Served::BindTargets(kind, bound_name) = how {
-            let most = bound(bound_name)?;
-            let (c_list, rust_list) = targets_types(kind);
-            let _ = writeln!(lists_rust, "/// The keys of {kind}s bound from the first slot by `{pointer}`, with an offset each, as serve.c's `struct {c_list}`.\n///\n/// `count` of each, at most {most} ({bound_name}).\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct {rust_list} {{\n    /// How many slots are given.\n    pub count: u32,\n    /// The keys (zero names none).\n    pub keys: [usize; {most}],\n    /// The offsets, one per slot.\n    pub offsets: [u32; {most}],\n}}\n");
-            let _ = writeln!(lists_c, "struct {c_list} {{\n    uint32_t count;\n    uintptr_t keys[{bound_name}];\n    uint32_t offsets[{bound_name}];\n}};\n");
         }
     }
     // Rust.
