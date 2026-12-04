@@ -3592,3 +3592,449 @@ fn matrix_multiplies_add_row_by_column_products() {
         );
     }
 }
+
+/// Every word an Advanced SIMD variant decodes, over each value of every bit above Rn, runs to completion unless the
+/// list reserves it: an allocated encoding executes. A word another variant also holds is left to that one, unless the
+/// other's fixed bits are some of this one's (an outer encoding, over which this inner one takes precedence). DUP
+/// (general) with imm5 x0000 has no element
+/// size (`LowestSetBit(imm5) > 3`) and is UNDEFINED, which the list does not hold:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/DUP--general---Duplicate-general-purpose-register-to-vector-
+#[test]
+fn every_unreserved_word_of_an_advanced_simd_variant_completes() {
+    let records: Vec<_> = LISTED_INSTRUCTIONS
+        .iter()
+        .filter_map(|instruction| Some((*instruction, instruction.to_record()?.fixed_bits)))
+        .collect();
+    let mut words = 0;
+    for instruction in LISTED_INSTRUCTIONS {
+        if crate::advanced_simd::to_advanced_simd_operation(instruction).is_none() {
+            continue;
+        }
+        let (Some(documented), Some(record)) = (
+            DocumentedInstruction::new(instruction),
+            instruction.to_record(),
+        ) else {
+            continue;
+        };
+        let fixed = record.fixed_bits;
+        let free = !fixed.mask & !(RN.to_mask() | RD.to_mask());
+        let others: Vec<_> = records
+            .iter()
+            .filter(|(other, bits)| {
+                let outer = bits.mask & fixed.mask == bits.mask && bits.mask != fixed.mask;
+                *other != instruction
+                    && !outer
+                    && bits.value & fixed.mask == fixed.value & bits.mask
+            })
+            .collect();
+        let mut part = 0_u32;
+        loop {
+            let word = fixed.value | part;
+            let reserved = record
+                .reserved
+                .iter()
+                .any(|pattern| pattern.is_matching(word));
+            let taken = others.iter().any(|(_, bits)| bits.is_matching(word));
+            if !reserved && !taken {
+                words += 1;
+                let mut processor = ZERO_PROCESSOR;
+                let outcome = documented.simulate(&mut processor, word);
+                let no_element = instruction == Instruction::DupVectorGeneral32
+                    && IMM5_FIELD.read(word) & 0b1111 == 0;
+                if no_element {
+                    assert_eq!(
+                        outcome,
+                        Err(Exception::UndefinedInstruction),
+                        "{instruction:?} {word:#010x}"
+                    );
+                } else {
+                    assert!(outcome.is_ok(), "{instruction:?} {word:#010x} {outcome:?}");
+                }
+            }
+            if part == free {
+                break;
+            }
+            part = part.wrapping_sub(free) & free;
+        }
+    }
+    // MEASURED on the list of 2026-09.
+    assert_eq!(words, 41718);
+}
+
+/// One case of an integer instruction on V0 (destination), V1 and V2: Q, size, the three vectors, V0 after and QC.
+type IntegerCase = (Instruction<Infallible>, u32, u32, [u128; 3], u128, u64);
+
+fn assert_integer_cases(cases: &[IntegerCase]) {
+    for (instruction, q, size, vectors, expected, qc) in cases {
+        assert_eq!(
+            run_saturating(
+                *instruction,
+                &[(Q, *q), (ELEMENT_SIZE, *size), (RM, 2)],
+                *vectors
+            ),
+            (*expected, *qc),
+            "{instruction:?} Q={q} size={size}"
+        );
+    }
+}
+
+/// The three-same integer forms, worked out from Arm's pseudocode for each: BSL, BIT and BIF select bits by Vd, by Vm,
+/// and by Vm clear; SABA and UABA add |Vn - Vm| to Vd; MLA and MLS add and subtract the product, all wrapping to the
+/// element; SQDMULH takes the high half of twice the product, SQRDMULH rounded first, saturated; SQRDMLAH and
+/// SQRDMLSH add or subtract twice the product to Vd shifted up, round, take the high half and saturate:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/BSL--Bitwise-select-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SQRDMLAH--vector---Signed-saturating-rounding-doubling-multiply-accumulate-returning-high-half--vector--
+#[test]
+fn three_same_integer_forms_give_what_arm_gives() {
+    use Instruction as I;
+    let repeat = |byte: u8| u128::from_le_bytes([byte; 16]);
+    let (d, n, m) = (repeat(0xF0), repeat(0xAA), repeat(0x55));
+    let halves = |values: &[i128]| to_lanes(values, 16);
+    let bytes = |values: &[i128]| to_lanes(values, 8);
+    assert_integer_cases(&[
+        // (0xF0 & 0xAA) | (0x0F & 0x55) = 0xA5; with Q clear the upper half cleared.
+        (I::BslVector, 1, 0, [d, n, m], repeat(0xA5), 0),
+        (
+            I::BslVector,
+            0,
+            0,
+            [d, n, m],
+            repeat(0xA5) & u128::from(u64::MAX),
+            0,
+        ),
+        // Vm 0x0F: BIT inserts Vn's low nibble, BIF Vn's high nibble.
+        (I::Bit, 1, 0, [d, n, repeat(0x0F)], repeat(0xFA), 0),
+        (I::Bif, 1, 0, [d, n, repeat(0x0F)], repeat(0xA0), 0),
+        // |-128 - 127| = 255 onto 1 wraps to 0; |5 - 10| onto 2. Unsigned: |128 - 127| onto 1.
+        (
+            I::SabaVector,
+            1,
+            0,
+            [bytes(&[1, 2]), bytes(&[-0x80, 5]), bytes(&[0x7F, 10])],
+            bytes(&[0, 7]),
+            0,
+        ),
+        (
+            I::UabaVector,
+            1,
+            0,
+            [bytes(&[1, 2]), bytes(&[0x80, 5]), bytes(&[0x7F, 10])],
+            bytes(&[2, 7]),
+            0,
+        ),
+        // 0x100 * 0x100 wraps to 0; 3 * -2 = -6: MLA 5 and 4, MLS 5 and 16.
+        (
+            I::MlaVector,
+            1,
+            1,
+            [halves(&[5, 10]), halves(&[0x100, 3]), halves(&[0x100, -2])],
+            halves(&[5, 4]),
+            0,
+        ),
+        (
+            I::MlsVector,
+            1,
+            1,
+            [halves(&[5, 10]), halves(&[0x100, 3]), halves(&[0x100, -2])],
+            halves(&[5, 16]),
+            0,
+        ),
+        // 2 * -32768 * -32768 >> 16 = 32768 saturates; 2 * 16384 * 3 >> 16 = 1 (rounded 2); 2 * -1 * 1 >> 16 = -1
+        // (rounded 0).
+        (
+            I::SqdmulhVector,
+            1,
+            1,
+            [0, halves(&[-0x8000, 0x4000, -1]), halves(&[-0x8000, 3, 1])],
+            halves(&[0x7FFF, 1, -1]),
+            QC,
+        ),
+        (
+            I::SqrdmulhVector,
+            1,
+            1,
+            [0, halves(&[-0x8000, 0x4000, -1]), halves(&[-0x8000, 3, 1])],
+            halves(&[0x7FFF, 2, 0]),
+            QC,
+        ),
+        // (32767 << 16) + 2^29 + 2^15 >> 16 saturates, (100 << 16) + 2^16 + 2^15 >> 16 = 101; subtracting, 24575 and
+        // 99.
+        (
+            I::SqrdmlahVector,
+            1,
+            1,
+            [
+                halves(&[0x7FFF, 100]),
+                halves(&[0x4000, 0x4000]),
+                halves(&[0x4000, 2]),
+            ],
+            halves(&[0x7FFF, 101]),
+            QC,
+        ),
+        (
+            I::SqrdmlshVector,
+            1,
+            1,
+            [
+                halves(&[0x7FFF, 100]),
+                halves(&[0x4000, 0x4000]),
+                halves(&[0x4000, 2]),
+            ],
+            halves(&[0x5FFF, 99]),
+            0,
+        ),
+    ]);
+}
+
+/// The three-different forms, worked out from Arm's pseudocode for each: the long forms widen the lower (Q set: upper)
+/// halves, signed or not, and add, subtract, take the absolute difference or multiply, the accumulating ones onto Vd;
+/// SQDMULL doubles the product and saturates it, then SQDMLAL and SQDMLSL saturate the sum; the narrow forms keep the
+/// high half of each sum or difference, rounded for RADDHN and RSUBHN, writing the lower half (Q set: the upper,
+/// keeping the lower); PMULL multiplies carry-less:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SADDL--SADDL2--Signed-add-long-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/ADDHN--ADDHN2--Add-returning-high-narrow-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/PMULL--PMULL2--Polynomial-multiply-long-
+#[test]
+fn three_different_integer_forms_give_what_arm_gives() {
+    use Instruction as I;
+    let lanes = to_lanes;
+    let (n8, m8) = (lanes(&[-0x80, 5], 8), lanes(&[-1, 3], 8));
+    let upper = |values: &[i128], esize: u32| lanes(values, esize) << 64;
+    let wide = lanes(&[10, -1], 64);
+    let narrow_n = lanes(&[0x1234, 0xFF, 0xFF80, 0x1280], 16);
+    let narrow_m = lanes(&[0x0101, 1, 0x80, 0], 16);
+    let kept = 0xBBBB_BBBB_BBBB_BBBB;
+    assert_integer_cases(&[
+        // -128 + -1, 5 + 3; unsigned 128 + 255; differences -127 and 2, unsigned 128 - 255 wrapping.
+        (I::Saddl, 0, 0, [0, n8, m8], lanes(&[-129, 8], 16), 0),
+        (I::Uaddl, 0, 0, [0, n8, m8], lanes(&[383, 8], 16), 0),
+        (I::Ssubl, 0, 0, [0, n8, m8], lanes(&[-127, 2], 16), 0),
+        (I::Usubl, 0, 0, [0, n8, m8], lanes(&[-127, 2], 16), 0),
+        // The upper halves: 7 + 1.
+        (
+            I::Saddl,
+            1,
+            0,
+            [0, upper(&[7], 8), upper(&[1], 8)],
+            lanes(&[8], 16),
+            0,
+        ),
+        // Wide: 10 - -2, -1 - 3; unsigned 10 - 0xFFFF_FFFE.
+        (
+            I::Ssubw,
+            0,
+            2,
+            [0, wide, lanes(&[-2, 3], 32)],
+            lanes(&[12, -4], 64),
+            0,
+        ),
+        (
+            I::Usubw,
+            0,
+            2,
+            [0, wide, lanes(&[-2, 3], 32)],
+            lanes(&[10 - 0xFFFF_FFFE, -4], 64),
+            0,
+        ),
+        // |-128 - 127| = 255, |5 - 10| = 5; unsigned 1 and 5; accumulated onto 1 and 2.
+        (
+            I::Sabdl,
+            0,
+            0,
+            [0, lanes(&[-0x80, 5], 8), lanes(&[0x7F, 10], 8)],
+            lanes(&[255, 5], 16),
+            0,
+        ),
+        (
+            I::Uabdl,
+            0,
+            0,
+            [0, lanes(&[-0x80, 5], 8), lanes(&[0x7F, 10], 8)],
+            lanes(&[1, 5], 16),
+            0,
+        ),
+        (
+            I::SabalVector,
+            0,
+            0,
+            [
+                lanes(&[1, 2], 16),
+                lanes(&[-0x80, 5], 8),
+                lanes(&[0x7F, 10], 8),
+            ],
+            lanes(&[256, 7], 16),
+            0,
+        ),
+        (
+            I::UabalVector,
+            0,
+            0,
+            [
+                lanes(&[1, 2], 16),
+                lanes(&[-0x80, 5], 8),
+                lanes(&[0x7F, 10], 8),
+            ],
+            lanes(&[2, 7], 16),
+            0,
+        ),
+        // -2 * 3 and 300 * 300; unsigned 0xFFFE * 3; onto 10 and 20.
+        (
+            I::SmullVector,
+            0,
+            1,
+            [0, lanes(&[-2, 300], 16), lanes(&[3, 300], 16)],
+            lanes(&[-6, 90000], 32),
+            0,
+        ),
+        (
+            I::UmullVector,
+            0,
+            1,
+            [0, lanes(&[-2, 300], 16), lanes(&[3, 300], 16)],
+            lanes(&[196_602, 90000], 32),
+            0,
+        ),
+        (
+            I::SmlalVector,
+            0,
+            1,
+            [
+                lanes(&[10, 20], 32),
+                lanes(&[-2, 300], 16),
+                lanes(&[3, 300], 16),
+            ],
+            lanes(&[4, 90020], 32),
+            0,
+        ),
+        (
+            I::SmlslVector,
+            0,
+            1,
+            [
+                lanes(&[10, 20], 32),
+                lanes(&[-2, 300], 16),
+                lanes(&[3, 300], 16),
+            ],
+            lanes(&[16, -89980], 32),
+            0,
+        ),
+        (
+            I::UmlalVector,
+            0,
+            1,
+            [
+                lanes(&[10, 20], 32),
+                lanes(&[-2, 300], 16),
+                lanes(&[3, 300], 16),
+            ],
+            lanes(&[196_612, 90020], 32),
+            0,
+        ),
+        (
+            I::UmlslVector,
+            0,
+            1,
+            [
+                lanes(&[10, 20], 32),
+                lanes(&[-2, 300], 16),
+                lanes(&[3, 300], 16),
+            ],
+            lanes(&[10 - 196_602, -89980], 32),
+            0,
+        ),
+        // 2 * -32768 * -32768 = 2^31 saturates, 2 * 3 * 4 = 24; onto 0 and 0x7FFF_FFF0 the second saturates too; from
+        // 0 and -10.
+        (
+            I::SqdmullVector,
+            0,
+            1,
+            [0, lanes(&[-0x8000, 3], 16), lanes(&[-0x8000, 4], 16)],
+            lanes(&[0x7FFF_FFFF, 24], 32),
+            QC,
+        ),
+        (
+            I::SqdmlalVector,
+            0,
+            1,
+            [
+                lanes(&[0, 0x7FFF_FFF0], 32),
+                lanes(&[-0x8000, 3], 16),
+                lanes(&[-0x8000, 4], 16),
+            ],
+            lanes(&[0x7FFF_FFFF, 0x7FFF_FFFF], 32),
+            QC,
+        ),
+        (
+            I::SqdmlslVector,
+            0,
+            1,
+            [
+                lanes(&[0, -10], 32),
+                lanes(&[-0x8000, 3], 16),
+                lanes(&[-0x8000, 4], 16),
+            ],
+            lanes(&[-0x7FFF_FFFF, -34], 32),
+            QC,
+        ),
+        // Sums 0x1335, 0x0100, 0x1_0000 and 0x1280; rounded 0x13B5, 0x0180, 0x1_0080 and 0x1300. Differences 0x1133,
+        // 0x00FE, 0xFF00 and 0x1280; rounded 0x11B3, 0x017E, 0xFF80 and 0x1300.
+        (
+            I::Addhn,
+            0,
+            0,
+            [u128::MAX, narrow_n, narrow_m],
+            lanes(&[0x13, 1, 0, 0x12], 8),
+            0,
+        ),
+        (
+            I::Raddhn,
+            0,
+            0,
+            [u128::MAX, narrow_n, narrow_m],
+            lanes(&[0x13, 1, 0, 0x13], 8),
+            0,
+        ),
+        (
+            I::Subhn,
+            0,
+            0,
+            [u128::MAX, narrow_n, narrow_m],
+            lanes(&[0x11, 0, 0xFF, 0x12], 8),
+            0,
+        ),
+        (
+            I::Rsubhn,
+            0,
+            0,
+            [u128::MAX, narrow_n, narrow_m],
+            lanes(&[0x11, 1, 0xFF, 0x13], 8),
+            0,
+        ),
+        (
+            I::Addhn,
+            1,
+            0,
+            [kept, narrow_n, narrow_m],
+            upper(&[0x13, 1, 0, 0x12], 8) | kept,
+            0,
+        ),
+        // Carry-less: 3 * 3 = 5, 0xFF * 2 = 0x1FE, 0x80 * 0x80 = 0x4000; the upper halves with Q set.
+        (
+            I::PmullAsimddiffL,
+            1,
+            0,
+            [0, upper(&[3, 0xFF, 0x80], 8), upper(&[3, 2, 0x80], 8)],
+            lanes(&[5, 0x1FE, 0x4000], 16),
+            0,
+        ),
+        // (x^63 + 1)(x^63 + x + 1) = x^126 + x^64 + x + 1.
+        (
+            I::PmullAsimddiffL,
+            0,
+            3,
+            [0, 0x8000_0000_0000_0001, 0x8000_0000_0000_0003],
+            0x4000_0000_0000_0001_0000_0000_0000_0003,
+            0,
+        ),
+    ]);
+}
