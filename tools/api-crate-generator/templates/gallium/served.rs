@@ -1106,11 +1106,11 @@ fn fence_run(run: &str) -> Option<Result<(), String>> {
         let expected = vec![
             PLAIN_CONTEXT.to_string(),
             format!("flush flags {:?}", FlushFlags::PIPE_FLUSH_END_OF_FRAME),
-            format!("fence_finish ctx Some(\"context\") fence {:?} timeout {timeout}", fence(0)),
+            format!("fence_finish ctx Some(0) fence {:?} timeout {timeout}", fence(0)),
             format!("fence_finish ctx None fence {:?} timeout 8", fence(0)),
             format!("flush flags {:?}", FlushFlags(0)),
             format!("flush flags {:?}", FlushFlags::PIPE_FLUSH_ASYNC),
-            format!("fence_finish ctx Some(\"context\") fence {:?} timeout 9", fence(1)),
+            format!("fence_finish ctx Some(0) fence {:?} timeout 9", fence(1)),
             format!("flush flags {:?}", FlushFlags::PIPE_FLUSH_END_OF_FRAME),
             "destroy".to_string(),
             "destroy".to_string(),

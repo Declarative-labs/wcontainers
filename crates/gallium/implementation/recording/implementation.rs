@@ -41,6 +41,8 @@ pub struct Log {
     panicked_calls: AtomicUsize,
     /// What died, in order: `screen`, `context`, or an object's kind.
     deaths: Mutex<Vec<&'static str>>,
+    /// How many contexts it made: each is numbered by those made before it.
+    contexts: AtomicUsize,
     /// What the methods answer.
     answers: Answers,
     /// The handles of counted objects the implementation was given and keeps (where its answers say it keeps them).
@@ -86,7 +88,7 @@ impl Log {
     ///
     /// Its values' drops behave as `drops` says.
     pub fn panicking(first: usize, past: usize, drops: Drops) -> Log {
-        Log { calls: Mutex::default(), made: AtomicUsize::default(), panicking_calls: (first, past), drops, alive: AtomicIsize::default(), panicked_drops: AtomicUsize::default(), panicked_calls: AtomicUsize::default(), deaths: Mutex::default(), answers: Answers::default(), kept: Mutex::default() }
+        Log { calls: Mutex::default(), made: AtomicUsize::default(), panicking_calls: (first, past), drops, alive: AtomicIsize::default(), panicked_drops: AtomicUsize::default(), panicked_calls: AtomicUsize::default(), deaths: Mutex::default(), contexts: AtomicUsize::default(), answers: Answers::default(), kept: Mutex::default() }
     }
 
     /// Records one call; then panics if it is one of the panicking calls.
@@ -301,13 +303,15 @@ impl Recording {
 pub struct RecordingContext {
     /// The screen's log.
     pub log: Arc<Log>,
+    /// Its number: the contexts of its screen made before it.
+    pub number: usize,
 }
 
 impl RecordingContext {
     /// A context recording into `log`, which counts it alive.
     pub fn new(log: &Arc<Log>) -> RecordingContext {
         log.born();
-        RecordingContext { log: Arc::clone(log) }
+        RecordingContext { log: Arc::clone(log), number: log.contexts.fetch_add(1, Ordering::SeqCst) }
     }
 }
 
@@ -350,14 +354,14 @@ impl Gallium for Recording {
     }
 
     fn fence_finish(&self, ctx: Option<&Self::Context>, fence: &Arc<Self::Fence>, timeout: u64) -> bool {
-        let ctx_shown = ctx.map(|_| "context");
+        let ctx_shown = ctx.map(|context| context.number);
         self.log.record(format!("fence_finish ctx {ctx_shown:?} fence {fence:?} timeout {timeout:?}"));
         self.log.keep(fence);
         self.log.truth()
     }
 
     fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: Option<&PipeBox>) {
-        let ctx_shown = ctx.map(|_| "context");
+        let ctx_shown = ctx.map(|context| context.number);
         self.log.record(format!("flush_frontbuffer ctx {ctx_shown:?} resource {resource:?} level {level:?} layer {layer:?} winsys_drawable_handle {winsys_drawable_handle:?} subbox {subbox:?}"));
         self.log.keep(resource);
     }

@@ -1473,8 +1473,10 @@ const FENCE_TESTS: &str = r#"
         let recording = Recording::new();
         let log = Arc::clone(&recording.log);
         let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        // (Two contexts: the waits go through the second, numbered 1 by the recording.)
+        let earlier = context_create::<Recording>(key, 0, 0, 0);
         let context = context_create::<Recording>(key, 0, 0, 0);
-        assert!(context != 0, "a context made");
+        assert!(earlier != 0 && context != 0, "two contexts made");
         let fence = super::flush::<Recording>(key, context, 1, 0x8001_0001);
         assert!(fence != 0, "a fence made");
         let made = log.calls().len();
@@ -1499,9 +1501,10 @@ const FENCE_TESTS: &str = r#"
         let expected = [
             format!("flush flags {:?}", wcontainers_gallium::values::FlushFlags(3)),
             format!("fence_finish ctx None fence {first:?} timeout 2147549186"),
-            format!("fence_finish ctx Some(\"context\") fence {first:?} timeout 4"),
+            format!("fence_finish ctx Some(1) fence {first:?} timeout 4"),
         ];
         assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(context_destroy::<Recording>(key, earlier), 1, "the earlier context destroyed");
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.alive(), 0, "nothing of the implementation left");
