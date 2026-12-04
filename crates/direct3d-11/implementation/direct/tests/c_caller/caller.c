@@ -8610,11 +8610,18 @@ static void call_slot(State *s, uint64_t which, void *right) {
     case 448: { /* ID3D12CommandQueue::ExecuteCommandLists */
         void *this = pick_this(s, right);
         if (this == right) s->reached[448]++;
-        typedef void (*F)(void *, uint32_t, uint8_t *);
+        typedef void (*F)(void *, uint32_t, void *const *);
         F f = (F)((*(void ***)right)[10]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (uint32_t)pick_value(s), (uint8_t *)pick_object(s, 1));
-        s->counted[REFUSED]++;
+        uint64_t n0 = pick_count_most(s, MOST);
+        uint32_t a0 = (uint32_t)n0;
+        void **a1 = (void **)elements(s, n0, sizeof(void *));
+        if (a1) for (uint64_t i = 0; i < ROOM(s, n0, MOST); i++) a1[i] = s->limit_on ? held_kind_polite(s, 86, 1) : pick_object(s, 1);
+        f(this, a0, a1);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
+        free((void *)a1);
         break;
     }
     case 449: { /* ID3D12CommandQueue::SetMarker */

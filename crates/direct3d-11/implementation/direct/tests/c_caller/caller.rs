@@ -1134,7 +1134,7 @@ pub const GLUED: [bool; 764] = [
     false, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     true, true, true, true, true, true, true, false, true, true, true, true, true, false, false,
-    false, false, false, false, false, true, false, false, false, false, true, false, false, false,
+    false, true, false, false, false, true, false, false, false, false, true, false, false, false,
     true, true, true, true, true, false, true, false, true, false, true, false, true, false, false,
     false, false, false, false, true, false, false, false, false, false, false, false, false, true,
     false, true, true, false, false, false, false, false, true, true, false, true, true, false,
@@ -1499,7 +1499,7 @@ pub const LIMITS_NOT_SWEPT: [(&str, &str); 2] = [
 /// Every limit of the serving glue on a count or a text the C caller passes, an argument's or a field's of a description
 /// (src/glue.rs `count_limit`, `most_of`; component-object-model's `MOST_TEXT_UNITS`): the case (exports numbered after the
 /// cases), its name, the pick's number among the counts and texts its call draws, the most it takes, and what it is.
-pub const LIMITS: [(usize, &str, u32, u64, &str); 137] = [
+pub const LIMITS: [(usize, &str, u32, u64, &str); 138] = [
     (
         15,
         "ID3D11ClassLinkage::GetClassInstance",
@@ -2248,6 +2248,13 @@ pub const LIMITS: [(usize, &str, u32, u64, &str); 137] = [
         0,
         65535,
         "text Name",
+    ),
+    (
+        448,
+        "ID3D12CommandQueue::ExecuteCommandLists",
+        0,
+        65536,
+        "count NumCommandLists",
     ),
     (
         463,

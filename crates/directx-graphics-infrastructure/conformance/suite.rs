@@ -9174,7 +9174,48 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             return false;
         };
         failure_is_negative(
-            directx_graphics_infrastructure::Device::query_resource_residency(this, &[None]),
+            directx_graphics_infrastructure::Device::query_resource_residency(
+                this,
+                &[if let Some(x) = o.k61.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
+                } else if let Some(x) = o.k62.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
+                } else if let Some(x) = o.k63.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
+                } else if let Some(x) = o.k64.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Device(x))
+                } else if let Some(x) = o.k65.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
+                        x,
+                    ))
+                } else if let Some(x) = o.k66.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
+                } else if let Some(x) = o.k67.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
+                } else if let Some(x) = o.k68.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
+                } else if let Some(x) = o.k69.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
+                } else if let Some(x) = o.k70.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Output(x))
+                } else if let Some(x) = o.k71.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
+                } else if let Some(x) = o.k72.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
+                } else if let Some(x) = o.k73.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
+                } else if let Some(x) = o.k74.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
+                } else if let Some(x) = o.k75.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
+                        x,
+                    ))
+                } else if let Some(x) = o.k76.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
+                } else {
+                    None
+                }],
+            ),
         )
     });
     // IDXGIDevice::SetGPUThreadPriority on Device
@@ -12392,7 +12433,45 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
                 5_u32,
                 &[117_u32],
-                &[None],
+                &[if let Some(x) = o.k61.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
+                } else if let Some(x) = o.k62.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
+                } else if let Some(x) = o.k63.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
+                } else if let Some(x) = o.k64.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Device(x))
+                } else if let Some(x) = o.k65.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
+                        x,
+                    ))
+                } else if let Some(x) = o.k66.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
+                } else if let Some(x) = o.k67.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
+                } else if let Some(x) = o.k68.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
+                } else if let Some(x) = o.k69.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
+                } else if let Some(x) = o.k70.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Output(x))
+                } else if let Some(x) = o.k71.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
+                } else if let Some(x) = o.k72.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
+                } else if let Some(x) = o.k73.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
+                } else if let Some(x) = o.k74.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
+                } else if let Some(x) = o.k75.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
+                        x,
+                    ))
+                } else if let Some(x) = o.k76.as_ref() {
+                    Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
+                } else {
+                    None
+                }],
             ),
         )
     });

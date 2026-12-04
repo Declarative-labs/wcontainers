@@ -39,6 +39,7 @@ use crate::serve::*;
 pub struct SystemCommandAllocator<A> {
     object: ForeignObject<CommandAllocatorTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemCommandAllocator<A> {
@@ -68,6 +69,7 @@ impl<A> SystemCommandAllocator<A> {
             Some(SystemCommandAllocator {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -104,6 +106,7 @@ impl<A> SystemCommandAllocator<A> {
             Some(SystemCommandAllocator {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -138,6 +141,7 @@ impl<A> Clone for SystemCommandAllocator<A> {
         SystemCommandAllocator {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -160,6 +164,7 @@ impl<A> Hash for SystemCommandAllocator<A> {
 pub struct SystemCommandQueue<A> {
     object: ForeignObject<CommandQueueTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemCommandQueue<A> {
@@ -189,6 +194,7 @@ impl<A> SystemCommandQueue<A> {
             Some(SystemCommandQueue {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -224,6 +230,7 @@ impl<A> SystemCommandQueue<A> {
             Some(SystemCommandQueue {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -258,6 +265,7 @@ impl<A> Clone for SystemCommandQueue<A> {
         SystemCommandQueue {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -528,6 +536,7 @@ impl<A> Hash for SystemDevice<A> {
 pub struct SystemFence<A> {
     object: ForeignObject<FenceTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemFence<A> {
@@ -557,6 +566,7 @@ impl<A> SystemFence<A> {
             Some(SystemFence {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -590,6 +600,7 @@ impl<A> SystemFence<A> {
             Some(SystemFence {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -624,6 +635,7 @@ impl<A> Clone for SystemFence<A> {
         SystemFence {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -771,6 +783,7 @@ impl<A> Hash for SystemGraphicsCommandList<A> {
 pub struct SystemPipelineState<A> {
     object: ForeignObject<PipelineStateTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemPipelineState<A> {
@@ -800,6 +813,7 @@ impl<A> SystemPipelineState<A> {
             Some(SystemPipelineState {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -835,6 +849,7 @@ impl<A> SystemPipelineState<A> {
             Some(SystemPipelineState {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -869,6 +884,7 @@ impl<A> Clone for SystemPipelineState<A> {
         SystemPipelineState {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -891,6 +907,7 @@ impl<A> Hash for SystemPipelineState<A> {
 pub struct SystemQueryHeap<A> {
     object: ForeignObject<QueryHeapTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemQueryHeap<A> {
@@ -920,6 +937,7 @@ impl<A> SystemQueryHeap<A> {
             Some(SystemQueryHeap {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -954,6 +972,7 @@ impl<A> SystemQueryHeap<A> {
             Some(SystemQueryHeap {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -988,6 +1007,7 @@ impl<A> Clone for SystemQueryHeap<A> {
         SystemQueryHeap {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -1300,6 +1320,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemCommandAllocator {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::CommandAllocator(object));
             }
@@ -1324,6 +1345,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemCommandQueue {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::CommandQueue(object));
             }
@@ -1395,6 +1417,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemFence {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::Fence(object));
             }
@@ -1445,6 +1468,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemPipelineState {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::PipelineState(object));
             }
@@ -1468,6 +1492,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemQueryHeap {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::QueryHeap(object));
             }
@@ -1544,13 +1569,33 @@ fn made_by_device<A: System>(
     device: &ForeignObject<DeviceTable>,
 ) -> direct3d_12::UnknownObject<A> {
     match made {
+        direct3d_12::UnknownObject::CommandAllocator(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::CommandAllocator(object)
+        }
+        direct3d_12::UnknownObject::CommandQueue(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::CommandQueue(object)
+        }
         direct3d_12::UnknownObject::DescriptorHeap(mut object) => {
             object.device = Some(std::sync::Arc::new(device.clone()));
             direct3d_12::UnknownObject::DescriptorHeap(object)
         }
+        direct3d_12::UnknownObject::Fence(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::Fence(object)
+        }
         direct3d_12::UnknownObject::GraphicsCommandList(mut object) => {
             object.device = Some(std::sync::Arc::new(device.clone()));
             direct3d_12::UnknownObject::GraphicsCommandList(object)
+        }
+        direct3d_12::UnknownObject::PipelineState(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::PipelineState(object)
+        }
+        direct3d_12::UnknownObject::QueryHeap(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::QueryHeap(object)
         }
         direct3d_12::UnknownObject::Resource(mut object) => {
             object.device = Some(std::sync::Arc::new(device.clone()));
@@ -1693,25 +1738,64 @@ impl<A: System> direct3d_12::CommandQueue for SystemCommandQueue<A> {
         &self,
         command_lists: &[Option<direct3d_12::CommandListRef<'_, Self::Api>>],
     ) {
-        let _ = command_lists;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Ok(num_command_lists) = u32::try_from(command_lists.len()) else {
+            return;
+        };
+        let mut command_lists_raw: Vec<Raw> = Vec::with_capacity(command_lists.len());
+        for held in command_lists {
+            command_lists_raw.push(match held {
+                None => null_mut(),
+                Some(held) => match held {
+                    direct3d_12::CommandListRef::GraphicsCommandList(object) => {
+                        if !crate::heaps::same_owner(
+                            object.device.as_ref().map(|device| device.raw()),
+                            self.device.as_ref().map(|device| device.raw()),
+                        ) {
+                            return;
+                        }
+                        object.raw()
+                    }
+                },
+            });
+        }
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12CommandQueue::ExecuteCommandLists, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12CommandQueue::ExecuteCommandLists` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .command_queue_execute_command_lists)(
+                self.object.raw(),
+                num_command_lists,
+                command_lists_raw.as_ptr(),
+            )
+        };
+        let () = returned;
     }
     fn signal(
         &self,
         fence: &<Self::Api as direct3d_12::Direct3D12>::Fence,
         value: u64,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let fence_raw: Raw = {
+            let held = fence;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw()
+            }
+        };
         #[expect(unsafe_code, reason = "ID3D12CommandQueue::Signal, called out")]
         // SAFETY: a live object whose table holds `ID3D12CommandQueue::Signal` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
-            (self.object.entry_points().command_queue_signal)(
-                self.object.raw(),
-                {
-                    let held = fence;
-                    held.raw()
-                },
-                value,
-            )
+            (self.object.entry_points().command_queue_signal)(self.object.raw(), fence_raw, value)
         };
         succeeded(returned)?;
         Ok(())
@@ -2225,6 +2309,30 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         riid: &component_object_model::structures::Guid,
     ) -> Result<direct3d_12::UnknownObject<Self::Api>, component_object_model::structures::HResult>
     {
+        let command_allocator_raw: Raw = {
+            let held = command_allocator;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    Some(self.object.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw()
+            }
+        };
+        let initial_state_raw: Raw = match initial_state {
+            None => null_mut(),
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    Some(self.object.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw()
+            }
+        };
         let mut riid_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
         encode_guid(riid, &mut riid_bytes.0);
         let mut command_list: Raw = null_mut();
@@ -2235,11 +2343,8 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
                 self.object.raw(),
                 node_mask,
                 type_.0,
-                {
-                    let held = command_allocator;
-                    held.raw()
-                },
-                initial_state.map_or(null_mut(), |held| held.raw()),
+                command_allocator_raw,
+                initial_state_raw,
                 riid_bytes.0.as_ptr(),
                 &raw mut command_list,
             )
@@ -2339,6 +2444,18 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         desc: Option<&direct3d_12::structures::ShaderResourceViewDesc>,
         dest_descriptor: direct3d_12::Descriptor<'_, Self::Api>,
     ) {
+        let resource_raw: Raw = match resource {
+            None => null_mut(),
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    Some(self.object.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         let desc_bytes = desc.map(|value| {
             let mut bytes = Aligned::<
                 { size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderResourceViewDescLayout>() },
@@ -2376,7 +2493,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
                 .entry_points()
                 .device_create_shader_resource_view)(
                 self.object.raw(),
-                resource.map_or(null_mut(), |held| held.raw()),
+                resource_raw,
                 desc_bytes.as_ref().map_or(null(), |bytes| bytes.0.as_ptr()),
                 dest_descriptor_address,
             )
@@ -2389,6 +2506,18 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         desc: Option<&direct3d_12::structures::RenderTargetViewDesc>,
         dest_descriptor: direct3d_12::Descriptor<'_, Self::Api>,
     ) {
+        let resource_raw: Raw = match resource {
+            None => null_mut(),
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    Some(self.object.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         let desc_bytes = desc.map(|value| {
             let mut bytes = Aligned::<
                 { size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetViewDescLayout>() },
@@ -2423,7 +2552,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let returned = unsafe {
             (self.object.entry_points().device_create_render_target_view)(
                 self.object.raw(),
-                resource.map_or(null_mut(), |held| held.raw()),
+                resource_raw,
                 desc_bytes.as_ref().map_or(null(), |bytes| bytes.0.as_ptr()),
                 dest_descriptor_address,
             )
@@ -2711,16 +2840,37 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         allocator: &<Self::Api as direct3d_12::Direct3D12>::CommandAllocator,
         initial_state: Option<&<Self::Api as direct3d_12::Direct3D12>::PipelineState>,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let allocator_raw: Raw = {
+            let held = allocator;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw()
+            }
+        };
+        let initial_state_raw: Raw = match initial_state {
+            None => null_mut(),
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw()
+            }
+        };
         #[expect(unsafe_code, reason = "ID3D12GraphicsCommandList::Reset, called out")]
         // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::Reset` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
             (self.object.entry_points().graphics_command_list_reset)(
                 self.object.raw(),
-                {
-                    let held = allocator;
-                    held.raw()
-                },
-                initial_state.map_or(null_mut(), |held| held.raw()),
+                allocator_raw,
+                initial_state_raw,
             )
         };
         succeeded(returned)?;
@@ -2809,6 +2959,30 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         src_offset: u64,
         num_bytes: u64,
     ) {
+        let dst_buffer_raw: Raw = {
+            let held = dst_buffer;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
+        let src_buffer_raw: Raw = {
+            let held = src_buffer;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::CopyBufferRegion, called out"
@@ -2820,15 +2994,9 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
                 .entry_points()
                 .graphics_command_list_copy_buffer_region)(
                 self.object.raw(),
-                {
-                    let held = dst_buffer;
-                    held.raw()
-                },
+                dst_buffer_raw,
                 dst_offset,
-                {
-                    let held = src_buffer;
-                    held.raw()
-                },
+                src_buffer_raw,
                 src_offset,
                 num_bytes,
             )
@@ -2947,6 +3115,18 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         &self,
         pipeline_state: &<Self::Api as direct3d_12::Direct3D12>::PipelineState,
     ) {
+        let pipeline_state_raw: Raw = {
+            let held = pipeline_state;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::SetPipelineState, called out"
@@ -2956,10 +3136,9 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
             (self
                 .object
                 .entry_points()
-                .graphics_command_list_set_pipeline_state)(self.object.raw(), {
-                let held = pipeline_state;
-                held.raw()
-            })
+                .graphics_command_list_set_pipeline_state)(
+                self.object.raw(), pipeline_state_raw
+            )
         };
         let () = returned;
     }
@@ -3027,10 +3206,21 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         let Ok(num_descriptor_heaps) = u32::try_from(descriptor_heaps.len()) else {
             return;
         };
-        let descriptor_heaps_raw: Vec<Raw> = descriptor_heaps
-            .iter()
-            .map(|held| held.map_or(null_mut(), |held| held.raw()))
-            .collect();
+        let mut descriptor_heaps_raw: Vec<Raw> = Vec::with_capacity(descriptor_heaps.len());
+        for held in descriptor_heaps {
+            descriptor_heaps_raw.push(match held {
+                None => null_mut(),
+                Some(held) => {
+                    if !crate::heaps::same_owner(
+                        held.device.as_ref().map(|device| device.raw()),
+                        self.device.as_ref().map(|device| device.raw()),
+                    ) {
+                        return;
+                    }
+                    held.raw()
+                }
+            });
+        }
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::SetDescriptorHeaps, called out"
@@ -3052,6 +3242,18 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         &self,
         root_signature: Option<&<Self::Api as direct3d_12::Direct3D12>::RootSignature>,
     ) {
+        let root_signature_raw: Raw = match root_signature {
+            None => null_mut(),
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::SetComputeRootSignature, called out"
@@ -3063,7 +3265,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
                 .entry_points()
                 .graphics_command_list_set_compute_root_signature)(
                 self.object.raw(),
-                root_signature.map_or(null_mut(), |held| held.raw()),
+                root_signature_raw,
             )
         };
         let () = returned;
@@ -3072,6 +3274,18 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         &self,
         root_signature: Option<&<Self::Api as direct3d_12::Direct3D12>::RootSignature>,
     ) {
+        let root_signature_raw: Raw = match root_signature {
+            None => null_mut(),
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::SetGraphicsRootSignature, called out"
@@ -3083,7 +3297,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
                 .entry_points()
                 .graphics_command_list_set_graphics_root_signature)(
                 self.object.raw(),
-                root_signature.map_or(null_mut(), |held| held.raw()),
+                root_signature_raw,
             )
         };
         let () = returned;
@@ -3602,6 +3816,18 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         type_: direct3d_12::enumerations::QueryType,
         index: u32,
     ) {
+        let query_heap_raw: Raw = {
+            let held = query_heap;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::BeginQuery, called out"
@@ -3610,10 +3836,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         let returned = unsafe {
             (self.object.entry_points().graphics_command_list_begin_query)(
                 self.object.raw(),
-                {
-                    let held = query_heap;
-                    held.raw()
-                },
+                query_heap_raw,
                 type_.0,
                 index,
             )
@@ -3626,6 +3849,18 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         type_: direct3d_12::enumerations::QueryType,
         index: u32,
     ) {
+        let query_heap_raw: Raw = {
+            let held = query_heap;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::EndQuery, called out"
@@ -3634,10 +3869,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         let returned = unsafe {
             (self.object.entry_points().graphics_command_list_end_query)(
                 self.object.raw(),
-                {
-                    let held = query_heap;
-                    held.raw()
-                },
+                query_heap_raw,
                 type_.0,
                 index,
             )
@@ -3653,6 +3885,30 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         destination_buffer: &<Self::Api as direct3d_12::Direct3D12>::Resource,
         aligned_destination_buffer_offset: u64,
     ) {
+        let query_heap_raw: Raw = {
+            let held = query_heap;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
+        let destination_buffer_raw: Raw = {
+            let held = destination_buffer;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::ResolveQueryData, called out"
@@ -3664,17 +3920,11 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
                 .entry_points()
                 .graphics_command_list_resolve_query_data)(
                 self.object.raw(),
-                {
-                    let held = query_heap;
-                    held.raw()
-                },
+                query_heap_raw,
                 type_.0,
                 start_index,
                 num_queries,
-                {
-                    let held = destination_buffer;
-                    held.raw()
-                },
+                destination_buffer_raw,
                 aligned_destination_buffer_offset,
             )
         };

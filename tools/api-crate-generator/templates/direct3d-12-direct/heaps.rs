@@ -230,13 +230,18 @@ pub(crate) fn served_list<H: Send + Sync + 'static>(addresses: &[usize], range: 
     listed.into_iter().map(|address| served_heap::<H>(address?, heap_type, device)).collect()
 }
 
-/// Whether the object `found` (an object field of a description: a root signature) belongs to the device `device`.
+/// Whether the object `found` (an object argument, or an object field of a description) belongs to the device `device`.
 ///
 /// The device that made it, recorded as `DEVICE_ROLE`, is `device`, both alive. No device on either side (none recorded,
 /// or none alive) is no owner: false.
 pub(crate) fn owned_by<O>(found: &Found<O>, device: Option<&Counted>) -> bool {
-    let Some(owner) = related_of(found, DEVICE_ROLE, 0) else { return false };
-    device.is_some_and(|device| owner.address() == device.address())
+    same_device(related_of(found, DEVICE_ROLE, 0), device)
+}
+
+/// Whether `owner`, the device an object's record relates it to (a `Found` enum's `related`), is `device`, both alive.
+/// None on either side is no owner: false.
+pub(crate) fn same_device(owner: Option<Counted>, device: Option<&Counted>) -> bool {
+    owner.is_some_and(|owner| device.is_some_and(|device| owner.address() == device.address()))
 }
 
 /// The first word of an object, the one its identity answers, as a reference the call holds.

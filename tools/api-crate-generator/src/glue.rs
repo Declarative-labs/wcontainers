@@ -179,8 +179,9 @@ enum Part {
     ObjectIn { optional: bool, kinds: Vec<usize>, enum_path: Option<String> },
     /// An array of values and the index of its count; `as_option` when the trait takes it as an `Option` (bytes `_opt_`).
     ValuesIn { count: usize, element: Box<Part>, size: u64, optional: bool, as_option: bool },
-    /// An array of objects, each may be null, and the index of its count.
-    ObjectsIn { count: usize, kind: usize, optional: bool },
+    /// An array of objects, each may be null, and the index of its count; of one kind, or (with `enum_path`, the trait's
+    /// `<Interface>Ref`) of any of several kinds that derive the interface.
+    ObjectsIn { count: usize, kinds: Vec<usize>, enum_path: Option<String>, optional: bool },
     /// A count another parameter names, dropped from the trait.
     Count,
     ObjectOut { kinds: Vec<usize>, made: bool },
@@ -1426,10 +1427,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             }
             if let Some(interface_key) = named(inner).filter(|k| self.is_object(k)) {
                 let (kinds, enum_path) = self.object_kinds(&interface_key)?;
-                if kinds.len() != 1 || enum_path.is_some() {
-                    return Err("an array of objects of several kinds".to_string());
-                }
-                return Ok(Part::ObjectsIn { count, kind: kinds[0], optional: param.is_optional });
+                return Ok(Part::ObjectsIn { count, kinds, enum_path, optional: param.is_optional });
             }
             let (element, size) = self.element_part(inner)?;
             return Ok(Part::ValuesIn { count, element: Box::new(element), size, optional: param.is_optional, as_option: false });
@@ -1761,7 +1759,7 @@ mod count_limit_tests {
         assert_eq!(count_limit(&words, 0), Some(MOST_ELEMENTS));
         let mixed = glued(vec![Part::Count, values_in(0, 1), values_in(0, 4)], Vec::new());
         assert_eq!(count_limit(&mixed, 0), Some(MOST_ELEMENTS));
-        let objects = glued(vec![Part::Count, Part::ObjectsIn { count: 0, kind: 0, optional: true }], Vec::new());
+        let objects = glued(vec![Part::Count, Part::ObjectsIn { count: 0, kinds: vec![0], enum_path: None, optional: true }], Vec::new());
         assert_eq!(count_limit(&objects, 0), Some(MOST_ELEMENTS));
         let out = glued(vec![u32_value(), Part::ObjectsOut { count: 0, kind: 0 }], Vec::new());
         assert_eq!(count_limit(&out, 0), Some(MOST_ELEMENTS));

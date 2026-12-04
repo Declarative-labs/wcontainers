@@ -305,7 +305,8 @@ impl Writer<'_, '_> {
                     }
                     frees.push(a.clone());
                 }
-                Part::ObjectsIn { count, kind, .. } => {
+                Part::ObjectsIn { count, kinds, .. } => {
+                    let kind = &kinds[0];
                     let n = counts.get(count).cloned().unwrap_or_else(|| "0".to_string());
                     let _ = writeln!(text, "        void **{a} = (void **)elements(s, {n}, sizeof(void *));");
                     // In the limit sweep, objects of the array's kind (or null), so that the call goes on.

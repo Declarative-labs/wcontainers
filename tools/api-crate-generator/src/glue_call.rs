@@ -29,6 +29,35 @@ impl Writer<'_, '_> {
         Some((kind_of(device)?, kind_of(heap)?))
     }
 
+    /// The expression of the system's object for `held`, an object argument (a reference to the calling glue's object, or the
+    /// trait's `<Interface>Ref` of several kinds, `enum_path`): for kinds the device line judges by their device, `fail`
+    /// first unless the device that made it is the call's (heaps.rs `same_owner`).
+    fn owned_raw(&self, kinds: &[usize], enum_path: Option<&str>, place: &str, fail: &str) -> String {
+        let owner = |object: &str| {
+            if self.judged_argument(kinds) {
+                format!("if !crate::heaps::same_owner({object}.device.as_ref().map(|device| device.raw()), {}) {{ {fail} }} ", self.call_device(place))
+            } else {
+                String::new()
+            }
+        };
+        match enum_path {
+            Some(path) => {
+                let raw = |owner: String| if owner.is_empty() { "object.raw()".to_string() } else { format!("{{ {owner}object.raw() }}") };
+                let variants: Vec<String> = self.g.kinds_deriving(&self.enum_interface(path)).iter().map(|&k| format!("{path}::{}(object) => {}", self.g.kinds[k].name, raw(owner("object")))).collect();
+                format!("match held {{ {} }}", variants.join(", "))
+            }
+            None if self.judged_argument(kinds) => format!("{{ {}held.raw() }}", owner("held")),
+            None => "held.raw()".to_string(),
+        }
+    }
+
+    /// Whether an object argument of `kinds` passes only to a call of its own device: every one of them a kind the device
+    /// line judges (none for no kinds).
+    fn judged_argument(&self, kinds: &[usize]) -> bool {
+        let judged = self.descriptor_device_kinds(self.current.get());
+        !kinds.is_empty() && kinds.iter().all(|kind| judged.contains(kind))
+    }
+
     /// The device a call of the calling glue is of, as a `Raw` of an `Option` (the descriptor line): the object itself for a
     /// method of the device, else the device that made the object, if any.
     fn call_device(&self, place: &str) -> String {
@@ -139,43 +168,13 @@ impl Writer<'_, '_> {
         format!("{}Table", self.g.trait_names[&newest])
     }
 
-    /// The kinds whose objects the descriptor line judges by the device that made them: the heap's, and each other kind
-    /// but the device's with a method that takes a descriptor (src/api.rs `DescriptorOf`).
+    /// The kinds whose objects the device line judges by the device that made them: every kind of the API holding the
+    /// descriptor line but the device's. Each such object is recorded with the device whose method made it, and passes as
+    /// an argument, a field of a description or an element of a list only to a call of that device (d3d12.h's objects are
+    /// each of one device: "the device that created" it, ID3D12DeviceChild::GetDevice).
     pub(super) fn descriptor_device_kinds(&self, api: usize) -> BTreeSet<usize> {
-        let Some((device_kind, heap_kind)) = self.descriptor_kinds(api) else { return BTreeSet::new() };
-        let users = self.g.exceptions().filter_map(|e| match e {
-            Exception::DescriptorOf { method, .. } => method.split("::").next().and_then(|interface| self.g.interface_api.keys().find(|k| k.1 == interface)).and_then(|k| self.g.kind_of.get(k)).copied(),
-            _ => None,
-        });
-        // The GPU address line's resource. (The kinds whose methods take its addresses are the descriptor line's users: in
-        // Direct3D 12, the command list. A kind that is neither has no device recorded, and every address it is passed is
-        // refused.)
-        let resource = self.address_kinds(api).map(|(_, resource)| resource);
-        // The kinds an object field of a description holds (a root signature): each passes only with the call's device.
-        let held = self.field_object_kinds(api);
-        std::iter::once(heap_kind).chain(users).chain(resource).chain(held).filter(|&kind| kind != device_kind).collect()
-    }
-
-    /// The kinds of the objects the fields of the structures this API's methods take hold (src/glue.rs `Pointed::Object`).
-    fn field_object_kinds(&self, api: usize) -> BTreeSet<usize> {
-        let mut kinds = BTreeSet::new();
-        for interface_key in self.g.interface_api.iter().filter(|(_, owner)| **owner == api).map(|(k, _)| k) {
-            let Some(interface) = self.g.read.interfaces.get(interface_key) else { continue };
-            for param in interface.methods.iter().flat_map(|method| method.params.iter()) {
-                let Some((inner, 1, _)) = crate::emit::pointee(&param.ty) else { continue };
-                let Some(record_key) = crate::emit::named(inner) else { continue };
-                if !self.g.read.records.get(&record_key).is_some_and(|record| record.kind == crate::metadata::RecordKind::Struct) {
-                    continue;
-                }
-                let Some(coded) = self.codec_of(&record_key) else { continue };
-                kinds.extend(coded.indirect.iter().filter_map(|item| match item.what {
-                    super::Pointed::Object { kind } => Some(kind),
-                    _ => None,
-                }));
-                kinds.extend(coded.selected.map(|selected| selected.kind));
-            }
-        }
-        kinds
+        let Some((device_kind, _)) = self.descriptor_kinds(api) else { return BTreeSet::new() };
+        (0..self.g.kinds.len()).filter(|&kind| self.g.kinds[kind].api == api && kind != device_kind).collect()
     }
 
     /// The calling glue's own fields of a kind's object type beyond its object, each with its type: the descriptor line's
@@ -548,21 +547,28 @@ impl Writer<'_, '_> {
                         args.push(format!("{name}_bytes.0.as_ptr()"));
                     }
                 }
-                Part::ObjectIn { optional, enum_path, .. } => {
-                    let raw = match enum_path {
-                        Some(path) => {
-                            let variants: Vec<String> = self.g.kinds_deriving(&self.enum_interface(path)).iter().map(|&k| format!("{path}::{}(object) => object.raw()", self.g.kinds[k].name)).collect();
-                            format!("match held {{ {} }}", variants.join(", "))
+                Part::ObjectIn { optional, enum_path, kinds } => {
+                    let raw = self.owned_raw(kinds, enum_path.as_deref(), place, &fail);
+                    if !self.judged_argument(kinds) {
+                        let raw = self.owned_raw(&[], enum_path.as_deref(), place, &fail);
+                        if *optional {
+                            args.push(format!("{name}.map_or(null_mut(), |held| {raw})"));
+                        } else if enum_path.is_some() {
+                            args.push(format!("{{ let held = &{name}; {raw} }}"));
+                        } else {
+                            args.push(format!("{{ let held = {name}; {raw} }}"));
                         }
-                        None => "held.raw()".to_string(),
-                    };
-                    if *optional {
-                        args.push(format!("{name}.map_or(null_mut(), |held| {raw})"));
-                    } else if enum_path.is_some() {
-                        args.push(format!("{{ let held = &{name}; {raw} }}"));
-                    } else {
-                        args.push(format!("{{ let held = {name}; {raw} }}"));
+                        continue;
                     }
+                    // Judged before the call (a refusal returns from the method, never from inside the call's expression).
+                    if *optional {
+                        let _ = writeln!(body, "        let {name}_raw: Raw = match {name} {{ None => null_mut(), Some(held) => {raw} }};");
+                    } else if enum_path.is_some() {
+                        let _ = writeln!(body, "        let {name}_raw: Raw = {{ let held = &{name}; {raw} }};");
+                    } else {
+                        let _ = writeln!(body, "        let {name}_raw: Raw = {{ let held = {name}; {raw} }};");
+                    }
+                    args.push(format!("{name}_raw"));
                 }
                 Part::ValuesIn { element, optional, size, .. } if matches!(element.as_ref(), Part::StructIn { .. }) => {
                     // Structures copied as C lays them out, into words so that the system reads them aligned. (No count's keep value
@@ -702,10 +708,16 @@ impl Writer<'_, '_> {
                         args.push(format!("{name}_c.as_ptr().cast::<u8>()"));
                     }
                 }
-                Part::ObjectsIn { count, .. } => {
+                Part::ObjectsIn { count, kinds, enum_path, .. } => {
                     let kept = glued.ranges.iter().any(|(c, _, _, keep, _)| c == count && keep.is_some());
                     let source = if kept { format!("{name}.unwrap_or_default()") } else { name.clone() };
-                    let _ = writeln!(body, "        let {name}_raw: Vec<Raw> = {source}.iter().map(|held| held.map_or(null_mut(), |held| held.raw())).collect();");
+                    let raw = self.owned_raw(kinds, enum_path.as_deref(), place, &fail);
+                    if self.judged_argument(kinds) || enum_path.is_some() {
+                        let _ = writeln!(body, "        let mut {name}_raw: Vec<Raw> = Vec::with_capacity({source}.len());");
+                        let _ = writeln!(body, "        for held in {source} {{ {name}_raw.push(match held {{ None => null_mut(), Some(held) => {raw} }}); }}");
+                    } else {
+                        let _ = writeln!(body, "        let {name}_raw: Vec<Raw> = {source}.iter().map(|held| held.map_or(null_mut(), |held| held.raw())).collect();");
+                    }
                     if kept {
                         args.push(format!("if {name}.is_none() {{ null() }} else {{ {name}_raw.as_ptr() }}"));
                     } else {

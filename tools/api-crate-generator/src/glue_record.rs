@@ -627,6 +627,14 @@ impl Writer<'_, '_> {
         } else {
             let _ = writeln!(text, "        record(format!(\"{place}({})\", {}));", values.join(", "), value_names.join(", "));
         }
+        // The hostile implementation counts the elements of each list it receives, so that a fuzz can show lists reach it.
+        if self.hostile.get() {
+            for (name, ty) in inputs {
+                if ty.trim().starts_with("&[") {
+                    let _ = writeln!(text, "        record_elements(\"{place}\", {name}.len());");
+                }
+            }
+        }
         // The recorder logs every argument it received, so that the suite can compare what reaches it through both glues
         // with what the same call made directly passes.
         if !self.hostile.get() {

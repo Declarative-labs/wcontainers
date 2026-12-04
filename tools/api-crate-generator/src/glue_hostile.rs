@@ -234,6 +234,20 @@ pub fn reached(place: &str) -> u64 {
     REACHED.lock().unwrap_or_else(PoisonError::into_inner).get(place).copied().unwrap_or(0)
 }
 
+/// How many elements of lists reached the implementation, by place (`Interface::Method`).
+static ELEMENTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+
+/// Returns how many elements of the lists passed to `place` reached the implementation.
+pub fn elements_reached(place: &str) -> u64 {
+    ELEMENTS.lock().unwrap_or_else(PoisonError::into_inner).get(place).copied().unwrap_or(0)
+}
+
+/// Notes that a list of `count` elements passed to `place` reached the implementation (each method of the implementation
+/// notes every list it takes).
+pub fn record_elements(place: &str, count: usize) {
+    *ELEMENTS.lock().unwrap_or_else(PoisonError::into_inner).entry(place.to_string()).or_default() += u64::try_from(count).unwrap_or(u64::MAX);
+}
+
 /// The last call of each place that reached the implementation, with the values passed by value.
 static LAST: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
@@ -1077,12 +1091,21 @@ impl Writer<'_, '_> {
             // One element, as every array the suite passes (arrays of one count must have one length): an object the
             // suite holds (or none), or a known value.
             if let Some(object) = element.trim().strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
-                if let Shape::Object { kind, by_ref: true } = self.shape(object.trim(), scope) {
-                    return Some(format!("&[{}]", self.object_of(kind)));
+                match self.shape(object.trim(), scope) {
+                    Shape::Object { kind, by_ref: true } => return Some(format!("&[{}]", self.object_of(kind))),
+                    // A reference of several kinds: the first object held of any of them, or none (an expression, so that the
+                    // limit drive makes each element anew).
+                    Shape::Ref { path, kinds } if !kinds.is_empty() => {
+                        let arms = self.ref_arms(&path, &kinds);
+                        return Some(format!("&[{} else {{ None }}]", arms.join(" else ")));
+                    }
+                    _ => return Some("&[None]".to_string()),
                 }
-                return Some("&[None]".to_string());
             }
-            return Some(codecs.shapes.known(element, salt, true).filter(|value| value != "None").map_or("&[]".to_string(), |value| format!("&[{value}]")));
+            if let Some(value) = codecs.shapes.known(element, salt, true).filter(|value| value != "None") {
+                return Some(format!("&[{value}]"));
+            }
+            return Some(self.held_value(element, salt, scope, codecs).map_or("&[]".to_string(), |value| format!("&[{value}]")));
         }
         if t == "&str" {
             return Some("\"known\"".to_string());
@@ -1136,6 +1159,39 @@ impl Writer<'_, '_> {
         }
         let _ = name;
         Some(format!("{reference}Default::default()"))
+    }
+
+    /// A known value of the structure or selected-union enum `ty` that holds objects (src/api.rs `Selected`), made of the
+    /// objects the suite holds: each object field the held object of its kind (none where the suite holds none), each
+    /// enum its first variant, every other field a known value; none for any other type.
+    fn held_value(&self, ty: &str, salt: usize, scope: &[usize], codecs: &Codecs) -> Option<String> {
+        let ty = ty.trim();
+        let path = ty.split_once('<').map_or(ty, |(path, _)| path).trim();
+        if let Some(variants) = codecs.shapes.variants_of(ty) {
+            let (variant, member) = variants.first()?;
+            return Some(format!("{path}::{variant}({})", self.held_value(member, salt, scope, codecs)?));
+        }
+        let fields = codecs.shapes.fields_of(ty)?;
+        let mut parts = Vec::new();
+        for (at, (field, field_type)) in fields.iter().enumerate() {
+            let field_salt = salt.saturating_add(KNOWN_STEP.saturating_mul(at + 1));
+            let value = if let Some(kind) = self.field_kind(field_type, scope) {
+                self.object_of(kind)
+            } else if codecs.shapes.variants_of(field_type).is_some() {
+                self.held_value(field_type, field_salt, scope, codecs)?
+            } else {
+                codecs.shapes.known(field_type, field_salt, true)?
+            };
+            parts.push(format!("{field}: {value}"));
+        }
+        Some(format!("{path} {{ {} }}", parts.join(", ")))
+    }
+
+    /// The kind of an object field of a structure over the API (`Option<&'a <A as path::Top>::Name>`), among `scope`.
+    fn field_kind(&self, field_type: &str, scope: &[usize]) -> Option<usize> {
+        let object = field_type.trim().strip_prefix("Option<")?.strip_suffix('>')?;
+        let (top, name) = object.strip_prefix("&'a <A as ")?.split_once(">::")?;
+        self.kind_named(top, name, scope)
     }
 
     /// The expression of one random argument, with the lines that bind what it needs (each leaving the call with `false`
@@ -1195,6 +1251,11 @@ impl Writer<'_, '_> {
             let value = if let Some(object) = element.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
                 match self.shape(object.trim(), scope) {
                     Shape::Object { kind, by_ref: true } => format!("o.k{kind}.as_ref().filter(|_| r.coin())"),
+                    // A reference of several kinds: an object held of one of them at random, or none.
+                    Shape::Ref { path, kinds } if !kinds.is_empty() => {
+                        let arms: Vec<String> = kinds.iter().enumerate().map(|(at, &k)| format!("{at} => o.k{k}.as_ref().map({path}::{})", self.g.kinds[k].name)).collect();
+                        format!("match r.below({}) {{ {}, _ => None }}", kinds.len() + 1, arms.join(", "))
+                    }
                     _ => return Some("&[]".to_string()),
                 }
             } else {
@@ -1240,9 +1301,24 @@ impl Writer<'_, '_> {
         let reference = if t.starts_with('&') { "&" } else { "" };
         // A structure pointing at memory of its own or holding an object (src/glue.rs `Indirect`): field by field, each list a
         // few random elements, each text one of two, each object the one held or none.
+        // The enum of a union whose member a field picks (src/api.rs `Selected`): one variant at random, its member random.
+        if let Some(variants) = codecs.shapes.variants_of(bare) {
+            let path = bare.split_once('<').map_or(bare, |(path, _)| path).trim();
+            let mut arms = Vec::new();
+            for (at, (variant, member)) in variants.iter().enumerate() {
+                let mut member_prelude = String::new();
+                let member = self.argument_random(member, scope, codecs, &mut member_prelude, counter)?;
+                if !member_prelude.is_empty() {
+                    return None;
+                }
+                let pattern = if at + 1 == variants.len() { "_".to_string() } else { at.to_string() };
+                arms.push(format!("{pattern} => {path}::{variant}({member})"));
+            }
+            return Some(format!("{reference}match r.below({}) {{ {} }}", variants.len(), arms.join(", ")));
+        }
         if bare.contains("::structures::")
             && let Some(fields) = codecs.shapes.fields_of(bare)
-            && fields.iter().any(|(_, ty)| ty.starts_with("Vec<") || ty.starts_with("Option<") || ty.ends_with("CString"))
+            && fields.iter().any(|(_, ty)| ty.starts_with("Vec<") || ty.starts_with("Option<") || ty.ends_with("CString") || codecs.shapes.variants_of(ty).is_some())
         {
             let mut parts = Vec::new();
             for (field, field_type) in &fields {
@@ -1408,14 +1484,20 @@ impl Writer<'_, '_> {
 
     /// For a method that hands out an interface by id (`riid`): the id's parameter and the id of the first kind the
     /// result can hold, so that the suite's compared call asks for an interface the implementation has.
-    fn asked_interface(&self, glued: &super::Glued, result: &str, scope: &[usize]) -> Option<(String, String)> {
+    ///
+    /// A call of no device (an export, or a method of another kind) asks for a kind the device line does not judge by its
+    /// device where the result can hold one: an object of a judged kind is refused there, having no device to record.
+    fn asked_interface(&self, glued: &super::Glued, result: &str, scope: &[usize], receiver: Option<usize>) -> Option<(String, String)> {
         let riid = glued.parts.iter().find_map(|(_, part)| match part {
             Part::InterfaceOut { riid } => Some(glued.parts[*riid].0.clone()),
             _ => None,
         })?;
         let inner = if result.starts_with("Result<") { result["Result<".len()..].rsplit_once(',').map_or(result, |(value, _)| value).trim() } else { result.trim() };
         let Shape::Unknown { kinds, .. } = self.shape(inner, scope) else { return None };
-        let kind = *kinds.first()?;
+        let api = self.g.kinds[*kinds.first()?].api;
+        let of_device = receiver.is_some() && receiver == self.descriptor_kinds(api).map(|(device, _)| device);
+        let judged = self.descriptor_device_kinds(api);
+        let kind = *kinds.iter().find(|kind| of_device || !judged.contains(kind)).or(kinds.first())?;
         let iid = self.g.kinds[kind].newest.first().map(|newest| self.iid(newest))?;
         Some((riid, iid))
     }
@@ -2368,7 +2450,7 @@ impl Writer<'_, '_> {
                 let (inputs, result) = self.trait_signature(method, sig_api, "Self::Api", &place);
                 self.current.set(saved);
                 let rust_name = Self::method_name(method);
-                let asked = glued.as_ref().and_then(|glued| self.asked_interface(glued, &result, &scope));
+                let asked = glued.as_ref().and_then(|glued| self.asked_interface(glued, &result, &scope, Some(k)));
                 *self.seconds.borrow_mut() = Some(Vec::new());
                 let driven = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
                 *self.seconds.borrow_mut() = None;
@@ -2427,7 +2509,7 @@ impl Writer<'_, '_> {
             let mut renamed = function.clone();
             renamed.name = crate::names::strip_first(&function.name, spec.function_prefixes).to_string();
             let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
-            let asked = self.glue_of(function, &function.name).ok().and_then(|glued| self.asked_interface(&glued, &result, &scope));
+            let asked = self.glue_of(function, &function.name).ok().and_then(|glued| self.asked_interface(&glued, &result, &scope, None));
             *self.seconds.borrow_mut() = Some(Vec::new());
             let driven = self.driven_call(&function.name, None, "A", &top, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
             *self.seconds.borrow_mut() = None;

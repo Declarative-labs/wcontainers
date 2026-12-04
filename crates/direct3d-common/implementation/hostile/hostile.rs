@@ -260,6 +260,29 @@ pub fn reached(place: &str) -> u64 {
         .unwrap_or(0)
 }
 
+/// How many elements of lists reached the implementation, by place (`Interface::Method`).
+static ELEMENTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+
+/// Returns how many elements of the lists passed to `place` reached the implementation.
+pub fn elements_reached(place: &str) -> u64 {
+    ELEMENTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(place)
+        .copied()
+        .unwrap_or(0)
+}
+
+/// Notes that a list of `count` elements passed to `place` reached the implementation (each method of the implementation
+/// notes every list it takes).
+pub fn record_elements(place: &str, count: usize) {
+    *ELEMENTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(place.to_string())
+        .or_default() += u64::try_from(count).unwrap_or(u64::MAX);
+}
+
 /// The last call of each place that reached the implementation, with the values passed by value.
 static LAST: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 

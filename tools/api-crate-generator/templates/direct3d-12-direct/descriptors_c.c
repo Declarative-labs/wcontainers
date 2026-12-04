@@ -28,7 +28,12 @@
    file's own declarations of d3d12.h's structures; the stand-in reads every byte each of their pointers names (exactly the
    count or length the description states: a byte past it is an AddressSanitizer report) and writes all it was passed as
    one text, for the test to compare: a list of more than `SHORT` elements as its count and the sum `list_sum` gives, and a
-   null semantic name of a stream output entry (a gap, d3d12.h's D3D12_SO_DECLARATION_ENTRY) as `<gap>`. */
+   null semantic name of a stream output entry (a gap, d3d12.h's D3D12_SO_DECLARATION_ENTRY) as `<gap>`.
+
+   The device line's plain object arguments (d3d12.h): ID3D12Device CreateCommandQueue 8, CreateFence 36;
+   ID3D12CommandQueue ExecuteCommandLists 10 and Signal 14 (after ID3D12Object's four, GetDevice 7, UpdateTileMappings 8
+   and CopyTileMappings 9); ID3D12GraphicsCommandList CopyBufferRegion 15 and SetPipelineState 25. The stand-in keeps every
+   object it is passed by these and by CreateCommandList, in order, with the descriptors, and counts the calls. */
 
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -562,10 +567,50 @@ void bar_resource_barrier(void *list, uint32_t count, const int32_t *types, cons
     free(barriers);
 }
 
+/* ---- The caller of the serving glue: the device line's plain object arguments. ---- */
+
+/* D3D12_COMMAND_QUEUE_DESC. */
+typedef struct {
+    int32_t type;
+    int32_t priority;
+    int32_t flags;
+    uint32_t node_mask;
+} QUEUE_DESC;
+
+/* A direct queue (CreateCommandQueue, node mask 1). */
+HRESULT obj_create_queue(void *device, const uint8_t *riid, void **out) {
+    QUEUE_DESC desc = {0, 0, 0, 1};
+    return SLOT(device, 8, HRESULT (*)(void *, const QUEUE_DESC *, const uint8_t *, void **))(device, &desc, riid, out);
+}
+
+/* A fence of initial value 0 and no flags (CreateFence). */
+HRESULT obj_create_fence(void *device, const uint8_t *riid, void **out) {
+    return SLOT(device, 36, HRESULT (*)(void *, uint64_t, int32_t, const uint8_t *, void **))(device, 0, 0, riid, out);
+}
+
+/* ExecuteCommandLists of `count` lists, passed in a heap block of exactly that many (null for none). */
+void obj_execute(void *queue, uint32_t count, void *const *lists) {
+    void **block = count ? malloc(count * sizeof(void *)) : NULL;
+    if (block) memcpy(block, lists, count * sizeof(void *));
+    SLOT(queue, 10, void (*)(void *, uint32_t, void *const *))(queue, count, block);
+    free(block);
+}
+
+HRESULT obj_signal(void *queue, void *fence, uint64_t value) {
+    return SLOT(queue, 14, HRESULT (*)(void *, void *, uint64_t))(queue, fence, value);
+}
+
+void obj_set_pipeline_state(void *list, void *state) { SLOT(list, 25, void (*)(void *, void *))(list, state); }
+
+/* CopyBufferRegion of 16 bytes from offset 8 of `source` to offset 4 of `destination`. */
+void obj_copy_buffer_region(void *list, void *destination, void *source) {
+    SLOT(list, 15, void (*)(void *, void *, uint64_t, void *, uint64_t, uint64_t))(list, destination, 4, source, 8, 16);
+}
+
 /* ---- The stand-in d3d12.dll. ---- */
 
 /* The kinds of the stand-in's objects. */
-enum { DEVICE, HEAP, LIST, ALLOCATOR, RESOURCE, ROOT, PIPELINE };
+enum { DEVICE, HEAP, LIST, ALLOCATOR, RESOURCE, ROOT, PIPELINE, QUEUE, FENCE };
 
 /* Each heap type's increment (D3D12_DESCRIPTOR_HEAP_TYPE: CBV_SRV_UAV, SAMPLER, RTV, DSV): none the serving glue's 32, and
    each its own, so that a glue using another type's increment or its own is seen. */
@@ -610,6 +655,8 @@ static uint32_t PIPELINE_CALLS;
 static int NEXT_KIND = -1;
 static int ZERO_START;
 static atomic_long LIVE;
+/* How many calls passing plain objects (the device line's) came. */
+static uint32_t OBJECT_CALLS;
 
 static void received(uint64_t handle) {
     if (RECEIVED_COUNT < 64) RECEIVED[RECEIVED_COUNT++] = handle;
@@ -656,6 +703,7 @@ static Entry HEAP_TABLE[11];
 static Entry LIST_TABLE[60];
 static Entry ALLOCATOR_TABLE[9];
 static Entry RESOURCE_TABLE[12];
+static Entry QUEUE_TABLE[19];
 
 static StandIn *made(int kind) {
     if (NEXT_KIND >= 0) {
@@ -667,6 +715,7 @@ static StandIn *made(int kind) {
                     : kind == HEAP      ? HEAP_TABLE
                     : kind == LIST      ? LIST_TABLE
                     : kind == RESOURCE  ? RESOURCE_TABLE
+                    : kind == QUEUE     ? QUEUE_TABLE
                                         : ALLOCATOR_TABLE;
     object->references = 1;
     object->kind = kind;
@@ -721,9 +770,55 @@ static HRESULT create_allocator(void *self, int32_t type, const uint8_t *riid, v
 }
 
 static HRESULT create_list(void *self, uint32_t node, int32_t type, void *allocator, void *initial, const uint8_t *riid, void **out) {
-    (void)self, (void)node, (void)type, (void)allocator, (void)initial, (void)riid;
+    (void)self, (void)node, (void)type, (void)riid;
+    OBJECT_CALLS++;
+    received((uint64_t)(uintptr_t)allocator);
+    received((uint64_t)(uintptr_t)initial);
     *out = made(LIST);
     return S_OK;
+}
+
+static HRESULT create_queue(void *self, const QUEUE_DESC *desc, const uint8_t *riid, void **out) {
+    (void)self, (void)desc, (void)riid;
+    *out = made(QUEUE);
+    return S_OK;
+}
+
+static HRESULT create_fence(void *self, uint64_t value, int32_t flags, const uint8_t *riid, void **out) {
+    (void)self, (void)value, (void)flags, (void)riid;
+    *out = made(FENCE);
+    return S_OK;
+}
+
+/* Each list it is passed, read as the system reads the array: exactly `count` pointers. */
+static void execute(void *self, uint32_t count, void *const *lists) {
+    (void)self;
+    OBJECT_CALLS++;
+    for (uint32_t at = 0; at < count; at++) received((uint64_t)(uintptr_t)lists[at]);
+}
+
+static HRESULT signal_fence(void *self, void *fence, uint64_t value) {
+    (void)self;
+    OBJECT_CALLS++;
+    received((uint64_t)(uintptr_t)fence);
+    received(value);
+    return S_OK;
+}
+
+static void set_pipeline_state(void *self, void *state) {
+    (void)self;
+    OBJECT_CALLS++;
+    received((uint64_t)(uintptr_t)state);
+}
+
+static void copy_buffer_region(void *self, void *destination, uint64_t to, void *source, uint64_t from, uint64_t bytes) {
+    (void)self;
+    OBJECT_CALLS++;
+    received((uint64_t)(uintptr_t)destination);
+    received(to);
+    received((uint64_t)(uintptr_t)source);
+    received(from);
+    received(bytes);
 }
 
 static uint64_t *heap_start(void *self, uint64_t *out) {
@@ -992,9 +1087,9 @@ static void tables(void) {
     static int done;
     if (done) return;
     done = 1;
-    Entry *all[5] = {DEVICE_TABLE, HEAP_TABLE, LIST_TABLE, ALLOCATOR_TABLE, RESOURCE_TABLE};
-    size_t lengths[5] = {44, 11, 60, 9, 12};
-    for (int table = 0; table < 5; table++) {
+    Entry *all[6] = {DEVICE_TABLE, HEAP_TABLE, LIST_TABLE, ALLOCATOR_TABLE, RESOURCE_TABLE, QUEUE_TABLE};
+    size_t lengths[6] = {44, 11, 60, 9, 12, 19};
+    for (int table = 0; table < 6; table++) {
         for (size_t at = 0; at < lengths[table]; at++) all[table][at] = (Entry)trap;
         all[table][0] = (Entry)query;
         all[table][1] = (Entry)add_ref;
@@ -1024,6 +1119,12 @@ static void tables(void) {
     DEVICE_TABLE[16] = (Entry)create_root;
     LIST_TABLE[16] = (Entry)copy_texture_region;
     LIST_TABLE[26] = (Entry)resource_barrier;
+    DEVICE_TABLE[8] = (Entry)create_queue;
+    DEVICE_TABLE[36] = (Entry)create_fence;
+    QUEUE_TABLE[10] = (Entry)execute;
+    QUEUE_TABLE[14] = (Entry)signal_fence;
+    LIST_TABLE[15] = (Entry)copy_buffer_region;
+    LIST_TABLE[25] = (Entry)set_pipeline_state;
 }
 
 /* D3D12CreateDevice of the stand-in: a device (or the kind `standin_answer_next` named). */
@@ -1072,3 +1173,4 @@ int32_t standin_om_range(void) { return OM_RANGE; }
 uint64_t standin_om_depth(void) { return OM_DEPTH; }
 int standin_om_handles_null(void) { return OM_HANDLES_NULL; }
 long standin_live(void) { return atomic_load(&LIVE); }
+uint32_t standin_object_calls(void) { return OBJECT_CALLS; }

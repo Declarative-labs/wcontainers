@@ -82,7 +82,7 @@ pub(crate) struct CommandQueueTable {
     ),
     pub(crate) command_queue_copy_tile_mappings:
         unsafe extern "system" fn(Raw, Raw, *mut u8, Raw, *mut u8, *mut u8, i32),
-    pub(crate) command_queue_execute_command_lists: unsafe extern "system" fn(Raw, u32, *mut u8),
+    pub(crate) command_queue_execute_command_lists: unsafe extern "system" fn(Raw, u32, *const Raw),
     pub(crate) command_queue_set_marker: unsafe extern "system" fn(Raw, u32, *mut u8, u32),
     pub(crate) command_queue_begin_event: unsafe extern "system" fn(Raw, u32, *mut u8, u32),
     pub(crate) command_queue_end_event: unsafe extern "system" fn(Raw),

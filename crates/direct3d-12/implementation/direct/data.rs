@@ -5221,6 +5221,18 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_texture_copy_loca
     );
 }
 
+/// The offsets in `WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout` of pResource, each with its count's or length's (zero for an object).
+pub(crate) const POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_TEXTURE_COPY_LOCATION: [(
+    usize,
+    usize,
+); 1] = [(
+    offset_of!(
+        WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout,
+        resource
+    ),
+    0,
+)];
+
 /// `D3D12_BOX` as C lays it out: its offsets and size are this type's.
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -5883,13 +5895,6 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_buf
     );
 }
 
-/// `D3D12_CPU_DESCRIPTOR_HANDLE` as C lays it out: its offsets and size are this type's.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12CpuDescriptorHandleLayout {
-    ptr: usize,
-}
-
 /// `RECT` as C lays it out: its offsets and size are this type's.
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -5979,18 +5984,6 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_range(
         value.end,
     );
 }
-
-/// The offsets in `WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout` of pResource, each with its count's or length's (zero for an object).
-pub(crate) const POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_TEXTURE_COPY_LOCATION: [(
-    usize,
-    usize,
-); 1] = [(
-    offset_of!(
-        WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout,
-        resource
-    ),
-    0,
-)];
 
 /// `_Anonymous_e__Union`: each member alone, the others zero, is the member written.
 #[cfg(test)]

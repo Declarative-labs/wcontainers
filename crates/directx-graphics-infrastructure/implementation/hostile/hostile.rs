@@ -261,6 +261,29 @@ pub fn reached(place: &str) -> u64 {
         .unwrap_or(0)
 }
 
+/// How many elements of lists reached the implementation, by place (`Interface::Method`).
+static ELEMENTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+
+/// Returns how many elements of the lists passed to `place` reached the implementation.
+pub fn elements_reached(place: &str) -> u64 {
+    ELEMENTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(place)
+        .copied()
+        .unwrap_or(0)
+}
+
+/// Notes that a list of `count` elements passed to `place` reached the implementation (each method of the implementation
+/// notes every list it takes).
+pub fn record_elements(place: &str, count: usize) {
+    *ELEMENTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(place.to_string())
+        .or_default() += u64::try_from(count).unwrap_or(u64::MAX);
+}
+
 /// The last call of each place that reached the implementation, with the values passed by value.
 static LAST: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
@@ -1469,6 +1492,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
+        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -1776,6 +1800,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Device4 for HostileDevice<A> {
             "IDXGIDevice4::OfferResources1(priority={:?}, flags={:?})",
             priority, flags
         ));
+        record_elements("IDXGIDevice4::OfferResources1", resources.len());
         Ok(())
     }
     fn reclaim_resources1(
@@ -1787,6 +1812,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Device4 for HostileDevice<A> {
     > {
         let _ = &resources;
         record("IDXGIDevice4::ReclaimResources1()".to_string());
+        record_elements("IDXGIDevice4::ReclaimResources1", resources.len());
         Ok((0..2_u32).map(|_| Default::default()).collect())
     }
 }
@@ -1809,6 +1835,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Device2 for HostileDevice<A> {
             "IDXGIDevice2::OfferResources(priority={:?})",
             priority
         ));
+        record_elements("IDXGIDevice2::OfferResources", resources.len());
         Ok(())
     }
     fn reclaim_resources(
@@ -1817,6 +1844,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Device2 for HostileDevice<A> {
     ) -> Result<Vec<bool>, component_object_model::structures::HResult> {
         let _ = &resources;
         record("IDXGIDevice2::ReclaimResources()".to_string());
+        record_elements("IDXGIDevice2::ReclaimResources", resources.len());
         Ok((0..2_u32).map(|_| Default::default()).collect())
     }
     fn enqueue_set_event(
@@ -1884,6 +1912,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Device for HostileDevice<A> {
     > {
         let _ = &resources;
         record("IDXGIDevice::QueryResourceResidency()".to_string());
+        record_elements("IDXGIDevice::QueryResourceResidency", resources.len());
         Err(E_NOTIMPL)
     }
     fn set_gpu_thread_priority(
@@ -1914,6 +1943,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
+        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -2728,6 +2758,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
+        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -3547,6 +3578,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
+        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -3752,6 +3784,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Output5 for HostileOutput<A> {
         let _ = &flags;
         let _ = &supported_formats;
         record(format!("IDXGIOutput5::DuplicateOutput1(flags={:?})", flags));
+        record_elements("IDXGIOutput5::DuplicateOutput1", supported_formats.len());
         Ok(HostileOutputDuplication::new())
     }
 }
@@ -4000,6 +4033,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
+        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -4285,6 +4319,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
+        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -4705,6 +4740,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
+        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -5260,6 +5296,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
+        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -5499,6 +5536,8 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain3 for HostileSwapChai
         let _ = &creation_node_mask;
         let _ = &present_queue;
         record("IDXGISwapChain3::ResizeBuffers1()".to_string());
+        record_elements("IDXGISwapChain3::ResizeBuffers1", creation_node_mask.len());
+        record_elements("IDXGISwapChain3::ResizeBuffers1", present_queue.len());
         Err(E_NOTIMPL)
     }
 }
@@ -6092,6 +6131,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
+        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(

@@ -22,7 +22,9 @@
 //! side is refused before either is asked. The stand-in reads each byte the system reads from an address, within a block
 //! of exactly the buffer's width: an address past its buffer is an AddressSanitizer report.
 //!
-//! Run with one test thread: the recorder's log and the stand-in's record are the process's.
+//! The recorder's log and the stand-in's record are the process's: each test holds `serial()` for its whole run (the
+//! generator opens every test with it, src/glue_write.rs `serialized`), so the tests run one at a time on any number of
+//! test threads.
 
 use core::ptr::null_mut;
 
@@ -46,6 +48,17 @@ use wcontainers_direct3d_12_recorder::{
     Recorder, answer_next, arguments_logged, arguments_since, calls, during_next, live,
 };
 use wcontainers_direct3d_common::enumerations::FeatureLevel;
+
+/// The one test running: held by each test for its whole run.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 #[expect(
     unsafe_code,
@@ -243,6 +256,7 @@ fn rtv_line(identity: u64, index: u32) -> Vec<String> {
 
 #[test]
 fn a_heaps_start_is_its_own_span_and_every_heap_type_has_the_glues_increment() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let rtv = heap(device, RTV, 3, 7001);
@@ -282,6 +296,7 @@ fn a_heaps_start_is_its_own_span_and_every_heap_type_has_the_glues_increment() {
 
 #[test]
 fn a_start_or_an_increment_asked_of_another_object_is_zero() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let gone_device = served.device();
@@ -312,6 +327,7 @@ fn a_start_or_an_increment_asked_of_another_object_is_zero() {
 
 #[test]
 fn a_descriptor_reaches_the_implementation_as_its_heap_and_index() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let rtv = heap(device, RTV, 3, 7011);
@@ -331,6 +347,7 @@ fn a_descriptor_reaches_the_implementation_as_its_heap_and_index() {
 
 #[test]
 fn an_address_that_is_no_descriptor_of_the_heap_is_refused_before_the_implementation() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let rtv = heap(device, RTV, 3, 7021);
@@ -362,6 +379,7 @@ fn an_address_that_is_no_descriptor_of_the_heap_is_refused_before_the_implementa
 
 #[test]
 fn a_descriptor_of_a_heap_of_another_type_is_refused() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let rtv = heap(device, RTV, 2, 7031);
@@ -386,6 +404,7 @@ fn a_descriptor_of_a_heap_of_another_type_is_refused() {
 
 #[test]
 fn a_descriptor_of_another_devices_heap_is_refused() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let other = served.device();
@@ -409,6 +428,7 @@ fn a_descriptor_of_another_devices_heap_is_refused() {
 
 #[test]
 fn a_descriptor_of_a_heap_no_longer_alive_is_refused_and_its_span_never_given_again() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let gone = heap(device, RTV, 2, 7051);
@@ -438,6 +458,7 @@ fn a_descriptor_of_a_heap_no_longer_alive_is_refused_and_its_span_never_given_ag
 
 #[test]
 fn a_heap_is_numbered_while_it_lives_and_an_equal_one_is_the_same_heap() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let before = heaps_numbered();
@@ -468,6 +489,7 @@ fn a_heap_is_numbered_while_it_lives_and_an_equal_one_is_the_same_heap() {
 
 #[test]
 fn a_heap_another_method_made_has_no_start_and_a_heap_past_the_span_is_refused() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let mut other: Raw = null_mut();
@@ -571,6 +593,7 @@ fn om_line(targets: &[(u64, u32)], depth: Option<(u64, u32)>) -> Vec<String> {
 
 #[test]
 fn a_list_passes_its_own_devices_descriptors_of_the_type_each_takes() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let list = list(device);
@@ -616,6 +639,7 @@ fn a_list_passes_its_own_devices_descriptors_of_the_type_each_takes() {
 
 #[test]
 fn a_list_refuses_a_descriptor_past_its_heap_of_another_type_or_device_and_more_than_eight() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let other = served.device();
@@ -724,6 +748,7 @@ fn clear_line(identity: u64, index: u32) -> Vec<String> {
 #[test]
 #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
 fn the_export_refuses_a_list_it_would_serve_with_no_device() {
+    let _serial = serial();
     // D3D12CreateDevice's riid is "the GUID for the device interface" (d3d12.h); a list answered for it would have no device
     // to judge its descriptors by: refused, the out-pointer written null, the implementation's list given back.
     let served = Served::new();
@@ -768,6 +793,7 @@ fn the_export_refuses_a_list_it_would_serve_with_no_device() {
 
 #[test]
 fn a_list_whose_device_is_gone_has_no_owner_and_refuses_every_descriptor() {
+    let _serial = serial();
     let served = Served::new();
     let gone = served.device();
     let device = served.device();
@@ -836,6 +862,7 @@ fn a_list_whose_device_is_gone_has_no_owner_and_refuses_every_descriptor() {
 
 #[test]
 fn a_heap_whose_device_is_gone_has_no_owner_and_is_refused_to_every_device() {
+    let _serial = serial();
     let served = Served::new();
     let gone = served.device();
     let device = served.device();
@@ -940,6 +967,7 @@ fn table_line(root: u32, identity: u64, index: u32) -> Vec<String> {
 
 #[test]
 fn a_shader_visible_heaps_gpu_start_is_its_start_plus_sixteen_and_no_other_object_has_one() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let visible = visible_heap(device, CBV_SRV_UAV, 3, 7301);
@@ -970,6 +998,7 @@ fn a_shader_visible_heaps_gpu_start_is_its_start_plus_sixteen_and_no_other_objec
 #[test]
 fn a_gpu_descriptor_reaches_the_implementation_as_its_heap_and_index_of_a_shader_visible_heap_of_any_type()
  {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let list = list(device);
@@ -994,6 +1023,7 @@ fn a_gpu_descriptor_reaches_the_implementation_as_its_heap_and_index_of_a_shader
 
 #[test]
 fn a_gpu_descriptor_past_its_heap_of_a_heap_not_shader_visible_or_a_cpu_one_is_refused() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let list = list(device);
@@ -1038,6 +1068,7 @@ fn a_gpu_descriptor_past_its_heap_of_a_heap_not_shader_visible_or_a_cpu_one_is_r
 
 #[test]
 fn a_gpu_descriptor_passes_only_with_the_same_device_on_both_sides_alive() {
+    let _serial = serial();
     let served = Served::new();
     let gone = served.device();
     let device = served.device();
@@ -1091,6 +1122,7 @@ fn a_gpu_descriptor_passes_only_with_the_same_device_on_both_sides_alive() {
 
 #[test]
 fn a_shader_visible_rtv_or_dsv_heap_has_no_gpu_start_and_no_gpu_descriptor() {
+    let _serial = serial();
     // d3d12.h's D3D12_DESCRIPTOR_HEAP_FLAGS: the shader-visible flag on an RTV or DSV heap is invalid.
     let served = Served::new();
     let device = served.device();
@@ -1113,6 +1145,7 @@ fn a_shader_visible_rtv_or_dsv_heap_has_no_gpu_start_and_no_gpu_descriptor() {
 
 #[test]
 fn an_object_whose_device_is_released_during_its_making_is_refused() {
+    let _serial = serial();
     // Another holder of the device releases its last reference while the device's method runs: the object made has no
     // device to record, and is refused and given back.
     let served = Served::new();
@@ -1311,6 +1344,7 @@ fn d(
 
 #[test]
 fn the_system_is_passed_the_heaps_start_plus_the_index_times_its_own_increment() {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let rtv = system_heap(&device, RTV, 3);
@@ -1334,6 +1368,7 @@ fn the_system_is_passed_the_heaps_start_plus_the_index_times_its_own_increment()
 #[test]
 fn the_calling_glue_refuses_a_descriptor_past_its_heap_of_another_type_or_device_or_heap_it_did_not_record()
  {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let other = system_device(&api);
@@ -1407,6 +1442,7 @@ fn the_calling_glue_refuses_a_descriptor_past_its_heap_of_another_type_or_device
 
 #[test]
 fn the_calling_glue_passes_a_lists_own_devices_descriptors_as_an_array() {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let list = system_list(&device);
@@ -1462,6 +1498,7 @@ fn the_calling_glue_passes_a_lists_own_devices_descriptors_as_an_array() {
 #[test]
 fn the_calling_glue_refuses_a_lists_descriptor_past_its_heap_of_another_type_or_device_and_more_than_eight()
  {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let other = system_device(&api);
@@ -1544,6 +1581,7 @@ fn the_calling_glue_refuses_a_lists_descriptor_past_its_heap_of_another_type_or_
 
 #[test]
 fn a_list_any_method_of_the_device_makes_passes_the_devices_descriptors_through_both_glues() {
+    let _serial = serial();
     use wcontainers_direct3d_12::enumerations as kinds;
     use wcontainers_direct3d_12::structures as data;
     use wcontainers_directx_graphics_infrastructure as dxgi;
@@ -1654,13 +1692,16 @@ fn a_list_any_method_of_the_device_makes_passes_the_devices_descriptors_through_
 #[test]
 fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refused_through_both_glues()
  {
+    let _serial = serial();
     use wcontainers_component_object_model::constants::E_NOINTERFACE as REFUSED;
     use wcontainers_direct3d_12::enumerations as kinds;
     use wcontainers_direct3d_12::structures as data;
     use wcontainers_direct3d_12_direct::SystemCommandAllocator;
     // Each method of the device that hands out an object, asked for a list (and the line's makers for their own kind),
     // while the device's last reference is released during the call: the object has no device to record, and the
-    // serving glue refuses it (E_NOINTERFACE) and gives it back.
+    // serving glue refuses it (E_NOINTERFACE) and gives it back. CreateCommandList takes an allocator of the device, which
+    // holds the device (the calling glue's objects hold the device that made them): its last reference is not released
+    // during the call, and the list is made.
     let api = wcontainers_direct3d_12_direct::served(Recorder);
     let list_id = &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST;
     let queue = data::CommandQueueDesc {
@@ -1698,7 +1739,7 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
     };
     type Make<'a> = dyn Fn(
             &SystemDevice<SystemDirect3D12>,
-            &SystemCommandAllocator<SystemDirect3D12>,
+            Option<&SystemCommandAllocator<SystemDirect3D12>>,
         ) -> Result<
             UnknownObject<SystemDirect3D12>,
             wcontainers_component_object_model::structures::HResult,
@@ -1717,7 +1758,13 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
             (
                 "ID3D12Device::CreateCommandList",
                 Box::new(|device, allocator| {
-                    device.create_command_list(0, CommandListType(0), allocator, None, riid)
+                    device.create_command_list(
+                        0,
+                        CommandListType(0),
+                        allocator.expect("an allocator"),
+                        None,
+                        riid,
+                    )
                 }),
             ),
             (
@@ -1789,32 +1836,46 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
         ];
         for (place, make) in &makers {
             let device = system_device(&api);
-            let Ok(UnknownObject::CommandAllocator(allocator)) = device
-                .create_command_allocator(CommandListType(0), &ids::IID_ID3D12_COMMAND_ALLOCATOR)
-            else {
-                panic!("an allocator")
-            };
+            let takes_allocator = *place == "ID3D12Device::CreateCommandList";
+            let allocator = takes_allocator.then(|| {
+                match device.create_command_allocator(
+                    CommandListType(0),
+                    &ids::IID_ID3D12_COMMAND_ALLOCATOR,
+                ) {
+                    Ok(UnknownObject::CommandAllocator(allocator)) => allocator,
+                    _ => panic!("an allocator"),
+                }
+            });
             let address = device.raw().expose_provenance();
+            let left = u32::from(takes_allocator);
             during_next(place, move || {
                 assert_eq!(
                     release(core::ptr::with_exposed_provenance_mut(address)),
-                    0,
-                    "the device's last reference"
+                    left,
+                    "the device's last reference, or all but the allocator's"
                 )
             });
-            let made = make(&device, &allocator);
+            let made = make(&device, allocator.as_ref());
             // The device's one reference was the calling glue's, released during the call.
             core::mem::forget(device);
-            assert!(
-                matches!(made, Err(status) if status == REFUSED),
-                "{place}: refused"
-            );
+            if takes_allocator {
+                assert!(
+                    made.is_ok(),
+                    "{place}: the allocator holds the device, and the list is made"
+                );
+            } else {
+                assert!(
+                    matches!(made, Err(status) if status == REFUSED),
+                    "{place}: refused"
+                );
+            }
         }
     }
 }
 
 #[test]
 fn the_system_is_passed_a_shader_visible_heaps_gpu_start_plus_the_index_times_its_increment() {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let list = system_list(&device);
@@ -1844,6 +1905,7 @@ fn the_system_is_passed_a_shader_visible_heaps_gpu_start_plus_the_index_times_it
 #[test]
 fn the_calling_glue_refuses_a_gpu_descriptor_past_its_heap_of_a_heap_not_shader_visible_or_of_another_device()
  {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let other = system_device(&api);
@@ -1904,6 +1966,7 @@ fn the_calling_glue_refuses_a_gpu_descriptor_past_its_heap_of_a_heap_not_shader_
 
 #[test]
 fn every_stand_in_object_is_given_back() {
+    let _serial = serial();
     #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
     // SAFETY: the stand-in's count, read on the test's one thread.
     let before = unsafe { standin_live() };
@@ -2073,6 +2136,7 @@ fn stream_line(start: u32, view: Option<(u64, u64, u64, u64)>) -> Vec<String> {
 
 #[test]
 fn a_buffers_gpu_address_is_a_range_of_its_own_and_a_texture_has_none() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let before = buffers_ranged();
@@ -2126,6 +2190,7 @@ fn a_buffers_gpu_address_is_a_range_of_its_own_and_a_texture_has_none() {
 
 #[test]
 fn a_gpu_address_reaches_the_implementation_as_its_buffer_and_offset() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let list = list(device);
@@ -2173,6 +2238,7 @@ fn a_gpu_address_reaches_the_implementation_as_its_buffer_and_offset() {
 
 #[test]
 fn a_gpu_address_past_its_buffer_or_of_no_live_buffer_is_refused_before_the_implementation() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let list = list(device);
@@ -2283,6 +2349,7 @@ fn reaches(list: Raw, method: usize, address: u64, filled: u64) -> bool {
 
 #[test]
 fn a_gpu_address_passes_only_with_the_same_device_on_both_sides_alive() {
+    let _serial = serial();
     let served = Served::new();
     let gone = served.device();
     let device = served.device();
@@ -2345,6 +2412,7 @@ fn a_gpu_address_passes_only_with_the_same_device_on_both_sides_alive() {
 
 #[test]
 fn a_resource_another_method_made_has_no_gpu_address_and_a_buffer_past_the_room_is_refused() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let mut other: Raw = null_mut();
@@ -2463,6 +2531,7 @@ fn stand_in_counts() -> (u32, u32, i32) {
 
 #[test]
 fn the_system_is_passed_the_buffers_address_plus_the_offset() {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let list = system_list(&device);
@@ -2554,6 +2623,7 @@ fn the_system_is_passed_the_buffers_address_plus_the_offset() {
 #[test]
 fn the_calling_glue_refuses_an_address_past_its_buffer_of_another_device_or_resource_it_did_not_record()
  {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let other = system_device(&api);
@@ -2801,6 +2871,7 @@ fn system_reaches(
 
 #[test]
 fn the_calling_glue_passes_an_address_only_with_the_same_device_on_both_sides() {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let other = system_device(&api);
@@ -2901,6 +2972,7 @@ fn the_calling_glue_passes_an_address_only_with_the_same_device_on_both_sides() 
 
 #[test]
 fn a_gpu_address_passes_through_both_glues_as_its_buffer_and_offset() {
+    let _serial = serial();
     // The calling glue over the serving glue over the recorder: the calling glue records the address the serving glue
     // answers, and the serving glue finds the buffer again by it.
     let api = wcontainers_direct3d_12_direct::served(Recorder);
@@ -3400,6 +3472,7 @@ fn received_directly(
 
 #[test]
 fn a_pipeline_state_description_reaches_the_implementation_as_c_laid_it_out() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let root = root_signature(device, 7601);
@@ -3453,6 +3526,7 @@ fn a_pipeline_state_description_reaches_the_implementation_as_c_laid_it_out() {
 
 #[test]
 fn every_list_of_a_description_may_be_empty_and_is_read_only_when_it_is_not() {
+    let _serial = serial();
     use wcontainers_direct3d_12::structures::{CachedPipelineState, ShaderBytecode};
     /// `graphics_desc` with every list empty.
     fn empty(
@@ -3517,6 +3591,7 @@ fn every_list_of_a_description_may_be_empty_and_is_read_only_when_it_is_not() {
 
 #[test]
 fn each_list_past_the_glues_limit_or_at_null_with_a_count_is_refused() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let root = root_signature(device, 7651);
@@ -3570,6 +3645,7 @@ fn each_list_past_the_glues_limit_or_at_null_with_a_count_is_refused() {
 
 #[test]
 fn a_description_past_the_glues_limit_null_where_it_counts_or_with_a_null_text_is_refused() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let root = root_signature(device, 7611);
@@ -3639,6 +3715,7 @@ fn graphics_named_desc<A: wcontainers_direct3d_12::Direct3D12>(
 
 #[test]
 fn a_stream_output_entry_with_no_semantic_name_is_a_gap_that_reaches_the_implementation_as_none() {
+    let _serial = serial();
     // d3d12.h's D3D12_SO_DECLARATION_ENTRY: "If SemanticName is NULL then ComponentCount can be greater than 4 and the
     // described entry will be a gap in the stream out where no data will be written."
     let served = Served::new();
@@ -3664,6 +3741,7 @@ fn a_stream_output_entry_with_no_semantic_name_is_a_gap_that_reaches_the_impleme
 
 #[test]
 fn each_text_of_a_description_is_copied_whole_up_to_the_glues_limit_and_refused_past_it() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let root = root_signature(device, 7671);
@@ -3719,6 +3797,7 @@ fn each_text_of_a_description_is_copied_whole_up_to_the_glues_limit_and_refused_
 
 #[test]
 fn each_list_of_a_description_at_the_glues_limit_is_read_whole() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let root = root_signature(device, 7681);
@@ -3757,6 +3836,7 @@ fn each_list_of_a_description_at_the_glues_limit_is_read_whole() {
 
 #[test]
 fn a_root_signature_passes_only_with_the_same_device_on_both_sides_alive() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let other = served.device();
@@ -3810,6 +3890,7 @@ fn a_root_signature_passes_only_with_the_same_device_on_both_sides_alive() {
 
 #[test]
 fn a_root_signature_made_while_its_device_is_released_is_refused() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let address = device.expose_provenance();
@@ -3852,6 +3933,7 @@ fn copy_region(list: Raw, destination: Raw, source: Raw) -> Vec<String> {
 
 #[test]
 fn a_texture_copys_resources_pass_only_with_the_lists_device_on_both_sides_alive() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let other = served.device();
@@ -3936,6 +4018,7 @@ fn system_root(
 
 #[test]
 fn the_system_is_passed_every_field_and_a_copy_of_every_byte_the_description_names() {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let root = system_root(&device);
@@ -3986,6 +4069,7 @@ fn the_system_is_passed_every_field_and_a_copy_of_every_byte_the_description_nam
 
 #[test]
 fn the_system_is_passed_null_for_every_empty_list() {
+    let _serial = serial();
     use wcontainers_direct3d_12::structures::{CachedPipelineState, ShaderBytecode};
     let api = system();
     let device = system_device(&api);
@@ -4054,6 +4138,7 @@ fn the_system_is_passed_null_for_every_empty_list() {
 
 #[test]
 fn the_calling_glue_passes_a_root_signature_only_of_the_calls_device() {
+    let _serial = serial();
     use wcontainers_component_object_model::constants::E_INVALIDARG as REFUSED;
     let api = system();
     let device = system_device(&api);
@@ -4138,6 +4223,7 @@ fn location<'a>(
 
 #[test]
 fn the_calling_glue_passes_a_texture_copys_resources_only_of_the_lists_device() {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let other = system_device(&api);
@@ -4227,6 +4313,7 @@ fn the_calling_glue_passes_a_texture_copys_resources_only_of_the_lists_device() 
 
 #[test]
 fn the_system_is_passed_each_shader_from_its_own_bytes() {
+    let _serial = serial();
     // Every shader of its own length and bytes, none empty: a shader passed with another's bytes or length differs.
     let api = system();
     let device = system_device(&api);
@@ -4255,6 +4342,7 @@ fn the_system_is_passed_each_shader_from_its_own_bytes() {
 
 #[test]
 fn the_system_is_passed_null_for_a_gap_and_every_other_text_as_given() {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let mut desc = graphics_named_desc::<SystemDirect3D12>(None, 0, None);
@@ -4277,6 +4365,7 @@ fn the_system_is_passed_null_for_a_gap_and_every_other_text_as_given() {
 
 #[test]
 fn the_calling_glue_passes_each_list_at_the_glues_limit_and_refuses_one_past_it() {
+    let _serial = serial();
     use wcontainers_component_object_model::constants::E_INVALIDARG as REFUSED;
     let api = system();
     let device = system_device(&api);
@@ -4371,6 +4460,7 @@ fn the_calling_glue_passes_each_list_at_the_glues_limit_and_refuses_one_past_it(
 
 #[test]
 fn the_system_is_passed_every_element_of_a_long_list() {
+    let _serial = serial();
     use wcontainers_direct3d_12::structures::{InputElementDesc, SoDeclarationEntry};
     // Nine stream output entries and nine input elements (d3d12.h allows 512 and 32): each copied as C lays it out, none
     // short.
@@ -4466,6 +4556,7 @@ fn shown_transition(identity: Option<u64>, flags: i32) -> String {
 
 #[test]
 fn each_barrier_reaches_the_implementation_as_the_member_its_type_picks() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let list = list(device);
@@ -4507,6 +4598,7 @@ fn each_barrier_reaches_the_implementation_as_the_member_its_type_picks() {
 
 #[test]
 fn a_barrier_whose_type_picks_no_member_refuses_the_call() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let list = list(device);
@@ -4533,6 +4625,7 @@ fn a_barrier_whose_type_picks_no_member_refuses_the_call() {
 
 #[test]
 fn a_barriers_resources_pass_only_with_the_lists_device_on_both_sides_alive() {
+    let _serial = serial();
     let served = Served::new();
     let device = served.device();
     let other = served.device();
@@ -4645,6 +4738,7 @@ fn barrier<'a>(
 
 #[test]
 fn the_calling_glue_passes_each_barrier_with_its_type_and_resources_only_of_the_lists_device() {
+    let _serial = serial();
     let api = system();
     let device = system_device(&api);
     let other = system_device(&api);
@@ -4717,5 +4811,535 @@ fn the_calling_glue_passes_each_barrier_with_its_type_and_resources_only_of_the_
         stand_in_pipeline(),
         (calls + 1, format!("n=1 (2,0,{:x})", a.raw().addr())),
         "the list's device's, once"
+    );
+}
+
+// ---- The device line's plain object arguments: an object passes only to a call of the device that made it, both alive
+// (d3d12.h: each object is of "the device that created" it, ID3D12DeviceChild::GetDevice). ExecuteCommandLists' lists
+// are such objects too: each null, or a list of the queue's device.
+
+#[expect(
+    unsafe_code,
+    reason = "descriptors.c, which build.rs compiles under the c-caller feature"
+)]
+unsafe extern "C" {
+    fn obj_create_queue(device: Raw, riid: *const u8, out: *mut Raw) -> i32;
+    fn obj_create_fence(device: Raw, riid: *const u8, out: *mut Raw) -> i32;
+    fn obj_execute(queue: Raw, count: u32, lists: *const Raw);
+    fn obj_signal(queue: Raw, fence: Raw, value: u64) -> i32;
+    fn obj_set_pipeline_state(list: Raw, state: Raw);
+    fn obj_copy_buffer_region(list: Raw, destination: Raw, source: Raw);
+    fn standin_object_calls() -> u32;
+}
+
+/// An object of identity `identity` that `make` (one of descriptors.c's makers) asks the serving glue's `device` for.
+fn made_by(
+    device: Raw,
+    identity: u64,
+    make: unsafe extern "C" fn(Raw, *const u8, *mut Raw) -> i32,
+    riid: &Guid,
+) -> Raw {
+    answer_next(identity);
+    let mut made: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served and `make` a maker of descriptors.c's; the id and the
+    // out-pointer are ours.
+    let status = unsafe { make(device, iid(riid).as_ptr(), &raw mut made) };
+    assert_eq!(status, 0, "made");
+    made
+}
+
+/// A list of identity `identity` that `device` makes with `allocator`, or the status it answers.
+fn list_with(device: Raw, allocator: Raw, identity: u64) -> Result<Raw, i32> {
+    answer_next(identity);
+    let mut list: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served, `allocator` an object; the id and the out-pointer are ours.
+    let status = unsafe {
+        desc_create_list_with(
+            device,
+            allocator,
+            iid(&ids::IID_ID3D12_GRAPHICS_COMMAND_LIST).as_ptr(),
+            &raw mut list,
+        )
+    };
+    if status == 0 { Ok(list) } else { Err(status) }
+}
+
+/// A list of identity `identity` made by `device`, with an allocator of its own (of identity `identity + 1`).
+fn named_list(device: Raw, identity: u64) -> Raw {
+    let allocator = made_by(
+        device,
+        identity + 1,
+        desc_create_by_allocator,
+        &ids::IID_ID3D12_COMMAND_ALLOCATOR,
+    );
+    list_with(device, allocator, identity).expect("a list")
+}
+
+/// A compute pipeline state of identity `identity` made by `device` with its root signature `root`.
+fn pipeline(device: Raw, root: Raw, identity: u64) -> Raw {
+    answer_next(identity);
+    let mut made: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served, `root` its root signature; the id and the out-pointer are ours.
+    let status = unsafe {
+        pso_create_compute(
+            device,
+            root,
+            0,
+            iid(&ids::IID_ID3D12_PIPELINE_STATE).as_ptr(),
+            &raw mut made,
+        )
+    };
+    assert_eq!(status, 0, "a pipeline state");
+    made
+}
+
+/// ExecuteCommandLists of `lists` through the serving glue: what the recorder received.
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn execute(queue: Raw, lists: &[Raw]) -> Vec<String> {
+    let count = u32::try_from(lists.len()).expect("a short list");
+    // SAFETY: `queue` is a queue the serving glue served; `lists` holds `count` objects or nulls.
+    received_by_the_implementation(|| unsafe { obj_execute(queue, count, lists.as_ptr()) })
+}
+
+/// The recorder's line for an ExecuteCommandLists of the lists of these identities (none for `None`).
+fn execute_line(identities: &[Option<u64>]) -> Vec<String> {
+    let lists: Vec<String> = identities
+        .iter()
+        .map(|identity| {
+            identity.map_or_else(
+                || "\"none\"".to_string(),
+                |identity| format!("\"#direct3d_12::GraphicsCommandList@{identity}\""),
+            )
+        })
+        .collect();
+    vec![format!(
+        "ID3D12CommandQueue::ExecuteCommandLists(command_lists=[{}])",
+        lists.join(", ")
+    )]
+}
+
+#[test]
+fn a_queue_runs_only_lists_of_its_own_device_both_alive() {
+    let _serial = serial();
+    let served = Served::new();
+    let device = served.device();
+    let other = served.device();
+    let gone = served.device();
+    let queue = made_by(
+        device,
+        7801,
+        obj_create_queue,
+        &ids::IID_ID3D12_COMMAND_QUEUE,
+    );
+    let first = named_list(device, 7802);
+    let second = named_list(device, 7804);
+    assert_eq!(
+        execute(queue, &[first, null_mut(), second]),
+        execute_line(&[Some(7802), None, Some(7804)]),
+        "the queue's device's lists, and a null, in order"
+    );
+    assert_eq!(execute(queue, &[]), execute_line(&[]), "no list");
+    let none: Vec<String> = Vec::new();
+    let theirs = named_list(other, 7806);
+    assert_eq!(
+        execute(queue, &[first, theirs]),
+        none,
+        "another device's list, after one of the queue's"
+    );
+    let orphan = named_list(gone, 7808);
+    let gone_queue = made_by(gone, 7810, obj_create_queue, &ids::IID_ID3D12_COMMAND_QUEUE);
+    assert_eq!(
+        execute(gone_queue, &[orphan]),
+        execute_line(&[Some(7808)]),
+        "the gone device's own, while it lives"
+    );
+    assert_eq!(release(gone), 0, "the device's last reference");
+    assert_eq!(
+        execute(queue, &[orphan]),
+        none,
+        "a list whose device is gone"
+    );
+    assert_eq!(
+        execute(gone_queue, &[orphan]),
+        none,
+        "a queue whose device is gone: no owner on the call's side"
+    );
+    assert_eq!(
+        execute(gone_queue, &[]),
+        execute_line(&[]),
+        "no list, for which no device is asked"
+    );
+    let rtv = heap(device, RTV, 1, 7811);
+    assert_eq!(execute(queue, &[rtv]), none, "a heap passed as a list");
+    let allocator = made_by(
+        device,
+        7812,
+        desc_create_by_allocator,
+        &ids::IID_ID3D12_COMMAND_ALLOCATOR,
+    );
+    assert_eq!(
+        execute(queue, &[first, allocator]),
+        none,
+        "an allocator passed as a list"
+    );
+    let unknown: Raw = core::ptr::with_exposed_provenance_mut(SERVED_BASE as usize);
+    assert_eq!(
+        execute(queue, &[unknown]),
+        none,
+        "an address that is no object"
+    );
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn signal(queue: Raw, fence: Raw) -> (i32, Vec<String>) {
+    let mut status = 0;
+    // SAFETY: `queue` is a queue the serving glue served, `fence` an object.
+    let received =
+        received_by_the_implementation(|| status = unsafe { obj_signal(queue, fence, 5) });
+    (status, received)
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn set_pipeline_state(list: Raw, state: Raw) -> Vec<String> {
+    // SAFETY: `list` is a list the serving glue served, `state` an object.
+    received_by_the_implementation(|| unsafe { obj_set_pipeline_state(list, state) })
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn copy_buffer(list: Raw, destination: Raw, source: Raw) -> Vec<String> {
+    // SAFETY: `list` is a list the serving glue served, the resources objects.
+    received_by_the_implementation(|| unsafe { obj_copy_buffer_region(list, destination, source) })
+}
+
+#[test]
+fn each_plain_object_argument_passes_only_with_the_calls_device_both_alive() {
+    let _serial = serial();
+    let served = Served::new();
+    let device = served.device();
+    let other = served.device();
+    let gone = served.device();
+    let none: Vec<String> = Vec::new();
+    // Signal: a fence of the queue's device.
+    let queue = made_by(
+        device,
+        7821,
+        obj_create_queue,
+        &ids::IID_ID3D12_COMMAND_QUEUE,
+    );
+    let fence = made_by(device, 7822, obj_create_fence, &ids::IID_ID3D12_FENCE);
+    let their_fence = made_by(other, 7823, obj_create_fence, &ids::IID_ID3D12_FENCE);
+    let orphan_fence = made_by(gone, 7824, obj_create_fence, &ids::IID_ID3D12_FENCE);
+    assert_eq!(
+        signal(queue, fence),
+        (
+            0,
+            vec![
+                "ID3D12CommandQueue::Signal(fence=\"#direct3d_12::Fence@7822\", value=5)"
+                    .to_string()
+            ]
+        ),
+        "the queue's device's fence"
+    );
+    assert_eq!(
+        signal(queue, their_fence),
+        (E_INVALIDARG, none.clone()),
+        "another device's fence"
+    );
+    // SetPipelineState: a pipeline state of the list's device.
+    let list = named_list(device, 7825);
+    let state = pipeline(device, root_signature(device, 7827), 7828);
+    let their_state = pipeline(other, root_signature(other, 7829), 7830);
+    assert_eq!(set_pipeline_state(list, state), vec!["ID3D12GraphicsCommandList::SetPipelineState(pipeline_state=\"#direct3d_12::PipelineState@7828\")".to_string()], "the list's device's");
+    assert_eq!(
+        set_pipeline_state(list, their_state),
+        none,
+        "another device's pipeline state"
+    );
+    // CopyBufferRegion: both resources of the list's device.
+    let (a, b) = (
+        resource(device, BUFFER, 64, 7831),
+        resource(device, BUFFER, 64, 7832),
+    );
+    let theirs = resource(other, BUFFER, 64, 7833);
+    let copied = "ID3D12GraphicsCommandList::CopyBufferRegion(dst_buffer=\"#direct3d_12::Resource@7831\", dst_offset=4, src_buffer=\"#direct3d_12::Resource@7832\", src_offset=8, num_bytes=16)";
+    assert_eq!(
+        copy_buffer(list, a, b),
+        vec![copied.to_string()],
+        "both of the list's device"
+    );
+    assert_eq!(
+        copy_buffer(list, theirs, b),
+        none,
+        "another device's destination"
+    );
+    assert_eq!(
+        copy_buffer(list, a, theirs),
+        none,
+        "another device's source"
+    );
+    // CreateCommandList: an allocator of the device asked.
+    let their_allocator = made_by(
+        other,
+        7834,
+        desc_create_by_allocator,
+        &ids::IID_ID3D12_COMMAND_ALLOCATOR,
+    );
+    let asked = calls("ID3D12Device::CreateCommandList").len();
+    assert_eq!(
+        list_with(device, their_allocator, 7835),
+        Err(E_INVALIDARG),
+        "another device's allocator"
+    );
+    assert_eq!(
+        calls("ID3D12Device::CreateCommandList").len(),
+        asked,
+        "refused before the implementation is asked"
+    );
+    // A device gone: its objects have no owner, and a call of its objects none either.
+    let gone_list = named_list(gone, 7836);
+    let gone_resource = resource(gone, BUFFER, 64, 7838);
+    assert_eq!(
+        copy_buffer(gone_list, gone_resource, gone_resource).len(),
+        1,
+        "the gone device's own, while it lives"
+    );
+    assert_eq!(release(gone), 0, "the device's last reference");
+    assert_eq!(
+        signal(queue, orphan_fence),
+        (E_INVALIDARG, none.clone()),
+        "a fence whose device is gone"
+    );
+    assert_eq!(
+        copy_buffer(list, a, gone_resource),
+        none,
+        "a resource whose device is gone"
+    );
+    assert_eq!(
+        copy_buffer(gone_list, gone_resource, gone_resource),
+        none,
+        "a list whose device is gone"
+    );
+    // An object of another kind.
+    assert_eq!(
+        set_pipeline_state(list, fence),
+        none,
+        "a fence passed as a pipeline state"
+    );
+}
+
+// The calling glue, over the stand-in.
+
+/// How many calls passing plain objects the stand-in was made, and what it was passed during `call` (each object's
+/// address, and the numbers beside it).
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn objects_passed(call: impl FnOnce()) -> (u32, Vec<u64>) {
+    // SAFETY: the stand-in's count, read on the test's one thread.
+    let before = unsafe { standin_object_calls() };
+    let passed = received_by_the_system(call);
+    // SAFETY: as above.
+    (unsafe { standin_object_calls() } - before, passed)
+}
+
+fn system_queue(
+    device: &SystemDevice<SystemDirect3D12>,
+) -> wcontainers_direct3d_12_direct::SystemCommandQueue<SystemDirect3D12> {
+    let desc = wcontainers_direct3d_12::structures::CommandQueueDesc {
+        type_: CommandListType(0),
+        priority: 0,
+        flags: wcontainers_direct3d_12::enumerations::CommandQueueFlags(0),
+        node_mask: 1,
+    };
+    match device.create_command_queue(&desc, &ids::IID_ID3D12_COMMAND_QUEUE) {
+        Ok(UnknownObject::CommandQueue(queue)) => queue,
+        _ => panic!("the stand-in's queue"),
+    }
+}
+
+fn address_of(object: Raw) -> u64 {
+    object.addr() as u64
+}
+
+#[test]
+fn the_system_runs_only_lists_of_the_queues_device() {
+    let _serial = serial();
+    use wcontainers_direct3d_12::{CommandListRef, CommandQueue as _};
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let queue = system_queue(&device);
+    let (first, second) = (system_list(&device), system_list(&device));
+    let theirs = system_list(&other);
+    let as_list = |list| Some(CommandListRef::GraphicsCommandList(list));
+    assert_eq!(
+        objects_passed(|| queue.execute_command_lists(&[as_list(&first), None, as_list(&second)])),
+        (
+            1,
+            vec![address_of(first.raw()), 0, address_of(second.raw())]
+        ),
+        "the queue's device's lists and a null, in order"
+    );
+    assert_eq!(
+        objects_passed(|| queue.execute_command_lists(&[])),
+        (1, Vec::new()),
+        "no list"
+    );
+    assert_eq!(
+        objects_passed(|| queue.execute_command_lists(&[as_list(&first), as_list(&theirs)])),
+        (0, Vec::new()),
+        "another device's list: the system never called"
+    );
+    // A list no device method made (the export's): no device to compare.
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe {
+        standin_answer_next(STAND_IN_LIST)
+    };
+    let Ok(UnknownObject::GraphicsCommandList(no_device)) = api.create_device(
+        None,
+        FeatureLevel(0xb000),
+        &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+    ) else {
+        panic!("a list by the export")
+    };
+    assert_eq!(
+        objects_passed(|| queue.execute_command_lists(&[as_list(&no_device)])),
+        (0, Vec::new()),
+        "a list no device made"
+    );
+}
+
+#[test]
+fn the_system_is_passed_only_plain_objects_of_the_calls_device() {
+    let _serial = serial();
+    use wcontainers_direct3d_12::{CommandQueue as _, enumerations as kinds};
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let queue = system_queue(&device);
+    let fence = |device: &SystemDevice<SystemDirect3D12>| match device.create_fence(
+        0,
+        kinds::FenceFlags(0),
+        &ids::IID_ID3D12_FENCE,
+    ) {
+        Ok(UnknownObject::Fence(fence)) => fence,
+        _ => panic!("the stand-in's fence"),
+    };
+    let (mine, theirs) = (fence(&device), fence(&other));
+    assert_eq!(
+        objects_passed(|| assert_eq!(queue.signal(&mine, 9), Ok(()))),
+        (1, vec![address_of(mine.raw()), 9]),
+        "the queue's device's fence"
+    );
+    assert_eq!(
+        objects_passed(|| assert_eq!(
+            queue.signal(&theirs, 9),
+            Err(wcontainers_component_object_model::constants::E_INVALIDARG)
+        )),
+        (0, Vec::new()),
+        "another device's fence"
+    );
+    let list = system_list(&device);
+    let state = |device: &SystemDevice<SystemDirect3D12>| match device
+        .create_compute_pipeline_state(&compute_desc(None), &ids::IID_ID3D12_PIPELINE_STATE)
+    {
+        Ok(UnknownObject::PipelineState(state)) => state,
+        _ => panic!("the stand-in's pipeline state"),
+    };
+    let (my_state, their_state) = (state(&device), state(&other));
+    assert_eq!(
+        objects_passed(|| list.set_pipeline_state(&my_state)),
+        (1, vec![address_of(my_state.raw())]),
+        "the list's device's pipeline state"
+    );
+    assert_eq!(
+        objects_passed(|| list.set_pipeline_state(&their_state)),
+        (0, Vec::new()),
+        "another device's pipeline state"
+    );
+    let (a, b) = (
+        system_resource(&device, BUFFER, 64),
+        system_resource(&device, BUFFER, 64),
+    );
+    let their_resource = system_resource(&other, BUFFER, 64);
+    assert_eq!(
+        objects_passed(|| list.copy_buffer_region(&a, 4, &b, 8, 16)),
+        (1, vec![address_of(a.raw()), 4, address_of(b.raw()), 8, 16]),
+        "both of the list's device"
+    );
+    assert_eq!(
+        objects_passed(|| list.copy_buffer_region(&their_resource, 4, &b, 8, 16)),
+        (0, Vec::new()),
+        "another device's destination"
+    );
+    assert_eq!(
+        objects_passed(|| list.copy_buffer_region(&a, 4, &their_resource, 8, 16)),
+        (0, Vec::new()),
+        "another device's source"
+    );
+    let Ok(UnknownObject::CommandAllocator(allocator)) =
+        device.create_command_allocator(CommandListType(0), &ids::IID_ID3D12_COMMAND_ALLOCATOR)
+    else {
+        panic!("an allocator")
+    };
+    let Ok(UnknownObject::CommandAllocator(their_allocator)) =
+        other.create_command_allocator(CommandListType(0), &ids::IID_ID3D12_COMMAND_ALLOCATOR)
+    else {
+        panic!("an allocator")
+    };
+    let made = |allocator, initial| {
+        objects_passed(|| {
+            assert!(
+                device
+                    .create_command_list(
+                        0,
+                        CommandListType(0),
+                        allocator,
+                        initial,
+                        &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST
+                    )
+                    .is_ok()
+            )
+        })
+    };
+    assert_eq!(
+        made(&allocator, Some(&my_state)),
+        (
+            1,
+            vec![address_of(allocator.raw()), address_of(my_state.raw())]
+        ),
+        "the device's allocator and initial state"
+    );
+    assert_eq!(
+        made(&allocator, None),
+        (1, vec![address_of(allocator.raw()), 0]),
+        "no initial state"
+    );
+    let refused = |allocator, initial| {
+        objects_passed(|| {
+            assert!(
+                device
+                    .create_command_list(
+                        0,
+                        CommandListType(0),
+                        allocator,
+                        initial,
+                        &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST
+                    )
+                    .is_err()
+            )
+        })
+    };
+    assert_eq!(
+        refused(&their_allocator, None),
+        (0, Vec::new()),
+        "another device's allocator"
+    );
+    assert_eq!(
+        refused(&allocator, Some(&their_state)),
+        (0, Vec::new()),
+        "another device's initial state"
     );
 }
