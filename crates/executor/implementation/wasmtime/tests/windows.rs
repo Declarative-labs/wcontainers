@@ -541,6 +541,27 @@ fn a_loop_in_window_one_past_its_first_64_kib_sums_its_own_words() {
 }
 
 #[test]
+fn a_loop_from_window_0_into_window_1_past_its_first_64_kib_sums_its_own_words() {
+    // Window 2 is given its place first, so the place after window 0's and the 64 KiB after it is window 2's, and an
+    // address of window 1 as computed past its first 64 KiB lands there.
+    let (mut executor, memory, mut table) =
+        with_code(&[LOAD_AND_STEP, ADD_TO_SUM, COUNT_DOWN, BACK_THREE]);
+    writable_range(&mut table, 2 * WINDOW..2 * WINDOW + FILL);
+    fill(&memory, 2 * WINDOW);
+    let address = WINDOW - PAGE_SIZE;
+    writable_range(&mut table, address..address + FILL);
+    fill(&memory, address);
+    let count = (PAGE_SIZE + PAST_SPILL) / WORD;
+    let (processor, handler) = run_counted(&mut executor, &memory, address, count);
+    assert_eq!(handler.fault, None);
+    let first = address / WORD;
+    assert_eq!(
+        processor.general_purpose_registers[3],
+        (first..first + count).sum::<u64>()
+    );
+}
+
+#[test]
 fn a_loop_in_window_one_stepping_64_kib_or_more_sums_its_own_words() {
     // A step of 64 KiB takes an address as computed to the place of the address before it, and one of 68 KiB past it.
     for (step, step_bytes) in [(STEP_SPILL, SPILL_STEP), (STEP_PAST_SPILL, PAST_SPILL_STEP)] {
