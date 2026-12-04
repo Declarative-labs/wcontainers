@@ -3507,9 +3507,10 @@ pub fn simulate_advanced_simd<LevelSpecific>(
             let d = processor.vector_registers[decoded.d];
             let odd = u32::from(decoded.q && !crate::planted::is(3062));
             let second_element = by_element.then(|| {
+                // Apart bits, so they are added.
                 let index = (ELEMENT_H.read(word) << 2)
-                    | (ELEMENT_L.read(word) << 1)
-                    | ELEMENT_M.read(word);
+                    + (ELEMENT_L.read(word) << 1)
+                    + ELEMENT_M.read(word);
                 element(
                     processor.vector_registers[ELEMENT_RM.read(word) as usize],
                     index,
