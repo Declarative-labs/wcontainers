@@ -2963,6 +2963,77 @@ Chrome 89 passed. The linter's findings: 92,432 in the workspace; on lines this 
 Not reached, as before: 11 survivors of earlier runs' files, 9 reached only through a window, 1 only in the browser,
 1 by no call (`write_resource_table`); they wait on a host with a display or the browser suite with mutants.
 
+## The thirty-second run (2026-12-03): state handed over only when it changed, two values per test
+
+His main is still 850e27cfe, an ancestor of the branch (no merge needed); his 35 top-level interface files are
+byte-identical to it and the lock is unchanged (MEASURED). Evidence is in scratch graphics-implementations/evidence/r32.
+ARM64 only.
+
+- (1) The check's blocking item: its plant x24 (the webgl draw sets the scissor only while it is unknown, so a later
+  draw keeps the old one) survived, as every test set the scissor once. Reproduced first at 3106a072e (g09, the same
+  plant: SURVIVED). The class is every guard that hands state over only when it changed. 77 plants, one per guard,
+  each letting the hand-over happen only while the held value is still the one the device starts with: webgl's draw
+  (program, blend, depth-stencil and raster blocks, stencil reference, viewport, depth range, scissor, blend constant,
+  index buffer, id uniforms, binding walk, texture units, level range, base and size uniforms, samplers, uniform
+  blocks, attribute pointers and arrays, immediates), its clears, framebuffers, stencil texturing mode and mip
+  generation, every `set_if!` and `all_targets` of state.rs, and webgpu's pass state (pipeline key and pipeline, bind
+  groups, streams, index, viewport, scissor, blend constant, stencil reference). At 3106a072e 29 of the 67 webgl ones
+  survived; webgpu's baseline was not run there.
+- Fifteen new shared tests in crates/gpu/conformance (run on recording, trace, webgpu on lavapipe, webgl on Mesa and in
+  Chrome). Each draws one value then another in one pass and states the picture, then states a second pass's:
+  scissor (and the scissor switched off), viewport and depth range, blend constant, stencil reference, depth and
+  stencil blocks (each value of the block changed in turn), blend blocks (shared and, with INDEPENDENT_BLEND, per
+  target), alpha to coverage, raster blocks (cull, facing, depth offset, and where present depth clamp, edges and the
+  provoking vertex), programs, binding sets (texture, sampler, uniform buffer, its offset, view level), streams and
+  indices (buffer, offset, layout, attribute location, index buffer and offset), the depth and stencil aspects of one
+  texture, a pass without attachments after a drawn one, mip generation over two level ranges, and a copy after
+  draws whose state an own draw must not take. Values come from WebGPU's rules (viewport transform, blend equations,
+  stencil and depth tests, facing), none from the code tested.
+- Found and fixed: the recording back end refused alpha to coverage and lost the device; it now keeps the first
+  round(alpha times samples) samples (none at 0, all at 1, as the APIs require).
+- Removed, each shown by its plant to change nothing: own_framebuffer's restoring of the draw binding (g28: every user
+  binds through `applied`, which records the truth); plain()'s alpha-to-coverage reset (the back end's own draws are
+  single-sampled, where it does nothing); the clip-distance state, its draw guard and its count (no program with clip
+  distances reaches webgl: CLIP_DISTANCE stays absent in its caps, so create_shader refuses them).
+- The check's non-blocking 3: r31's six labels r17, r19, r21, b08, r06 and b17 compared with values the state never
+  holds; the lists of this run drop them for g07, g08, g09, g16, g11 and g18, which compare with the starting value.
+
+Plants (MEASURED, each alone under the whole package's tests; baseline passed every time):
+
+| What | Commit | Count | Caught | Survived |
+|---|---|---|---|---|
+| webgl guards, before the new tests | 3106a072e | 67 | 38 | 29 (x24 among them) |
+| webgl: r31's list less its six, and the guards | 7cfc8f9c4 | 185 | 177 | 8 |
+| webgpu guards | 7cfc8f9c4 | 10 | 10 | 0 |
+| webgl: the same less the four whose code is gone | 50d745a50 | 182 | 177 | 5 |
+| webgpu guards | 50d745a50 | 10 | 10 | 0 |
+| in Chrome 155, the five reached only through extensions Mesa lacks, and depth clamp | 50d745a50 | 6 | 5 | 1 |
+
+The 5 that survive on Mesa at 50d745a50 are reached only through WebGL extensions that Mesa's GLES does not give:
+the stencil texturing mode (g31, WEBGL_stencil_texturing), edges and their offset (s-raster-fill_lines,
+s-raster-line_offset, s-plain-fill_lines, WEBGL_polygon_mode) and the provoking vertex (s-raster-provoking,
+WEBGL_provoking_vertex). In Chrome all but the provoking vertex are caught (MEASURED); this Chrome has no
+WEBGL_provoking_vertex (MEASURED by a probe plant), so that one waits on a host that has it (ANGLE on Windows, or
+Chrome with a GPU), with the 11 of earlier runs.
+
+cargo-mutants 27.1.0 (MEASURED, `--in-diff` of the run's changes):
+- recording/draw.rs: 9 mutants, 9 caught. webgl's implementation.rs, state.rs and shader.rs: 6, 4 caught, 2 unviable.
+- conformance/suite.rs (the tests themselves): 286; the 15 that empty a test function are left out (a test emptied
+  checks nothing). Of 271, recording caught 210, 5 unviable, 56 missed; those 56 as cargo-mutants' own diffs against
+  the new tests on webgl and webgpu: 9 more caught. The 47 missed everywhere are mutants of test code, sorted in
+  evidence/r32/mutants/suite-mutants-classified.txt: 22 equivalent (`|` to `^` of disjoint flags, or a field set to
+  its default), 6 make a test's precondition empty, 6 in the provoking-vertex part no back end here runs, 5 test
+  data, 5 widen a test's skip condition, 3 set-up draws whose own pixels the test does not state.
+
+At 50d745a50, 996ed318d and 907a16442 (MEASURED, each the same): webgl native 198 passed (183 before), OpenGL ES
+direct 18, recording with gpu and trace 407, webgpu on lavapipe 373 passed with the known 3 failed and 4 ignored,
+shaders 158 passed and 5 ignored; CLIPPY-GPU, CLIPPY-NIR and FMT 0. At 50d745a50 and 996ed318d: wasm32 libraries,
+examples and clippy exit 0; in Chrome 155 the shared suite 104 passed (50d745a50); every graphics package checks with
+Mesa as before (opengl 1,412 errors, 1,403 `unsafe`; nir all-targets 47; the rest 0). Lint at 907a16442: 93,429
+findings in the workspace; on lines this run added 1,006, all `magic_literal` (the tests' stated values, a text rule
+the brief leaves for after the moves); the summary, comment and constant findings on added lines (80 at 50d745a50)
+were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments and one local's form only.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -3109,6 +3180,11 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   exists, none was run.
 - Thirty-first run (e33d42785 to the record): the same 424 lines (MEASURED with count-unsafe.sh at 270c4c439 and
   3fa398d08: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0; BLOCK 0); the
+  run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock unchanged).
+  Tools on the machine only: cargo-mutants 27.1.0, wasm-bindgen-cli, playwright-core, the linter build, deleted at the
+  end. No hostile-guest suite exists, none was run.
+- Thirty-second run (222b6c410 to the record): the same 424 lines (MEASURED with count-unsafe.sh at 3106a072e and
+  996ed318d, and 907a16442 changes comments only: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0; BLOCK 0); the
   run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock unchanged).
   Tools on the machine only: cargo-mutants 27.1.0, wasm-bindgen-cli, playwright-core, the linter build, deleted at the
   end. No hostile-guest suite exists, none was run.
