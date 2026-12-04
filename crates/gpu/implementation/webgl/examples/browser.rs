@@ -287,6 +287,7 @@ shared!(
     each_draw_reads_its_own_streams_and_indices,
     a_pass_without_attachments_writes_no_earlier_target,
     each_draw_samples_its_own_aspect,
+    each_draw_samples_its_own_aspect_on_a_later_unit,
     generate_mips_fills_the_levels_each_call_names,
     a_copy_takes_none_of_the_state_of_the_draw_before,
     a_copy_of_samples_takes_no_alpha_to_coverage_of_the_draw_before,

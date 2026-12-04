@@ -5511,6 +5511,21 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for Drifting {
         to[..count].copy_from_slice(&bytes[..count]);
         count
     }
+
+    /// Reads the source, which drifts it, then writes what was read, which drifts this first.
+    fn copy_from(
+        &mut self,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) -> usize {
+        use wcontainers_volatile_bytes::VolatileBytes;
+        let held = source.len().saturating_sub(source_offset);
+        let mut bytes = vec![0; length.min(usize::try_from(held).unwrap_or(usize::MAX))];
+        let count = source.read_at(source_offset, &mut bytes);
+        self.write_at(offset, &bytes[..count])
+    }
 }
 
 /// A buffer written from bytes another party changes during the call holds, of each byte, a value
@@ -11217,6 +11232,234 @@ fn compared(r: f32) -> vec4<u32> {
     ok(&mut b);
 }
 
+/// Reads the depth of a texture on a unit after another texture's, its stencil between, and states both.
+pub fn each_draw_samples_its_own_aspect_on_a_later_unit<B: Gpu>(mut b: B) {
+    // Each draw samples its own aspect on whichever unit it is bound: with depth 0.25 and stencil 7 stored,
+    // a draw through the depth view writes its depth into texel 0, a draw through the stencil view writes
+    // 7 into texel 1, and the first draw again writes the depth into texel 2, in one pass; each draw that
+    // reads the depth also loads a cleared `r32uint` texture of another binding and adds its 0.
+
+    // The depth is read compared with 0.3 by a sampler of greater (1, as 0.3 is greater than 0.25), or
+    // loaded and written as a hundredth, rounded (25), each once with the other texture's binding below
+    // the depth's and once above it.
+    const ASPECTS: &str = "
+@group(0) @binding(32) var s: texture_2d<u32>;
+@group(0) @binding(33) var d: texture_depth_2d;
+@group(0) @binding(16) var greater: sampler_comparison;
+@group(0) @binding(30) var below: texture_2d<u32>;
+@group(0) @binding(40) var above: texture_2d<u32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn stencil() -> @location(0) vec4<u32> {
+    return vec4<u32>(textureLoad(s, vec2<i32>(0, 0), 0).r, 0u, 0u, 0u);
+}
+fn compared() -> u32 {
+    return u32(textureSampleCompareLevel(d, greater, vec2<f32>(0.5), 0.3));
+}
+@fragment fn after_below() -> @location(0) vec4<u32> {
+    return vec4<u32>(textureLoad(below, vec2<i32>(0, 0), 0).r + compared(), 0u, 0u, 0u);
+}
+@fragment fn before_above() -> @location(0) vec4<u32> {
+    return vec4<u32>(compared() + textureLoad(above, vec2<i32>(0, 0), 0).r, 0u, 0u, 0u);
+}
+fn loaded() -> u32 {
+    return u32(round(textureLoad(d, vec2<i32>(0, 0), 0) * 100.0));
+}
+@fragment fn loaded_after_below() -> @location(0) vec4<u32> {
+    return vec4<u32>(textureLoad(below, vec2<i32>(0, 0), 0).r + loaded(), 0u, 0u, 0u);
+}
+@fragment fn loaded_before_above() -> @location(0) vec4<u32> {
+    return vec4<u32>(loaded() + textureLoad(above, vec2<i32>(0, 0), 0).r, 0u, 0u, 0u);
+}
+";
+    let format = Format::Depth24PlusStencil8;
+    needs(&b, format, FormatUse::DEPTH_STENCIL | FormatUse::SAMPLE);
+    needs(&b, Format::R32Uint, FormatUse::RENDER | FormatUse::COPY_OUT);
+    let ds_texture = texture(
+        &mut b,
+        format,
+        (1, 1),
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::SAMPLE,
+    );
+    let aspect = |b: &mut B, stencil| {
+        b.create_view(
+            &ds_texture,
+            &TextureViewDesc {
+                format,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil,
+            },
+        )
+        .expect("create_view")
+    };
+    let whole = view(&mut b, &ds_texture, format);
+    let stencil_view = aspect(&mut b, true);
+    let depth_view = aspect(&mut b, false);
+    b.begin_pass(&PassDesc {
+        colors: Default::default(),
+        depth: Some(DepthAttachment {
+            view: &whole,
+            depth: Some(AspectOps {
+                load: LoadOp::Clear(0.25f32.to_bits()),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+            stencil: Some(AspectOps {
+                load: LoadOp::Clear(7),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+        }),
+        empty: None,
+        occlusion: None,
+    });
+    b.end_pass();
+    let zero = texture(
+        &mut b,
+        Format::R32Uint,
+        (1, 1),
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::SAMPLE,
+    );
+    let zero_view = view(&mut b, &zero, Format::R32Uint);
+    pass_of(
+        &mut b,
+        &color_pass::<B>(&zero_view, LoadOp::Clear([0; 4])),
+        &[],
+    );
+    let out = texture(
+        &mut b,
+        Format::R32Uint,
+        (3, 1),
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let out_view = view(&mut b, &out, Format::R32Uint);
+    let greater = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: Some(CompareFn::Greater),
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let stencil_set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 32,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(&stencil_view),
+        }])
+        .expect("create_binding_set");
+    let depth_set = |b: &mut B, other: u32, compared: bool| {
+        let entries = [
+            BindingEntry {
+                binding: other,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&zero_view),
+            },
+            BindingEntry {
+                binding: 33,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&depth_view),
+            },
+            BindingEntry {
+                binding: 16,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Sampler(&greater),
+            },
+        ];
+        b.create_binding_set(&entries[..if compared { 3 } else { 2 }])
+            .expect("create_binding_set")
+    };
+    let stencil_program = program(&mut b, ASPECTS, "vs", "stencil");
+    // The other texture's binding, the depth's set and program, and the value they write.
+    let depth_reads = [
+        (30, depth_set(&mut b, 30, true), "after_below", 1),
+        (40, depth_set(&mut b, 40, true), "before_above", 1),
+        (30, depth_set(&mut b, 30, false), "loaded_after_below", 25),
+        (40, depth_set(&mut b, 40, false), "loaded_before_above", 25),
+    ]
+    .map(|(other, set, entry, value)| {
+        (
+            other,
+            set,
+            entry,
+            program(&mut b, ASPECTS, "vs", entry),
+            value,
+        )
+    });
+    let vb = vertex_buffer(
+        &mut b,
+        &column_quads(
+            3,
+            &[(0, 1, 0.0, false), (1, 2, 0.0, false), (2, 3, 0.0, false)],
+        )
+        .chunks(3)
+        .flat_map(|p| [p[0], p[1]])
+        .collect::<Vec<_>>(),
+    );
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(3, 1);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let pass = color_pass::<B>(&out_view, LoadOp::Clear([9; 4]));
+    for (other, set, entry, depth_program, value) in &depth_reads {
+        // Texel 1 takes the stencil, texels 0 and 2 the depth.
+        let draw = |texel: u32| DrawCall {
+            bindings: [
+                Some(if texel == 1 { &stencil_set } else { set }),
+                None,
+                None,
+                None,
+            ],
+            ..call(
+                if texel == 1 {
+                    &stencil_program
+                } else {
+                    depth_program
+                },
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(4 * texel, 4),
+            )
+        };
+        pass_of(&mut b, &pass, &[0, 1, 2].map(draw));
+        let got = read_texture(&mut b, region(&out, 0, 0, 0, 0), extent(3, 1, 1), 4);
+        let want: Vec<u8> = [*value, 7, *value]
+            .iter()
+            .flat_map(|w: &u32| w.to_le_bytes())
+            .collect();
+        assert_eq!(
+            got, want,
+            "the depth read by {entry}, the stencil, the depth again, the other texture at binding {other}"
+        );
+    }
+    ok(&mut b);
+}
+
 /// Copies over a target after draws with blending, a write mask, culling or edges, and states the picture each time.
 pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
     // A copy takes none of the state of the draw before it: a 4 by 4 `rgba8unorm` target cleared to 0.6 is
@@ -12040,6 +12283,11 @@ macro_rules! tests {
         }
 
         #[test]
+        fn each_draw_samples_its_own_aspect_on_a_later_unit() {
+            $crate::each_draw_samples_its_own_aspect_on_a_later_unit($value);
+        }
+
+        #[test]
         fn generate_mips_fills_the_levels_each_call_names() {
             $crate::generate_mips_fills_the_levels_each_call_names($value);
         }
@@ -12056,4 +12304,27 @@ macro_rules! tests {
 
         $crate::tests!(@StandaloneGpu $standalone_gpu ($value) $(($standalone_gpu_value))?);
     };
+}
+
+#[cfg(test)]
+mod drifting {
+    use super::Drifting;
+    use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
+
+    /// A copy moves as many bytes as the request, the source past its offset and this view past its own
+    /// all hold; the source drifts once when read and this view once before it is written over.
+    #[test]
+    fn a_copy_moves_what_both_views_hold_and_drifts_each_once() {
+        let source = Drifting::new((1..=8).collect());
+        let mut into = Drifting::new(vec![0; 4]);
+        assert_eq!(into.copy_from(1, &source, 6, 4), 2);
+        assert_eq!(*into.bytes.borrow(), [1, 7, 8, 1]);
+        assert_eq!(*source.bytes.borrow(), (2..=9).collect::<Vec<u8>>());
+        assert_eq!(into.copy_from(1, &source, 1, 2), 2);
+        assert_eq!(*into.bytes.borrow(), [2, 3, 4, 2]);
+        assert_eq!(into.copy_from(4, &source, 0, usize::MAX), 0);
+        assert_eq!(into.copy_from(0, &source, 9, usize::MAX), 0);
+        assert_eq!(into.copy_from(0, &source, 4, usize::MAX), 4);
+        assert_eq!(source.len(), 8);
+    }
 }
