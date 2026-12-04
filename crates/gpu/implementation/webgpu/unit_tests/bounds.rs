@@ -241,6 +241,99 @@ fn vertex_and_index_buffers_bound_past_their_end_are_refused() {
     assert_eq!(b.status(), DeviceStatus::Ok, "the same draw bound at zero");
 }
 
+/// A uniform-only buffer written often given to a draw as its vertices, indices or arguments is refused.
+///
+/// Such a buffer lives in the uniform arena, here past its start (a second one), and [`BufferUsage`]
+/// gives a draw's streams, indices and arguments only to buffers made with `VERTEX`, `INDEX` and
+/// `INDIRECT`: each of the three draws leaves the device reporting an invalid command.
+#[test]
+fn uniform_only_buffers_given_as_draw_inputs_are_refused() {
+    for input in ["vertices", "indices", "arguments"] {
+        let mut b = device();
+        let p = draw::prepare(&mut b, scene::Scene::Triangle, draw::Twist::None).unwrap();
+        let t = draw::targets(&mut b, None).unwrap();
+        let uniform = |b: &mut WebGpu| {
+            b.create_buffer(&BufferDesc {
+                size: 256,
+                usage: BufferUsage::UNIFORM,
+                intent: MapIntent::Often,
+            })
+            .unwrap()
+        };
+        let _first = uniform(&mut b);
+        let second = uniform(&mut b);
+        let own = [Some(VertexBinding {
+            buffer: &p.vertices,
+            offset: 0,
+        })];
+        let arena = [Some(VertexBinding {
+            buffer: &second,
+            offset: 0,
+        })];
+        let (vertex_buffers, index, range) = match input {
+            "vertices" => (
+                &arena,
+                None,
+                DrawRange::Vertices {
+                    first: 0,
+                    count: 3,
+                    first_instance: 0,
+                    instances: 1,
+                },
+            ),
+            "indices" => (
+                &own,
+                Some(IndexBinding {
+                    buffer: &second,
+                    offset: 0,
+                    format: IndexFormat::U16,
+                }),
+                DrawRange::Indexed {
+                    first: 0,
+                    count: 3,
+                    base_vertex: 0,
+                    first_instance: 0,
+                    instances: 1,
+                },
+            ),
+            _ => (
+                &own,
+                None,
+                DrawRange::Indirect {
+                    args: &second,
+                    offset: 0,
+                },
+            ),
+        };
+        draw::begin(&mut b, &t, true);
+        b.draw(&DrawCall {
+            program: &p.program,
+            blend: &p.blend,
+            depth_stencil: &p.depth_stencil,
+            raster: &p.raster,
+            vertex_layout: &p.vertex_layout,
+            bindings: [None; 4],
+            vertex_buffers,
+            index,
+            topology: Topology::TriangleList,
+            restart: false,
+            viewports: &[],
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range,
+        });
+        b.end_pass();
+        settle(&mut b);
+        assert_eq!(
+            b.status(),
+            REFUSED,
+            "a uniform-only buffer as the draw's {input}"
+        );
+    }
+}
+
 /// A buffer of 16 bytes read back into 10 bytes gives the first 10, and into 20 keeps the last 4.
 ///
 /// The same holds through `finish_read_into`.
