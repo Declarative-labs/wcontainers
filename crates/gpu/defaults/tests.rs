@@ -472,6 +472,8 @@ fn loop_default_closes_each_piece_and_honours_restart() {
     assert!(r.log[2].starts_with("draw LineList index Some(1) Indexed { first: 0, count: 10, base_vertex: 3, first_instance: 2, instances: 4 }"));
 }
 
+/// A loop piece of fewer than two vertices draws no line.
+///
 /// A loop piece of no vertex or of one vertex draws no line: restarts back to back, and a last piece
 /// of one index, add nothing to the list.
 #[test]
@@ -1246,6 +1248,8 @@ fn generate_mips_of_an_integer_cube_reads_a_2d_array() {
     );
 }
 
+/// The occlusion counter sums on the GPU only with every ability it needs.
+///
 /// The occlusion counter sums on the GPU only with every ability its program needs: compute, 8
 /// bytes of workgroup memory, 256 invocations in a workgroup of at least 16 by 16, and reading
 /// samples for multisampled targets; and only for counts whose primitives times samples stay below
@@ -1266,11 +1270,15 @@ fn the_occlusion_counter_sums_on_the_gpu_only_with_every_ability_it_needs() {
     assert_eq!(all.occlusion_sums(4, u64::MAX, 2048), (true, false));
     let lacking: [(&str, fn(&mut Caps)); 6] = [
         ("compute", |c| c.features.remove(Features::COMPUTE)),
-        ("workgroup memory", |c| c.limits.compute_workgroup_storage = 7),
+        ("workgroup memory", |c| {
+            c.limits.compute_workgroup_storage = 7
+        }),
         ("invocations", |c| c.limits.compute_invocations = 255),
         ("width", |c| c.limits.compute_size[0] = 15),
         ("height", |c| c.limits.compute_size[1] = 15),
-        ("sample reads", |c| c.features.remove(Features::MULTISAMPLE_READ)),
+        ("sample reads", |c| {
+            c.features.remove(Features::MULTISAMPLE_READ)
+        }),
     ];
     for (name, lower) in lacking {
         let mut caps = all.clone();

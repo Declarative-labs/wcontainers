@@ -62,6 +62,8 @@ impl Value {
         }
     }
 
+    /// Numeric components as f64, integers exact.
+    ///
     /// Numeric components as f64 (integers exact), for writing outputs and crossing vectors: what
     /// those take is never boolean in a validated module.
     pub(crate) fn numbers(&self) -> Result<Vec<f64>, Error> {

@@ -1,9 +1,11 @@
+//! What the back end derives from what wgpu reports, stated for reports handed to it.
+//!
 //! What the back end derives from what wgpu reports, stated for reports handed to it: the uses each
 //! format is declared to take from its usages and feature flags (WebGPU's "Texture Format
 //! Capabilities", https://www.w3.org/TR/webgpu/, section 26.1, and the back end's resolve by a draw),
 //! and which adapters it takes.
 
-use crate::{WebGpuConfig, adapter_refusal, format_uses};
+use crate::{LAVAPIPE_DRIVER, WebGpuConfig, adapter_refusal, format_uses};
 use wcontainers_gpu::{caps::FormatUse, format::Format};
 use wgpu::{TextureFormat as T, TextureFormatFeatureFlags as F, TextureUsages as U};
 
@@ -11,6 +13,8 @@ fn all_usages() -> U {
     U::TEXTURE_BINDING | U::RENDER_ATTACHMENT | U::COPY_SRC | U::COPY_DST | U::STORAGE_BINDING
 }
 
+/// A colour format takes its uses from its usages and flags.
+///
 /// A colour format with every usage and flag takes every use, resolved by WebGPU; without
 /// WebGPU's resolve but drawn multisampled and sampled, a float format is resolved by a draw; a
 /// usage or a sample count missing takes that draw away.
@@ -74,6 +78,8 @@ fn colour_formats_take_their_uses_from_usages_and_flags() {
     );
 }
 
+/// A depth format takes depth uses only.
+///
 /// A depth format is drawn into as depth, never as colour: never filtered, blended or resolved,
 /// whatever the flags; and only where it may be a render attachment.
 #[test]
@@ -110,12 +116,15 @@ fn config(software: bool, lavapipe: bool) -> WebGpuConfig {
     }
 }
 
+/// Adapters are taken by their kind and the config.
+///
 /// A GPU is taken unless a software adapter was asked for; a software adapter is taken where one
 /// was asked for, or where lavapipe is allowed, it is Vulkan's lavapipe and the loader names it.
 #[test]
 fn adapters_are_taken_by_kind_and_config() {
     use wgpu::{Backend::*, DeviceType::*};
-    let lavapipe = info("llvmpipe (LLVM 21.1.8, 128 bits)", Cpu, Vulkan);
+    let named = format!("{LAVAPIPE_DRIVER} (LLVM 21.1.8, 128 bits)");
+    let lavapipe = info(&named, Cpu, Vulkan);
     let gpu = info("a GPU", DiscreteGpu, Vulkan);
     let taken = |c: &WebGpuConfig, i: &wgpu::AdapterInfo, named: bool| {
         adapter_refusal(c, i, named).is_none()
@@ -137,7 +146,7 @@ fn adapters_are_taken_by_kind_and_config() {
     assert!(!taken(&config(false, false), &lavapipe, true));
     assert!(!taken(
         &config(false, true),
-        &info("llvmpipe", Cpu, Gl),
+        &info(LAVAPIPE_DRIVER, Cpu, Gl),
         true
     ));
     assert!(!taken(

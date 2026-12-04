@@ -692,6 +692,8 @@ fn lavapipe_named() -> bool {
         .any(|name| std::env::var(name).is_ok_and(|files| files.contains(LAVAPIPE_MANIFEST)))
 }
 
+/// Why the adapter `info` is not taken for `config`, if it is not.
+///
 /// Why the adapter `info` is not taken for `config`, if it is not: a software adapter is taken
 /// only where `config` asks for one, or for lavapipe where `config` allows it, the adapter is
 /// Vulkan's lavapipe, and the Vulkan loader is told to load it alone (`lavapipe_named`); where

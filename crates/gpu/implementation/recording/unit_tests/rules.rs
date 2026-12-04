@@ -2695,6 +2695,8 @@ fn draw_bases_need_base_vertex_instance() {
     d.refused("a base vertex or first instance without BASE_VERTEX_INSTANCE");
 }
 
+/// An indexed draw's base vertex or first instance alone needs BASE_VERTEX_INSTANCE.
+///
 /// An indexed draw's base vertex alone, or its first instance alone, needs BASE_VERTEX_INSTANCE; with
 /// it each is drawn.
 #[test]
@@ -3371,6 +3373,8 @@ fn a_draw_writes_no_read_only_aspect() {
     }
 }
 
+/// A draw that writes nothing meets read-only aspects.
+///
 /// A block that would write depth with no depth test writes none, and stencil operations under a
 /// write mask of 0 write none: both are drawn into read-only aspects.
 #[test]

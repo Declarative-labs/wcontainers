@@ -1,3 +1,5 @@
+//! What the recording back end's program evaluator gives, stated by WGSL's rules.
+//!
 //! What the recording back end's program evaluator gives, stated by WGSL's rules: matrix arithmetic,
 //! loops left by `break if`, and texel loads outside a view, which the recording back end answers with
 //! zero in every component.
@@ -209,6 +211,8 @@ fn run(entry: &str, inputs: &[f32], words: usize) -> Vec<u32> {
         .collect()
 }
 
+/// WGSL's matrices multiply, add and scale by columns.
+///
 /// WGSL's matrices are of columns: with m of columns (1, 2) and (3, 4), n of (5, 6) and (7, 8), v
 /// (1, 10) and s 2, m * v is (31, 42), v * m (21, 43), m * n of columns (23, 34) and (31, 46), m + n
 /// of (6, 8) and (10, 12), n - m of (4, 4) and (4, 4), s * m and m * s every element doubled, and
@@ -224,6 +228,8 @@ fn matrices_multiply_add_and_scale_by_columns() {
     );
 }
 
+/// `break if` leaves the loop after the continuing block that finds it true.
+///
 /// `break if` leaves the loop after the continuing block that finds it true: a limit of 3 runs the
 /// body 3 times; a limit of 1 runs it once.
 #[test]
@@ -232,6 +238,8 @@ fn loops_leave_where_break_if_holds() {
     assert_eq!(run("loops", &[1.0], 2), [1, 1]);
 }
 
+/// A load outside its view reads zero.
+///
 /// Loads inside the views read white (100 a component); a load with any coordinate, layer, slice or
 /// level outside its view reads zero.
 #[test]

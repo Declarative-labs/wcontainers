@@ -364,7 +364,6 @@ impl<B: Gpu> PassTracker<B> {
 
     /// Whether the next pass would clear an attachment the targets have.
     fn clears_pending(&self) -> bool {
-        let clear = |l: LoadOp<[u32; 4]>| matches!(l, LoadOp::Clear(_));
         let Some(t) = &self.targets else {
             return false;
         };
@@ -372,7 +371,7 @@ impl<B: Gpu> PassTracker<B> {
             .colors
             .iter()
             .zip(&self.ops.colors)
-            .any(|(c, (load, _))| c.is_some() && clear(*load));
+            .any(|(c, (load, _))| c.is_some() && matches!(load, LoadOp::Clear(_)));
         let depth = t.depth.as_ref().is_some_and(|d| {
             let (has_depth, has_stencil) = d.format.aspects();
             (has_depth && matches!(self.ops.depth.load, LoadOp::Clear(_)))

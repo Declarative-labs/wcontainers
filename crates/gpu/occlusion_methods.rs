@@ -27,18 +27,23 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+/// The workgroup memory the summing program takes, in bytes.
+const SUMMING_WORKGROUP_BYTES: u32 = 8;
+/// The side of the summing program's square workgroup.
+const SUMMING_SIDE: u32 = 16;
+
 impl Caps {
-    /// Whether the occlusion counter's summing program can run on targets of `samples` samples, and
-    /// whether it sums there a count of draws of `primitives` primitives, which stays below `bound`
-    /// at every pixel only where `primitives` times `samples` does. The program needs compute, 8 bytes
-    /// of workgroup memory, 256 invocations a workgroup of 16 by 16 and, for multisampled targets,
-    /// reading them.
+    /// Whether the summing program runs on targets of `samples` samples, and sums `primitives` there.
+    ///
+    /// A count stays below `bound` at every pixel only where `primitives` times `samples` does. The
+    /// program needs compute, its workgroup memory, a workgroup of its side squared and, for
+    /// multisampled targets, reading them.
     pub(crate) fn occlusion_sums(&self, samples: u32, primitives: u64, bound: u64) -> (bool, bool) {
         let compute = self.features.contains(Features::COMPUTE)
-            && self.limits.compute_workgroup_storage >= 8
-            && self.limits.compute_invocations >= 256
-            && self.limits.compute_size[0] >= 16
-            && self.limits.compute_size[1] >= 16
+            && self.limits.compute_workgroup_storage >= SUMMING_WORKGROUP_BYTES
+            && self.limits.compute_invocations >= SUMMING_SIDE * SUMMING_SIDE
+            && self.limits.compute_size[0] >= SUMMING_SIDE
+            && self.limits.compute_size[1] >= SUMMING_SIDE
             && (samples == 1 || self.features.contains(Features::MULTISAMPLE_READ));
         let on_gpu = compute && primitives.saturating_mul(u64::from(samples)) < bound;
         (compute, on_gpu)
@@ -118,7 +123,7 @@ impl<B: Gpu> OcclusionCounter<B> {
             "@group(0) @binding(0) var counts: {ty};
 @group(0) @binding(1) var<storage, read_write> sum: array<atomic<u32>, 2>;
 var<workgroup> part: array<atomic<u32>, 2>;
-@compute @workgroup_size(16, 16)
+@compute @workgroup_size({SUMMING_SIDE}, {SUMMING_SIDE})
 fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) i: u32) {{
     if all(id.xy < textureDimensions(counts)) {{
         var n = 0u;
@@ -402,8 +407,8 @@ impl<B: Gpu> OcclusionCounter<B> {
             bindings,
             immediates: &[],
             groups: DispatchGroups::Direct([
-                target.key.0.div_ceil(16),
-                target.key.1.div_ceil(16),
+                target.key.0.div_ceil(SUMMING_SIDE),
+                target.key.1.div_ceil(SUMMING_SIDE),
                 1,
             ]),
         });
