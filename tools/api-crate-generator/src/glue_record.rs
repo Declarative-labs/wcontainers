@@ -448,6 +448,10 @@ impl Writer<'_, '_> {
             if let Some(one) = self.descriptor_identity("object", element) {
                 return Some(format!("{name}.iter().map(|object| {one}).collect::<Vec<_>>()"));
             }
+            // A list of structures holding objects: each as one passed by reference is shown.
+            if let Some(one) = self.held_identity("object", &format!("&{element}")) {
+                return Some(format!("{name}.iter().map(|object| {one}).collect::<Vec<_>>()"));
+            }
             let inner = element.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>'))?;
             let one = self.identity_of("object", inner)?;
             return Some(format!("{name}.iter().map(|item| item.as_ref().map_or_else(|| \"none\".to_string(), |object| {one})).collect::<Vec<_>>()"));
@@ -524,6 +528,12 @@ impl Writer<'_, '_> {
     /// passed by reference: every field by `Debug`, each object field by its object's identity (`none` for none); none for
     /// any other type.
     fn held_identity(&self, name: &str, ty: &str) -> Option<String> {
+        let (pattern, values) = self.held_shown(name, ty)?;
+        Some(format!("format!(\"{pattern}\", {})", values.join(", ")))
+    }
+
+    /// `held_identity`'s format text and its values, so that a member shown inside another is one format.
+    fn held_shown(&self, name: &str, ty: &str) -> Option<(String, Vec<String>)> {
         let bare = ty.strip_prefix('&')?.trim();
         let (path, generics) = bare.split_once('<')?;
         // (Only a structure is passed by reference over the API: a reference enum, a descriptor or an address by value.)
@@ -536,20 +546,41 @@ impl Writer<'_, '_> {
         let mut values: Vec<String> = Vec::new();
         for (field, field_type) in &fields {
             shown.push(format!("{field}: {{}}"));
+            // (A value by its `Debug`, an object or a member by its own text.)
+            let debug = || format!("{field}: {{:?}}");
             // `Option<<A as path::Top>::Kind>`: the object by its identity.
             let object = field_type.strip_prefix("Option<&'a <A as ").and_then(|rest| rest.strip_suffix('>')).and_then(|rest| rest.split_once(">::"));
+            let variants = self.shapes.borrow().variants_of(field_type);
             match object {
                 Some((top, kind)) => {
                     let api = top.split("::").next().unwrap_or(top);
                     values.push(format!("{name}.{field}.as_ref().map_or_else(|| \"none\".to_string(), |object| named(\"{api}::{kind}\", object.identity()))"));
                 }
+                // A union whose member a field picks (an enum): the variant, and its member as a structure passed by
+                // reference is shown.
+                None if variants.is_some() => {
+                    let variants = variants.unwrap_or_default();
+                    let enum_path = field_type.split_once('<').map_or(field_type.as_str(), |(bare, _)| bare);
+                    let mut arms = Vec::new();
+                    for (variant, member) in &variants {
+                        let member = member.split_once('<').map_or(member.as_str(), |(bare, _)| bare);
+                        let (pattern, member_values) = self.held_shown("member", &format!("&{member}<'_, Self::Api>"))?;
+                        arms.push(format!("{enum_path}::{variant}(member) => format!(\"{variant}({pattern})\", {})", member_values.join(", ")));
+                    }
+                    values.push(format!("match &{name}.{field} {{ {} }}", arms.join(", ")));
+                }
                 // (Any other field over the API, borrowed for the structure's lifetime (an object of several kinds, a list of them,
                 // a structure holding one): not shown.)
                 None if field_type.contains("'a") => return None,
-                None => values.push(format!("format!(\"{{:?}}\", {name}.{field})")),
+                None => {
+                    if let Some(last) = shown.last_mut() {
+                        *last = debug();
+                    }
+                    values.push(format!("{name}.{field}"));
+                }
             }
         }
-        Some(format!("format!(\"{short} {{{{ {} }}}}\", {})", shown.join(", "), values.join(", ")))
+        Some((format!("{short} {{{{ {} }}}}", shown.join(", ")), values))
     }
 
     /// A descriptor (the descriptor line's `Descriptor<'_, ...>`) named by its heap's identity and its index (`#n@i`); none

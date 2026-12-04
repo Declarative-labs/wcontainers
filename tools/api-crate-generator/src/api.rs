@@ -342,6 +342,11 @@ pub enum Exception {
     /// null says something of its own. The trait's `Option<CString>`: the serving glue reads none for null (and copies any
     /// other text as every text is copied), the calling glue passes null for none.
     TextOrNull { record: &'static str, field: &'static str },
+    /// The structure `record`'s union field `union` holds the member its field `selector` picks, as the structure's
+    /// documentation states: each value in `members` with the union field it picks. The trait drops `selector` and holds
+    /// the union as an enum of those members, one variant each; the serving glue refuses any other value before anything
+    /// of the member is read, and the calling glue writes each variant's value.
+    Selected { record: &'static str, selector: &'static str, union: &'static str, members: &'static [(i32, &'static str)] },
 }
 
 /// What the system reads from a GPU address (the line's `AddressOf`): the glues refuse an address from which it would read
@@ -937,6 +942,10 @@ const DIRECT3D_12_EXCEPTIONS: &[Exception] = &[
     // ns-d3d12-d3d12_so_declaration_entry: "If SemanticName is NULL then ComponentCount can be greater than 4 and the
     // described entry will be a gap in the stream out where no data will be written."
     Exception::TextOrNull { record: "D3D12_SO_DECLARATION_ENTRY", field: "SemanticName" },
+    // https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_barrier: "Type: A
+    // D3D12_RESOURCE_BARRIER_TYPE-typed value that specifies the type of resource barrier. This member determines which
+    // type to use in the union below"; ne-d3d12-d3d12_resource_barrier_type: TRANSITION 0, ALIASING 1, UAV 2.
+    Exception::Selected { record: "D3D12_RESOURCE_BARRIER", selector: "Type", union: "Anonymous", members: &[(0, "Transition"), (1, "Aliasing"), (2, "UAV")] },
 ];
 
 /// The judgments of the enumerations Direct3D 12's subset meets, and of its numbers named as masks that the metadata

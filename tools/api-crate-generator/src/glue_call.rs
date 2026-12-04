@@ -172,6 +172,7 @@ impl Writer<'_, '_> {
                     super::Pointed::Object { kind } => Some(kind),
                     _ => None,
                 }));
+                kinds.extend(coded.selected);
             }
         }
         kinds
@@ -576,7 +577,19 @@ impl Writer<'_, '_> {
                         let _ = writeln!(body, "        let Some({name}_converted) = {source}.iter().map(|value| {converted}).collect::<Option<Vec<_>>>() else {{ {fail} }};");
                         source = format!("{name}_converted");
                     }
-                    let write = Self::element_write(element, "value", "bytes");
+                    let mut write = Self::element_write(element, "value", "bytes");
+                    if let Part::StructIn { coded, .. } = element.as_ref()
+                        && let Some(kind) = coded.selected
+                    {
+                        // Each element's member as its variant picks it (the selected-union line), then each object of it:
+                        // the system's, of the call's device where the descriptor line judges the kind by its device.
+                        let owner = if self.descriptor_device_kinds(self.current.get()).contains(&kind) {
+                            format!("if !crate::heaps::same_owner(held.device.as_ref().map(|device| device.raw()), {}) {{ {fail} }} ", self.call_device(place))
+                        } else {
+                            String::new()
+                        };
+                        write = format!("{write} for (at, object) in objects_of_{}(value) {{ let address: usize = match object {{ None => 0, Some(held) => {{ {owner}held.raw().addr() }} }}; put_usize(bytes, at, address); }}", coded.ident);
+                    }
                     let _ = writeln!(body, "        let Some({name}_length) = {source}.len().checked_mul({size}) else {{ {fail} }};");
                     let _ = writeln!(body, "        let mut {name}_bytes = vec![u8::MIN; {name}_length.next_multiple_of(8)];");
                     let _ = writeln!(body, "        for (value, bytes) in {source}.iter().zip({name}_bytes.as_chunks_mut::<{size}>().0.iter_mut()) {{ {write} }}");

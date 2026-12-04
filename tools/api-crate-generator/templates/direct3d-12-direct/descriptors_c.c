@@ -518,6 +518,50 @@ void pso_copy_texture_region(void *list, void *destination, void *source) {
     SLOT(list, 16, void (*)(void *, const COPY_LOCATION *, uint32_t, uint32_t, uint32_t, const COPY_LOCATION *, const void *))(list, &dst, 1, 2, 0, &src, NULL);
 }
 
+/* D3D12_RESOURCE_BARRIER: the type, the flags, and the union of a transition (a resource, a subresource, the states before
+   and after), an aliasing (the resources before and after) or a UAV barrier (a resource). 32 bytes, as d3d12.h lays it out. */
+typedef struct {
+    int32_t type;
+    int32_t flags;
+    union {
+        struct {
+            void *resource;
+            uint32_t subresource;
+            int32_t before, after;
+        } transition;
+        struct {
+            void *before, *after;
+        } aliasing;
+        struct {
+            void *resource;
+        } uav;
+    } at;
+} BARRIER;
+
+/* ResourceBarrier with `count` barriers, each the type, flags and the three resource slots given (a transition's resource
+   and an aliasing's before are the first, an aliasing's after the second; a transition's subresource 5, states 4 to 64;
+   flags `flags[i]`): the caller lays each out as d3d12.h does. */
+void bar_resource_barrier(void *list, uint32_t count, const int32_t *types, const int32_t *flags, void *const *first, void *const *second) {
+    BARRIER *barriers = count ? calloc(count, sizeof(BARRIER)) : NULL;
+    for (uint32_t at = 0; at < count; at++) {
+        barriers[at].type = types[at];
+        barriers[at].flags = flags[at];
+        if (types[at] == 0) {
+            barriers[at].at.transition.resource = first[at];
+            barriers[at].at.transition.subresource = 5;
+            barriers[at].at.transition.before = 4;
+            barriers[at].at.transition.after = 64;
+        } else if (types[at] == 1) {
+            barriers[at].at.aliasing.before = first[at];
+            barriers[at].at.aliasing.after = second[at];
+        } else {
+            barriers[at].at.uav.resource = first[at];
+        }
+    }
+    SLOT(list, 26, void (*)(void *, uint32_t, const BARRIER *))(list, count, barriers);
+    free(barriers);
+}
+
 /* ---- The stand-in d3d12.dll. ---- */
 
 /* The kinds of the stand-in's objects. */
@@ -925,6 +969,25 @@ static void copy_texture_region(void *self, const COPY_LOCATION *dst, uint32_t x
     say_location("src", src);
 }
 
+/* ResourceBarrier of the stand-in: each barrier as its type picks the member, every field and resource. */
+static void resource_barrier(void *self, uint32_t count, const BARRIER *barriers) {
+    (void)self;
+    PIPELINE_CALLS++;
+    PIPELINE_TEXT[0] = 0;
+    say("n=%u", count);
+    for (uint32_t at = 0; at < count; at++) {
+        const BARRIER *barrier = &barriers[at];
+        say(" (%d,%d,", barrier->type, barrier->flags);
+        if (barrier->type == 0)
+            say("%llx,%u,%d,%d)", (unsigned long long)(uintptr_t)barrier->at.transition.resource, barrier->at.transition.subresource,
+                barrier->at.transition.before, barrier->at.transition.after);
+        else if (barrier->type == 1)
+            say("%llx,%llx)", (unsigned long long)(uintptr_t)barrier->at.aliasing.before, (unsigned long long)(uintptr_t)barrier->at.aliasing.after);
+        else
+            say("%llx)", (unsigned long long)(uintptr_t)barrier->at.uav.resource);
+    }
+}
+
 static void tables(void) {
     static int done;
     if (done) return;
@@ -960,6 +1023,7 @@ static void tables(void) {
     DEVICE_TABLE[11] = (Entry)create_compute;
     DEVICE_TABLE[16] = (Entry)create_root;
     LIST_TABLE[16] = (Entry)copy_texture_region;
+    LIST_TABLE[26] = (Entry)resource_barrier;
 }
 
 /* D3D12CreateDevice of the stand-in: a device (or the kind `standin_answer_next` named). */

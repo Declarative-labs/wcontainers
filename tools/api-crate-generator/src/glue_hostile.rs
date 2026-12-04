@@ -1686,6 +1686,9 @@ pub(super) struct Shapes {
     inner: BTreeMap<String, String>,
     /// The value of each `usize` constant (an array's length), by path.
     lengths: BTreeMap<String, usize>,
+    /// Each union whose member a field picks (src/api.rs `Selected`), an enum: its variants (name, the member's type), by
+    /// path.
+    enums: BTreeMap<String, Vec<(String, String)>>,
 }
 
 /// The Rust integer types a known value is written for as a literal.
@@ -1705,6 +1708,13 @@ impl Shapes {
     /// The type of the field `field` of the structure `path`, as its crate names it.
     pub(super) fn field_type(&self, path: &str, field: &str) -> Option<String> {
         self.structs.get(path)?.0.iter().find(|(name, _)| name == field).map(|(_, ty)| ty.clone())
+    }
+
+    /// The variants (name, the member's type) of the enum of a union whose member a field picks, `path` (its generic
+    /// parameters left out).
+    pub(super) fn variants_of(&self, path: &str) -> Option<Vec<(String, String)>> {
+        let path = path.split_once('<').map_or(path, |(bare, _)| bare).trim();
+        self.enums.get(path).cloned()
     }
 
     /// The fields (name, type) of the structure `path` (its generic parameters left out), when it is no C union.
@@ -2747,7 +2757,23 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
         if let Ok(text) = std::fs::read_to_string(crates.join(spec.folder).join("structures.rs")) {
             let mut union = false;
             let mut current: Option<(String, Vec<(String, String)>, bool)> = None;
+            let mut variants: Option<(String, Vec<(String, String)>)> = None;
             for line in text.lines() {
+                // A union whose member a field picks: an enum, one variant per member (`    Name(type),`).
+                if let Some(rest) = line.strip_prefix("pub enum ") {
+                    let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                    variants = Some((format!("{own}::structures::{name}"), Vec::new()));
+                    continue;
+                }
+                if let Some((path, list)) = variants.as_mut() {
+                    if let Some((name, ty)) = line.strip_prefix("    ").and_then(|rest| rest.strip_suffix("),")).and_then(|rest| rest.split_once('(')) {
+                        list.push((name.to_string(), ty.replace("crate::", &format!("{own}::"))));
+                    } else if line == "}" {
+                        shapes.enums.insert(path.clone(), list.clone());
+                        variants = None;
+                    }
+                    continue;
+                }
                 if line.starts_with("/// A C union of") {
                     union = true;
                 } else if let Some(rest) = line.strip_prefix("pub struct ") {

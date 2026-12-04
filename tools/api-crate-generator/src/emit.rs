@@ -521,6 +521,15 @@ impl<'a> Generator<'a> {
         self.exceptions().any(|e| matches!(e, Exception::TextOrNull { record: r, field: f } if (*r, *f) == (record, field)))
     }
 
+    /// The selected-union line of `record` (src/api.rs `Exception::Selected`): its picking field, its union field, and each
+    /// value with the member it picks.
+    pub(crate) fn selected(&self, record: &str) -> Option<(&'static str, &'static str, &'static [(i32, &'static str)])> {
+        self.exceptions().find_map(|e| match e {
+            Exception::Selected { record: r, selector, union, members } if *r == record => Some((*selector, *union, *members)),
+            _ => None,
+        })
+    }
+
     /// Whether `record`'s field `field` is left out of its Rust form: the length of a bytes field (an exception line), or
     /// the count of exactly one array field (its `NativeArrayInfo` names it), which the `Vec`'s length is.
     fn dropped_field(&self, record: &Record, field: &str) -> bool {
@@ -783,7 +792,7 @@ impl<'a> Generator<'a> {
                 };
                 let generic = outer.nested.iter().find(|nested| nested.name == name.name).is_some_and(|nested| self.fields_generic(nested));
                 if outer.nested.iter().any(|nested| nested.name == name.name && nested.kind == RecordKind::Union) {
-                    self.count(Row::UnionField);
+                    self.count(if self.selected(&outer.name).is_some() { Row::SelectedUnion } else { Row::UnionField });
                 } else {
                     self.count(Row::StructureByValue);
                 }
@@ -1473,10 +1482,16 @@ impl<'a> Generator<'a> {
         let addressed = self.address_record(&record.name).is_some();
         let mut fields: Vec<(String, String)> = Vec::new();
         let mut used: HashSet<String> = HashSet::new();
+        let selector = self.selected(&record.name).map(|(selector, ..)| selector);
         for field in &record.fields {
             if self.dropped_field(record, &field.name) {
                 // A count or length the `Vec` it sizes holds as its length.
                 self.count(Row::CountDropped);
+                continue;
+            }
+            if selector == Some(field.name.as_str()) {
+                // The field that picks the union's member: the enum's variant (the selected-union line).
+                self.count(Row::ExceptionLine);
                 continue;
             }
             let rust = match lent {
@@ -1543,6 +1558,30 @@ impl<'a> Generator<'a> {
                 field_name.push('_');
             }
             fields.push((field_name, rust));
+        }
+        // A union whose member a field picks (the selected-union line): an enum of the members, one variant each.
+        if nested.kind == RecordKind::Union
+            && let Some((selector, union, members)) = self.selected(&outer.name)
+            && outer.fields.iter().any(|field| field.name == union && matches!(&field.ty, Type::Name(type_name) if type_name.namespace.is_empty() && type_name.name == nested.name))
+        {
+            let _ = writeln!(out, "/// The member of `{}`'s union that its `{selector}` picks, one variant per value (src/api.rs `Selected`).", outer.name);
+            let top = self.top_path(api, api);
+            if generic {
+                let _ = writeln!(out, "pub enum {name}<'a, A: {top}> {{");
+            } else {
+                let copy = self.fields_copy(nested);
+                let _ = writeln!(out, "#[derive(Clone, {}Debug, PartialEq)]", if copy { "Copy, " } else { "" });
+                let _ = writeln!(out, "pub enum {name} {{");
+            }
+            for (value, member) in members {
+                let Some((_, rust)) = fields.iter().find(|(field_name, _)| *field_name == names::value_name(member)) else { continue };
+                let _ = writeln!(out, "    /// `{selector}` {value}.\n    {}({rust}),", names::pascal_case_of_upper_snake(member));
+            }
+            out.push_str("}\n\n");
+            for inner in &nested.nested {
+                self.record_text_nested(inner, nested, &nested_name(name, &inner.name), api, out);
+            }
+            return;
         }
         if nested.kind == RecordKind::Union {
             let _ = writeln!(out, "/// A C union of `{}`: every member, each read from the same bytes.", outer.name);
