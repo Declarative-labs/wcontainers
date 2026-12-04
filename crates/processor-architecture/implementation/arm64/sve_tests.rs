@@ -4,6 +4,8 @@ use alloc::vec::Vec;
 
 use crate::LISTED_INSTRUCTIONS;
 use crate::encoding::Field;
+use crate::floating_point::sve_remaining_elements::compute_logarithm;
+use crate::floating_point::{INVALID_OPERATION, Precision};
 use crate::sve::{ScalableOperand, to_scalable_instruction};
 
 /// The fields an operand encodes.
@@ -50,6 +52,48 @@ fn scalable_operands_lie_outside_fixed_bits() {
                 taken |= field.to_mask();
                 fields.push(field);
             }
+        }
+    }
+}
+
+/// [FPLogB](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/aarch64-functions-sve#impl-aarch64.FPLogB.2)
+/// gives the smallest integer of the element's width, with Invalid Operation, for a NaN and a zero, and the largest,
+/// without it, for an infinity, at each width: 16, 32 and 64 bits.
+#[test]
+fn the_logarithm_of_a_nan_a_zero_and_an_infinity_is_an_end_of_the_width() {
+    for (precision, nan, infinity, smallest, largest) in [
+        (Precision::Half, 0x7E00, 0x7C00, 0x8000, 0x7FFF),
+        (
+            Precision::Single,
+            0x7FC0_0000,
+            0x7F80_0000,
+            0x8000_0000,
+            0x7FFF_FFFF,
+        ),
+        (
+            Precision::Double,
+            0x7FF8_0000_0000_0000,
+            0x7FF0_0000_0000_0000,
+            0x8000_0000_0000_0000,
+            0x7FFF_FFFF_FFFF_FFFF,
+        ),
+    ] {
+        for (bits, expected, invalid) in [
+            (nan, smallest, true),
+            (0, smallest, true),
+            (infinity, largest, false),
+        ] {
+            let mut flags = 0;
+            assert_eq!(
+                compute_logarithm(bits, precision, 0, &mut flags),
+                expected,
+                "{precision:?} {bits:#x}"
+            );
+            assert_eq!(
+                flags & INVALID_OPERATION != 0,
+                invalid,
+                "{precision:?} {bits:#x}"
+            );
         }
     }
 }

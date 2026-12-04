@@ -18,9 +18,9 @@ pub fn compute_logarithm(bits: u64, precision: Precision, fpcr: u64, flags: &mut
             if !crate::planted::is(3101) {
                 context.raise(INVALID_OPERATION);
             }
-            -(1_i64 << (width - 1))
+            i64::MIN >> (u64::BITS - width)
         }
-        Kind::Infinity => (1_i64 << (width - 1)) - 1,
+        Kind::Infinity => i64::MAX >> (u64::BITS - width),
         Kind::Number => {
             let top = u64::BITS - 1 - operand.mantissa.leading_zeros();
             i64::from(top as i32 + operand.exponent)
