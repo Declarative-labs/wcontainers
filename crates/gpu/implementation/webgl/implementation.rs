@@ -3275,12 +3275,12 @@ fn unit_levels(desc: &TextureViewDesc, loaded_only: bool) -> (u32, u32) {
 /// it may run then.
 fn apply_bindings<O: OpenGlEs>(
     gpu: &mut Gl<O>,
-    program: Id,
     linked: &shader::Linked,
     sets: &[Option<&SetRef>; MAX_BINDING_SETS],
 ) -> Result<(), Unbindable> {
     let ids = sets.map(|s| s.map_or(0, |s| s.id));
-    if gpu.applied.program == program && gpu.applied.sets == ids {
+    // The draw binds its program first, and binding a new program forgets the applied sets.
+    if gpu.applied.sets == ids {
         return Ok(());
     }
     // Walked again at the next draw unless this walk completes.
@@ -3753,12 +3753,7 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
         gl.blend_color(color[0], color[1], color[2], color[3]);
         v.blend_color = color;
     }
-    match apply_bindings(
-        gpu,
-        program.id,
-        linked,
-        &drawn.bindings.each_ref().map(Option::as_ref),
-    ) {
+    match apply_bindings(gpu, linked, &drawn.bindings.each_ref().map(Option::as_ref)) {
         Ok(()) => {}
         Err(Unbindable::Missing((set, binding))) => {
             invalid(
