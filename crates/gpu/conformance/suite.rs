@@ -8782,6 +8782,7 @@ pub fn each_draw_takes_its_own_depth_and_stencil_block<B: Gpu>(mut b: B) {
     // WebGPU's rules give each column: a test of greater, then less, then none; a depth written by always
     // (0.2) and then passed by greater (0.4); stencil 15 equal then incremented, not-equal failing, then the
     // test off; stencil replaced by 7 then found by equal; written through mask 0x0f (so 0x05) then found;
+
     // written through 0xff (0x35) then found; read through mask 0x0f, then 0xff.
     let n: u32 = 12;
     let (t, v) = rgba8_target(&mut b, n);
@@ -8898,9 +8899,10 @@ pub fn each_draw_takes_its_own_depth_and_stencil_block<B: Gpu>(mut b: B) {
 pub fn each_draw_takes_its_own_blend_block<B: Gpu>(mut b: B) {
     // Each draw takes its own blend block, each changing one value of the one before, over a target cleared
     // to 0.6 in every channel, every channel of the draw 0.2 unless named (WebGPU's blend equations): add one
-    // and one (0.8); reverse subtract (0.6 - 0.2 = 0.4); add one and zero (0.2); add one and one, then
-    // blending off with 0.4 over it (0.4); writing red alone (0.2, 0.6, 0.6, 0.6); then green and alpha alone
-    // (0.6, 0.2, 0.6, 0.2).
+    // and one (0.8); reverse subtract (0.6 - 0.2 = 0.4); add one and zero (0.2);
+
+    // add one and one, then blending off with 0.4 over it (0.4); writing red alone (0.2, 0.6, 0.6, 0.6); then
+    // green and alpha alone (0.6, 0.2, 0.6, 0.2).
 
     // Twice, in two passes. Where the back end blends each target its own way, again into two targets, the
     // second written by none of the blocks, so it stays as cleared.
@@ -9097,8 +9099,9 @@ pub fn each_draw_takes_its_own_alpha_to_coverage<B: Gpu>(mut b: B) {
     // Each draw takes its own blend block's alpha to coverage, which covers no sample at alpha 0 and every
     // sample at alpha 1: on a four-sample target cleared to opaque black, red 0.8 of alpha 0 over the left
     // half with alpha to coverage covers nothing, then over column 2 without it writes all four samples, then
-    // white over column 3 with it covers all four; resolved, the left half is black, column 2 (204, 0, 0, 0)
-    // and column 3 white.
+    // white over column 3 with it covers all four;
+
+    // resolved, the left half is black, column 2 (204, 0, 0, 0) and column 3 white.
 
     // Twice, in two passes. Where the back end draws into four samples.
     let n: u32 = 4;
@@ -9173,8 +9176,10 @@ pub fn each_draw_takes_its_own_alpha_to_coverage<B: Gpu>(mut b: B) {
 pub fn each_draw_takes_its_own_raster_block<B: Gpu>(mut b: B) {
     // Each draw takes its own raster block, each changing one value of the one before, each draw into its own
     // column in red 0.8 (WebGPU's facing: counter-clockwise as given, y up, is front unless the block says
-    // clockwise): a clockwise quad culled as a back face (column 0); one drawn with fronts culled (1); a
-    // counter-clockwise one drawn with culling off (2); a clockwise one drawn as a front, culling backs (3).
+    // clockwise): a clockwise quad culled as a back face (column 0); one drawn with fronts culled (1);
+
+    // a counter-clockwise one drawn with culling off (2); a clockwise one drawn as a front, culling backs
+    // (3).
 
     // With depth cleared to 0.5 and a test of less, a quad at depth 0.5 offset by minus 1000 steps lands (4)
     // and one with no offset does not (5). Where depth clamps, a quad at depth 1.5 lands clamped (6), in red
@@ -9536,8 +9541,10 @@ pub fn each_draw_reads_its_own_bindings<B: Gpu>(mut b: B) {
 
     // Set by set, each changing one binding of the one before, a column each: texture A repeated (A0),
     // texture B (B0), clamped (B1), the scale 0.5 of another buffer (B1 / 2), its range at the next aligned
-    // offset holding 0.25 (B1 / 4), then the first set again (A0); a four-texel texture C clamped through a
-    // view of level 1 (C's level 1 texel 1), then of level 0 (level 0 texel 3).
+    // offset holding 0.25 (B1 / 4), then the first set again (A0);
+
+    // a four-texel texture C clamped through a view of level 1 (C's level 1 texel 1), then of level 0 (level
+    // 0 texel 3).
 
     // Twice, in two passes.
     let n: u32 = 8;
@@ -9943,7 +9950,9 @@ pub fn each_draw_samples_its_own_aspect<B: Gpu>(mut b: B) {
     // Each draw samples its own aspect of a depth and stencil texture: with depth 0.25 and stencil 7 stored,
     // a draw through the stencil view writes 7 into texel 0, and draws through the depth view with a
     // comparison sampler of greater write whether 0.3 and 0.2 are greater than the depth (1, then 0) into
-    // texels 1 and 2, in one pass; the next pass draws the depth first, then the stencil.
+    // texels 1 and 2, in one pass;
+
+    // the next pass draws the depth first, then the stencil.
     const ASPECTS: &str = "
 @group(0) @binding(32) var s: texture_2d<u32>;
 @group(0) @binding(33) var d: texture_depth_2d;
@@ -10116,6 +10125,7 @@ pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
     // A copy takes none of the state of the draw before it: a 4 by 4 `rgba8unorm` target cleared to 0.6 is
     // drawn over with 0.2 adding one and one, red written alone, culling the face the quad does not show
     // (0.8, 0.6, 0.6, 0.6), then a pattern of `rgba8sint` texels is copied over it, which keeps every bit;
+
     // once culling fronts and once backs.
 
     // Where polygons may be drawn as their edges, the target is cleared to 0.6 again, a quad's edges are
