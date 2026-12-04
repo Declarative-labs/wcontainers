@@ -66,6 +66,9 @@
 
 extern crate alloc;
 
+#[cfg(test)]
+mod register_choice_tests;
+
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
