@@ -1093,6 +1093,27 @@ fn cache_operations_touch_their_block() {
     assert_eq!(run_from(&start, &[0xd50b_753f]).0.len(), 1, "ic ivau, xzr");
 }
 
+/// A CACHE OPERATION'S BLOCK IS TAKEN AS ANY 2 KIB HOLDING XT (DCZID_EL0.BS and CTR_EL0's line sizes are at most 2 KiB,
+/// the checker does not use the block's alignment), checked at both ends of the slot's reservation, `dc zva, x23` with
+/// x23 one value: from the base plus 2047 its first byte may be the base, allowed; from the base plus 2046 it may be
+/// the byte below, outside. From the reservation's end less 2048 its last byte may be the reservation's last, allowed;
+/// from the end less 2047 it may be the byte after, outside.
+#[test]
+fn a_cache_operations_block_is_any_2_kib_holding_xt_at_both_ends() {
+    let found = |xt: u64| -> Vec<(usize, u32, Breach)> {
+        (run_from(&with(&[(23, Some((xt, xt)))]), &[0xd50b_7437]).0)
+            .into_iter()
+            .map(|f| (f.at, f.word, f.breach))
+            .collect()
+    };
+    let outside = vec![(0, 0xd50b_7437, Breach::AccessOutside)];
+    let end = BASE + SLOT_BYTES;
+    assert_eq!(found(BASE + 2047), []);
+    assert_eq!(found(BASE + 2046), outside);
+    assert_eq!(found(end - 2048), []);
+    assert_eq!(found(end - 2047), outside);
+}
+
 #[test]
 fn families_the_checker_does_not_follow_are_unknown() {
     for (word, what) in [

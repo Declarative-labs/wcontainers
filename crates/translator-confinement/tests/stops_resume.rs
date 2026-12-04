@@ -2925,6 +2925,92 @@ fn dc_zva_zeroes_its_documented_block_and_a_fault_is_at_the_address_in_xt() {
     )]);
 }
 
+/// `DC ZVA` AND `DC CVAU` AT A PAGE EDGE ARE CHECKED IN THE PAGE OF XT, NOT IN THE NEXT ONE ([`at_el0`]): the block is
+/// aligned (64 bytes, DCZID_EL0 4), so it lies in the page of Xt, and a cache line too. Xt is the last byte of a page
+/// whose next page has another permission, in both orders; Arm ARM pseudocode AArch64.DataMemZero and AArch64.DC
+/// report a fault other than a debug one at the address in the register, Xt itself (Linux's si_addr agrees, measured
+/// on the native track). The data's last page (read-write, DATA + 0x1fff) before an unmapped page, and before the
+/// program's read-only page (the program at DATA + 0x2000): `dc zva` zeroes DATA + 0x1fc0 to DATA + 0x1fff and no
+/// other byte (x6 at + 0x1fb8 keeps its bytes, x7 at + 0x1fc0 and x8 at + 0x1ff8 read 0), `dc cvau` runs. The
+/// unmapped page before the data (DATA - 1): both fault there, a translation fault, of a write and of a read. The
+/// program's read-only page before the data (the program at DATA - 0x1000, Xt DATA - 1): `dc zva` is a permission
+/// fault of a write at DATA - 1, `dc cvau` runs.
+#[test]
+fn a_cache_operation_at_a_page_edge_is_checked_in_the_page_of_xt() {
+    use wcontainers_processor_architecture_arm64::{AccessDirection, FaultStatus};
+    let edge = DATA + 2 * PAGE_BYTES;
+    let byte = |k: u64| (k as u8).wrapping_mul(37) ^ 0xa5;
+    let old = |at: u64| u64::from_le_bytes(core::array::from_fn(|k| byte(at + k as u64)));
+    let at = |mut p: Program, at: u64| {
+        p.at = at;
+        p
+    };
+    for (zva, cvau, next) in [
+        (
+            "dc zva and loads, unmapped next",
+            "dc cvau, unmapped next",
+            GUEST,
+        ),
+        (
+            "dc zva and loads, read-only next",
+            "dc cvau, read-only next",
+            edge,
+        ),
+    ] {
+        let mut p = at(
+            program(zva, &[0xd50b_7421, 0xf940_0046, 0xf940_0447, 0xf940_2048]),
+            next,
+        )
+        .with(1, edge - 1)
+        .with(2, edge - 0x48);
+        p.data = vec![(edge - 0x100, (0..0x100).map(byte).collect())];
+        runs_to_its_end(&p, "at EL0", &[(6, old(0xb8)), (7, 0), (8, 0)]);
+        let cvau = at(program(cvau, &[0xd50b_7b21]), next).with(1, edge - 1);
+        runs_to_its_end(&cvau, "at EL0", &[(1, edge - 1)]);
+    }
+    for (name, word, start, status, access) in [
+        (
+            "dc zva unmapped before",
+            0xd50b_7421,
+            GUEST,
+            FaultStatus::TranslationFaultLevel3,
+            AccessDirection::Write,
+        ),
+        (
+            "dc cvau unmapped before",
+            0xd50b_7b21,
+            GUEST,
+            FaultStatus::TranslationFaultLevel3,
+            AccessDirection::Read,
+        ),
+        (
+            "dc zva read-only before",
+            0xd50b_7421,
+            DATA - PAGE_BYTES,
+            FaultStatus::PermissionFaultLevel3,
+            AccessDirection::Write,
+        ),
+    ] {
+        let p = at(program(name, &[word]), start).with(1, DATA - 1);
+        assert_eq!(
+            guest_ending(&chips().0, &p).1,
+            Some(Some(Exception::DataAbort {
+                status,
+                access,
+                address: DATA - 1,
+            })),
+            "{name}"
+        );
+        each(&[(p, &ALL_WAYS, |_| Ends::Fault)]);
+    }
+    let cvau = at(
+        program("dc cvau read-only before", &[0xd50b_7b21]),
+        DATA - PAGE_BYTES,
+    )
+    .with(1, DATA - 1);
+    runs_to_its_end(&cvau, "at EL0", &[(1, DATA - 1)]);
+}
+
 /// A `SYS` ONE FIELD AWAY FROM A CACHE OPERATION EL0 MAY USE raises an undefined instruction at EL0 (Arm ARM: no such
 /// operation, one of EL1's, or one of a feature we do not present), in the guest's run ([`at_el0`]) and in every way:
 /// each of op1, CRn, CRm and op2 of `dc zva` (3, 7, 4, 1) and of `dc cvau` (3, 7, 11, 1) changed, Xt x1 on the data.
