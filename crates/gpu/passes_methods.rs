@@ -364,7 +364,7 @@ impl<B: Gpu> PassTracker<B> {
 
     /// Whether the next pass would clear an attachment the targets have.
     fn clears_pending(&self) -> bool {
-        let clear = |l: LoadOp<_>| matches!(l, LoadOp::Clear(_));
+        let clear = |l: LoadOp<[u32; 4]>| matches!(l, LoadOp::Clear(_));
         let Some(t) = &self.targets else {
             return false;
         };
