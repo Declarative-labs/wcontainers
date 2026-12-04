@@ -1835,7 +1835,7 @@ pub fn clear_rects_clear_each_rectangle_clipped_to_the_view<B: Gpu>(mut b: B) {
 
 /// Clears pairs of rectangles that differ in one field, and states each picture.
 pub fn clear_rects_clear_each_field_of_their_own_rectangle<B: Gpu>(mut b: B) {
-    // Each clear covers its own rectangle: for each two following rectangles of `ONE_FIELD_RECTS`
+    // Each clear covers its own rectangle: for each two following rectangles of `one_field_rects`
     // (which differ in x, y, width or height alone), the 8 by 8 target is cleared whole to zero, then
     // the first rectangle to red and the second to green. Green covers the second; red what of the
     // first the second leaves.
@@ -1851,7 +1851,7 @@ pub fn clear_rects_clear_each_field_of_their_own_rectangle<B: Gpu>(mut b: B) {
         (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y)
     };
     let (red, green) = ([1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0]);
-    for pair in ONE_FIELD_RECTS.windows(2) {
+    for pair in one_field_rects().windows(2) {
         let (first, second) = (pair[0], pair[1]);
         for (r, value) in [([0, 0, n, n], [0.0; 4]), (first, red), (second, green)] {
             b.clear_rects(
@@ -8330,9 +8330,10 @@ pub fn the_largest_16_bit_index_without_restart_is_a_vertex<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
-/// After a draw whose viewport's depth range is narrower than 0 to 1 at its near end, its far end or
-/// both, the 24-bit words a device may sample alike still copy out as written, whatever depth range
-/// the guest's last draw left (`DEPTH24_UNORM` promises the stored word).
+/// After draws narrowing the depth range at its near end, its far end or both, 24-bit words copy out as written.
+///
+/// The words a device may sample alike still copy out as written, whatever depth range the guest's
+/// last draw left (`DEPTH24_UNORM` promises the stored word).
 pub fn a_24_bit_depth_copy_after_a_narrow_depth_range_copies_out_as_written<B: Gpu>(mut b: B) {
     const N: u32 = 4;
     let format = Format::Depth24Plus;
@@ -8822,16 +8823,18 @@ pub fn each_draw_tests_the_stencil_against_its_own_reference<B: Gpu>(mut b: B) {
 /// Eight rectangles, each differing from the one before in one of x, y, width and height, then back.
 ///
 /// Each is (x, y, width, height) in texels of an 8 by 8 target from its top left.
-const ONE_FIELD_RECTS: [[u32; 4]; 8] = [
-    [1, 1, 4, 4],
-    [2, 1, 4, 4],
-    [2, 2, 4, 4],
-    [2, 2, 3, 4],
-    [2, 2, 3, 3],
-    [2, 2, 3, 4],
-    [2, 2, 4, 4],
-    [2, 1, 4, 4],
-];
+fn one_field_rects() -> [[u32; 4]; 8] {
+    [
+        [1, 1, 4, 4],
+        [2, 1, 4, 4],
+        [2, 2, 4, 4],
+        [2, 2, 3, 4],
+        [2, 2, 3, 3],
+        [2, 2, 3, 4],
+        [2, 2, 4, 4],
+        [2, 1, 4, 4],
+    ]
+}
 
 /// The picture of eight draws adding red 1, 2, 4 and on to 128 (in 255ths), draw `i` over `rects[i]`.
 ///
@@ -8853,7 +8856,7 @@ fn summed_rects(n: u32, rects: &[[u32; 4]; 8]) -> Vec<u8> {
 
 /// Draws eight quads adding red, each through a scissor or viewport differing from the one before in one field.
 ///
-/// `scissored` gives each draw its scissor from [`ONE_FIELD_RECTS`] (with the full viewport), else
+/// `scissored` gives each draw its scissor from [`one_field_rects`] (with the full viewport), else
 /// its viewport. The quad covers its whole viewport, so either way draw `i` covers rectangle `i`.
 fn draws_through_one_field_rects<B: Gpu>(mut b: B, scissored: bool) {
     let n: u32 = 8;
@@ -8888,7 +8891,7 @@ fn draws_through_one_field_rects<B: Gpu>(mut b: B, scissored: bool) {
         buffer: &vb,
         offset: 0,
     })];
-    let scissors = ONE_FIELD_RECTS.map(|r| {
+    let scissors = one_field_rects().map(|r| {
         [ScissorRect {
             x: r[0],
             y: r[1],
@@ -8896,7 +8899,7 @@ fn draws_through_one_field_rects<B: Gpu>(mut b: B, scissored: bool) {
             height: r[3],
         }]
     });
-    let viewports = ONE_FIELD_RECTS.map(|r| {
+    let viewports = one_field_rects().map(|r| {
         [Viewport {
             x: (r[0] as f32).to_bits(),
             y: (r[1] as f32).to_bits(),
@@ -8924,7 +8927,7 @@ fn draws_through_one_field_rects<B: Gpu>(mut b: B, scissored: bool) {
         .collect();
     pass_of(&mut b, &pass_with::<B>(&v, None), &calls);
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
-    assert_close(&got, &summed_rects(n, &ONE_FIELD_RECTS), 0, 4, n as usize);
+    assert_close(&got, &summed_rects(n, &one_field_rects()), 0, 4, n as usize);
     ok(&mut b);
 }
 
@@ -9098,9 +9101,12 @@ fn stencil_after(face: &StencilFace, reference: u8, held: u8, depth_passes: bool
 /// Draws with stencil blocks that each change one field of one face, and states each column's stencil.
 pub fn each_draw_takes_each_field_of_each_face_of_its_own_stencil_block<B: Gpu>(mut b: B) {
     // Eleven draws, each over its own column of a target whose stencil is cleared to 0x10 and depth to
-    // 0.5, with reference 0x20 and a depth test of less that writes no depth. Each block changes one field
-    // of one face of the block before: the back face's pass, compare, fail, compare and depth-fail
-    // operations, drawn by quads showing their back, then the front's, drawn by quads showing their front.
+    // 0.5, with reference 0x20 and a depth test of less that writes no depth.
+
+    // Each block changes one field of one face of the block before: the back face's pass, compare, fail,
+    // compare and depth-fail operations, drawn by quads showing their back, then the front's, drawn by
+    // quads showing their front.
+
     // A quad at depth 0.25 passes the depth test, one at 0.75 fails it. The stencil each leaves follows
     // WebGPU's rules (`stencil_after`); draws testing for equality with it then write each column red.
     let n: u32 = 12;
@@ -9537,11 +9543,14 @@ fn blended(c: &BlendComponent, src: f32, dst: f32, src_alpha: f32) -> f32 {
 /// Draws with blend blocks that each change one field of a target's blend, and states each column.
 pub fn each_draw_takes_each_field_of_its_own_blend<B: Gpu>(mut b: B) {
     // Thirteen draws of the source (0.2, 0.3, 0.1, 0.4), each over its own column of a target cleared to
-    // (0.6, 0.4, 0.8, 0.2), with blends that each change one field of the one before: the colour operation,
-    // the alpha operation, the colour source and destination factors, the alpha source and destination
-    // factors, one channel of the write mask at a time, blending itself off and on. Each column holds
-    // WebGPU's blend of its draw (`blended`). Where the back end blends each target its own way, again into
-    // two targets, the second taking each draw the blend of the next step.
+    // (0.6, 0.4, 0.8, 0.2), with blends that each change one field of the one before.
+
+    // The fields in turn: the colour operation, the alpha operation, the colour source and destination
+    // factors, the alpha source and destination factors, one channel of the write mask at a time, blending
+    // itself off and on. Each column holds WebGPU's blend of its draw (`blended`).
+
+    // Where the back end blends each target its own way, again into two targets, the second taking each
+    // draw the blend of the next step.
     const SOURCE: &str = "
 struct Out { @builtin(position) pos: vec4<f32> }
 @vertex fn vs(@location(0) p: vec2<f32>, @location(1) v: f32) -> Out {
@@ -9702,10 +9711,13 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
 /// Draws sloped quads with depth offsets that each change one of slope, constant and clamp, and states which land.
 pub fn each_draw_takes_each_field_of_its_own_depth_offset<B: Gpu>(mut b: B) {
     // Each column holds a quad whose depth rises from 0.5 at its left edge to 0.51 at its right, a slope of
-    // 0.01 a pixel, so 0.505 at the pixel centre, against depth cleared to 0.5 with a test of less. Its
-    // offset (WebGPU: slope times the slope scale plus the constant in steps of the format, then clamped)
-    // changes one field a draw: slope scale -1 and constant 1 land (0.495); slope scale 1 does not (0.515);
-    // constant -1000000 lands (at least 0.03 lower on a 32-bit float format, whose step at 0.5 is 2^-24 to
+    // 0.01 a pixel, so 0.505 at the pixel centre, against depth cleared to 0.5 with a test of less.
+
+    // Its offset (WebGPU: slope times the slope scale plus the constant in steps of the format, then
+    // clamped) changes one field a draw: slope scale -1 and constant 1 land (0.495); slope scale 1 does not
+    // (0.515).
+
+    // Constant -1000000 lands (at least 0.03 lower on a 32-bit float format, whose step at 0.5 is 2^-24 to
     // 2^-25); where the clamp is taken, a clamp of -0.001 does not land (0.514), then a clamp of 0 does.
     let features = b.caps().features;
     // (slope scale, constant, clamp, lands)
@@ -9796,8 +9808,10 @@ pub fn each_draw_takes_each_field_of_its_own_depth_offset<B: Gpu>(mut b: B) {
 pub fn copies_take_each_field_of_their_own_region<B: Gpu>(mut b: B) {
     // Eight `rgba8uint` sources, source i holding i + 1 in every byte, each copied whole from its origin into
     // its own `rgba8unorm` destination of 8 by 8 texels cleared to 0 (formats of one typeless group, whose
-    // copies keep the bits), at the rectangles of `ONE_FIELD_RECTS`, which differ from the one before in x,
-    // y, width or height alone. Destination i then holds i + 1 inside rectangle i and 0 elsewhere.
+    // copies keep the bits).
+
+    // The copies land at the rectangles of `one_field_rects`, which differ from the one before in x, y,
+    // width or height alone. Destination i then holds i + 1 inside rectangle i and 0 elsewhere.
     let n: u32 = 8;
     let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::RENDER;
     if !b.caps().formats.uses[Format::Rgba8Uint as usize].contains(FormatUse::COPY_OUT)
@@ -9806,7 +9820,7 @@ pub fn copies_take_each_field_of_their_own_region<B: Gpu>(mut b: B) {
         return;
     }
     let mut copied = Vec::new();
-    for (i, r) in ONE_FIELD_RECTS.iter().enumerate() {
+    for (i, r) in one_field_rects().iter().enumerate() {
         let value = i as u8 + 1;
         let src = texture(&mut b, Format::Rgba8Uint, (r[2], r[3]), 1, 1, usage);
         b.write_texture(
@@ -9828,14 +9842,14 @@ pub fn copies_take_each_field_of_their_own_region<B: Gpu>(mut b: B) {
         );
         copied.push((src, dst));
     }
-    for ((src, dst), r) in copied.iter().zip(&ONE_FIELD_RECTS) {
+    for ((src, dst), r) in copied.iter().zip(&one_field_rects()) {
         b.copy_texture(
             &region(src, 0, 0, 0, 0),
             &region(dst, 0, 0, r[0], r[1]),
             extent(r[2], r[3], 1),
         );
     }
-    for (i, ((_, dst), r)) in copied.iter().zip(&ONE_FIELD_RECTS).enumerate() {
+    for (i, ((_, dst), r)) in copied.iter().zip(&one_field_rects()).enumerate() {
         let got = read_texture(&mut b, region(dst, 0, 0, 0, 0), extent(n, n, 1), 4);
         let want = picture(n, |x, y| {
             let inside = (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y);
@@ -11167,9 +11181,10 @@ pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
 pub fn a_copy_of_samples_takes_no_alpha_to_coverage_of_the_draw_before<B: Gpu>(mut b: B) {
     // A copy takes no alpha to coverage from the draw before it. Two 4 by 4 four-sample `rgba8unorm`
     // textures: the source cleared to (1, 0, 0, 0), the destination cleared to blue (0, 0, 1, 1) and
-    // drawn over with alpha to coverage on by a quad of alpha 0, which covers no sample (WebGPU: alpha 0
-    // covers none), so it resolves to blue. The whole source is then copied over it; a copy takes no
-    // draw state, so every sample is the source's and it resolves to (255, 0, 0, 0).
+    // drawn over with alpha to coverage on by a quad of alpha 0, which covers no sample.
+
+    // WebGPU's alpha 0 covers none, so it resolves to blue. The whole source is then copied over it; a
+    // copy takes no draw state, so every sample is the source's and it resolves to (255, 0, 0, 0).
     let n: u32 = 4;
     if !b.caps().formats.takes_samples(Format::Rgba8Unorm, 4) {
         return;

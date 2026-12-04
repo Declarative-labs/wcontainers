@@ -531,8 +531,9 @@ impl GlLayout {
     }
 }
 
-/// The state of a draw of the back end's own into the viewport `rect`: no blending, alpha to coverage,
-/// tests or culling. The caller opens the write masks and the scissor.
+/// Sets a draw of the back end's own into the viewport `rect`: no blending, alpha to coverage, tests or culling.
+///
+/// The caller opens the write masks and the scissor.
 pub(crate) fn plain(gl: &impl OpenGlEs, v: &mut GlValues, rect: [i32; 4]) {
     all_targets(v, false, |t| &mut t.on, |on| enable(gl, gles::BLEND, on));
     set_if!(v.alpha_to_coverage, false, |on| enable(
