@@ -2989,6 +2989,28 @@ fn aesimc_undoes_the_fips_197_mix_columns() {
     );
 }
 
+/// SVE's AESE takes Zdn EOR Zm and AESMC Zdn in each 128-bit segment, as the Advanced SIMD forms take Vd EOR Vn and
+/// Vn: with a vector of one segment, FIPS 197's first round as for those forms.
+/// https://developer.arm.com/documentation/ddi0602/latest/SVE-Instructions/AESE--AES-single-round-encryption-
+/// https://developer.arm.com/documentation/ddi0602/latest/SVE-Instructions/AESMC--AES-mix-columns-
+#[test]
+fn sve_aese_and_aesmc_of_one_segment_are_the_fips_197_first_round() {
+    assert_eq!(
+        run_aes(Instruction::AeseZZZ8, FIPS_197_INPUT, FIPS_197_KEY),
+        FIPS_197_SHIFTED_ROWS
+    );
+    let word = encode(Instruction::AesmcZZ8, &[(RD, 0)]);
+    let mut before = to_state(word, READ_WRITE, READ_WRITE);
+    before.processor.vector_registers[0] = u128::from_le_bytes(FIPS_197_SHIFTED_ROWS);
+    let processor = before.processor.clone();
+    let (after, _) = run(to_documented(Instruction::AesmcZZ8), before);
+    assert_completed(&processor, &after);
+    assert_eq!(
+        after.vector_registers[0].to_le_bytes(),
+        FIPS_197_MIXED_COLUMNS
+    );
+}
+
 // SHA-1, SHA-256 and SHA-512 of "abc", FIPS 180-4's examples, computed only through the instructions: the message
 // schedule by the schedule updates, the rounds by the hash updates, and only additions besides. The constants are FIPS
 // 180-4's (4.2.1 to 4.2.3, 5.3.1 to 5.3.5), and the digests its examples':

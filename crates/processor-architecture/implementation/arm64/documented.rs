@@ -14,9 +14,7 @@ use crate::branch::decoded_branch;
 use crate::branch::{BranchOperation, to_branch_operation};
 #[cfg(verus_keep_ghost)]
 use crate::cryptography::decoded_cryptography;
-use crate::cryptography::{
-    CryptographyOperation, simulate_cryptography, to_cryptography_operation,
-};
+use crate::cryptography::{CryptographyOperation, to_cryptography_operation};
 #[cfg(verus_keep_ghost)]
 use crate::encoding::{CACHE_TYPE_READ, FixedBits, fixed_bits};
 #[cfg(verus_keep_ghost)]
@@ -581,9 +579,6 @@ impl DocumentedInstruction {
             DocumentedOperation::ScalableRemaining(operation) => {
                 simulate_remaining(processor, word, operation).map(|()| None)
             }
-            DocumentedOperation::Cryptography(operation) => {
-                simulate_cryptography(processor, word, operation).map(|()| None)
-            }
             DocumentedOperation::MemoryTagging(operation) => {
                 simulate_tag_operation(processor, word, operation).map(|()| None)
             }
@@ -592,7 +587,8 @@ impl DocumentedInstruction {
             | DocumentedOperation::PointerAuthentication(_)
             | DocumentedOperation::NoOperation
             | DocumentedOperation::Undefined
-            | DocumentedOperation::SupervisorCall => {
+            | DocumentedOperation::SupervisorCall
+            | DocumentedOperation::Cryptography(_) => {
                 unreachable!(
                     "`simulate_stated` simulates every operation whose simulation is proven"
                 )
