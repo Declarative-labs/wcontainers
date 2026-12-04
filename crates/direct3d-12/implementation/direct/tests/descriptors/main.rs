@@ -6257,6 +6257,11 @@ fn a_map_the_system_fails_lends_no_address_for_or_lends_another_address_for_is_r
         (maps + 2, unmaps + 1, 0),
         "and ended again"
     );
+    assert_eq!(
+        map_record().3,
+        "unmap 0 range=null",
+        "ended as the subresource it mapped, no written range"
+    );
     let first = buffer.map(0, None).expect("lent");
     next_map_lies(3);
     assert_eq!(
@@ -6268,6 +6273,11 @@ fn a_map_the_system_fails_lends_no_address_for_or_lends_another_address_for_is_r
         (map_record().1, system_maps(&buffer)),
         (unmaps + 2, 1),
         "and ended again, the first left mapped"
+    );
+    assert_eq!(
+        map_record().3,
+        "unmap 0 range=null",
+        "ended as the subresource it mapped, no written range"
     );
     system_writes(&buffer, 5, 0x5a);
     assert_eq!(
