@@ -9647,6 +9647,15 @@ static void call_slot(State *s, uint64_t which, void *right) {
         uint64_t n0 = pick_count_most(s, MOST);
         uint32_t a0 = (uint32_t)n0;
         uint8_t *a1 = elements_most(s, n0, 32, MOST);
+        if (a1) for (uint64_t i = 0; i < ROOM(s, n0, MOST); i++) {
+            uint8_t *e = a1 + i * 32;
+            if (!s->limit_on && below(s, 8) == 0) continue;
+            static const int32_t picked[] = {0, 1, 2};
+            int32_t pick = picked[below(s, 3)];
+            memcpy(e + 0, &pick, sizeof pick);
+            void *o;
+            switch (pick) { case 0: o = s->limit_on ? NULL : pick_object(s, 1); memcpy(e + 8, &o, sizeof o); break; case 1: o = s->limit_on ? NULL : pick_object(s, 1); memcpy(e + 8, &o, sizeof o); o = s->limit_on ? NULL : pick_object(s, 1); memcpy(e + 16, &o, sizeof o); break; case 2: o = s->limit_on ? NULL : pick_object(s, 1); memcpy(e + 8, &o, sizeof o); break; }
+        }
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;

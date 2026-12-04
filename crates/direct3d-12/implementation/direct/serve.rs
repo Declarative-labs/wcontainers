@@ -5108,9 +5108,15 @@ pub(crate) unsafe extern "system" fn graphics_command_list_resource_barrier<
             let barriers_read = barriers_bytes?;
             let barriers_elements = barriers_read.as_chunks::<32>().0;
             let mut barriers_found = Vec::new();
-            for element in barriers_elements {
-                for at in
-                    objects_at_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(element)?
+            let mut barriers: Vec<_> = barriers_elements
+                .iter()
+                .map(|element| {
+                    decode_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(element)
+                })
+                .collect::<Option<Vec<_>>>()?;
+            for (element, value) in barriers_elements.iter().zip(&barriers) {
+                for (at, _) in
+                    objects_of_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(value)
                 {
                     let address = get_usize(element, at);
                     let object = if address == 0 {
@@ -5134,15 +5140,12 @@ pub(crate) unsafe extern "system" fn graphics_command_list_resource_barrier<
             let mut barriers_objects = barriers_found
                 .iter()
                 .map(|object| object.as_ref().map(|object| object.value()));
-            let barriers: Vec<_> = barriers_elements
-                .iter()
-                .map(|element| {
-                    decode_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(
-                        element,
-                        &mut barriers_objects,
-                    )
-                })
-                .collect::<Option<Vec<_>>>()?;
+            for value in &mut barriers {
+                fill_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(
+                    value,
+                    &mut barriers_objects,
+                );
+            }
             let () = found.value().resource_barrier(&barriers);
             drop(found);
             Some(())
