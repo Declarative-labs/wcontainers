@@ -6,7 +6,7 @@ use std::os::fd::{AsFd, OwnedFd};
 use rustix::fs::{MemfdFlags, SealFlags};
 use wasm_encoder::{
     CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
-    MemArg, MemArgTarget, TypeSection, ValType,
+    MemArg, MemArgTarget, MemorySection, TypeSection, ValType,
 };
 use wasmtime::{Config, Engine, Instance, MemoryType, Store, TypedFunc};
 use wcontainers_abi::{Access, SystemCallRequest};
@@ -210,13 +210,20 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
         "a file shorter than the memory was mapped"
     );
     let file = sealed_file(length);
-    assert!(
-        matches!(
-            wasmtime.new_host_memory(file.as_fd(), length + 1, guard),
-            Err(Errno::INVAL)
-        ),
-        "a length of part of a page was taken"
-    );
+    let misalignment = MISALIGNMENT as usize;
+    for (taken, taken_guard) in [
+        (length + misalignment, guard),
+        (length - misalignment, guard),
+        (length, guard + misalignment),
+    ] {
+        assert!(
+            matches!(
+                wasmtime.new_host_memory(file.as_fd(), taken, taken_guard),
+                Err(Errno::INVAL)
+            ),
+            "a length of {taken:#x} with a guard of {taken_guard:#x}, part of a page, was taken"
+        );
+    }
     let memory = wasmtime
         .new_host_memory(file.as_fd(), length, guard)
         .expect("a host memory");
@@ -227,6 +234,8 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
         (MISALIGNMENT..page, u64::MIN),
         (u64::MIN..page, MISALIGNMENT),
         (0..page, length),
+        (page..page, u64::MIN),
+        (2 * page..page, u64::MIN),
     ] {
         assert_eq!(
             wasmtime.map_file(&memory, addresses.clone(), file.as_fd(), offset),
@@ -234,6 +243,11 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
             "{addresses:#x?} mapped from {offset:#x}"
         );
     }
+    assert_eq!(
+        wasmtime.map_file(&memory, length - page..length, file.as_fd(), u64::MIN),
+        Ok(()),
+        "the last page of the memory"
+    );
 }
 
 /// Checks that a store's memory over a host memory is that memory: guest loads and stores meet the bytes lent.
@@ -241,14 +255,7 @@ pub fn store_memory_is_the_host_memory<W: Wasmtime>(wasmtime: W)
 where
     W::Bytes: VolatileBytesMut,
 {
-    let mut config = Config::new();
-    config
-        .wasm_memory64(true)
-        .memory_may_move(false)
-        .memory_reservation(STORE_RESERVATION_BYTES)
-        .memory_guard_size(STORE_GUARD_BYTES);
-    wasmtime.with_host_memory(&mut config);
-    let engine = Engine::new(&config).expect("an engine");
+    let engine = Engine::new(&store_config(&wasmtime)).expect("an engine");
     let wasm_pages = WASM_PAGES;
     let length = usize::try_from(WASM_PAGE_BYTES).expect("a page fits") * wasm_pages;
     let file = sealed_file(length);
@@ -283,6 +290,90 @@ where
         !WORD,
         "the word a guest stored"
     );
+}
+
+/// Returns the configuration of the store tests' engines, which takes its memories from the implementation.
+fn store_config<W: Wasmtime>(wasmtime: &W) -> Config {
+    let mut config = Config::new();
+    config
+        .wasm_memory64(true)
+        .memory_may_move(false)
+        .memory_reservation(STORE_RESERVATION_BYTES)
+        .memory_guard_size(STORE_GUARD_BYTES);
+    wasmtime.with_host_memory(&mut config);
+    config
+}
+
+/// Checks that a memory whose type has no maximum is refused even when its minimum fits, since it could outgrow its host memory.
+pub fn store_memory_of_no_maximum_is_refused<W: Wasmtime>(wasmtime: W) {
+    let engine = Engine::new(&store_config(&wasmtime)).expect("an engine");
+    let length = usize::try_from(WASM_PAGE_BYTES).expect("a page fits") * WASM_PAGES;
+    let file = sealed_file(length);
+    let memory = wasmtime
+        .new_host_memory(file.as_fd(), length, STORE_GUARD_BYTES as usize)
+        .expect("a host memory");
+    let mut store = Store::new(&engine, ());
+    let unbounded = MemoryType::new64(WASM_PAGES as u64, None);
+    assert!(
+        wasmtime.new_memory(&mut store, unbounded, &memory).is_err(),
+        "a memory that could outgrow its host memory was made"
+    );
+}
+
+/// Checks that a store's memory refused to an engine that makes its own memories leaves the host memory to no later memory.
+pub fn refused_store_memory_leaves_its_host_memory_to_no_other<W: Wasmtime>(wasmtime: W)
+where
+    W::Bytes: VolatileBytesMut,
+{
+    let length = usize::try_from(WASM_PAGE_BYTES).expect("a page fits") * WASM_PAGES;
+    let file = sealed_file(length);
+    let memory = wasmtime
+        .new_host_memory(file.as_fd(), length, STORE_GUARD_BYTES as usize)
+        .expect("a host memory");
+    let at = page() as u64;
+    write_word(&wasmtime, &memory, at, WORD);
+    let ty = MemoryType::new64(WASM_PAGES as u64, Some(WASM_PAGES as u64));
+    let mut own_memories = Config::new();
+    own_memories.wasm_memory64(true);
+    let engine = Engine::new(&own_memories).expect("an engine");
+    let mut store = Store::new(&engine, ());
+    assert!(
+        wasmtime.new_memory(&mut store, ty, &memory).is_err(),
+        "a memory was made on an engine that makes its own"
+    );
+    let engine = Engine::new(&store_config(&wasmtime)).expect("an engine");
+    let mut store = Store::new(&engine, ());
+    let module = wasmtime::Module::new(&engine, own_memory_module_bytes(WASM_PAGES as u64))
+        .expect("a module");
+    let instance = Instance::new(&mut store, &module, &[]).expect("an instance");
+    let own = instance
+        .get_memory(&mut store, MEMORY)
+        .expect("the module's memory");
+    let mut word = [u8::MIN; size_of::<u64>()];
+    own.read(&store, page(), &mut word)
+        .expect("a read inside the memory");
+    assert_eq!(
+        u64::from_le_bytes(word),
+        u64::MIN,
+        "a module's own memory starts zeroed, and is not the host memory"
+    );
+}
+
+/// Returns a module that defines and exports a 64-bit memory of the pages.
+fn own_memory_module_bytes(pages: u64) -> Vec<u8> {
+    let mut memories = MemorySection::new();
+    memories.memory(wasm_encoder::MemoryType {
+        minimum: pages,
+        maximum: Some(pages),
+        memory64: true,
+        shared: false,
+        page_size_log2: None,
+    });
+    let mut exports = ExportSection::new();
+    exports.export(MEMORY, ExportKind::Memory, MEMORY_INDEX);
+    let mut module = wasm_encoder::Module::new();
+    module.section(&memories).section(&exports);
+    module.finish()
 }
 
 /// Checks that a store's memory over a host memory grows by WebAssembly's `memory.grow` inside the host memory alone.
@@ -501,6 +592,16 @@ macro_rules! tests {
         #[test]
         fn store_memory_grows_inside_its_host_memory() {
             $crate::store_memory_grows_inside_its_host_memory($wasmtime);
+        }
+
+        #[test]
+        fn store_memory_of_no_maximum_is_refused() {
+            $crate::store_memory_of_no_maximum_is_refused($wasmtime);
+        }
+
+        #[test]
+        fn refused_store_memory_leaves_its_host_memory_to_no_other() {
+            $crate::refused_store_memory_leaves_its_host_memory_to_no_other($wasmtime);
         }
 
         #[test]
