@@ -42,6 +42,26 @@ pub trait Message: Sized {
     spec fn length() -> nat;
 }
 
+/// Bytes that `read` or `peek` lends.
+pub trait LentBytes {
+    /// How many bytes there are.
+    spec fn len(&self) -> u64;
+
+    /// Whether the byte at the index held the value at some moment.
+    spec fn ever_held(&self, index: int, value: u8) -> bool;
+
+    /// Copies bytes from the offset into the buffer, as many as the shorter of the two holds, and returns how many; none from past the end.
+    fn read_at(&self, offset: u64, into: &mut [u8]) -> (count: usize)
+        ensures
+            wcontainers_volatile_bytes::reads(self.len(), offset, old(into)@, final(into)@, count),
+            forall|index: int|
+                0 <= index < count ==> self.ever_held(
+                    offset + index,
+                    #[trigger] final(into)@[index],
+                ),
+    ;
+}
+
 /// A carrier of messages from a writer to a reader.
 pub trait Channel<M: Message> {
     type WriteError;
@@ -60,14 +80,17 @@ pub trait Channel<M: Message> {
     /// What `write` returns, which completes when the write did.
     type Write<'call>: Future<Output = Result<usize, Self::WriteError>> where Self: 'call;
 
-    type Borrowed<'channel>: VolatileBytes where Self: 'channel;
+    type Borrowed<'channel>: LentBytes where Self: 'channel;
 
-    type Peeked<'channel>: VolatileBytes where Self: 'channel;
+    type Peeked<'channel>: LentBytes where Self: 'channel;
 
     spec fn delivery_guarantee() -> DeliveryGuarantee;
 
     /// The messages that `write` has accepted, oldest first.
     spec fn written(&self) -> Seq<M>;
+
+    /// Memory inside the buffers of the write that each message in `written()` came from, oldest first.
+    spec fn written_from(&self) -> Seq<wcontainers_volatile_bytes::MemoryViewTarget>;
 
     /// Each message that `read` has returned, oldest first, as the position in `written()` of the write it came from.
     spec fn deliveries(&self) -> Seq<nat>;
@@ -89,6 +112,13 @@ pub trait Channel<M: Message> {
         ensures
             writing.obeys_future_laws(),
             final(self).deliveries() == old(self).deliveries(),
+            old(self).written_from().is_prefix_of(final(self).written_from()),
+            forall|index: int|
+                old(self).written().len() <= index < final(self).written().len() ==> lies_in(
+                    #[trigger] final(self).written_from()[index],
+                    M::length(),
+                    view_targets(buffers@),
+                ),
             match writing@ {
                 Ok(count) => {
                     &&& count == 0 ==> are_empty(view_targets(buffers@))
@@ -109,6 +139,7 @@ pub trait Channel<M: Message> {
     fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<Self::Borrowed<'_>, Self::ReadError>)
         ensures
             final(self).written() == old(self).written(),
+            final(self).written_from() == old(self).written_from(),
             final(self).deliveries() == old(self).deliveries() + old(self).readable(limit),
             delivers(
                 Self::delivery_guarantee(),
@@ -119,10 +150,11 @@ pub trait Channel<M: Message> {
                 Ok(bytes) => {
                     &&& old(self).readable(limit).len() > 0
                     &&& old(self).readable(limit).len() <= limit.get()
-                    &&& deserializes_to(
-                        Seq::empty().push(bytes.spec_view_target()),
-                        bytes.spec_view_target().length as usize,
-                        delivered_messages(old(self).written(), old(self).readable(limit)),
+                    &&& lends(
+                        bytes,
+                        old(self).written(),
+                        old(self).written_from(),
+                        old(self).readable(limit),
                     )
                 },
                 Err(error) => old(self).readable(limit).len() == 0 && old(
@@ -138,11 +170,7 @@ pub trait Channel<M: Message> {
                 Ok(bytes) => {
                     &&& self.readable(limit).len() > 0
                     &&& self.readable(limit).len() <= limit.get()
-                    &&& deserializes_to(
-                        Seq::empty().push(bytes.spec_view_target()),
-                        bytes.spec_view_target().length as usize,
-                        delivered_messages(self.written(), self.readable(limit)),
-                    )
+                    &&& lends(bytes, self.written(), self.written_from(), self.readable(limit))
                 },
                 Err(error) => self.readable(limit).len() == 0 && self.peek_error_is_applicable(
                     error,
@@ -172,15 +200,14 @@ pub trait Channel<M: Message> {
             if count == usize::MAX {
                 return Ok(count);
             }
-            match borrowed.read_array_at(count as u64) {
-                Some([byte]) => {
-                    if !buffer.write_array_at(count as u64, [byte]) {
-                        return Ok(count);
-                    }
-                    count += 1;
-                },
-                None => return Ok(count),
+            let mut byte = [u8::MIN];
+            if borrowed.read_at(count as u64, &mut byte) == usize::MIN {
+                return Ok(count);
             }
+            if !buffer.write_array_at(count as u64, byte) {
+                return Ok(count);
+            }
+            count += 1;
         }
         Ok(count)
     }
@@ -191,6 +218,44 @@ pub open spec fn view_targets<Bytes: VolatileBytes>(buffers: Seq<Bytes>) -> Seq<
     wcontainers_volatile_bytes::MemoryViewTarget,
 > {
     buffers.map_values(|buffer: Bytes| buffer.spec_view_target())
+}
+
+/// Whether the lent bytes held the messages at the positions, and every value they held was held by the buffers each message was written from.
+pub open spec fn lends<M: Message, Bytes: LentBytes>(
+    bytes: Bytes,
+    written: Seq<M>,
+    written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
+    positions: Seq<nat>,
+) -> bool {
+    &&& bytes.len() == M::length() * positions.len()
+    &&& exists|values: Seq<u8>|
+        {
+            &&& values.len() == bytes.len()
+            &&& forall|index: int|
+                0 <= index < values.len() ==> bytes.ever_held(index, #[trigger] values[index])
+            &&& M::deserialize(values) == Some(delivered_messages(written, positions))
+        }
+    &&& forall|index: int, value: u8| #[trigger]
+        bytes.ever_held(index, value) ==> wcontainers_volatile_bytes::ever_holds(
+            written_from[positions[index / M::length() as int] as int],
+            (index % M::length() as int) as u64,
+            seq![value],
+            1,
+        )
+}
+
+/// Whether the first `length` bytes from the start of the memory lie inside one of the buffers.
+pub open spec fn lies_in(
+    memory: wcontainers_volatile_bytes::MemoryViewTarget,
+    length: nat,
+    targets: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
+) -> bool {
+    exists|index: int|
+        0 <= index < targets.len() && {
+            &&& #[trigger] targets[index].allocation == memory.allocation
+            &&& targets[index].start <= memory.start
+            &&& memory.start + length <= targets[index].start + targets[index].length
+        }
 }
 
 /// Whether none of the buffers has a byte.

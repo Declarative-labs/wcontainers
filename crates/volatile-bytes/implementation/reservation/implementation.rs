@@ -95,6 +95,54 @@ impl<Reservation: SharedVolatileBytes> VolatileBytesMut for ReservedBytes<Reserv
         }
         written
     }
+
+    /// Cuts the length to what both views hold, so that the reservations, which may be longer, copy no more.
+    fn copy_from(
+        &mut self,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) -> usize {
+        let room = copied_count(self.len(), offset, length);
+        let count = copied_count(source.len(), source_offset, room);
+        let moved = self.reservation.copy_from(offset, &source.reservation, source_offset, count);
+        proof {
+            let bytes = choose|bytes: Seq<u8>| #[trigger]
+                wcontainers_volatile_bytes::ever_holds(
+                    source.reservation.spec_view_target(),
+                    source_offset,
+                    bytes,
+                    moved,
+                ) && wcontainers_volatile_bytes::ever_holds(
+                    old(self).reservation.spec_view_target(),
+                    offset,
+                    bytes,
+                    moved,
+                );
+            assert(wcontainers_volatile_bytes::ever_holds(
+                source.spec_view_target(),
+                source_offset,
+                bytes,
+                moved,
+            ));
+        }
+        moved
+    }
+}
+
+/// Returns how many bytes a copy of `length` at the offset moves in bytes of the length held: none past the end.
+fn copied_count(held: u64, offset: u64, length: usize) -> (count: usize)
+    ensures
+        count == wcontainers_volatile_bytes::copied(held, offset, length as nat),
+{
+    if offset >= held {
+        usize::MIN
+    } else if length as u64 <= held - offset {
+        length
+    } else {
+        (held - offset) as usize
+    }
 }
 
 /// A narrowed view reserves only its own bytes, so it can truncate and grow back but never past them.

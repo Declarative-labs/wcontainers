@@ -256,6 +256,68 @@ pub fn reads_and_writes_no_array_past_the_end<T: VolatileBytesMut>(mut subject: 
     assert_eq!(subject.read_array_at::<{ usize::MIN }>(end + 1), None);
 }
 
+/// Returns an offset into the subject as an index.
+fn index_of(offset: u64) -> usize {
+    usize::try_from(offset).expect("an offset inside the bytes fits an index")
+}
+
+/// Copies into the subject from the source and checks the count, that the `count` bytes from the subject's offset are
+/// the source's from its offset as they were before the copy, and that every other byte is as it was.
+fn copies_and_checks<T: VolatileBytesMut>(subject: &mut T, source: &T, offsets: (u64, u64), length: usize, count: usize) {
+    let (held, source_held) = (count_bytes(subject), count_bytes(source));
+    let (mut expected, from) = (read_all(subject, held), read_all(source, source_held));
+    let (offset, source_offset) = offsets;
+    let copied = subject.copy_from(offset, source, source_offset, length);
+    assert_eq!(copied, count, "{offset} {source_offset} {length}");
+    if count > usize::MIN {
+        let (to, from_at) = (index_of(offset), index_of(source_offset));
+        expected[to..to + count].copy_from_slice(&from[from_at..from_at + count]);
+    }
+    assert_eq!(read_all(subject, held), expected, "{offset} {source_offset} {length}");
+}
+
+/// Checks that a copy from a view of other bytes moves as many as both hold from the offsets, all of them, part at
+/// either end, none for no length, and none from or to an offset at or past the end.
+pub fn copies_from_another_view<T: VolatileBytesMut>(mut subject: T, mut source: T) {
+    let (length, word) = (count_bytes(&subject), size_of::<u64>());
+    assert_eq!(count_bytes(&source), length, "the suite needs two views of one length");
+    assert!(length > 2 * word, "the suite needs bytes that hold more than two arrays");
+    fill_numbered(&mut source, length);
+    let (end, half) = (offset_of(length), offset_of(length / 2));
+    let wide = end + (u64::from(u32::MAX) + 1);
+    let largest_array = u64::MAX - (word as u64 - 1);
+    let cases = [
+        // All of them, and all of them when asked for more.
+        ((u64::MIN, u64::MIN), length, length),
+        ((u64::MIN, u64::MIN), length + word, length),
+        ((u64::MIN, u64::MIN), usize::MAX, length),
+        // Part from inside, as long as asked.
+        ((offset_of(word), half), word, word),
+        // Part at the end of this view, then at the end of the source, then at the end of the shorter of the two.
+        ((offset_of(length - word), u64::MIN), length, word),
+        ((u64::MIN, offset_of(length - word)), length, word),
+        ((offset_of(length - word), offset_of(length - 2 * word)), length, word),
+        ((offset_of(length - 2 * word), offset_of(length - word)), length, word),
+        // No length.
+        ((u64::MIN, u64::MIN), usize::MIN, usize::MIN),
+        ((half, half), usize::MIN, usize::MIN),
+        // At the end and past it, on either side.
+        ((end, u64::MIN), length, usize::MIN),
+        ((u64::MIN, end), length, usize::MIN),
+        ((end + 1, u64::MIN), length, usize::MIN),
+        ((u64::MIN, end + 1), length, usize::MIN),
+        ((wide, u64::MIN), length, usize::MIN),
+        ((u64::MIN, wide), length, usize::MIN),
+        ((largest_array, u64::MIN), word, usize::MIN),
+        ((u64::MIN, largest_array), word, usize::MIN),
+        ((u64::MAX, u64::MAX), usize::MAX, usize::MIN),
+    ];
+    for (offsets, asked, count) in cases {
+        assert_eq!(subject.write(&vec![WRITTEN; length]), length);
+        copies_and_checks(&mut subject, &source, offsets, asked, count);
+    }
+}
+
 /// Runs each suite function above as its own test on a value made anew for every test.
 ///
 /// List every suite function here, in the order above, and nothing else.
@@ -341,6 +403,11 @@ macro_rules! tests {
         fn reads_and_writes_no_array_past_the_end() {
             $crate::reads_and_writes_no_array_past_the_end($value);
         }
+
+        #[test]
+        fn copies_from_another_view() {
+            $crate::copies_from_another_view($value, $value);
+        }
     };
 }
 
@@ -378,6 +445,20 @@ pub fn narrows_to_all_the_bytes_as_the_same_view<T: SharedVolatileBytes>(mut sub
     assert_eq!(read_all(&whole, length), expected);
 }
 
+/// Checks that a copy between two views of the same bytes whose ranges overlap, toward the end and toward the start, is
+/// as if every source byte were read before any is written, and that a copy onto itself leaves the bytes as they were.
+pub fn copies_overlapping_bytes_of_one_view<T: SharedVolatileBytes>(mut subject: T) {
+    let length = count_bytes(&subject);
+    for shift in [size_of::<u8>(), size_of::<u64>(), length / 2, usize::MIN] {
+        for offsets in [(shift, usize::MIN), (usize::MIN, shift)] {
+            fill_numbered(&mut subject, length);
+            let whole = subject.narrow(u64::MIN, offset_of(length));
+            let offsets = (offset_of(offsets.0), offset_of(offsets.1));
+            copies_and_checks(&mut subject, &whole, offsets, length, length - shift);
+        }
+    }
+}
+
 /// Runs each suite function for bytes that several views may hold as its own test, on values made anew for every test.
 ///
 /// List every suite function between the two macros here, in their order, and nothing else.
@@ -392,6 +473,11 @@ macro_rules! shared_tests {
         #[test]
         fn narrows_to_all_the_bytes_as_the_same_view() {
             $crate::narrows_to_all_the_bytes_as_the_same_view($value);
+        }
+
+        #[test]
+        fn copies_overlapping_bytes_of_one_view() {
+            $crate::copies_overlapping_bytes_of_one_view($value);
         }
     };
 }
