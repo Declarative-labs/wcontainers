@@ -2989,6 +2989,315 @@ fn aesimc_undoes_the_fips_197_mix_columns() {
     );
 }
 
+// SHA-1, SHA-256 and SHA-512 of "abc", FIPS 180-4's examples, computed only through the instructions: the message
+// schedule by the schedule updates, the rounds by the hash updates, and only additions besides. The constants are FIPS
+// 180-4's (4.2.1 to 4.2.3, 5.3.1 to 5.3.5), and the digests its examples':
+// https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA_All.pdf
+const SHA1_K: [u32; 4] = [0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xca62c1d6];
+const SHA1_H: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+const SHA256_H: [u32; 8] = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+];
+const SHA256_K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+const SHA512_H: [u64; 8] = [
+    0x6a09e667f3bcc908,
+    0xbb67ae8584caa73b,
+    0x3c6ef372fe94f82b,
+    0xa54ff53a5f1d36f1,
+    0x510e527fade682d1,
+    0x9b05688c2b3e6c1f,
+    0x1f83d9abfb41bd6b,
+    0x5be0cd19137e2179,
+];
+const SHA512_K: [u64; 80] = [
+    0x428a2f98d728ae22,
+    0x7137449123ef65cd,
+    0xb5c0fbcfec4d3b2f,
+    0xe9b5dba58189dbbc,
+    0x3956c25bf348b538,
+    0x59f111f1b605d019,
+    0x923f82a4af194f9b,
+    0xab1c5ed5da6d8118,
+    0xd807aa98a3030242,
+    0x12835b0145706fbe,
+    0x243185be4ee4b28c,
+    0x550c7dc3d5ffb4e2,
+    0x72be5d74f27b896f,
+    0x80deb1fe3b1696b1,
+    0x9bdc06a725c71235,
+    0xc19bf174cf692694,
+    0xe49b69c19ef14ad2,
+    0xefbe4786384f25e3,
+    0x0fc19dc68b8cd5b5,
+    0x240ca1cc77ac9c65,
+    0x2de92c6f592b0275,
+    0x4a7484aa6ea6e483,
+    0x5cb0a9dcbd41fbd4,
+    0x76f988da831153b5,
+    0x983e5152ee66dfab,
+    0xa831c66d2db43210,
+    0xb00327c898fb213f,
+    0xbf597fc7beef0ee4,
+    0xc6e00bf33da88fc2,
+    0xd5a79147930aa725,
+    0x06ca6351e003826f,
+    0x142929670a0e6e70,
+    0x27b70a8546d22ffc,
+    0x2e1b21385c26c926,
+    0x4d2c6dfc5ac42aed,
+    0x53380d139d95b3df,
+    0x650a73548baf63de,
+    0x766a0abb3c77b2a8,
+    0x81c2c92e47edaee6,
+    0x92722c851482353b,
+    0xa2bfe8a14cf10364,
+    0xa81a664bbc423001,
+    0xc24b8b70d0f89791,
+    0xc76c51a30654be30,
+    0xd192e819d6ef5218,
+    0xd69906245565a910,
+    0xf40e35855771202a,
+    0x106aa07032bbd1b8,
+    0x19a4c116b8d2d0c8,
+    0x1e376c085141ab53,
+    0x2748774cdf8eeb99,
+    0x34b0bcb5e19b48a8,
+    0x391c0cb3c5c95a63,
+    0x4ed8aa4ae3418acb,
+    0x5b9cca4f7763e373,
+    0x682e6ff3d6b2b8a3,
+    0x748f82ee5defb2fc,
+    0x78a5636f43172f60,
+    0x84c87814a1f0ab72,
+    0x8cc702081a6439ec,
+    0x90befffa23631e28,
+    0xa4506cebde82bde9,
+    0xbef9a3f7b2c67915,
+    0xc67178f2e372532b,
+    0xca273eceea26619c,
+    0xd186b8c721c0c207,
+    0xeada7dd6cde0eb1e,
+    0xf57d4f7fee6ed178,
+    0x06f067aa72176fba,
+    0x0a637dc5a2c898a6,
+    0x113f9804bef90dae,
+    0x1b710b35131c471b,
+    0x28db77f523047d84,
+    0x32caab7b40c72493,
+    0x3c9ebe0a15c9bebc,
+    0x431d67c49c100d4c,
+    0x4cc5d4becb3e42b6,
+    0x597f299cfc657e2a,
+    0x5fcb6fab3ad6faec,
+    0x6c44198c4a475817,
+];
+
+/// Runs the cryptography instruction with V0 (Vd) and V1 (Vn) holding the values, and V2 (Vm) where it has a third
+/// register; gives V0 after it.
+fn run_sha(instruction: Instruction<Infallible>, d: u128, n: u128, m: Option<u128>) -> u128 {
+    let fields: &[(Field, u32)] = if m.is_some() { &[(RM, 2)] } else { &[] };
+    run_on(instruction, fields, &[(0, d), (1, n), (2, m.unwrap_or(0))]).0
+}
+
+/// The vector register of four words, the first lowest.
+fn to_words(values: [u32; 4]) -> u128 {
+    values.iter().enumerate().fold(0, |vector, (index, value)| {
+        vector | u128::from(*value) << (32 * index)
+    })
+}
+
+fn to_word(vector: u128, index: usize) -> u32 {
+    (vector >> (32 * index)) as u32
+}
+
+/// The vector register of two doublewords, the first lowest.
+fn to_pair(low: u64, high: u64) -> u128 {
+    u128::from(low) | u128::from(high) << 64
+}
+
+/// The padded block of "abc" as big-endian words: 0x61626380, zeros, and the length in bits, 24, last.
+fn abc_block_words() -> [u32; 16] {
+    let mut block = [0; 16];
+    block[0] = 0x6162_6380;
+    block[15] = 24;
+    block
+}
+
+/// SHA1SU0 then SHA1SU1 make each four words of the schedule (W[t] = ROL(W[t-3] EOR W[t-8] EOR W[t-14] EOR
+/// W[t-16], 1)); SHA1H of a gives the e four rounds on; SHA1C, SHA1P, SHA1M and SHA1P each take twenty rounds.
+#[test]
+fn sha1_instructions_hash_abc_to_its_fips_180_digest() {
+    use Instruction as I;
+    let mut w = [0_u32; 80];
+    w[..16].copy_from_slice(&abc_block_words());
+    let group = |w: &[u32; 80], at: usize| to_words([w[at], w[at + 1], w[at + 2], w[at + 3]]);
+    for t in (16..80).step_by(4) {
+        let partial = run_sha(
+            I::Sha1su0,
+            group(&w, t - 16),
+            group(&w, t - 12),
+            Some(group(&w, t - 8)),
+        );
+        let next = run_sha(I::Sha1su1, partial, group(&w, t - 4), None);
+        for element in 0..4 {
+            w[t + element] = to_word(next, element);
+        }
+    }
+    let mut abcd = to_words([SHA1_H[0], SHA1_H[1], SHA1_H[2], SHA1_H[3]]);
+    let mut e = SHA1_H[4];
+    for round in (0..80).step_by(4) {
+        let instruction = [I::Sha1c, I::Sha1p, I::Sha1m, I::Sha1p][round / 20];
+        let wk = to_words(
+            [0, 1, 2, 3].map(|element| w[round + element].wrapping_add(SHA1_K[round / 20])),
+        );
+        let next_e = to_word(run_sha(I::Sha1h, u128::MAX, abcd, None), 0);
+        abcd = run_sha(instruction, abcd, u128::from(e), Some(wk));
+        e = next_e;
+    }
+    let digest = [0, 1, 2, 3]
+        .map(|index| SHA1_H[index].wrapping_add(to_word(abcd, index)))
+        .into_iter()
+        .chain([SHA1_H[4].wrapping_add(e)])
+        .collect::<Vec<_>>();
+    assert_eq!(
+        digest,
+        [
+            0xa999_3e36,
+            0x4706_816a,
+            0xba3e_2571,
+            0x7850_c26c,
+            0x9cd0_d89d
+        ]
+    );
+}
+
+/// SHA256SU0 then SHA256SU1 make each four words of the schedule; SHA256H gives a to d and SHA256H2 e to h four
+/// rounds on, each from both halves of the state and the four words with their constants added.
+#[test]
+fn sha256_instructions_hash_abc_to_its_fips_180_digest() {
+    use Instruction as I;
+    let mut w = [0_u32; 64];
+    w[..16].copy_from_slice(&abc_block_words());
+    let group = |w: &[u32; 64], at: usize| to_words([w[at], w[at + 1], w[at + 2], w[at + 3]]);
+    for t in (16..64).step_by(4) {
+        let partial = run_sha(I::Sha256su0, group(&w, t - 16), group(&w, t - 12), None);
+        let next = run_sha(
+            I::Sha256su1,
+            partial,
+            group(&w, t - 8),
+            Some(group(&w, t - 4)),
+        );
+        for element in 0..4 {
+            w[t + element] = to_word(next, element);
+        }
+    }
+    let mut abcd = to_words([SHA256_H[0], SHA256_H[1], SHA256_H[2], SHA256_H[3]]);
+    let mut efgh = to_words([SHA256_H[4], SHA256_H[5], SHA256_H[6], SHA256_H[7]]);
+    for round in (0..64).step_by(4) {
+        let wk = to_words(
+            [0, 1, 2, 3].map(|element| w[round + element].wrapping_add(SHA256_K[round + element])),
+        );
+        let before = abcd;
+        abcd = run_sha(I::Sha256h, abcd, efgh, Some(wk));
+        efgh = run_sha(I::Sha256h2, efgh, before, Some(wk));
+    }
+    let digest = (0..8)
+        .map(|index| {
+            SHA256_H[index].wrapping_add(to_word(if index < 4 { abcd } else { efgh }, index % 4))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        digest,
+        [
+            0xba78_16bf,
+            0x8f01_cfea,
+            0x4141_40de,
+            0x5dae_2223,
+            0xb003_61a3,
+            0x9617_7a9c,
+            0xb410_ff61,
+            0xf200_15ad
+        ]
+    );
+}
+
+/// SHA512SU0 then SHA512SU1 make each two doublewords of the schedule (Vn of SU0 W[t-14], Vn of SU1 W[t-2] and Vm
+/// W[t-7]). Two rounds at a time: SHA512H takes W = (g + K[t+1] + W[t+1], h + K[t] + W[t]), X = (f, g) and Y = (d, e)
+/// and gives each round's T1 (the second in the low half); SHA512H2 takes W = those, X = (c, -) and Y = (a, b) and
+/// gives each round's new a; each new e is the old d or c plus T1.
+#[test]
+fn sha512_instructions_hash_abc_to_its_fips_180_digest() {
+    use Instruction as I;
+    // A block of 1024 bits as big-endian doublewords: "abc" and its padding first, the length in bits last.
+    let mut w = [0_u64; 80];
+    w[0] = 0x6162_6380_0000_0000;
+    w[15] = 24;
+    for t in (16..80).step_by(2) {
+        let partial = run_sha(
+            I::Sha512su0,
+            to_pair(w[t - 16], w[t - 15]),
+            to_pair(w[t - 14], w[t - 13]),
+            None,
+        );
+        let next = run_sha(
+            I::Sha512su1,
+            partial,
+            to_pair(w[t - 2], w[t - 1]),
+            Some(to_pair(w[t - 7], w[t - 6])),
+        );
+        w[t] = next as u64;
+        w[t + 1] = (next >> 64) as u64;
+    }
+    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = SHA512_H;
+    for t in (0..80).step_by(2) {
+        let first = h.wrapping_add(SHA512_K[t]).wrapping_add(w[t]);
+        let second = g.wrapping_add(SHA512_K[t + 1]).wrapping_add(w[t + 1]);
+        let t1 = run_sha(
+            I::Sha512h,
+            to_pair(second, first),
+            to_pair(f, g),
+            Some(to_pair(d, e)),
+        );
+        let (t1_first, t1_second) = ((t1 >> 64) as u64, t1 as u64);
+        let new_a = run_sha(
+            I::Sha512h2,
+            to_pair(t1_second, t1_first),
+            to_pair(c, 0),
+            Some(to_pair(a, b)),
+        );
+        let (a_first, a_second) = ((new_a >> 64) as u64, new_a as u64);
+        let (e_first, e_second) = (d.wrapping_add(t1_first), c.wrapping_add(t1_second));
+        (a, b, c, d, e, f, g, h) = (a_second, a_first, a, b, e_second, e_first, e, f);
+    }
+    let digest = [a, b, c, d, e, f, g, h]
+        .iter()
+        .zip(SHA512_H)
+        .map(|(value, initial)| initial.wrapping_add(*value))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        digest,
+        [
+            0xddaf_35a1_9361_7aba,
+            0xcc41_7349_ae20_4131,
+            0x12e6_fa4e_89a9_7ea2,
+            0x0a9e_eee6_4b55_d39a,
+            0x2192_992a_274f_c1a8,
+            0x36ba_3c23_a3fe_ebbd,
+            0x454d_4423_643c_e80e,
+            0x2a9a_c94f_a54c_a49f
+        ]
+    );
+}
+
 /// Every known behavior of a listed instruction takes the step relation's own step as that instruction, so that the
 /// relation and the Simulator have one meaning; a behavior of a chip without the instruction takes none, since the
 /// relation states every listed instruction as implemented.

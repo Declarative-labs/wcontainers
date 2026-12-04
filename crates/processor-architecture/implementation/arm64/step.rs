@@ -151,7 +151,7 @@ pub struct StatedEffect {
 
 /// What the documented instruction does with this word, where its family's simulation is proven: integer, branch,
 /// pointer authentication, the hints, barriers, SVC and what is undefined at EL0, and the cryptography instructions
-/// [`cryptography_value`] states; none for the others.
+/// ([`cryptography_value`]); none for the others.
 pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processor: Processor<L>, word: u32)
     -> Option<Result<StatedEffect, Exception>>
 {
@@ -204,16 +204,13 @@ pub open spec fn operation_effect<L>(
             opens_exclusive_monitor: clrex,
             vector: None,
         })),
-        Some(DocumentedOperation::Cryptography(operation)) => match cryptography_effect(processor, word, operation) {
-            Some(vector) => Some(Ok(StatedEffect {
-                write: None,
-                flags: None,
-                target: None,
-                opens_exclusive_monitor: false,
-                vector: Some(vector),
-            })),
-            None => None,
-        },
+        Some(DocumentedOperation::Cryptography(operation)) => Some(Ok(StatedEffect {
+            write: None,
+            flags: None,
+            target: None,
+            opens_exclusive_monitor: false,
+            vector: Some(cryptography_effect(processor, word, operation)),
+        })),
         Some(DocumentedOperation::Undefined) => Some(Err(Exception::UndefinedInstruction)),
         Some(DocumentedOperation::SupervisorCall) => Some(Err(Exception::SupervisorCall { immediate: IMM16.value(word) as u16 })),
         _ => None,
@@ -301,7 +298,7 @@ fn simulate_operation<LevelSpecific>(
         Some(DocumentedOperation::NoOperation) => Some(simulate_no_operation(instruction, processor, word)),
         Some(DocumentedOperation::Undefined) => Some(simulate_undefined(word)),
         Some(DocumentedOperation::SupervisorCall) => Some(simulate_supervisor_call(word)),
-        Some(DocumentedOperation::Cryptography(operation)) => simulate_cryptography_outcome(processor, word, operation),
+        Some(DocumentedOperation::Cryptography(operation)) => Some(simulate_cryptography_outcome(processor, word, operation)),
         _ => None,
     }
 }
@@ -353,26 +350,22 @@ fn simulate_supervisor_call(word: u32) -> (outcome: Result<Option<u64>, Exceptio
     Err(Exception::SupervisorCall { immediate: IMM16.read(word) as u16 })
 }
 
-/// A cryptography instruction where its effect is stated: Vd written whole, and no branch; none, changing nothing, for
-/// every other one.
+/// A cryptography instruction: Vd written whole, and no branch.
 fn simulate_cryptography_outcome<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
     word: u32,
     operation: crate::cryptography::CryptographyOperation,
-) -> (outcome: Option<Result<Option<u64>, Exception>>)
+) -> (outcome: Result<Option<u64>, Exception>)
     ensures
-        match cryptography_effect(*old(processor), word, operation) {
-            None => outcome is None && *final(processor) == *old(processor),
-            Some((number, value)) => outcome == Some(Ok::<Option<u64>, Exception>(None))
-                && final(processor).vector_registers@ == old(processor).vector_registers@.update(number as int, value)
-                && *final(processor) == (Processor { vector_registers: final(processor).vector_registers, ..*old(processor) }),
-        },
+        ({
+            let (number, value) = cryptography_effect(*old(processor), word, operation);
+            &&& outcome == Ok::<Option<u64>, Exception>(None)
+            &&& final(processor).vector_registers@ == old(processor).vector_registers@.update(number as int, value)
+            &&& *final(processor) == (Processor { vector_registers: final(processor).vector_registers, ..*old(processor) })
+        }),
 {
-    if simulate_stated_cryptography(processor, word, operation) {
-        Some(Ok(None))
-    } else {
-        None
-    }
+    simulate_stated_cryptography(processor, word, operation);
+    Ok(None)
 }
 
 /// A hint or barrier: CLREX opens the exclusive monitor, every other one changes nothing a single instruction's state

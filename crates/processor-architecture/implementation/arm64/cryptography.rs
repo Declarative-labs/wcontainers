@@ -16,8 +16,6 @@ use crate::listing::{
 };
 use crate::{Exception, Instruction, Processor};
 
-const WORD_BITS: u32 = u32::BITS;
-const DOUBLEWORD_BITS: u32 = u64::BITS;
 vstd::prelude::verus! {
 
 /// The bytes of an AES state, four columns of four.
@@ -466,10 +464,225 @@ pub open spec fn aes_output(operation: CryptographyOperation, input: u128, count
     }
 }
 
-/// What Vd holds after the operation, from Vd, Vn, Vm, Va and the rotation, as Arm's pseudocode gives it, where the
-/// effect is stated: [EOR3](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/EOR3--Three-way-exclusive-OR-),
-/// BCAX, RAX1 and XAR on each doubleword, SHA1H (`ROL(Sn, 30)`, the rest zero), SHA1SU0, AESE and AESD (of Vd EOR
-/// Vn) and AESMC and AESIMC (of Vn); none for the SHA rounds and schedule updates, whose loops are not proven yet.
+/// Word `index` of a vector register, `Elem[vector, index, 32]`.
+pub open spec fn vector_word(vector: u128, index: int) -> u32 {
+    (vector >> (32 * index) as u128) as u32
+}
+
+/// The vector register with word `index` replaced by the value.
+pub open spec fn with_vector_word(vector: u128, index: int, value: u32) -> u128 {
+    (vector & !(0xFFFF_FFFFu128 << (32 * index) as u128)) | ((value as u128) << (32 * index) as u128)
+}
+
+/// The vector register of the four words, the first lowest.
+pub open spec fn joined_words(first: u32, second: u32, third: u32, fourth: u32) -> u128 {
+    (first as u128) | ((second as u128) << 32u128) | ((third as u128) << 64u128) | ((fourth as u128) << 96u128)
+}
+
+/// `ROL(value, rotation)` of a word, the rotation from 1 to 31.
+pub open spec fn word_rotated_left(value: u32, rotation: u32) -> u32 {
+    (value << rotation) | (value >> (32 - rotation) as u32)
+}
+
+/// `ROR(value, rotation)` of a word, the rotation from 1 to 31.
+pub open spec fn word_rotated_right(value: u32, rotation: u32) -> u32 {
+    (value >> rotation) | (value << (32 - rotation) as u32)
+}
+
+/// [SHAchoose](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-crypto#impl-shared.SHAchoose.3),
+/// SHAparity and SHAmajority.
+pub open spec fn sha1_function(function: Sha1Function, x: u32, y: u32, z: u32) -> u32 {
+    match function {
+        Sha1Function::Choose => ((y ^ z) & x) ^ z,
+        Sha1Function::Parity => x ^ y ^ z,
+        Sha1Function::Majority => (x & y) | ((x | y) & z),
+    }
+}
+
+/// Round `round` of SHA1C, SHA1P or SHA1M: X (128 bits) and Y (32) after `t = f(X<63:32>, X<95:64>, X<127:96>)`,
+/// `Y = Y + ROL(X<31:0>, 5) + t + Elem[W, round, 32]`, `X<63:32> = ROL(X<63:32>, 30)` and
+/// `<Y, X> = ROL(Y : X, 32)`.
+pub open spec fn sha1_round(x: u128, y: u32, w: u128, function: Sha1Function, round: int) -> (u128, u32) {
+    let t = sha1_function(function, vector_word(x, 1), vector_word(x, 2), vector_word(x, 3));
+    let sum = y.wrapping_add(word_rotated_left(vector_word(x, 0), 5)).wrapping_add(t).wrapping_add(vector_word(w, round));
+    let rotated = with_vector_word(x, 1, word_rotated_left(vector_word(x, 1), 30));
+    ((rotated << 32u128) | (sum as u128), vector_word(rotated, 3))
+}
+
+/// X and Y after the first `count` rounds of SHA1C, SHA1P or SHA1M.
+pub open spec fn sha1_rounds(x: u128, y: u32, w: u128, function: Sha1Function, count: nat) -> (u128, u32)
+    decreases count,
+{
+    if count == 0 {
+        (x, y)
+    } else {
+        let (x, y) = sha1_rounds(x, y, w, function, (count - 1) as nat);
+        sha1_round(x, y, w, function, count - 1)
+    }
+}
+
+/// [SHA1SU1](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SHA1SU1--SHA1-schedule-update-1-):
+/// `T = X EOR LSR(Y, 32)`, each word of T rotated left by 1, the top one also with `ROL(T<31:0>, 2)`.
+pub open spec fn sha1_schedule_1(x: u128, y: u128) -> u128 {
+    let t = x ^ (y >> 32u128);
+    joined_words(
+        word_rotated_left(vector_word(t, 0), 1),
+        word_rotated_left(vector_word(t, 1), 1),
+        word_rotated_left(vector_word(t, 2), 1),
+        word_rotated_left(vector_word(t, 3), 1) ^ word_rotated_left(vector_word(t, 0), 2),
+    )
+}
+
+/// SHAhashSIGMA0 of SHA-256.
+pub open spec fn sha256_sigma0(x: u32) -> u32 {
+    word_rotated_right(x, 2) ^ word_rotated_right(x, 13) ^ word_rotated_right(x, 22)
+}
+
+/// SHAhashSIGMA1 of SHA-256.
+pub open spec fn sha256_sigma1(x: u32) -> u32 {
+    word_rotated_right(x, 6) ^ word_rotated_right(x, 11) ^ word_rotated_right(x, 25)
+}
+
+/// Round `round` of [SHA256hash](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-crypto#impl-shared.SHA256hash.4):
+/// X and Y after `T1 = Y<127:96> + SIGMA1(Y<31:0>) + choose(Y<31:0>, Y<63:32>, Y<95:64>) + Elem[W, round, 32]`,
+/// `X<127:96> = T1 + X<127:96>`, `Y<127:96> = T1 + SIGMA0(X<31:0>) + majority(X<31:0>, X<63:32>, X<95:64>)` and
+/// `<Y, X> = ROL(Y : X, 32)`.
+pub open spec fn sha256_round(x: u128, y: u128, w: u128, round: int) -> (u128, u128) {
+    let choose = sha1_function(Sha1Function::Choose, vector_word(y, 0), vector_word(y, 1), vector_word(y, 2));
+    let majority = sha1_function(Sha1Function::Majority, vector_word(x, 0), vector_word(x, 1), vector_word(x, 2));
+    let t1 = vector_word(y, 3).wrapping_add(sha256_sigma1(vector_word(y, 0))).wrapping_add(choose).wrapping_add(
+        vector_word(w, round),
+    );
+    let x = with_vector_word(x, 3, t1.wrapping_add(vector_word(x, 3)));
+    let y = with_vector_word(y, 3, t1.wrapping_add(sha256_sigma0(vector_word(x, 0))).wrapping_add(majority));
+    ((x << 32u128) | (vector_word(y, 3) as u128), (y << 32u128) | (vector_word(x, 3) as u128))
+}
+
+/// X and Y after the first `count` rounds of SHA256hash.
+pub open spec fn sha256_rounds(x: u128, y: u128, w: u128, count: nat) -> (u128, u128)
+    decreases count,
+{
+    if count == 0 {
+        (x, y)
+    } else {
+        let (x, y) = sha256_rounds(x, y, w, (count - 1) as nat);
+        sha256_round(x, y, w, count - 1)
+    }
+}
+
+/// The small sigma 0 of SHA-256's schedule: `ROR(x, 7) EOR ROR(x, 18) EOR LSR(x, 3)`.
+pub open spec fn sha256_schedule_sigma0(x: u32) -> u32 {
+    word_rotated_right(x, 7) ^ word_rotated_right(x, 18) ^ (x >> 3u32)
+}
+
+/// The small sigma 1 of SHA-256's schedule: `ROR(x, 17) EOR ROR(x, 19) EOR LSR(x, 10)`.
+pub open spec fn sha256_schedule_sigma1(x: u32) -> u32 {
+    word_rotated_right(x, 17) ^ word_rotated_right(x, 19) ^ (x >> 10u32)
+}
+
+/// [SHA256SU0](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SHA256SU0--SHA256-schedule-update-0-):
+/// with `T = Vn<31:0> : Vd<127:32>`, word e is `sigma0(Elem[T, e, 32]) + Elem[Vd, e, 32]`.
+pub open spec fn sha256_schedule_0(d: u128, n: u128) -> u128 {
+    let t = (d >> 32u128) | ((vector_word(n, 0) as u128) << 96u128);
+    joined_words(
+        sha256_schedule_sigma0(vector_word(t, 0)).wrapping_add(vector_word(d, 0)),
+        sha256_schedule_sigma0(vector_word(t, 1)).wrapping_add(vector_word(d, 1)),
+        sha256_schedule_sigma0(vector_word(t, 2)).wrapping_add(vector_word(d, 2)),
+        sha256_schedule_sigma0(vector_word(t, 3)).wrapping_add(vector_word(d, 3)),
+    )
+}
+
+/// [SHA256SU1](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SHA256SU1--SHA256-schedule-update-1-):
+/// with `T0 = Vm<31:0> : Vn<127:32>`, words 0 and 1 are `sigma1(Elem[Vm, e + 2, 32]) + Elem[Vd, e, 32] +
+/// Elem[T0, e, 32]`, and words 2 and 3 the same with sigma1 of words 0 and 1 of the result.
+pub open spec fn sha256_schedule_1(d: u128, n: u128, m: u128) -> u128 {
+    let t0 = (n >> 32u128) | ((vector_word(m, 0) as u128) << 96u128);
+    let first = sha256_schedule_sigma1(vector_word(m, 2)).wrapping_add(vector_word(d, 0)).wrapping_add(vector_word(t0, 0));
+    let second = sha256_schedule_sigma1(vector_word(m, 3)).wrapping_add(vector_word(d, 1)).wrapping_add(vector_word(t0, 1));
+    joined_words(
+        first,
+        second,
+        sha256_schedule_sigma1(first).wrapping_add(vector_word(d, 2)).wrapping_add(vector_word(t0, 2)),
+        sha256_schedule_sigma1(second).wrapping_add(vector_word(d, 3)).wrapping_add(vector_word(t0, 3)),
+    )
+}
+
+/// SHA-512's big sigma 1: `ROR(x, 14) EOR ROR(x, 18) EOR ROR(x, 41)`.
+pub open spec fn sha512_sigma1(x: u64) -> u64 {
+    rotated_right(x, 14) ^ rotated_right(x, 18) ^ rotated_right(x, 41)
+}
+
+/// SHA-512's big sigma 0: `ROR(x, 28) EOR ROR(x, 34) EOR ROR(x, 39)`.
+pub open spec fn sha512_sigma0(x: u64) -> u64 {
+    rotated_right(x, 28) ^ rotated_right(x, 34) ^ rotated_right(x, 39)
+}
+
+/// [SHA512H](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SHA512H--SHA512-hash-update-part-1-)
+/// with X = Vn, Y = Vm and W = Vd: `Vtmp<127:64> = (Y<127:64> AND X<63:0>) EOR (NOT(Y<127:64>) AND X<127:64>) +
+/// sigma1(Y<127:64>) + W<127:64>`; with `tmp = Vtmp<127:64> + Y<63:0>`, `Vtmp<63:0> = (tmp AND Y<127:64>) EOR
+/// (NOT(tmp) AND X<63:0>) + sigma1(tmp) + W<63:0>`.
+pub open spec fn sha512_hash(x: u128, y: u128, w: u128) -> u128 {
+    let (x_low, x_high) = (low_doubleword(x), high_doubleword(x));
+    let (y_low, y_high) = (low_doubleword(y), high_doubleword(y));
+    let high = ((y_high & x_low) ^ (!y_high & x_high)).wrapping_add(sha512_sigma1(y_high)).wrapping_add(
+        high_doubleword(w),
+    );
+    let tmp = high.wrapping_add(y_low);
+    let low = ((tmp & y_high) ^ (!tmp & x_low)).wrapping_add(sha512_sigma1(tmp)).wrapping_add(low_doubleword(w));
+    joined_doublewords(low, high)
+}
+
+/// [SHA512H2](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SHA512H2--SHA512-hash-update-part-2-)
+/// with X = Vn, Y = Vm and W = Vd: `Vtmp<127:64> = (X<63:0> AND Y<127:64>) EOR (X<63:0> AND Y<63:0>) EOR
+/// (Y<127:64> AND Y<63:0>) + sigma0(Y<63:0>) + W<127:64>`; `Vtmp<63:0> = (Vtmp<127:64> AND Y<63:0>) EOR
+/// (Vtmp<127:64> AND Y<127:64>) EOR (Y<127:64> AND Y<63:0>) + sigma0(Vtmp<127:64>) + W<63:0>`.
+pub open spec fn sha512_hash_2(x: u128, y: u128, w: u128) -> u128 {
+    let x_low = low_doubleword(x);
+    let (y_low, y_high) = (low_doubleword(y), high_doubleword(y));
+    let high = ((x_low & y_high) ^ (x_low & y_low) ^ (y_high & y_low)).wrapping_add(sha512_sigma0(y_low)).wrapping_add(
+        high_doubleword(w),
+    );
+    let low = ((high & y_low) ^ (high & y_high) ^ (y_high & y_low)).wrapping_add(sha512_sigma0(high)).wrapping_add(
+        low_doubleword(w),
+    );
+    joined_doublewords(low, high)
+}
+
+/// [SHA512SU0](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SHA512SU0--SHA512-schedule-update-0-)
+/// with W = Vd and X = Vn: `W<63:0> + sig0(W<127:64>)` low and `W<127:64> + sig0(X<63:0>)` high, where
+/// `sig0(x) = ROR(x, 1) EOR ROR(x, 8) EOR LSR(x, 7)`.
+pub open spec fn sha512_schedule_0(w: u128, x: u128) -> u128 {
+    joined_doublewords(
+        low_doubleword(w).wrapping_add(sha512_schedule_sigma0(high_doubleword(w))),
+        high_doubleword(w).wrapping_add(sha512_schedule_sigma0(low_doubleword(x))),
+    )
+}
+
+/// SHA-512's small sigma 0: `ROR(x, 1) EOR ROR(x, 8) EOR LSR(x, 7)`.
+pub open spec fn sha512_schedule_sigma0(x: u64) -> u64 {
+    rotated_right(x, 1) ^ rotated_right(x, 8) ^ (x >> 7u64)
+}
+
+/// SHA-512's small sigma 1: `ROR(x, 19) EOR ROR(x, 61) EOR LSR(x, 6)`.
+pub open spec fn sha512_schedule_sigma1(x: u64) -> u64 {
+    rotated_right(x, 19) ^ rotated_right(x, 61) ^ (x >> 6u64)
+}
+
+/// [SHA512SU1](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SHA512SU1--SHA512-schedule-update-1-)
+/// with W = Vd, X = Vn and Y = Vm: each doubleword `W + sig1(X) + Y`.
+pub open spec fn sha512_schedule_1(w: u128, x: u128, y: u128) -> u128 {
+    joined_doublewords(
+        low_doubleword(w).wrapping_add(sha512_schedule_sigma1(low_doubleword(x))).wrapping_add(low_doubleword(y)),
+        high_doubleword(w).wrapping_add(sha512_schedule_sigma1(high_doubleword(x))).wrapping_add(high_doubleword(y)),
+    )
+}
+
+/// What Vd holds after the operation, from Vd, Vn, Vm, Va and the rotation, as Arm's pseudocode gives it:
+/// [EOR3](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/EOR3--Three-way-exclusive-OR-),
+/// BCAX, RAX1 and XAR on each doubleword; SHA1H (`ROL(Sn, 30)`, the rest zero), SHA1SU0 and SHA1SU1; the four
+/// rounds of SHA1C, SHA1P and SHA1M on Qd, Sn and Vm; SHA256H (X of SHA256hash(Qd, Qn, Vm)) and SHA256H2 (Y of
+/// SHA256hash(Qn, Qd, Vm)), SHA256SU0 and SHA256SU1; SHA512H and SHA512H2 (X = Vn, Y = Vm, W = Vd), SHA512SU0 and
+/// SHA512SU1; AESE and AESD of Vd EOR Vn, AESMC and AESIMC of Vn.
 pub open spec fn cryptography_value(
     operation: CryptographyOperation,
     d: u128,
@@ -477,42 +690,49 @@ pub open spec fn cryptography_value(
     m: u128,
     a: u128,
     rotation: u64,
-) -> Option<u128> {
+) -> u128 {
     match operation {
-        CryptographyOperation::ThreeWayExclusiveOr => Some(n ^ m ^ a),
-        CryptographyOperation::BitClearAndExclusiveOr => Some(n ^ (m & !a)),
-        CryptographyOperation::RotateAndExclusiveOr => Some(joined_doublewords(
+        CryptographyOperation::ThreeWayExclusiveOr => n ^ m ^ a,
+        CryptographyOperation::BitClearAndExclusiveOr => n ^ (m & !a),
+        CryptographyOperation::RotateAndExclusiveOr => joined_doublewords(
             low_doubleword(n) ^ rotated_left_once(low_doubleword(m)),
             high_doubleword(n) ^ rotated_left_once(high_doubleword(m)),
-        )),
-        CryptographyOperation::ExclusiveOrAndRotate => Some(joined_doublewords(
+        ),
+        CryptographyOperation::ExclusiveOrAndRotate => joined_doublewords(
             rotated_right(low_doubleword(n ^ m), rotation),
             rotated_right(high_doubleword(n ^ m), rotation),
-        )),
-        CryptographyOperation::Sha1FixedRotate => Some((((n as u32) << 30u32) | ((n as u32) >> 2u32)) as u128),
-        CryptographyOperation::Sha1ScheduleUpdate0 => Some(((d >> 64u128) | (n << 64u128)) ^ d ^ m),
-        CryptographyOperation::AesEncrypt | CryptographyOperation::AesDecrypt => Some(aes_output(operation, d ^ n, 16)),
-        CryptographyOperation::AesMixColumns | CryptographyOperation::AesInverseMixColumns => Some(
-            aes_output(operation, n, 16),
         ),
-        _ => None,
+        CryptographyOperation::Sha1FixedRotate => ((((n as u32) << 30u32) | ((n as u32) >> 2u32)) as u128),
+        CryptographyOperation::Sha1ScheduleUpdate0 => ((d >> 64u128) | (n << 64u128)) ^ d ^ m,
+        CryptographyOperation::Sha1ScheduleUpdate1 => sha1_schedule_1(d, n),
+        CryptographyOperation::Sha1Hash(function) => sha1_rounds(d, n as u32, m, function, 4).0,
+        CryptographyOperation::Sha256Hash { first_part: true } => sha256_rounds(d, n, m, 4).0,
+        CryptographyOperation::Sha256Hash { first_part: false } => sha256_rounds(n, d, m, 4).1,
+        CryptographyOperation::Sha256ScheduleUpdate0 => sha256_schedule_0(d, n),
+        CryptographyOperation::Sha256ScheduleUpdate1 => sha256_schedule_1(d, n, m),
+        CryptographyOperation::Sha512Hash => sha512_hash(n, m, d),
+        CryptographyOperation::Sha512Hash2 => sha512_hash_2(n, m, d),
+        CryptographyOperation::Sha512ScheduleUpdate0 => sha512_schedule_0(d, n),
+        CryptographyOperation::Sha512ScheduleUpdate1 => sha512_schedule_1(d, n, m),
+        CryptographyOperation::AesEncrypt | CryptographyOperation::AesDecrypt => aes_output(operation, d ^ n, 16),
+        CryptographyOperation::AesMixColumns | CryptographyOperation::AesInverseMixColumns => aes_output(operation, n, 16),
     }
 }
 
-/// The register the operation writes and the value it writes there, where its effect is stated.
-pub open spec fn cryptography_effect<L>(processor: Processor<L>, word: u32, operation: CryptographyOperation) -> Option<(u32, u128)> {
+/// The register the operation writes, Vd, and the value it writes there.
+pub open spec fn cryptography_effect<L>(processor: Processor<L>, word: u32, operation: CryptographyOperation) -> (u32, u128) {
     let registers = processor.vector_registers@;
-    match cryptography_value(
-        operation,
-        registers[RD.value(word) as int],
-        registers[RN.value(word) as int],
-        registers[RM.value(word) as int],
-        registers[RA.value(word) as int],
-        ROTATION.value(word) as u64,
-    ) {
-        Some(value) => Some((RD.value(word) as u32, value)),
-        None => None,
-    }
+    (
+        RD.value(word) as u32,
+        cryptography_value(
+            operation,
+            registers[RD.value(word) as int],
+            registers[RN.value(word) as int],
+            registers[RM.value(word) as int],
+            registers[RA.value(word) as int],
+            ROTATION.value(word) as u64,
+        ),
+    )
 }
 
 /// `ROR(value, rotation)` of a doubleword. Its halves have no bit in common, so an exclusive OR joins them.
@@ -744,19 +964,332 @@ pub fn aes_value(operation: CryptographyOperation, d: u128, n: u128) -> (value: 
     value
 }
 
-/// Applies the operation where its effect is stated, writing Vd whole; false, changing nothing, for every other one.
+/// Word `index` of a vector register.
+fn read_vector_word(vector: u128, index: u32) -> (word: u32)
+    requires
+        index < 4,
+    ensures
+        word == vector_word(vector, index as int),
+{
+    (vector >> (32 * index) as u128) as u32
+}
+
+/// The vector register with word `index` replaced by the value.
+fn write_vector_word(vector: u128, index: u32, value: u32) -> (written: u128)
+    requires
+        index < 4,
+    ensures
+        written == with_vector_word(vector, index as int, value),
+{
+    (vector & !(0xFFFF_FFFFu128 << (32 * index) as u128)) | ((value as u128) << (32 * index) as u128)
+}
+
+/// The vector register of the four words, the first lowest.
+fn join_words(first: u32, second: u32, third: u32, fourth: u32) -> (joined: u128)
+    ensures
+        joined == joined_words(first, second, third, fourth),
+{
+    (first as u128) | ((second as u128) << 32u128) | ((third as u128) << 64u128) | ((fourth as u128) << 96u128)
+}
+
+/// `ROL(value, rotation)` of a word. Its parts have no bit in common, so an exclusive OR joins them.
+fn rotate_word_left(value: u32, rotation: u32) -> (rotated: u32)
+    requires
+        0 < rotation < 32,
+    ensures
+        rotated == word_rotated_left(value, rotation),
+{
+    proof {
+        assert(((value << rotation) ^ (value >> (32 - rotation) as u32)) == ((value << rotation) | (value >> (32 - rotation) as u32)))
+            by (bit_vector)
+            requires
+                0 < rotation < 32;
+    }
+    (value << rotation) ^ (value >> (32 - rotation))
+}
+
+/// `ROR(value, rotation)` of a word. Its parts have no bit in common, so an exclusive OR joins them.
+fn rotate_word_right(value: u32, rotation: u32) -> (rotated: u32)
+    requires
+        0 < rotation < 32,
+    ensures
+        rotated == word_rotated_right(value, rotation),
+{
+    proof {
+        assert(((value >> rotation) ^ (value << (32 - rotation) as u32)) == ((value >> rotation) | (value << (32 - rotation) as u32)))
+            by (bit_vector)
+            requires
+                0 < rotation < 32;
+    }
+    (value >> rotation) ^ (value << (32 - rotation))
+}
+
+/// SHAchoose, SHAparity or SHAmajority.
+fn apply_sha1_function(function: Sha1Function, x: u32, y: u32, z: u32) -> (result: u32)
+    ensures
+        result == sha1_function(function, x, y, z),
+{
+    match function {
+        Sha1Function::Choose => ((y ^ z) & x) ^ z,
+        Sha1Function::Parity => x ^ y ^ z,
+        Sha1Function::Majority => (x & y) | ((x | y) & z),
+    }
+}
+
+/// The four rounds of SHA1C, SHA1P or SHA1M on X, Y and W, giving X.
+fn hash_sha1(x: u128, y: u32, w: u128, function: Sha1Function) -> (hashed: u128)
+    ensures
+        hashed == sha1_rounds(x, y, w, function, 4).0,
+{
+    let mut x_now = x;
+    let mut y_now = y;
+    let mut round = 0u32;
+    while round < 4
+        invariant
+            round <= 4,
+            (x_now, y_now) == sha1_rounds(x, y, w, function, round as nat),
+        decreases 4 - round,
+    {
+        let t = apply_sha1_function(
+            function,
+            read_vector_word(x_now, 1),
+            read_vector_word(x_now, 2),
+            read_vector_word(x_now, 3),
+        );
+        let sum = y_now.wrapping_add(rotate_word_left(read_vector_word(x_now, 0), 5)).wrapping_add(t).wrapping_add(
+            read_vector_word(w, round),
+        );
+        let rotated = write_vector_word(x_now, 1, rotate_word_left(read_vector_word(x_now, 1), 30));
+        x_now = (rotated << 32u128) | (sum as u128);
+        y_now = read_vector_word(rotated, 3);
+        round += 1;
+    }
+    x_now
+}
+
+/// SHA1SU1 of X and Y.
+fn schedule_sha1_1(x: u128, y: u128) -> (scheduled: u128)
+    ensures
+        scheduled == sha1_schedule_1(x, y),
+{
+    let t = x ^ (y >> 32u128);
+    join_words(
+        rotate_word_left(read_vector_word(t, 0), 1),
+        rotate_word_left(read_vector_word(t, 1), 1),
+        rotate_word_left(read_vector_word(t, 2), 1),
+        rotate_word_left(read_vector_word(t, 3), 1) ^ rotate_word_left(read_vector_word(t, 0), 2),
+    )
+}
+
+/// SHAhashSIGMA0 of SHA-256.
+fn sigma0_sha256(x: u32) -> (sigma: u32)
+    ensures
+        sigma == sha256_sigma0(x),
+{
+    rotate_word_right(x, 2) ^ rotate_word_right(x, 13) ^ rotate_word_right(x, 22)
+}
+
+/// SHAhashSIGMA1 of SHA-256.
+fn sigma1_sha256(x: u32) -> (sigma: u32)
+    ensures
+        sigma == sha256_sigma1(x),
+{
+    rotate_word_right(x, 6) ^ rotate_word_right(x, 11) ^ rotate_word_right(x, 25)
+}
+
+/// The four rounds of SHA256hash on X, Y and W, giving X and Y.
+fn hash_sha256(x: u128, y: u128, w: u128) -> (hashed: (u128, u128))
+    ensures
+        hashed == sha256_rounds(x, y, w, 4),
+{
+    let mut x_now = x;
+    let mut y_now = y;
+    let mut round = 0u32;
+    while round < 4
+        invariant
+            round <= 4,
+            (x_now, y_now) == sha256_rounds(x, y, w, round as nat),
+        decreases 4 - round,
+    {
+        let choose = apply_sha1_function(
+            Sha1Function::Choose,
+            read_vector_word(y_now, 0),
+            read_vector_word(y_now, 1),
+            read_vector_word(y_now, 2),
+        );
+        let majority = apply_sha1_function(
+            Sha1Function::Majority,
+            read_vector_word(x_now, 0),
+            read_vector_word(x_now, 1),
+            read_vector_word(x_now, 2),
+        );
+        let t1 = read_vector_word(y_now, 3).wrapping_add(sigma1_sha256(read_vector_word(y_now, 0))).wrapping_add(
+            choose,
+        ).wrapping_add(read_vector_word(w, round));
+        let x_next = write_vector_word(x_now, 3, t1.wrapping_add(read_vector_word(x_now, 3)));
+        let y_next = write_vector_word(
+            y_now,
+            3,
+            t1.wrapping_add(sigma0_sha256(read_vector_word(x_next, 0))).wrapping_add(majority),
+        );
+        x_now = (x_next << 32u128) | (read_vector_word(y_next, 3) as u128);
+        y_now = (y_next << 32u128) | (read_vector_word(x_next, 3) as u128);
+        round += 1;
+    }
+    (x_now, y_now)
+}
+
+/// The small sigma 0 of SHA-256's schedule.
+fn schedule_sigma0_sha256(x: u32) -> (sigma: u32)
+    ensures
+        sigma == sha256_schedule_sigma0(x),
+{
+    rotate_word_right(x, 7) ^ rotate_word_right(x, 18) ^ (x >> 3u32)
+}
+
+/// The small sigma 1 of SHA-256's schedule.
+fn schedule_sigma1_sha256(x: u32) -> (sigma: u32)
+    ensures
+        sigma == sha256_schedule_sigma1(x),
+{
+    rotate_word_right(x, 17) ^ rotate_word_right(x, 19) ^ (x >> 10u32)
+}
+
+/// SHA256SU0 of Vd and Vn.
+fn schedule_sha256_0(d: u128, n: u128) -> (scheduled: u128)
+    ensures
+        scheduled == sha256_schedule_0(d, n),
+{
+    let t = (d >> 32u128) | ((read_vector_word(n, 0) as u128) << 96u128);
+    join_words(
+        schedule_sigma0_sha256(read_vector_word(t, 0)).wrapping_add(read_vector_word(d, 0)),
+        schedule_sigma0_sha256(read_vector_word(t, 1)).wrapping_add(read_vector_word(d, 1)),
+        schedule_sigma0_sha256(read_vector_word(t, 2)).wrapping_add(read_vector_word(d, 2)),
+        schedule_sigma0_sha256(read_vector_word(t, 3)).wrapping_add(read_vector_word(d, 3)),
+    )
+}
+
+/// SHA256SU1 of Vd, Vn and Vm.
+fn schedule_sha256_1(d: u128, n: u128, m: u128) -> (scheduled: u128)
+    ensures
+        scheduled == sha256_schedule_1(d, n, m),
+{
+    let t0 = (n >> 32u128) | ((read_vector_word(m, 0) as u128) << 96u128);
+    let first = schedule_sigma1_sha256(read_vector_word(m, 2)).wrapping_add(read_vector_word(d, 0)).wrapping_add(
+        read_vector_word(t0, 0),
+    );
+    let second = schedule_sigma1_sha256(read_vector_word(m, 3)).wrapping_add(read_vector_word(d, 1)).wrapping_add(
+        read_vector_word(t0, 1),
+    );
+    join_words(
+        first,
+        second,
+        schedule_sigma1_sha256(first).wrapping_add(read_vector_word(d, 2)).wrapping_add(read_vector_word(t0, 2)),
+        schedule_sigma1_sha256(second).wrapping_add(read_vector_word(d, 3)).wrapping_add(read_vector_word(t0, 3)),
+    )
+}
+
+/// SHA-512's big sigma 1.
+fn sigma1_sha512(x: u64) -> (sigma: u64)
+    ensures
+        sigma == sha512_sigma1(x),
+{
+    rotate_doubleword_right(x, 14) ^ rotate_doubleword_right(x, 18) ^ rotate_doubleword_right(x, 41)
+}
+
+/// SHA-512's big sigma 0.
+fn sigma0_sha512(x: u64) -> (sigma: u64)
+    ensures
+        sigma == sha512_sigma0(x),
+{
+    rotate_doubleword_right(x, 28) ^ rotate_doubleword_right(x, 34) ^ rotate_doubleword_right(x, 39)
+}
+
+/// SHA512H with X = Vn, Y = Vm and W = Vd.
+fn hash_sha512(x: u128, y: u128, w: u128) -> (hashed: u128)
+    ensures
+        hashed == sha512_hash(x, y, w),
+{
+    let (x_low, x_high) = (x as u64, (x >> 64u128) as u64);
+    let (y_low, y_high) = (y as u64, (y >> 64u128) as u64);
+    let high = ((y_high & x_low) ^ (!y_high & x_high)).wrapping_add(sigma1_sha512(y_high)).wrapping_add(
+        (w >> 64u128) as u64,
+    );
+    let tmp = high.wrapping_add(y_low);
+    let low = ((tmp & y_high) ^ (!tmp & x_low)).wrapping_add(sigma1_sha512(tmp)).wrapping_add(w as u64);
+    (low as u128) | ((high as u128) << 64u128)
+}
+
+/// SHA512H2 with X = Vn, Y = Vm and W = Vd.
+fn hash_sha512_2(x: u128, y: u128, w: u128) -> (hashed: u128)
+    ensures
+        hashed == sha512_hash_2(x, y, w),
+{
+    let x_low = x as u64;
+    let (y_low, y_high) = (y as u64, (y >> 64u128) as u64);
+    let high = ((x_low & y_high) ^ (x_low & y_low) ^ (y_high & y_low)).wrapping_add(sigma0_sha512(y_low)).wrapping_add(
+        (w >> 64u128) as u64,
+    );
+    let low = ((high & y_low) ^ (high & y_high) ^ (y_high & y_low)).wrapping_add(sigma0_sha512(high)).wrapping_add(
+        w as u64,
+    );
+    (low as u128) | ((high as u128) << 64u128)
+}
+
+/// SHA-512's small sigma 0.
+fn schedule_sigma0_sha512(x: u64) -> (sigma: u64)
+    ensures
+        sigma == sha512_schedule_sigma0(x),
+{
+    rotate_doubleword_right(x, 1) ^ rotate_doubleword_right(x, 8) ^ (x >> 7u64)
+}
+
+/// SHA512SU0 with W = Vd and X = Vn.
+fn schedule_sha512_0(w: u128, x: u128) -> (scheduled: u128)
+    ensures
+        scheduled == sha512_schedule_0(w, x),
+{
+    let (w_low, w_high) = (w as u64, (w >> 64u128) as u64);
+    let low = w_low.wrapping_add(schedule_sigma0_sha512(w_high));
+    let high = w_high.wrapping_add(schedule_sigma0_sha512(x as u64));
+    (low as u128) | ((high as u128) << 64u128)
+}
+
+/// SHA-512's small sigma 1, the shift of its last part as given.
+fn schedule_sigma1_sha512(x: u64, shift: u64) -> (sigma: u64)
+    requires
+        shift < 64,
+    ensures
+        shift == 6 ==> sigma == sha512_schedule_sigma1(x),
+{
+    rotate_doubleword_right(x, 19) ^ rotate_doubleword_right(x, 61) ^ (x >> shift)
+}
+
+/// SHA512SU1 with W = Vd, X = Vn and Y = Vm.
+fn schedule_sha512_1(w: u128, x: u128, y: u128) -> (scheduled: u128)
+    ensures
+        scheduled == sha512_schedule_1(w, x, y),
+{
+    let shift = if crate::planted::is(705) { 7 } else { 6 };
+    let low = (w as u64).wrapping_add(schedule_sigma1_sha512(x as u64, shift)).wrapping_add(y as u64);
+    let high = ((w >> 64u128) as u64).wrapping_add(schedule_sigma1_sha512((x >> 64u128) as u64, shift)).wrapping_add(
+        (y >> 64u128) as u64,
+    );
+    (low as u128) | ((high as u128) << 64u128)
+}
+
+/// Applies the operation, writing Vd whole.
 pub fn simulate_stated_cryptography<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
     word: u32,
     operation: CryptographyOperation,
-) -> (stated: bool)
+)
     ensures
-        match cryptography_effect(*old(processor), word, operation) {
-            None => !stated && *final(processor) == *old(processor),
-            Some((number, value)) => stated
-                && final(processor).vector_registers@ == old(processor).vector_registers@.update(number as int, value)
-                && *final(processor) == (Processor { vector_registers: final(processor).vector_registers, ..*old(processor) }),
-        },
+        ({
+            let (number, value) = cryptography_effect(*old(processor), word, operation);
+            &&& final(processor).vector_registers@ == old(processor).vector_registers@.update(number as int, value)
+            &&& *final(processor) == (Processor { vector_registers: final(processor).vector_registers, ..*old(processor) })
+        }),
 {
     use CryptographyOperation as O;
     proof {
@@ -799,227 +1332,38 @@ pub fn simulate_stated_cryptography<LevelSpecific>(
             ((low << 30u32) ^ (low >> 2u32)) as u128
         },
         O::Sha1ScheduleUpdate0 => ((d >> 64u128) | (n << 64u128)) ^ d ^ m,
-        O::AesEncrypt | O::AesDecrypt | O::AesMixColumns | O::AesInverseMixColumns => aes_value(operation, d, n),
-        _ => return false,
-    };
-    processor.vector_registers[destination] = value;
-    true
-}
-
-} // verus!
-
-/// Applies the operation to the registers the word names; every form writes its destination whole. The operations
-/// [`simulate_stated_cryptography`] states are taken there first.
-pub fn simulate_cryptography<LevelSpecific>(
-    processor: &mut Processor<LevelSpecific>,
-    word: u32,
-    operation: CryptographyOperation,
-) -> Result<(), Exception> {
-    use CryptographyOperation as O;
-    let register = |field: Field| processor.vector_registers[field.read(word) as usize];
-    let (d, n, m) = (register(RD), register(RN), register(RM));
-    let result = match operation {
-        // The vector forms are stated, but SVE's AES takes each segment here.
-        O::AesEncrypt | O::AesDecrypt | O::AesMixColumns | O::AesInverseMixColumns => {
-            aes_value(operation, d, n)
-        }
+        O::Sha1ScheduleUpdate1 => schedule_sha1_1(d, n),
         O::Sha1Hash(function) => {
-            let function = if crate::planted::is(704) && function == Sha1Function::Choose {
+            // The planted bug takes parity for choose.
+            let function = if crate::planted::is(704) && matches!(function, Sha1Function::Choose) {
                 Sha1Function::Parity
             } else {
                 function
             };
             hash_sha1(d, n as u32, m, function)
-        }
-        O::Sha1ScheduleUpdate1 => {
-            let t = d ^ (n >> WORD_BITS);
-            let mut result = map_words(t, |word| word.rotate_left(1));
-            let top = to_word(t, 3).rotate_left(1) ^ to_word(t, 0).rotate_left(2);
-            result = with_word(result, 3, top);
-            result
-        }
-        O::Sha256Hash { first_part: true } => hash_sha256(d, n, m, true),
-        O::Sha256Hash { first_part: false } => hash_sha256(n, d, m, false),
-        O::Sha256ScheduleUpdate0 => {
-            let t = (d >> WORD_BITS) | (u128::from(to_word(n, 0)) << (3 * WORD_BITS));
-            let mut result = 0;
-            for element in 0..4 {
-                let value = to_word(t, element);
-                let sigma = value.rotate_right(7) ^ value.rotate_right(18) ^ (value >> 3);
-                result = with_word(result, element, sigma.wrapping_add(to_word(d, element)));
-            }
-            result
-        }
-        O::Sha256ScheduleUpdate1 => schedule_sha256(d, n, m),
+        },
+        O::Sha256Hash { first_part: true } => hash_sha256(d, n, m).0,
+        O::Sha256Hash { first_part: false } => hash_sha256(n, d, m).1,
+        O::Sha256ScheduleUpdate0 => schedule_sha256_0(d, n),
+        O::Sha256ScheduleUpdate1 => schedule_sha256_1(d, n, m),
         O::Sha512Hash => hash_sha512(n, m, d),
-        O::Sha512Hash2 => hash_sha512_second(n, m, d),
-        O::Sha512ScheduleUpdate0 => {
-            let (w_low, w_high) = to_doublewords(d);
-            let (x_low, _) = to_doublewords(n);
-            let sigma = |value: u64| value.rotate_right(1) ^ value.rotate_right(8) ^ (value >> 7);
-            from_doublewords(
-                w_low.wrapping_add(sigma(w_high)),
-                w_high.wrapping_add(sigma(x_low)),
-            )
-        }
-        O::Sha512ScheduleUpdate1 => {
-            let (w_low, w_high) = to_doublewords(d);
-            let (x_low, x_high) = to_doublewords(n);
-            let (y_low, y_high) = to_doublewords(m);
-            let shift = if crate::planted::is(705) { 7 } else { 6 };
-            let sigma =
-                |value: u64| value.rotate_right(19) ^ value.rotate_right(61) ^ (value >> shift);
-            from_doublewords(
-                w_low.wrapping_add(sigma(x_low)).wrapping_add(y_low),
-                w_high.wrapping_add(sigma(x_high)).wrapping_add(y_high),
-            )
-        }
-        O::Sha1FixedRotate
-        | O::Sha1ScheduleUpdate0
-        | O::RotateAndExclusiveOr
-        | O::ThreeWayExclusiveOr
-        | O::BitClearAndExclusiveOr
-        | O::ExclusiveOrAndRotate => {
-            unreachable!("`simulate_stated` simulates every operation whose simulation is proven")
-        }
+        O::Sha512Hash2 => hash_sha512_2(n, m, d),
+        O::Sha512ScheduleUpdate0 => schedule_sha512_0(d, n),
+        O::Sha512ScheduleUpdate1 => schedule_sha512_1(d, n, m),
+        O::AesEncrypt | O::AesDecrypt | O::AesMixColumns | O::AesInverseMixColumns => aes_value(operation, d, n),
     };
-    processor.vector_registers[RD.read(word) as usize] = result;
+    processor.vector_registers[destination] = value;
+}
+
+} // verus!
+
+/// Applies the operation to the registers the word names, writing Vd whole: [`simulate_stated_cryptography`], which
+/// raises nothing.
+pub fn simulate_cryptography<LevelSpecific>(
+    processor: &mut Processor<LevelSpecific>,
+    word: u32,
+    operation: CryptographyOperation,
+) -> Result<(), Exception> {
+    simulate_stated_cryptography(processor, word, operation);
     Ok(())
-}
-
-const fn to_word(vector: u128, element: u32) -> u32 {
-    (vector >> (element * WORD_BITS)) as u32
-}
-
-const fn with_word(vector: u128, element: u32, value: u32) -> u128 {
-    let shift = element * WORD_BITS;
-    (vector & !((u32::MAX as u128) << shift)) | ((value as u128) << shift)
-}
-
-fn map_words(vector: u128, map: impl Fn(u32) -> u32) -> u128 {
-    (0..4).fold(0, |result, element| {
-        with_word(result, element, map(to_word(vector, element)))
-    })
-}
-
-const fn to_doublewords(vector: u128) -> (u64, u64) {
-    (vector as u64, (vector >> DOUBLEWORD_BITS) as u64)
-}
-
-const fn from_doublewords(low: u64, high: u64) -> u128 {
-    (low as u128) | ((high as u128) << DOUBLEWORD_BITS)
-}
-
-/// [SHAchoose](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-crypto#impl-shared.SHAchoose.3), SHAparity and SHAmajority.
-const fn apply_sha1_function(function: Sha1Function, x: u32, y: u32, z: u32) -> u32 {
-    match function {
-        Sha1Function::Choose => ((y ^ z) & x) ^ z,
-        Sha1Function::Parity => x ^ y ^ z,
-        Sha1Function::Majority => (x & y) | ((x | y) & z),
-    }
-}
-
-/// The four rounds of SHA1C, SHA1P and SHA1M on the state X (Qd), Y (Sn) and the schedule W (Vm).
-fn hash_sha1(state: u128, mut y: u32, schedule: u128, function: Sha1Function) -> u128 {
-    let mut x = state;
-    for element in 0..4 {
-        let t = apply_sha1_function(function, to_word(x, 1), to_word(x, 2), to_word(x, 3));
-        y = y
-            .wrapping_add(to_word(x, 0).rotate_left(5))
-            .wrapping_add(t)
-            .wrapping_add(to_word(schedule, element));
-        x = with_word(x, 1, to_word(x, 1).rotate_left(30));
-        // <Y, X> = ROL(Y : X, 32): Y takes X's top word, and X moves up a word over Y's old value.
-        let top = to_word(x, 3);
-        x = (x << WORD_BITS) | u128::from(y);
-        y = top;
-    }
-    x
-}
-
-/// [SHA256hash](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-crypto#impl-shared.SHA256hash.4): four rounds, giving X for part 1 and Y for part 2.
-fn hash_sha256(mut x: u128, mut y: u128, schedule: u128, first_part: bool) -> u128 {
-    for element in 0..4 {
-        let choose = apply_sha1_function(
-            Sha1Function::Choose,
-            to_word(y, 0),
-            to_word(y, 1),
-            to_word(y, 2),
-        );
-        let majority = apply_sha1_function(
-            Sha1Function::Majority,
-            to_word(x, 0),
-            to_word(x, 1),
-            to_word(x, 2),
-        );
-        let y0 = to_word(y, 0);
-        let sigma1 = y0.rotate_right(6) ^ y0.rotate_right(11) ^ y0.rotate_right(25);
-        let t = to_word(y, 3)
-            .wrapping_add(sigma1)
-            .wrapping_add(choose)
-            .wrapping_add(to_word(schedule, element));
-        x = with_word(x, 3, t.wrapping_add(to_word(x, 3)));
-        let x0 = to_word(x, 0);
-        let sigma0 = x0.rotate_right(2) ^ x0.rotate_right(13) ^ x0.rotate_right(22);
-        y = with_word(y, 3, t.wrapping_add(sigma0).wrapping_add(majority));
-        // <Y, X> = ROL(Y : X, 32) over 256 bits.
-        let x_top = to_word(x, 3);
-        let y_top = to_word(y, 3);
-        x = (x << WORD_BITS) | u128::from(y_top);
-        y = (y << WORD_BITS) | u128::from(x_top);
-    }
-    if first_part { x } else { y }
-}
-
-/// SHA256SU1 on Vd, Vn and Vm.
-fn schedule_sha256(d: u128, n: u128, m: u128) -> u128 {
-    let t0 = (n >> WORD_BITS) | (u128::from(to_word(m, 0)) << (3 * WORD_BITS));
-    let sigma = |value: u32| value.rotate_right(17) ^ value.rotate_right(19) ^ (value >> 10);
-    let mut result = 0;
-    for element in 0..2 {
-        let value = sigma(to_word(m, element + 2))
-            .wrapping_add(to_word(d, element))
-            .wrapping_add(to_word(t0, element));
-        result = with_word(result, element, value);
-    }
-    for element in 2..4 {
-        let value = sigma(to_word(result, element - 2))
-            .wrapping_add(to_word(d, element))
-            .wrapping_add(to_word(t0, element));
-        result = with_word(result, element, value);
-    }
-    result
-}
-
-/// SHA512H with X = Vn, Y = Vm and W = Vd.
-fn hash_sha512(x: u128, y: u128, w: u128) -> u128 {
-    let (x_low, x_high) = to_doublewords(x);
-    let (y_low, y_high) = to_doublewords(y);
-    let (w_low, w_high) = to_doublewords(w);
-    let sigma1 =
-        |value: u64| value.rotate_right(14) ^ value.rotate_right(18) ^ value.rotate_right(41);
-    let high = ((y_high & x_low) ^ (!y_high & x_high))
-        .wrapping_add(sigma1(y_high))
-        .wrapping_add(w_high);
-    let tmp = high.wrapping_add(y_low);
-    let low = ((tmp & y_high) ^ (!tmp & x_low))
-        .wrapping_add(sigma1(tmp))
-        .wrapping_add(w_low);
-    from_doublewords(low, high)
-}
-
-/// SHA512H2 with X = Vn, Y = Vm and W = Vd.
-fn hash_sha512_second(x: u128, y: u128, w: u128) -> u128 {
-    let (x_low, _) = to_doublewords(x);
-    let (y_low, y_high) = to_doublewords(y);
-    let (w_low, w_high) = to_doublewords(w);
-    let sigma0 =
-        |value: u64| value.rotate_right(28) ^ value.rotate_right(34) ^ value.rotate_right(39);
-    let high = ((x_low & y_high) ^ (x_low & y_low) ^ (y_high & y_low))
-        .wrapping_add(sigma0(y_low))
-        .wrapping_add(w_high);
-    let low = ((high & y_low) ^ (high & y_high) ^ (y_high & y_low))
-        .wrapping_add(sigma0(high))
-        .wrapping_add(w_low);
-    from_doublewords(low, high)
 }
