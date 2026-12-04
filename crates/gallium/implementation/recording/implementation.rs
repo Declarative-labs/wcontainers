@@ -58,7 +58,8 @@ pub struct Answers {
     pub bytes: Option<Vec<u8>>,
     /// Whether the objects asked for are made (true by default); else each is refused (None).
     pub objects: bool,
-    /// The kinds of object refused although the others are made (none by default).
+    /// The kinds of object refused although the others are made, and the methods whose turns are refused (the object
+    /// handed back): none by default.
     pub refused: Vec<&'static str>,
     /// Whether the implementation keeps a handle of every counted object it is given (false by default).
     ///
@@ -119,6 +120,11 @@ impl Log {
     /// A new object of a kind asked for, or None where the answers refuse objects, or objects of that kind.
     pub fn object(self: &Arc<Self>, kind: &'static str) -> Option<Object> {
         (self.answers.objects && !self.answers.refused.contains(&kind)).then(|| self.made(kind))
+    }
+
+    /// Whether the answers refuse a turn of `method` (it hands its object back).
+    pub fn refuses(&self, method: &str) -> bool {
+        self.answers.refused.contains(&method)
     }
 
     /// How many of the screen, the contexts and the objects of this log live.
@@ -387,7 +393,7 @@ impl GalliumContext for RecordingContext {
 
     fn begin_query(&self, q: <Self::Screen as Gallium>::Query) -> Result<<Self::Screen as Gallium>::ActiveQuery, <Self::Screen as Gallium>::Query> {
         self.log.record(format!("begin_query q {q:?}"));
-        Ok(q)
+        if self.log.refuses("begin_query") { Err(q) } else { Ok(q) }
     }
 
     fn bind_blend_state(&self, arg1: Option<&<Self::Screen as Gallium>::Blend>) {
@@ -608,7 +614,7 @@ impl GalliumContext for RecordingContext {
 
     fn end_query(&self, q: <Self::Screen as Gallium>::ActiveQuery) -> Result<<Self::Screen as Gallium>::Query, <Self::Screen as Gallium>::ActiveQuery> {
         self.log.record(format!("end_query q {q:?}"));
-        Ok(q)
+        if self.log.refuses("end_query") { Err(q) } else { Ok(q) }
     }
 
     fn end_query_end_only_query(&self, q: &<Self::Screen as Gallium>::EndOnlyQuery) -> bool {

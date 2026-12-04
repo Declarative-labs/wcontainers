@@ -2119,8 +2119,8 @@ fn framebuffer_run(run: &str) -> Option<Result<(), String>> {
 
 /// The blit caller.c's `filled_blit` gives, as the implementation must receive it.
 ///
-/// To `dst` from `src` (the first screen's resources by number, or none), each flag as `flags` (alpha_blend the other
-/// way), `rectangles` window rectangles counted and all eight as filled.
+/// To `dst` from `src` (resources by number, or none), each flag as `flags` (alpha_blend the other way), `rectangles`
+/// window rectangles counted, all eight filled.
 fn blit_done(dst: Option<usize>, src: Option<usize>, flags: bool, rectangles: u32) -> String {
     use wcontainers_gallium::values::{Format, TexFilter};
     use wcontainers_gallium::{BlitInfo, BlitInfoDst, BlitInfoSrc, PipeBox, ScissorState};
@@ -2156,19 +2156,18 @@ fn blit_done(dst: Option<usize>, src: Option<usize>, flags: bool, rectangles: u3
     format!("blit info {info:?}")
 }
 
-/// Blits between resources reach the implementation as given, each resource by the glue's handle of it, and the
-/// implementation panicking at one stays in Rust.
+/// Blits reach the implementation as given, each resource by the glue's handle of it, and a panic stays in Rust.
 ///
-/// Every window rectangle counted, and none; a blit of no destination reaches it as none. None given, a count of
-/// window rectangles past their bound, at u32::MAX, or their bound plus 2^16 or plus 2^31, and a resource its screen never made as the destination or as
-/// the source reach nothing; nothing is left. Each run a process of its own.
+/// A blit of no destination reaches it as none. None given, window rectangles counted past their bound (by one, at
+/// u32::MAX, plus 2^16, plus 2^31), and another screen's resource reach nothing. Each run a process of its own.
 #[test]
 fn blits_with_their_resources() {
     panicking_runs(&["blit".to_string(), "panicking blit".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// Runs a blit run in the process `one_panicking_run` makes for it (`panicking blit`: the implementation panics at
-/// the first blit); None for a run of another name.
+/// Runs a blit run in the process `one_panicking_run` makes for it; None for a run of another name.
+///
+/// `panicking blit`: the implementation panics at the first blit.
 fn blit_run(run: &str) -> Option<Result<(), String>> {
     let panicking = match run {
         "blit" => false,
@@ -2205,8 +2204,10 @@ fn blit_run(run: &str) -> Option<Result<(), String>> {
     })())
 }
 
-/// The calls caller.c's `wc_caller_copy` makes that must reach the implementation: the first screen's second resource's
-/// region copied to its first, each number a value of its own and the box `filled_box(50)`; the second flushed.
+/// The calls caller.c's `wc_caller_copy` makes that must reach the implementation.
+///
+/// The second resource's region copied to the first, each number a value of its own and the box `filled_box(50)`;
+/// the second flushed.
 fn copied() -> [String; 2] {
     let resources = [Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0)), Arc::new(wcontainers_gallium_recording::Object::new("Resource", 1))];
     let top = TOP_BIT_32 + PAST_16_BITS;
@@ -2225,8 +2226,9 @@ fn copied() -> [String; 2] {
     ]
 }
 
-/// A region copied between resources and a resource flushed reach the implementation as given, each resource by the
-/// glue's handle of it, and the implementation panicking at the copy stays in Rust.
+/// A region copied and a resource flushed reach the implementation as given, and a panic at the copy stays in Rust.
+///
+/// Each resource is lent by the glue's handle of it.
 ///
 /// No destination, no source, no box, no resource to flush, and a resource its screen never made in each place reach
 /// nothing; nothing is left. Each run a process of its own.
@@ -2235,8 +2237,9 @@ fn regions_copied_and_resources_flushed() {
     panicking_runs(&["copy".to_string(), "panicking copy".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// Runs a copy run in the process `one_panicking_run` makes for it (`panicking copy`: the implementation panics at the
-/// copy); None for a run of another name.
+/// Runs a copy run in the process `one_panicking_run` makes for it; None for a run of another name.
+///
+/// `panicking copy`: the implementation panics at the copy.
 fn copy_run(run: &str) -> Option<Result<(), String>> {
     let panicking = match run {
         "copy" => false,
@@ -2265,9 +2268,9 @@ fn copy_run(run: &str) -> Option<Result<(), String>> {
     })())
 }
 
-/// The calls caller.c's `wc_caller_queries` makes that must reach the first screen's implementation, after its context.
+/// The calls caller.c's `wc_caller_queries` makes that must reach the first screen's implementation.
 ///
-/// Mesa's union of a result is lent as `size` zero bytes. Every other call of that run is refused.
+/// After its context. Mesa's union of a result is lent as `size` zero bytes; every other call of that run is refused.
 fn queried(size: usize) -> Vec<String> {
     use wcontainers_gallium::values::{QueryType, RenderCondFlag};
     let object = |kind: &'static str, number| wcontainers_gallium_recording::Object::new(kind, number);
@@ -2293,13 +2296,10 @@ fn queried(size: usize) -> Vec<String> {
     ]
 }
 
-/// Queries live as Mesa lives them: made as their kind (a timestamp and a finished query only ended), begun, ended,
-/// read into Mesa's union, made the render condition and destroyed, each as the kind it is then.
+/// Queries live as Mesa lives them, each call reaching the implementation as the kind the query is then.
 ///
-/// A result is Mesa's union only where the implementation answers it ready, else Mesa's union is left as it was. A call
-/// on a query of another kind (begun twice, ended twice, read or conditioned on while active, a timestamp begun), into no
-/// union, or on a query another screen made or a key never handed out reaches nothing and answers false. Each run a
-/// process of its own: the implementation answering ready, then not.
+/// A result reaches Mesa's union only where ready. A call on a query of another kind, into no union, on another
+/// screen's query or a key never handed out reaches nothing. Each run a process of its own: ready, then not.
 #[test]
 fn queries_through_their_lives() {
     panicking_runs(&["queries".to_string(), "queries not ready".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
@@ -2347,8 +2347,9 @@ fn query_run(run: &str) -> Option<Result<(), String>> {
     })())
 }
 
-/// `wc_caller_query_life` on an implementation panicking at its first call of the life, then its second, and so on to
-/// its last: each call is recorded where it panics, every value dies, and nothing is left.
+/// `wc_caller_query_life` on an implementation panicking at each of its calls in turn.
+///
+/// Each call is recorded where it panics, every value dies, and nothing is left.
 fn panicking_queries() -> Result<(), String> {
     // (The calls of the life after the context: two makes, then the counter's six and the timestamp's four.)
     let calls = 12;
@@ -2366,12 +2367,10 @@ fn panicking_queries() -> Result<(), String> {
     same(leaks_now(), false, "memory serve.c allocated is left")
 }
 
-/// Fences live as Mesa keeps them: made where a flush asks one, counted as Mesa counts them, waited on through a context
-/// or none, the glue's handle let go at the last reference.
+/// Fences live as Mesa keeps them, the glue's handle let go at the last reference.
 ///
 /// A wait on no fence or through another screen's context, a reference of no pointer and a fence set to itself reach
-/// nothing; a fence no flush asked is the implementation's to drop. Each run a process of its own: then the
-/// implementation panicking at each fence call in turn.
+/// nothing. Each run a process of its own: then the implementation panicking at each fence call in turn.
 #[test]
 fn fences_counted_waited_on_and_let_go() {
     panicking_runs(&["fences".to_string(), "panicking fences".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
@@ -2418,8 +2417,9 @@ fn fence_run(run: &str) -> Option<Result<(), String>> {
     })())
 }
 
-/// `wc_caller_fence_life` on an implementation panicking at its first fence call, then its second, and so on to its
-/// last: each call is recorded where it panics, every value dies, and nothing is left.
+/// `wc_caller_fence_life` on an implementation panicking at each of its fence calls in turn.
+///
+/// Each call is recorded where it panics, every value dies, and nothing is left.
 fn panicking_fences() -> Result<(), String> {
     // (The calls of the life after the context: three flushes and two waits.)
     let calls = 5;
@@ -2437,19 +2437,23 @@ fn panicking_fences() -> Result<(), String> {
     same(leaks_now(), false, "memory serve.c allocated is left")
 }
 
-/// How many bytes caller.c's `wc_caller_subdata` gives (its WC_SUBDATA_BYTES): byte i is i * 7 + 3, wrapped to a byte.
+/// How many bytes caller.c's `wc_caller_subdata` gives (its WC_SUBDATA_BYTES).
+///
+/// Byte i is i * 7 + 3, wrapped to a byte.
 const SUBDATA: usize = 300;
 
-/// Data set from client bytes reaches the implementation as given, the bytes copied exactly; none (a length of 0) is
-/// no bytes, whatever the address. A length with no bytes, no resource, another screen's resource and C's copy refused
-/// reach nothing, and the implementation panicking stays in Rust; nothing is left. Each run a process of its own.
+/// Data set from client bytes reaches the implementation as given, the bytes copied exactly.
+///
+/// A length of 0 is no bytes, whatever the address. A length with no bytes, no resource, another screen's resource and
+/// C's copy refused reach nothing; a panic stays in Rust. Each run a process of its own.
 #[test]
 fn data_set_from_client_bytes() {
     panicking_runs(&["subdata".to_string(), "panicking subdata".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// Runs a subdata run in the process `one_panicking_run` makes for it (`panicking subdata`: the implementation panics at
-/// the first); None for a run of another name.
+/// Runs a subdata run in the process `one_panicking_run` makes for it; None for a run of another name.
+///
+/// `panicking subdata`: the implementation panics at the first.
 fn subdata_run(run: &str) -> Option<Result<(), String>> {
     let panicking = match run {
         "subdata" => false,

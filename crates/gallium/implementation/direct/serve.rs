@@ -2308,8 +2308,10 @@ mod tests {
         assert_eq!(log.alive(), 0, "nothing of the implementation left");
     }
 
-    /// `resource_copy_region` and `flush_resource` refuse a screen not served, a context not held and each resource not
-    /// held; with every key held the implementation receives the call as given.
+    /// `resource_copy_region` and `flush_resource` refuse each key not held.
+    ///
+    /// A screen not served, a context not held and each resource not held; with every key held the implementation
+    /// receives the call as given.
     #[test]
     fn reads_refuse_each_key_not_held() {
         use crate::flat::{FlatPipeBox, FlatResourceTemplate};
@@ -2347,8 +2349,10 @@ mod tests {
         assert_eq!(log.alive(), 0, "nothing of the implementation left");
     }
 
-    /// The queries' entries refuse a screen not served, a context not held and a query not held, and a flag other than
-    /// 0 or 1; with every key held each reaches the implementation, the result copied whole only where ready.
+    /// The queries' entries refuse each key not held and each flag other than 0 or 1.
+    ///
+    /// A screen not served, a context not held and a query not held; with every key held each reaches the
+    /// implementation, the result copied whole only where ready.
     #[test]
     fn queries_refuse_each_key_not_held() {
         let recording = Recording::new();
@@ -2392,8 +2396,47 @@ mod tests {
         assert_eq!(log.alive(), 0, "nothing of the implementation left");
     }
 
-    /// The fences' entries refuse a screen not served, a context not held, a fence not held and a flag other than 0 or
-    /// 1; a fence no flush asked is not kept; one let go of is let go once.
+    /// A begin or an end the implementation refuses hands the query back: it is kept as the kind it was, at its key.
+    ///
+    /// A query whose begin is refused is read as made; one whose end is refused stays active (neither begun nor read
+    /// again) and is destroyed as active.
+    #[test]
+    fn queries_handed_back_kept_as_they_were() {
+        for refused in ["begin_query", "end_query"] {
+            let recording = Recording::answering(wcontainers_gallium_recording::Answers { refused: vec![refused], ..wcontainers_gallium_recording::Answers::default() });
+            let log = Arc::clone(&recording.log);
+            let key = registry::keep_screen(Arc::new(Served::new(recording)));
+            let context = context_create::<Recording>(key, 0, 0, 0);
+            let counter = super::create_query::<Recording>(key, context, 0, 1);
+            assert!(context != 0 && counter != 0, "a context and a query made");
+            let made = log.calls().len();
+            let mut result = [0_u8; 4];
+            let query = wcontainers_gallium_recording::Object::new("Query", 0);
+            let expected = if refused == "begin_query" {
+                assert_eq!(super::begin_query::<Recording>(key, context, counter), 0, "a begin refused");
+                assert_eq!(super::end_query::<Recording>(key, context, counter), 0, "a query never begun is not ended");
+                assert_eq!(super::get_query_result::<Recording>(key, context, counter, 1, result.as_mut_ptr(), result.len()), 1, "a query handed back is read");
+                super::destroy_query::<Recording>(key, context, counter);
+                vec![format!("begin_query q {query:?}"), format!("get_query_result q {query:?} wait true result {:?}", [0_u8; 4]), format!("destroy_query q {query:?}")]
+            } else {
+                assert_eq!(super::begin_query::<Recording>(key, context, counter), 1, "a begin");
+                assert_eq!(super::end_query::<Recording>(key, context, counter), 0, "an end refused");
+                assert_eq!(super::begin_query::<Recording>(key, context, counter), 0, "an active query is not begun");
+                assert_eq!(super::get_query_result::<Recording>(key, context, counter, 1, result.as_mut_ptr(), result.len()), 0, "an active query is not read");
+                super::destroy_query::<Recording>(key, context, counter);
+                vec![format!("begin_query q {query:?}"), format!("end_query q {query:?}"), format!("destroy_query_active_query q {query:?}")]
+            };
+            assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls of the query handed back by {refused}");
+            assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+            assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+            assert_eq!(log.alive(), 0, "nothing of the implementation left");
+        }
+    }
+
+    /// The fences' entries refuse each key not held and each flag other than 0 or 1.
+    ///
+    /// A screen not served, a context not held, a fence not held; a fence no flush asked is not kept; one let go of is
+    /// let go once.
     #[test]
     fn fences_refuse_each_key_not_held() {
         let recording = Recording::new();
@@ -2431,8 +2474,10 @@ mod tests {
         assert_eq!(log.alive(), 0, "nothing of the implementation left");
     }
 
-    /// `buffer_subdata` refuses a screen not served, a context not held and a resource not held; with every key held the
-    /// implementation receives the bytes lent, none where the length is 0 (the address then never read).
+    /// `buffer_subdata` refuses each key not held, and lends the bytes it is given.
+    ///
+    /// A screen not served, a context not held and a resource not held; with every key held the implementation receives
+    /// the bytes lent, none where the length is 0 (the address then never read).
     #[test]
     fn subdata_refuses_each_key_not_held() {
         use crate::flat::FlatResourceTemplate;

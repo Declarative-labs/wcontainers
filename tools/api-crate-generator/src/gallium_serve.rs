@@ -116,23 +116,21 @@ enum Served {
 
 /// The calls on a query.
 ///
-/// A query made is begun and ended (`HeldQuery::Query`) or, a timestamp or a finished query, only ended (`EndOnly`,
-/// queryobj.c:269 to 277). A begin turns a query into an active one, an end turns it back: each takes the query out,
-/// hands it to the implementation by value and puts what comes back at the same key. A call on a query of another kind
-/// answers false and leaves it as it was.
+/// A query is begun and ended, or only ended (a timestamp or a finished query, queryobj.c:269 to 277). A turn takes it
+/// out, hands it on by value and puts what comes back at its key; a call on another kind answers false.
 #[derive(Clone, Copy)]
 enum QueryCall {
-    /// create_query: a key (the address Mesa holds), or 0 where the implementation makes none.
+    /// `create_query`, answering a key (the address Mesa holds), or 0 where the implementation makes none.
     Create,
-    /// destroy_query: the query taken out and given back by its kind.
+    /// `destroy_query`, the query taken out and given back by its kind.
     Destroy,
-    /// begin_query: a query begun; whether it was.
+    /// `begin_query`, answering whether the query was begun.
     Begin,
-    /// end_query: an active query ended, or an only-ended one; whether it was.
+    /// `end_query` of an active query or an only-ended one, answering whether it was ended.
     End,
-    /// get_query_result: the implementation's bytes copied into serve.c's own union where it answers they are ready.
+    /// `get_query_result`, the implementation's bytes copied into serve.c's own union where it answers they are ready.
     Result,
-    /// render_condition: a query or none.
+    /// `render_condition` on a query or none.
     Condition,
 }
 
@@ -143,21 +141,21 @@ enum QueryCall {
 /// is let go where Mesa's count reaches zero; C frees its fence where Rust answers it was held.
 #[derive(Clone, Copy)]
 enum FenceCall {
-    /// pipe_context.flush: a fence made where Mesa asks one (its old fence let go first), else the implementation's dropped.
+    /// `pipe_context.flush`, a fence kept where Mesa asks one (its old fence let go first), else dropped.
     Flush,
-    /// pipe_screen.fence_reference: C's count one more of the fence given and one less of the old; at zero let go.
+    /// `pipe_screen.fence_reference`, C's count one more of the fence given and one less of the old, let go at zero.
     Reference,
-    /// pipe_screen.fence_finish: waits on the fence, through a context or none.
+    /// `pipe_screen.fence_finish`, a wait on the fence through a context or none.
     Finish,
 }
 
-/// serve.c's fence: Mesa's `pipe_fence_handle`.
+/// The text of serve.c's fence, which is Mesa's `pipe_fence_handle`.
 const FENCE_C: &str = "/* A fence as serve.c makes it: Mesa's pipe_fence_handle is the driver's own type, so this is it. Mesa's count of it (kept\n * as fence_reference keeps it, atomically) and the key of the glue's handle of the implementation's fence. */\nstruct wc_fence {\n    int32_t count;\n    uintptr_t key;\n    struct wc_link link;\n};\n\n";
 
 /// The kinds a query is held as, each a bound of `Servable` (the glue keeps them across Mesa's threads).
-const QUERY_KINDS: [&str; 3] = ["Query", "ActiveQuery", "EndOnlyQuery"];
+const QUERY_KINDS: &[&str] = &["Query", "ActiveQuery", "EndOnlyQuery"];
 
-/// serve.rs's `HeldQuery`.
+/// The text of serve.rs's `HeldQuery`.
 const HELD_QUERY_RUST: &str = "/// A query Mesa holds, by one key for its life, as the implementation's kind of it now.\n///\n/// Made, or ended (`Query`); between its begin and its end (`Active`); a timestamp or a finished query, only ended\n/// (`EndOnly`, queryobj.c:269 to 277).\npub enum HeldQuery<G: Gallium> {\n    /// Made or ended: begun, read, a render condition, destroyed.\n    Query(G::Query),\n    /// Begun: ended or destroyed.\n    Active(G::ActiveQuery),\n    /// Only ended: ended, read, a render condition, destroyed.\n    EndOnly(G::EndOnlyQuery),\n}\n\n";
 
 /// One argument of a `Served::Reads` pointer, by Mesa's name of it.
@@ -176,7 +174,7 @@ enum Arg {
     Bytes(&'static str, &'static str),
 }
 
-/// resource_copy_region's arguments (p_context.h:714).
+/// The arguments of `resource_copy_region` (p_context.h:714).
 const COPY_REGION: &[Arg] = &[
     Arg::Object("dst", "Resource"),
     Arg::Number("dst_level"),
@@ -188,10 +186,10 @@ const COPY_REGION: &[Arg] = &[
     Arg::Structure("src_box", "pipe_box"),
 ];
 
-/// buffer_subdata's arguments (p_context.h:977): the resource, the map flags, the offset, and the data of a size.
+/// The arguments of `buffer_subdata` (p_context.h:977): the resource, the map flags, the offset, and the data of a size.
 const BUFFER_SUBDATA: &[Arg] = &[Arg::Object("resource", "Resource"), Arg::Value("usage", "MapFlags"), Arg::Number("offset"), Arg::Bytes("size", "data")];
 
-/// flush_resource's argument (p_context.h:1148).
+/// The argument of `flush_resource` (p_context.h:1148).
 const FLUSH_RESOURCE: &[Arg] = &[Arg::Object("resource", "Resource")];
 
 /// The structures pipe_context.draw_vbo takes: the draw, the indirect draw and one of its list of draws.
@@ -1327,8 +1325,10 @@ const BLIT_TESTS: &str = r#"
 
 /// The unit test of serve.rs for the entries of `Served::Reads`, called directly.
 const READS_TESTS: &str = r#"
-    /// `resource_copy_region` and `flush_resource` refuse a screen not served, a context not held and each resource not
-    /// held; with every key held the implementation receives the call as given.
+    /// `resource_copy_region` and `flush_resource` refuse each key not held.
+    ///
+    /// A screen not served, a context not held and each resource not held; with every key held the implementation
+    /// receives the call as given.
     #[test]
     fn reads_refuse_each_key_not_held() {
         use crate::flat::{FlatPipeBox, FlatResourceTemplate};
@@ -1369,8 +1369,10 @@ const READS_TESTS: &str = r#"
 
 /// The unit test of serve.rs for the queries' entries, called directly.
 const QUERY_TESTS: &str = r#"
-    /// The queries' entries refuse a screen not served, a context not held and a query not held, and a flag other than
-    /// 0 or 1; with every key held each reaches the implementation, the result copied whole only where ready.
+    /// The queries' entries refuse each key not held and each flag other than 0 or 1.
+    ///
+    /// A screen not served, a context not held and a query not held; with every key held each reaches the
+    /// implementation, the result copied whole only where ready.
     #[test]
     fn queries_refuse_each_key_not_held() {
         let recording = Recording::new();
@@ -1413,12 +1415,51 @@ const QUERY_TESTS: &str = r#"
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.alive(), 0, "nothing of the implementation left");
     }
+
+    /// A begin or an end the implementation refuses hands the query back: it is kept as the kind it was, at its key.
+    ///
+    /// A query whose begin is refused is read as made; one whose end is refused stays active (neither begun nor read
+    /// again) and is destroyed as active.
+    #[test]
+    fn queries_handed_back_kept_as_they_were() {
+        for refused in ["begin_query", "end_query"] {
+            let recording = Recording::answering(wcontainers_gallium_recording::Answers { refused: vec![refused], ..wcontainers_gallium_recording::Answers::default() });
+            let log = Arc::clone(&recording.log);
+            let key = registry::keep_screen(Arc::new(Served::new(recording)));
+            let context = context_create::<Recording>(key, 0, 0, 0);
+            let counter = super::create_query::<Recording>(key, context, 0, 1);
+            assert!(context != 0 && counter != 0, "a context and a query made");
+            let made = log.calls().len();
+            let mut result = [0_u8; 4];
+            let query = wcontainers_gallium_recording::Object::new("Query", 0);
+            let expected = if refused == "begin_query" {
+                assert_eq!(super::begin_query::<Recording>(key, context, counter), 0, "a begin refused");
+                assert_eq!(super::end_query::<Recording>(key, context, counter), 0, "a query never begun is not ended");
+                assert_eq!(super::get_query_result::<Recording>(key, context, counter, 1, result.as_mut_ptr(), result.len()), 1, "a query handed back is read");
+                super::destroy_query::<Recording>(key, context, counter);
+                vec![format!("begin_query q {query:?}"), format!("get_query_result q {query:?} wait true result {:?}", [0_u8; 4]), format!("destroy_query q {query:?}")]
+            } else {
+                assert_eq!(super::begin_query::<Recording>(key, context, counter), 1, "a begin");
+                assert_eq!(super::end_query::<Recording>(key, context, counter), 0, "an end refused");
+                assert_eq!(super::begin_query::<Recording>(key, context, counter), 0, "an active query is not begun");
+                assert_eq!(super::get_query_result::<Recording>(key, context, counter, 1, result.as_mut_ptr(), result.len()), 0, "an active query is not read");
+                super::destroy_query::<Recording>(key, context, counter);
+                vec![format!("begin_query q {query:?}"), format!("end_query q {query:?}"), format!("destroy_query_active_query q {query:?}")]
+            };
+            assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls of the query handed back by {refused}");
+            assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+            assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+            assert_eq!(log.alive(), 0, "nothing of the implementation left");
+        }
+    }
 "#;
 
 /// The unit test of serve.rs for the fences' entries, called directly.
 const FENCE_TESTS: &str = r#"
-    /// The fences' entries refuse a screen not served, a context not held, a fence not held and a flag other than 0 or
-    /// 1; a fence no flush asked is not kept; one let go of is let go once.
+    /// The fences' entries refuse each key not held and each flag other than 0 or 1.
+    ///
+    /// A screen not served, a context not held, a fence not held; a fence no flush asked is not kept; one let go of is
+    /// let go once.
     #[test]
     fn fences_refuse_each_key_not_held() {
         let recording = Recording::new();
@@ -1459,8 +1500,10 @@ const FENCE_TESTS: &str = r#"
 
 /// The unit test of serve.rs for buffer_subdata's entry, called directly.
 const SUBDATA_TESTS: &str = r#"
-    /// `buffer_subdata` refuses a screen not served, a context not held and a resource not held; with every key held the
-    /// implementation receives the bytes lent, none where the length is 0 (the address then never read).
+    /// `buffer_subdata` refuses each key not held, and lends the bytes it is given.
+    ///
+    /// A screen not served, a context not held and a resource not held; with every key held the implementation receives
+    /// the bytes lent, none where the length is 0 (the address then never read).
     #[test]
     fn subdata_refuses_each_key_not_held() {
         use crate::flat::FlatResourceTemplate;
@@ -1533,7 +1576,7 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
     table.push_str(CAPS_TABLE_RUST);
     filled.push_str("            shader_caps: shader_caps::<G>,\n            caps: caps::<G>,\n            compute_caps: compute_caps::<G>,\n");
     rust.push_str(CAPS_RUST);
-    let kinds_bound: Vec<String> = HELD.iter().map(|(kind, _)| *kind).chain(COUNTED_HELD.iter().map(|counted| counted.kind)).chain(QUERY_KINDS).chain(["Fence"]).map(|kind| format!("{kind}: Send + Sync")).collect();
+    let kinds_bound: Vec<String> = HELD.iter().map(|(kind, _)| *kind).chain(COUNTED_HELD.iter().map(|counted| counted.kind)).chain(QUERY_KINDS.iter().copied()).chain(["Fence"]).map(|kind| format!("{kind}: Send + Sync")).collect();
     // (A context's counted objects end before the contexts, the screen's after them.)
     let counted_maps = |by_context: bool| -> String { COUNTED_HELD.iter().filter(|counted| counted.by_context == by_context).map(|counted| format!("    /// The glue's handle of each {} Mesa holds (one for all of Mesa's references), by key.\n    pub {}: Map<Arc<G::{}>>,\n", counted.kind, counted.field, counted.kind)).collect() };
     let new_counted = |by_context: bool| -> String { COUNTED_HELD.iter().filter(|counted| counted.by_context == by_context).map(|counted| format!("            {}: Map::default(),\n", counted.field)).collect() };
