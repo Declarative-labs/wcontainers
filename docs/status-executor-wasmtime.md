@@ -8,7 +8,57 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-03 evening: a hand plant for every Wasm-builder term of the loop proof (newest)
+## X2, 2026-12-04: a plant for every constant the loop proof's bounds are read from (newest)
+
+His main is still `850e27cfe` (MEASURED, fetched from his checkout), an ancestor of this branch; all 92 files of his
+interface folders are byte-identical to it (MEASURED). Changed: `full/proof.rs`, `translator-test/src/runner.rs`,
+`translator-test/tests/full_runs.rs`, and one test in `executor/implementation/wasmtime/tests/windows.rs`.
+
+The check of run 57 found three constants with no plant whose plants let guest memory be reached unchecked: the U32
+and S32 domain maxima one higher (K01, K02) and the 32-bit not-equal mask cut to 31 bits (K10). Each now fails a
+stated row (MEASURED, its own `plants.py`, job `xw58-pc` at `129d253b4`): planted, the run faults without registers
+where a checked fault with one failed proof is stated.
+
+The class (`evidence/run58/plants.py`, 106 plants, each applied alone, built and run): every value of
+`Domain::bounds` one more, one less and the neighbouring domain's; `MAX_STEP`, `MAX_TURNS` and the bounded index's
+reach limit; `U32_BITS` and `U64_BITS`; both 32-bit masks; the bounded index's least value; the tables of domains
+(comparison, extend, step, base); the steps table and the steps read ahead; the inclusive move and the turn added;
+the page shift at the table end and in the page walk; `WINDOW_PAGES`; the table check. 100 fail a test at a stated
+value (99 a generator, CT11 the executor suite). Six survive every translator and executor test (READ, each argued):
+
+- CD07, CD10: a 64-bit index extend or a base read as S64 rather than U64. Every reader on that path (`read`,
+  `step_value`, `moves`, the 32-bit end check) treats the two alike.
+- CP05, CP06: `WINDOW_PAGES` one more or less. One more admits only the page past window 0, whose byte and memory the
+  contract makes the next window's first page; one less sends window 0's last page the slow way, same answer.
+- CT06: the table end accepted as a last byte (R29 of run 57, same argument).
+- CT10: the table end checked on the low end. The walk from a low end inside the table stops at the zero byte after
+  it, and with windows at the bytes after window 0's first spill page, which the wasmtime space leaves zero (READ,
+  `space.rs` `show_spill`). A host whose spill bytes allow access would turn this into an escape; no host here has
+  one, so no test can state it. The new window test states the fault where window 1 allows nothing.
+
+Code changes in `full/proof.rs`, each general:
+
+- `MAX_ADDRESS` is gone. The table check now reads the range unsigned: the low end must not be above the high end
+  (a range that wrapped past 0) and the high end must lie in the table. As the turns move an address by at most 2^60,
+  every range that crossed 0 or 2^63 is refused. Its plants were equivalent at one more and one less.
+- The bounded index's upper limit `i32::MAX` is gone; the reach test is `max > MAX_STEP >> shift`, which cannot
+  overflow. A guard below 0 still gives no bound (the new row `cmp x6, #0`, `b.hs` states it).
+- `moves` takes whether the read is 64 bits, not a domain; a narrow step is read at 32 bits signed, else at its domain.
+
+Rows added (all held on their first run): each domain end exactly and one past, at 32 bits (wrapping, the loop never
+stops) and 64 bits; 32-bit counts crossing 2^31 and 0; 32-bit not-equal distances 3, wrapped, and 2^31 + 4; rising
+32-bit indexes to 2^32 - 1 and 2^31 - 1 and one past; guards below 1 and below 0; an x86-64 guard at 2^21 and 2^21 + 1;
+a narrow register step of 2^32 - 1 at 32 and at 64 bits; a base moved by `add w4`; a range from 16 below 0; the end of
+the table with the bytes after it allowing everything (the runner keeps a table's worth of bytes there and
+`fill_after_the_table` sets them; its unit test states which).
+
+Also run (MEASURED): the 129 plants of run 57 at `129d253b4` and `c23879190`: 114 caught by a generator, S01 caught after
+the new 64-bit step row (`1b536fca0`), 12 no longer apply (code removed, or re-planted above as CT04 to CT12), N14 and
+N19 survive as before. cargo-mutants 27.1.0 over `proof.rs`: 144 mutants, 143 caught or unviable in phase 1, the last
+(`windows` field) caught in phase 2; over `fill_after_the_table` 5 of 5 caught; three hand plants on the runner's new
+layout line all caught. The bar at `129d253b4` (job `xw58-bar`): every step 0; call cost 14.95 ns.
+
+## X2, 2026-12-03 evening: a hand plant for every Wasm-builder term of the loop proof
 
 His main is still `850e27cfe` (MEASURED, fetched from his checkout), an ancestor of this branch; all 92 files of his
 interface folders are byte-identical to it (MEASURED). Only `full/proof.rs`, `translator-test/src/runner.rs` and
