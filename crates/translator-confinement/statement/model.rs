@@ -13,6 +13,10 @@
 //! `floor_means`) now go through their own BranchAddr too (meaning.rs `branch_to`, from the Arm ARM's text), proven the
 //! model's for every address ([`lemma_branch_to_is_the_models`]) and checked at and above 2^56
 //! ([`branch_to_at_and_above_2_56`]); every target the pieces compute is below 2^47, which both keep.
+//!
+//! EVERY BINDING IS MET: a binding is a hypothesis, and one nobody meets would prove nothing. Arm's model, as a step
+//! ([`the_models_step`], from the processor at each machine), meets each one for a word of its family: `br x23`,
+//! `blr x30`, `b`, `cbz`, `cbnz`, `b.cond`, `tbz` and `tbnz` (the `the_model_meets_*` lemmas).
 
 use super::*;
 use super::meaning::*;
@@ -780,6 +784,285 @@ pub proof fn lemma_either_near(step: spec_fn(Machine, u32) -> Stepped, word: u32
             #[trigger] bound_test_with(step, word, by, rt, bit, op, when);
         lemma_test_near(step, word, by, rt, bit, op, when);
     }
+}
+
+/// x0 to x30 of a machine as the model's array: the first `n` from `x`, the rest 0.
+pub open spec fn registers_from(x: Seq<u64>, n: nat) -> [u64; 31]
+    decreases n,
+{
+    if n == 0 {
+        vstd::array::spec_array_fill_for_copy_type::<u64, 31>(0)
+    } else {
+        vstd::array::spec_array_update(registers_from(x, (n - 1) as nat), n - 1, x[n - 1])
+    }
+}
+
+/// The model's processor at a machine ([`at`]): its x0 to x30, stack pointer and program counter; every other register
+/// any.
+pub open spec fn processor_at(m: Machine) -> Processor<Infallible> {
+    Processor {
+        general_purpose_registers: registers_from(m.x, 31),
+        stack_pointer: m.sp,
+        program_counter: m.pc,
+        ..vstd::pervasive::arbitrary::<Processor<Infallible>>()
+    }
+}
+
+proof fn lemma_registers_from(x: Seq<u64>, n: nat)
+    requires
+        n <= 31,
+    ensures
+        forall|i: int| 0 <= i < n ==> #[trigger] registers_from(x, n)@[i] == x[i],
+    decreases n,
+{
+    broadcast use vstd::array::group_array_axioms;
+    if n > 0 {
+        lemma_registers_from(x, (n - 1) as nat);
+        assert(registers_from(x, n)@ == registers_from(x, (n - 1) as nat)@.update(n - 1, x[n - 1]));
+    }
+}
+
+/// Every machine of 31 registers has a processor of the model at it.
+pub proof fn lemma_processor_at(m: Machine)
+    requires
+        m.x.len() == 31,
+    ensures
+        at(processor_at(m), m),
+{
+    lemma_registers_from(m.x, 31);
+    assert(processor_at(m).general_purpose_registers@ =~= m.x);
+}
+
+/// A slice of one field, as the model's operand list holds an operand's fields.
+pub open spec fn one_field(f: Field) -> &'static [Field] {
+    vstd::array::spec_array_as_slice(&vstd::array::spec_array_fill_for_copy_type::<Field, 1>(f))
+}
+
+/// A slice of two fields, the most significant first.
+pub open spec fn two_fields(f: Field, g: Field) -> &'static [Field] {
+    vstd::array::spec_array_as_slice(&vstd::array::spec_array_update(vstd::array::spec_array_fill_for_copy_type::<Field, 2>(f), 1, g))
+}
+
+proof fn lemma_fields(f: Field, g: Field)
+    ensures
+        one_field(f)@ == seq![f],
+        two_fields(f, g)@ == seq![f, g],
+{
+    broadcast use vstd::array::group_array_axioms;
+    let a = vstd::array::spec_array_fill_for_copy_type::<Field, 1>(f);
+    assert(a@ =~= seq![f]);
+    let b = vstd::array::spec_array_update(vstd::array::spec_array_fill_for_copy_type::<Field, 2>(f), 1, g);
+    assert(b@ =~= seq![f, g]);
+}
+
+/// The operands of a branch's label, its register and its bit number as Arm's encoding diagrams give them: imm26 or
+/// imm19 or imm14 with `:00`; Rt<4:0>; b5:b40. And B.cond's cond<3:0>.
+pub open spec fn label(low: u32, width: u32) -> Operand {
+    Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: low, width: width }), scale: 2 }
+}
+
+pub open spec fn rt(width: RegisterWidth) -> Operand {
+    Operand::GeneralPurposeRegister {
+        number: Field { lowest_bit: 0, width: 5 },
+        width: width,
+        thirty_one: RegisterThirtyOne::ZeroRegister,
+        access: OperandAccess::Read,
+    }
+}
+
+pub open spec fn bit_number() -> Operand {
+    Operand::SplitImmediate(two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }))
+}
+
+pub open spec fn condition() -> Operand {
+    Operand::Condition(Field { lowest_bit: 0, width: 4 })
+}
+
+/// ARM'S MODEL AS A STEP: from every machine, the model's step of the word from the processor at the machine.
+pub open spec fn the_models_step(operands: Seq<Operand>) -> spec_fn(Machine, u32) -> Stepped {
+    |m: Machine, word: u32| branch_step(processor_at(m), m, word, operands, decoded_branch(word_bits(word))->Some_0)
+}
+
+/// The model's step follows the model, for every word Arm's decode gives a branch family.
+pub proof fn lemma_the_model_follows(word: u32, operands: Seq<Operand>)
+    requires
+        decoded_branch(word_bits(word)) is Some,
+    ensures
+        follows_branch(the_models_step(operands), word, operands),
+{
+    assert forall|m: Machine| m.x.len() == 31 implies exists|p: Processor<Infallible>| #[trigger] at(p, m)
+        && the_models_step(operands)(m, word) == branch_step(p, m, word, operands, decoded_branch(word_bits(word))->Some_0) by {
+        lemma_processor_at(m);
+        assert(at(processor_at(m), m));
+    }
+}
+
+/// `b .-4`, `cbz x0, .+8`, `cbnz w2, .+8`, `b.ne .-8`, `tbz x1, #35, .+8` and `tbnz x1, #35, .+8` (Arm ARM encodings).
+pub const B_BACK: u32 = 0x17ff_ffff;
+pub const CBZ_X0: u32 = 0xb400_0040;
+pub const CBNZ_W2: u32 = 0x3500_0042;
+pub const B_NE_BACK: u32 = 0x54ff_ffc1;
+pub const TBZ_X1_35: u32 = 0xb618_0041;
+pub const TBNZ_X1_35: u32 = 0xb718_0041;
+
+/// Arm's decode of those words, and their offsets.
+proof fn lemma_witness_words()
+    ensures
+        decoded_branch(word_bits(B_BACK)) == Some(BranchOperation::Branch),
+        decoded_branch(word_bits(CBZ_X0)) == Some(BranchOperation::CompareAndBranch(BranchWhen::Zero)),
+        decoded_branch(word_bits(CBNZ_W2)) == Some(BranchOperation::CompareAndBranch(BranchWhen::NonZero)),
+        decoded_branch(word_bits(B_NE_BACK)) == Some(BranchOperation::BranchConditionally),
+        decoded_branch(word_bits(TBZ_X1_35)) == Some(BranchOperation::TestBitAndBranch(BranchWhen::Zero)),
+        decoded_branch(word_bits(TBNZ_X1_35)) == Some(BranchOperation::TestBitAndBranch(BranchWhen::NonZero)),
+        offset_in(B_BACK, 0, 26) == -4,
+        offset_in(CBZ_X0, 5, 19) == 8,
+        offset_in(CBNZ_W2, 5, 19) == 8,
+        offset_in(B_NE_BACK, 5, 19) == -8,
+        offset_in(TBZ_X1_35, 5, 14) == 8,
+        offset_in(TBNZ_X1_35, 5, 14) == 8,
+{
+    reveal(decoded_branch);
+    assert(decoded_branch(word_bits(B_BACK)) == Some(BranchOperation::Branch)) by (compute_only);
+    assert(decoded_branch(word_bits(CBZ_X0)) == Some(BranchOperation::CompareAndBranch(BranchWhen::Zero))) by (compute_only);
+    assert(decoded_branch(word_bits(CBNZ_W2)) == Some(BranchOperation::CompareAndBranch(BranchWhen::NonZero))) by (compute_only);
+    assert(decoded_branch(word_bits(B_NE_BACK)) == Some(BranchOperation::BranchConditionally)) by (compute_only);
+    assert(decoded_branch(word_bits(TBZ_X1_35)) == Some(BranchOperation::TestBitAndBranch(BranchWhen::Zero))) by (compute_only);
+    assert(decoded_branch(word_bits(TBNZ_X1_35)) == Some(BranchOperation::TestBitAndBranch(BranchWhen::NonZero))) by (compute_only);
+    // The fields as whole numbers: with pow2's values, Field::value's terms are these.
+    vstd::arithmetic::power2::lemma2_to64();
+    assert(B_BACK as int / 1 % 0x400_0000 == 0x3ff_ffff);
+    assert(CBZ_X0 as int / 32 % 0x8_0000 == 2);
+    assert(CBNZ_W2 as int / 32 % 0x8_0000 == 2);
+    assert(B_NE_BACK as int / 32 % 0x8_0000 == 0x7_fffe);
+    assert(TBZ_X1_35 as int / 32 % 0x4000 == 2);
+    assert(TBNZ_X1_35 as int / 32 % 0x4000 == 2);
+}
+
+/// THE MODEL MEETS THE REGISTER BRANCHES' BINDINGS: `br x23` and `blr x30` ([`lemma_br_x23_follows`],
+/// [`lemma_blr_x30_follows`]).
+proof fn the_model_meets_the_register_bindings()
+    ensures
+        follows_branch(the_models_step(seq![rn_read()]), BR_X23, seq![rn_read()]),
+        follows_branch(the_models_step(seq![rn_read()]), BLR_X30, seq![rn_read()]),
+{
+    lemma_fixed_words_decode();
+    lemma_the_model_follows(BR_X23, seq![rn_read()]);
+    lemma_the_model_follows(BLR_X30, seq![rn_read()]);
+}
+
+/// THE MODEL MEETS [`bound_branch`]: `b .-4`.
+proof fn the_model_meets_the_branch_binding()
+    ensures
+        bound_branch(the_models_step(seq![label(0, 26)]), B_BACK, -4),
+{
+    lemma_witness_words();
+    lemma_fields(Field { lowest_bit: 0, width: 26 }, Field { lowest_bit: 0, width: 26 });
+    lemma_the_model_follows(B_BACK, seq![label(0, 26)]);
+    assert(is_offset(label(0, 26), 0, 26));
+}
+
+/// THE MODEL MEETS [`bound_either`]'s COMPARE BINDING: `cbz x0, .+8`.
+proof fn the_model_meets_the_compare_binding()
+    ensures
+        bound_either(the_models_step(seq![rt(RegisterWidth::Bits64), label(5, 19)]), CBZ_X0, 8),
+{
+    lemma_witness_words();
+    lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    let ops = seq![rt(RegisterWidth::Bits64), label(5, 19)];
+    let step = the_models_step(ops);
+    lemma_the_model_follows(CBZ_X0, ops);
+    assert(is_offset(label(5, 19), 5, 19) && is_rt_read(rt(RegisterWidth::Bits64)));
+    assert(bound_compare_with(step, CBZ_X0, 8, rt(RegisterWidth::Bits64), label(5, 19), BranchWhen::Zero));
+}
+
+/// The same for `cbnz w2, .+8`, whose register Arm's list reads as 32 bits.
+proof fn the_model_meets_the_compare_binding_not_zero()
+    ensures
+        bound_either(the_models_step(seq![rt(RegisterWidth::Bits32), label(5, 19)]), CBNZ_W2, 8),
+{
+    lemma_witness_words();
+    lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    let ops = seq![rt(RegisterWidth::Bits32), label(5, 19)];
+    let step = the_models_step(ops);
+    lemma_the_model_follows(CBNZ_W2, ops);
+    assert(is_offset(label(5, 19), 5, 19) && is_rt_read(rt(RegisterWidth::Bits32)));
+    assert(bound_compare_with(step, CBNZ_W2, 8, rt(RegisterWidth::Bits32), label(5, 19), BranchWhen::NonZero));
+}
+
+/// THE MODEL MEETS [`bound_either`]'s CONDITIONAL BINDING: `b.ne .-8`.
+proof fn the_model_meets_the_conditional_binding()
+    ensures
+        bound_either(the_models_step(seq![condition(), label(5, 19)]), B_NE_BACK, -8),
+{
+    lemma_witness_words();
+    lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    let ops = seq![condition(), label(5, 19)];
+    lemma_the_model_follows(B_NE_BACK, ops);
+    assert(bound_conditional_with(the_models_step(ops), B_NE_BACK, -8, condition(), label(5, 19)));
+}
+
+/// THE MODEL MEETS [`bound_either`]'s TEST BINDING: `tbz x1, #35, .+8`.
+proof fn the_model_meets_the_test_binding()
+    ensures
+        bound_either(the_models_step(seq![rt(RegisterWidth::Bits64), bit_number(), label(5, 14)]), TBZ_X1_35, 8),
+{
+    lemma_witness_words();
+    lemma_fields(Field { lowest_bit: 5, width: 14 }, Field { lowest_bit: 5, width: 14 });
+    lemma_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 });
+    let ops = seq![rt(RegisterWidth::Bits64), bit_number(), label(5, 14)];
+    lemma_the_model_follows(TBZ_X1_35, ops);
+    assert(is_offset(label(5, 14), 5, 14) && is_rt_read(rt(RegisterWidth::Bits64)) && is_bit_number(bit_number()));
+    assert(bound_test_with(the_models_step(ops), TBZ_X1_35, 8, rt(RegisterWidth::Bits64), bit_number(), label(5, 14), BranchWhen::Zero));
+}
+
+/// The same for `tbnz x1, #35, .+8`.
+proof fn the_model_meets_the_test_binding_not_zero()
+    ensures
+        bound_either(the_models_step(seq![rt(RegisterWidth::Bits64), bit_number(), label(5, 14)]), TBNZ_X1_35, 8),
+{
+    lemma_witness_words();
+    lemma_fields(Field { lowest_bit: 5, width: 14 }, Field { lowest_bit: 5, width: 14 });
+    lemma_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 });
+    let ops = seq![rt(RegisterWidth::Bits64), bit_number(), label(5, 14)];
+    lemma_the_model_follows(TBNZ_X1_35, ops);
+    assert(is_offset(label(5, 14), 5, 14) && is_rt_read(rt(RegisterWidth::Bits64)) && is_bit_number(bit_number()));
+    assert(bound_test_with(the_models_step(ops), TBNZ_X1_35, 8, rt(RegisterWidth::Bits64), bit_number(), label(5, 14), BranchWhen::NonZero));
+}
+
+/// THE MODEL MEETS THE DESCRIPTIONS THAT TAKE THE BINDINGS: a block of `cbz x0, .+8` and one of `b .-4`, in either way
+/// of composing (compose.rs `meant`, process_compose.rs `process_meant`).
+proof fn the_model_meets_the_branch_descriptions(a: Allowed)
+    ensures
+        meant(the_models_step(seq![rt(RegisterWidth::Bits64), label(5, 19)]), seq![CBZ_X0], a, Desc::Either { j: 0, by: 8, bb: 0, cut: 0 }),
+        meant(the_models_step(seq![label(0, 26)]), seq![B_BACK], a, Desc::Branch { j: 0, by: -4, bb: 0, cut: 0 }),
+        super::process_compose::process_meant(the_models_step(seq![rt(RegisterWidth::Bits64), label(5, 19)]), seq![CBZ_X0],
+            super::process_compose::ProcessDesc::Either { j: 0, by: 8 }),
+        super::process_compose::process_meant(the_models_step(seq![label(0, 26)]), seq![B_BACK],
+            super::process_compose::ProcessDesc::Branch { j: 0, by: -4 }),
+{
+    the_model_meets_the_compare_binding();
+    the_model_meets_the_branch_binding();
+    assert(seq![CBZ_X0][0] == CBZ_X0);
+    assert(seq![B_BACK][0] == B_BACK);
+}
+
+/// THE HAND-WRITTEN DISJUNCTS CAN HOLD: a step that goes on to the next word meets compose.rs `goes_either`, and one
+/// that goes to its target meets meaning.rs `branches`.
+proof fn the_hand_branch_meanings_can_hold() {
+    let on = |m: Machine, word: u32| Stepped { after: Machine { pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false };
+    assert forall|m: Machine| m.x.len() == 31 implies {
+        let s = #[trigger] on(m, CBZ_X0);
+        &&& s.accesses.len() == 0 && !s.system_call
+        &&& s.after == Machine { pc: s.after.pc, ..m }
+        &&& s.after.pc == branch_to((m.pc + 8) as u64) || s.after.pc == (m.pc + 4) as u64
+    } by {}
+    assert(goes_either(on, CBZ_X0, 8));
+    let to = |m: Machine, word: u32| Stepped {
+        after: Machine { pc: branch_to((m.pc + -4) as u64), ..m },
+        accesses: Seq::empty(),
+        system_call: false,
+    };
+    assert(branches(to, B_BACK, -4));
 }
 
 } // verus!
