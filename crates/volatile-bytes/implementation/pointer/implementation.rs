@@ -116,6 +116,13 @@ impl VolatileBytesMut for PointerBytes {
         }
         count
     }
+
+    /// Reads the source's bytes into a buffer of ours, then writes them: no new unsafe, at the cost of one more copy.
+    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) -> usize {
+        let mut moved = vec![u8::MIN; source.len().saturating_sub(source_offset).min(length as u64) as usize];
+        source.read_at(source_offset, &mut moved);
+        self.write_at(offset, &moved)
+    }
 }
 
 /// Narrows the pointer and length; the promise of `PointerAndLength::new` covers each part.

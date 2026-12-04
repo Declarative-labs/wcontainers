@@ -56,6 +56,12 @@ impl VolatileBytesMut for RefCell<&mut [u8]> {
         to[..count].copy_from_slice(&bytes[..count]);
         count
     }
+
+    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) -> usize {
+        let held = source.borrow();
+        let from = usize::try_from(source_offset).ok().and_then(|offset| held.get(offset..)).unwrap_or_default();
+        self.write_at(offset, &from[..length.min(from.len())])
+    }
 }
 
 }
