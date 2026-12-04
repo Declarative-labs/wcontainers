@@ -202,3 +202,79 @@ fn the_breakpoint_on_the_next_word_holds_arm_encoding_and_goes_away() {
         );
     }
 }
+
+/// What a child process of this test reports: the loading and entry a new machine takes, or the message it stops with.
+const REPORT_SWITCH: &str = "SINGLE_STEP_EXPECTED_REPORT";
+
+/// The switches choose the loading and the entry as their documentation says: `full` (the default), `incremental` or
+/// `checked`, and `plain` (the default) or `incremental`; any other value stops the program, naming the switch. Each
+/// case runs this test again in a child process with only its switches set.
+#[test]
+#[ignore = "needs KVM"]
+fn the_switches_choose_the_loading_and_the_entry() {
+    if let Ok(expected) = std::env::var(REPORT_SWITCH) {
+        let made = std::panic::catch_unwind(crate::KvmSingleStepMachine::new);
+        let report = match made {
+            Ok(Ok(chip)) => format!("{:?} {:?}", chip.loading, chip.entry_path),
+            Ok(Err(error)) => format!("no machine: {error:?}"),
+            Err(panic) => panic.downcast_ref::<String>().cloned().unwrap_or_default(),
+        };
+        assert_eq!(report, expected);
+        return;
+    }
+    let cases: [(&[(&str, &str)], &str); 9] = [
+        (&[], "Full Plain"),
+        (&[("SINGLE_STEP_LOADING", "full")], "Full Plain"),
+        (
+            &[("SINGLE_STEP_LOADING", "incremental")],
+            "Incremental Plain",
+        ),
+        (&[("SINGLE_STEP_LOADING", "checked")], "Checked Plain"),
+        (&[("SINGLE_STEP_ENTRY", "plain")], "Full Plain"),
+        (&[("SINGLE_STEP_ENTRY", "incremental")], "Full Incremental"),
+        (
+            &[
+                ("SINGLE_STEP_LOADING", "checked"),
+                ("SINGLE_STEP_ENTRY", "incremental"),
+            ],
+            "Checked Incremental",
+        ),
+        (
+            &[("SINGLE_STEP_LOADING", "other")],
+            "SINGLE_STEP_LOADING must be full, incremental or checked, not other",
+        ),
+        (
+            &[("SINGLE_STEP_ENTRY", "other")],
+            "SINGLE_STEP_ENTRY must be plain or incremental, not other",
+        ),
+    ];
+    let program = match std::env::current_exe() {
+        Ok(program) => program,
+        Err(error) => panic!("this test's program: {error}"),
+    };
+    for (switches, expected) in cases {
+        let mut child = std::process::Command::new(&program);
+        child
+            .args([
+                "--exact",
+                "set_up_tests::the_switches_choose_the_loading_and_the_entry",
+                "--include-ignored",
+                "--test-threads",
+                "1",
+            ])
+            .env_remove("SINGLE_STEP_LOADING")
+            .env_remove("SINGLE_STEP_ENTRY")
+            .env(REPORT_SWITCH, expected)
+            .envs(switches.iter().copied());
+        let output = match child.output() {
+            Ok(output) => output,
+            Err(error) => panic!("{switches:?}: {error}"),
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        // The child ran this one test, and it passed.
+        assert!(
+            output.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "{switches:?}: {stdout}"
+        );
+    }
+}

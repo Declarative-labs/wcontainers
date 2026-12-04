@@ -140,7 +140,7 @@ enum EntryPath {
     /// Writes TPIDR_EL1, PC and PSTATE through KVM, and the handler opens the OS lock, every run.
     Plain,
     /// Leaves the CPU where the last run's doorbell left it, parked at the entry past the OS lock; then writes only
-    /// TPIDR_EL1, and only when the slot differs.
+    /// TPIDR_EL1.
     Incremental,
 }
 
@@ -165,10 +165,9 @@ const SME_TRAPS_NOTHING: u64 = 0b11 << 24;
 const E0PD1: u64 = 1 << 56;
 
 /// [DBGBCR0_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/DBGBCR-n--EL1--Debug-Breakpoint-Control-Registers)
-/// of an address breakpoint on a whole A64 instruction at EL0: E, PMC 0b10 and BAS 0b1111.
-const BREAKPOINT_ENABLED: u64 = 1;
-const BREAKPOINT_AT_EL0: u64 = 0b10 << 1;
-const BREAKPOINT_ON_A64_INSTRUCTION: u64 = 0b1111 << 5;
+/// of an address breakpoint on a whole A64 instruction at EL0: E (bit 0) 1, PMC (bits 2:1) 0b10 and BAS (bits 8:5)
+/// 0b1111.
+const BREAKPOINT_CONTROL: u64 = 0b1_1110_0101;
 
 /// The words after which this chip takes no software step, each as the bits that decide it and their value: CPP RCTX
 /// with any register (MEASURED on a Neoverse V2: the next word runs, with no exit to KVM).
@@ -190,8 +189,8 @@ const BRANCHES: [(u32, u32); 5] = [
 /// Consecutive pages EL0 may write.
 struct WritableRun {
     addresses: Range<u64>,
-    /// The first frame when the pages lie on consecutive frames, which a full load always gives them; otherwise
-    /// `None`, and each page's frame is the resident one.
+    /// The first frame of a full load, whose pages lie on consecutive frames; `None` for resident pages, each of which is
+    /// read from its own frame.
     frame: Option<u64>,
 }
 
@@ -282,10 +281,10 @@ pub struct KvmSingleStepMachine {
     resolved: Resolved,
     loading: MemoryLoading,
     entry_path: EntryPath,
-    /// The slot TPIDR_EL1 names while the CPU waits at the doorbell of a run that ended there, which goes on to the
-    /// entry with the OS lock open, PSTATE that of the handler and every other system register as the setup left it;
-    /// `None` when the CPU may be anywhere else.
-    parked_at: Option<u64>,
+    /// Whether the CPU waits at the doorbell of a run that ended there, which goes on to the entry with the OS lock
+    /// open, PSTATE that of the handler and every other system register as the setup left it; false when the CPU may be
+    /// anywhere else.
+    parked: bool,
     resident: Resident,
     /// Set during a run and after a failed one, when the CPU may be anywhere: the next state makes a new machine.
     renew_machine: bool,
@@ -389,7 +388,7 @@ impl KvmSingleStepMachine {
             resolved: Resolved::default(),
             loading,
             entry_path: EntryPath::Plain,
-            parked_at: None,
+            parked: false,
             resident: Resident::empty(),
             renew_machine: false,
             next_word_breakpoint: None,
@@ -503,18 +502,7 @@ impl KvmSingleStepMachine {
                 let frame = allocate(&mut next_free_page);
                 self.write_bytes(frame, &bytes);
             }
-            if range.data_access != DataAccess::ReadWrite {
-                continue;
-            }
-            match self.writable_runs.last_mut() {
-                Some(run) if run.addresses.end == range.addresses.start => {
-                    run.addresses.end = range.addresses.end;
-                }
-                _ => self.writable_runs.push(WritableRun {
-                    addresses: range.addresses.clone(),
-                    frame: Some(range_frame),
-                }),
-            }
+            add_writable(&mut self.writable_runs, range, Some(range_frame));
         }
         let mut frame = first_frame;
         for range in mapped {
@@ -569,28 +557,9 @@ impl KvmSingleStepMachine {
         };
         // What EL0 may write, to find what the instruction changes.
         self.writable_runs.clear();
+        // Each page is read from its own frame, wherever the frames lie.
         for range in &resolved.mapped {
-            if range.data_access != DataAccess::ReadWrite {
-                continue;
-            }
-            for page in to_pages(&range.addresses) {
-                let frame = self.resident.frames[&page];
-                match self.writable_runs.last_mut() {
-                    Some(run) if run.addresses.end == page => {
-                        if run
-                            .frame
-                            .is_some_and(|first| first + (page - run.addresses.start) != frame)
-                        {
-                            run.frame = None;
-                        }
-                        run.addresses.end = page + PAGE_SIZE;
-                    }
-                    _ => self.writable_runs.push(WritableRun {
-                        addresses: page..page + PAGE_SIZE,
-                        frame: Some(frame),
-                    }),
-                }
-            }
+            add_writable(&mut self.writable_runs, range, None);
         }
         let held = (memory.len() <= MOST_CHANGES_PAIRED).then(|| {
             held.clear();
@@ -774,7 +743,7 @@ impl KvmSingleStepMachine {
                 continue;
             }
             let address =
-                base | index << (PAGE_SIZE.trailing_zeros() + (LEAF_LEVEL - level) * LEVEL_BITS);
+                base + (index << (PAGE_SIZE.trailing_zeros() + (LEAF_LEVEL - level) * LEVEL_BITS));
             if level == LEAF_LEVEL {
                 leaves.insert(address, entry);
             } else {
@@ -790,10 +759,7 @@ impl KvmSingleStepMachine {
         }
         let on = [
             (Register::BreakpointValue, breakpoint.unwrap_or_default()),
-            (
-                Register::BreakpointControl,
-                BREAKPOINT_ENABLED | BREAKPOINT_AT_EL0 | BREAKPOINT_ON_A64_INSTRUCTION,
-            ),
+            (Register::BreakpointControl, BREAKPOINT_CONTROL),
             (
                 Register::DebugControl,
                 (MDSCR_EL1::SS::SET + MDSCR_EL1::MDE::SET).value,
@@ -823,13 +789,12 @@ impl KvmSingleStepMachine {
             (Register::Pc, self.entry),
             (Register::Pstate, self.entry_pstate),
         ];
-        let writes = match (self.entry_path, self.parked_at) {
-            (EntryPath::Incremental, Some(parked)) if parked == linear(slot) => &all[..0],
-            (EntryPath::Incremental, Some(_)) => &all[..1],
-            (EntryPath::Plain, _) | (EntryPath::Incremental, None) => &all[..],
+        let writes = match (self.entry_path, self.parked) {
+            (EntryPath::Incremental, true) => &all[..1],
+            (EntryPath::Plain, _) | (EntryPath::Incremental, false) => &all[..],
         };
         // Until the doorbell, the CPU is wherever the run took it.
-        self.parked_at = None;
+        self.parked = false;
         self.renew_machine = true;
         for &(register, value) in writes {
             self.machine
@@ -840,8 +805,7 @@ impl KvmSingleStepMachine {
             .run()
             .map_err(|MachineError(error)| Refusal::KvmFailed(error))?;
         self.renew_machine = false;
-        // The slot's `next` is zero, so the handler left TPIDR_EL1 at it.
-        self.parked_at = Some(linear(slot));
+        self.parked = true;
         Ok(())
     }
 
@@ -998,12 +962,8 @@ impl KvmSingleStepMachine {
         contents
     }
 
-    /// Writes a slot's contents into its page.
+    /// Writes a slot's contents into its page: the arena's first or the first resident page.
     fn write_slot(&mut self, slot: u64, contents: &Slot) {
-        assert!(
-            (ARENA.start..RESIDENT.end).contains(&slot) && slot.is_multiple_of(PAGE_SIZE),
-            "a slot is a page of the arena or the resident pages"
-        );
         self.write_bytes(slot, contents.as_bytes());
     }
 
@@ -1273,12 +1233,27 @@ fn find_latest(
 
 /// Gives back the room of the resolving's buffers beyond what a usual state needs.
 fn release_excess_room(resolved: &mut Resolved) {
-    resolved.mapped.shrink_to(KEPT_ENTRIES);
-    resolved.values.shrink_to(KEPT_ENTRIES);
-    resolved.reaches.shrink_to(KEPT_ENTRIES);
-    resolved.latest.shrink_to(KEPT_ENTRIES);
-    resolved.bounds.shrink_to(KEPT_ENTRIES);
-    resolved.open.shrink_to(KEPT_ENTRIES);
+    let Resolved {
+        mapped,
+        values,
+        reaches,
+        latest,
+        bounds,
+        open,
+    } = resolved;
+    // The state has run, so what each holds is no longer needed; a buffer cannot shrink below what it holds.
+    mapped.clear();
+    mapped.shrink_to(KEPT_ENTRIES);
+    values.clear();
+    values.shrink_to(KEPT_ENTRIES);
+    reaches.clear();
+    reaches.shrink_to(KEPT_ENTRIES);
+    latest.clear();
+    latest.shrink_to(KEPT_ENTRIES);
+    bounds.clear();
+    bounds.shrink_to(KEPT_ENTRIES);
+    open.clear();
+    open.shrink_to(KEPT_ENTRIES);
 }
 
 /// Returns the bytes a resolved run of values holds, from the value assignment it names.
@@ -1430,6 +1405,24 @@ fn report_pending(
     }
 }
 
+/// Adds a mapped range EL0 may write, whose first frame is given where its frames follow each other, to the runs: to
+/// the last one where it starts where that one ends, as a full load's next range's frames follow that run's; a range
+/// EL0 may not write is not added.
+fn add_writable(runs: &mut Vec<WritableRun>, range: &MappedRange, frame: Option<u64>) {
+    if range.data_access != DataAccess::ReadWrite {
+        return;
+    }
+    match runs.last_mut() {
+        Some(run) if run.addresses.end == range.addresses.start => {
+            run.addresses.end = range.addresses.end;
+        }
+        _ => runs.push(WritableRun {
+            addresses: range.addresses.clone(),
+            frame,
+        }),
+    }
+}
+
 /// Takes the next page of the given pages.
 fn allocate(next_free_page: &mut u64) -> u64 {
     let page = *next_free_page;
@@ -1462,14 +1455,19 @@ fn to_unmapped_entry(level: u32) -> u64 {
     }
 }
 
+/// Returns the descriptor of a table at the next level: its address, valid, a table. The address holds no bit the
+/// attributes do, so the two are added.
 fn to_table_entry(table: u64) -> u64 {
-    table | (El1Attributes::VALID | El1Attributes::TABLE_OR_PAGE).bits() as u64
+    table
+        + El1Attributes::VALID
+            .union(El1Attributes::TABLE_OR_PAGE)
+            .bits() as u64
 }
 
 fn to_page_entry(frame: u64, data_access: DataAccess, instruction_fetch: InstructionFetch) -> u64 {
     let access = match data_access {
         DataAccess::Forbidden => El1Attributes::empty(),
-        DataAccess::ReadOnly => El1Attributes::USER | El1Attributes::READ_ONLY,
+        DataAccess::ReadOnly => El1Attributes::USER.union(El1Attributes::READ_ONLY),
         DataAccess::ReadWrite => El1Attributes::USER,
     };
     let fetch = match instruction_fetch {
@@ -1477,14 +1475,15 @@ fn to_page_entry(frame: u64, data_access: DataAccess, instruction_fetch: Instruc
         InstructionFetch::Allowed => El1Attributes::empty(),
     };
     let normal = to_handler_attributes(ATTRIBUTE_NORMAL).difference(El1Attributes::UXN);
-    // Not global, so that a slot's translations are tagged with its ASID.
+    // Not global, as Linux maps a program's pages.
     let attributes = normal
-        | El1Attributes::TABLE_OR_PAGE
-        | El1Attributes::PXN
-        | El1Attributes::NON_GLOBAL
-        | access
-        | fetch;
-    frame | attributes.bits() as u64
+        .union(El1Attributes::TABLE_OR_PAGE)
+        .union(El1Attributes::PXN)
+        .union(El1Attributes::NON_GLOBAL)
+        .union(access)
+        .union(fetch);
+    // The frame holds no bit the attributes do, so the two are added.
+    frame + attributes.bits() as u64
 }
 
 // A page no delta gives a permission to is left as fresh tables leave it, which must be the architecture's default.
@@ -1546,9 +1545,10 @@ fn to_registers(processor: &Processor<()>) -> Registers {
         stack_pointer: processor.stack_pointer,
         program_counter: processor.program_counter,
         // Only NZCV, SSBS, DIT and TCO: any other bit would put EL0 in another state, which the handler does not expect.
+        // The three hold no bit in common, so they are added.
         saved_program_status: u64::from(ConditionFlags::from(processor.condition_flags).bits())
-            | (processor.process_state_controls & PROCESS_STATE_CONTROL_BITS)
-            | el0.value,
+            + (processor.process_state_controls & PROCESS_STATE_CONTROL_BITS)
+            + el0.value,
         software_thread_id: processor.software_thread_id,
         floating_point_control: processor.floating_point_control,
         floating_point_status: processor.floating_point_status,

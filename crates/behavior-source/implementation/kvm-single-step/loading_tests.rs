@@ -257,12 +257,11 @@ const EL2_PSTATE: u64 = 0b1001;
 const BEYOND_RESIDENT: u64 = 20000;
 
 /// With the CPU parked at the doorbell of the last run, the incremental entry writes neither the program counter nor
-/// PSTATE: at the same slot it writes nothing, at another slot only TPIDR_EL1. So an entry and a PSTATE that would make
-/// either write fail change nothing, from the resident slot to the arena's and back. The plain entry writes them every
-/// run, and fails.
+/// PSTATE, only TPIDR_EL1, the slot. So an entry and a PSTATE that would make either write fail change nothing, at the
+/// same slot and from the resident slot to the arena's and back. The plain entry writes them every run, and fails.
 #[test]
 #[ignore = "needs KVM"]
-fn the_incremental_entry_writes_only_what_differs_from_where_the_cpu_is_parked() {
+fn the_incremental_entry_writes_only_the_slot_where_the_cpu_is_parked() {
     let writable = |pages: std::ops::Range<u64>| {
         vec![mapped(
             pages,
@@ -302,5 +301,132 @@ fn the_incremental_entry_writes_only_what_differs_from_where_the_cpu_is_parked()
                 }
             }
         }
+    }
+}
+
+/// Bytes of a writable run large enough to be compared in many windows: 32 MiB.
+const LARGE_RUN: u64 = 32 << 20;
+
+/// A writable run is compared 16 pages at a time, so the host holds a window of it and never the whole: after a store
+/// into a 32 MiB run, the bytes held from before and after the instruction are one window each, 64 KiB, and the store
+/// is one change, in every loading.
+#[test]
+#[ignore = "needs KVM"]
+fn a_large_writable_run_is_compared_one_window_at_a_time() {
+    for loading in LOADINGS {
+        let mut chip = to_machine(loading);
+        let address = DATA + LARGE_RUN / 2 + 12;
+        let pages = vec![mapped(
+            DATA..DATA + LARGE_RUN,
+            DataAccess::ReadWrite,
+            InstructionFetch::Forbidden,
+        )];
+        assert_eq!(
+            to_changes(&mut chip, to_store(address, pages)),
+            vec![(address, STORED.to_le_bytes().to_vec())],
+            "{loading:?}"
+        );
+        assert_eq!(
+            (chip.bytes_before.len(), chip.bytes_after.len()),
+            (64 << 10, 64 << 10),
+            "{loading:?}"
+        );
+    }
+}
+
+/// On a chip without SVE, which has no predicates or FFR, a state whose FFR or any predicate holds a set bit is refused
+/// before the processor or the hook is written, and one whose predicates and FFR are all zero runs; with SVE each runs.
+/// The chip's SVE is hidden from the source to stand for a chip without it.
+#[test]
+#[ignore = "needs KVM"]
+fn a_chip_without_sve_refuses_a_state_with_a_set_predicate_or_ffr() {
+    let plain = to_store(
+        DATA + 8,
+        vec![mapped(
+            DATA..DATA + PAGE_SIZE,
+            DataAccess::ReadWrite,
+            InstructionFetch::Forbidden,
+        )],
+    );
+    let mut first_fault = plain.clone();
+    first_fault.processor.first_fault_register = 1;
+    let mut predicate = plain.clone();
+    predicate.processor.predicate_registers[15] = 0x8000;
+    let stored = vec![(DATA + 8, STORED.to_le_bytes().to_vec())];
+    for scalable_vectors in [false, true] {
+        let mut chip = to_machine(MemoryLoading::Full);
+        chip.scalable_vectors = scalable_vectors;
+        for state in [&first_fault, &predicate] {
+            let mut processor = state.processor.clone();
+            let mut mutations: Vec<MemoryDelta<'static, Arm64<User>>> = Vec::new();
+            let result = chip.execute_single_instruction_in_place(
+                &mut processor,
+                state.memory(),
+                &mut mutations,
+            );
+            if scalable_vectors {
+                assert!(result.is_ok(), "{result:?}");
+                assert_eq!(mutations.len(), 1);
+            } else {
+                assert!(
+                    matches!(result, Err(Refusal::PredicatesWithoutScalableVectors)),
+                    "{result:?}"
+                );
+                assert!(processor == state.processor && mutations.is_empty());
+            }
+        }
+        assert_eq!(to_changes(&mut chip, plain.clone()), stored);
+    }
+}
+
+/// Ranges a state assigns, each over two pages and the next one's first, so that the resolving takes room for each.
+const MANY: u64 = 5000;
+
+/// A state with very many changes runs, and gives back the room the resolving took for them: each of its buffers then
+/// has room for fewer entries than the state needed, and so after the next state.
+#[test]
+#[ignore = "needs KVM"]
+fn the_room_a_state_with_many_changes_took_is_given_back() {
+    let mut chip = to_machine(MemoryLoading::Incremental);
+    let large = to_store(
+        DATA + 8,
+        (0..MANY)
+            .flat_map(|place| {
+                let start = DATA + place * PAGE_SIZE;
+                [
+                    mapped(
+                        start..start + 2 * PAGE_SIZE,
+                        DataAccess::ReadWrite,
+                        InstructionFetch::Forbidden,
+                    ),
+                    MemoryDelta::ValueAssignment {
+                        start: start + 100,
+                        bytes: Cow::Owned(vec![1; 200]),
+                    },
+                ]
+            })
+            .collect(),
+    );
+    let small = to_store(
+        DATA + 8,
+        vec![mapped(
+            DATA..DATA + PAGE_SIZE,
+            DataAccess::ReadWrite,
+            InstructionFetch::Forbidden,
+        )],
+    );
+    let stored = vec![(DATA + 8, STORED.to_le_bytes().to_vec())];
+    for state in [large, small] {
+        assert_eq!(to_changes(&mut chip, state), stored);
+        let resolved = &chip.resolved;
+        let room = [
+            resolved.mapped.capacity(),
+            resolved.values.capacity(),
+            resolved.reaches.capacity(),
+            resolved.latest.capacity(),
+            resolved.bounds.capacity(),
+            resolved.open.capacity(),
+        ];
+        assert!(room.iter().all(|room| *room < MANY as usize), "{room:?}");
     }
 }
