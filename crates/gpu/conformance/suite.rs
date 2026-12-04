@@ -8350,9 +8350,10 @@ pub fn a_24_bit_depth_copy_after_a_narrow_depth_range_copies_out_as_written<B: G
 // since the draw before: every test draws one value, then another, in one pass, states the picture,
 // and states the picture of the next pass, which goes back to a value of the first.
 
-/// Programs of these tests: the vertex's value `v` (location 1, or 2 for `vs2`) is its depth for `vs`
-/// and `vs2`, while `half` draws at depth 0.5; the fragment writes `v` into red, green, every channel,
-/// red with alpha zero, or writes its window depth into red.
+/// Programs of these tests, each passing the vertex's value `v` on to its fragment.
+///
+/// The value (location 1, or 2 for `vs2`) is the depth for `vs` and `vs2`; `half` draws at depth 0.5. The
+/// fragment writes `v` into red, green, every channel or red with alpha zero, or its window depth into red.
 const VALUED: &str = "
 struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) v: f32 }
 @vertex fn vs(@location(0) p: vec2<f32>, @location(1) v: f32) -> Out {
@@ -8381,9 +8382,10 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) 
 }
 ";
 
-/// Strip quads over whole columns `from..to` of a target `n` pixels wide and its full height, each with
-/// one value for every vertex (`positions_and_values`): clockwise as given (y up), or counter-clockwise
-/// where `ccw`.
+/// Builds strip quads over whole columns of a target, each with one value for every vertex.
+///
+/// Each quad covers columns `from..to` of a target `n` pixels wide and its full height, in
+/// `positions_and_values`' layout: clockwise as given (y up), or counter-clockwise where `ccw`.
 fn column_quads(n: u32, quads: &[(u32, u32, f32, bool)]) -> Vec<f32> {
     let x = |column: u32| column as f32 * 2.0 / n as f32 - 1.0;
     quads
@@ -8421,8 +8423,9 @@ fn pass_of<B: Gpu>(b: &mut B, pass: &PassDesc<'_, B>, draws: &[DrawCall<'_, B>])
     b.end_pass();
 }
 
-/// A colour pass into `v` cleared to zero, with the depth and stencil view `ds` cleared to `depth` and
-/// `stencil` where given.
+/// Describes a colour pass into `v` cleared to zero, with a depth and stencil view where given.
+///
+/// The view `ds` is cleared to `depth`, and its stencil to `stencil` where that is given.
 fn pass_with<'a, B: Gpu>(
     v: &'a B::TextureView,
     ds: Option<(&'a B::TextureView, f32, Option<u8>)>,
@@ -8451,14 +8454,16 @@ fn depth_stencil_target<B: Gpu>(b: &mut B, format: Format, n: u32) -> B::Texture
     view(b, &t, format)
 }
 
-/// Each draw is bounded by its own scissor. In one pass, the full quad in red 0.4 with the scissor
-/// over column 0, then over columns 2 and 3 of rows 1 and 2, covers both rectangles. The next pass
-/// draws the first, then the left half in red 0.8 with the scissor switched off, then the second:
-/// columns 0 and 1 are 0.8 and the second rectangle 0.4.
+/// Draws with two scissor rectangles in one pass, then with the scissor off, and states both pictures.
 pub fn each_draw_takes_its_own_scissor<B: Gpu>(mut b: B) {
-    const N: u32 = 4;
-    let (t, v) = rgba8_target(&mut b, N);
-    let quads = column_quads(N, &[(0, N, 0.4, false), (0, N / 2, 0.8, false)]);
+    // Each draw is bounded by its own scissor. In one pass, the full quad in red 0.4 with the scissor over
+    // column 0, then over columns 2 and 3 of rows 1 and 2, covers both rectangles.
+
+    // The next pass draws the first, then the left half in red 0.8 with the scissor switched off, then the
+    // second: columns 0 and 1 are 0.8 and the second rectangle 0.4.
+    let n: u32 = 4;
+    let (t, v) = rgba8_target(&mut b, n);
+    let quads = column_quads(n, &[(0, n, 0.4, false), (0, n / 2, 0.8, false)]);
     let vb = vertex_buffer(&mut b, &quads);
     let p = program(&mut b, VALUED, "vs", "red");
     let bl = blend(&mut b, opaque());
@@ -8471,7 +8476,7 @@ pub fn each_draw_takes_its_own_scissor<B: Gpu>(mut b: B) {
         .expect("create_raster");
     let off = raster(&mut b, CullMode::None);
     let vl = positions_and_values(&mut b);
-    let vp = viewport(N, N);
+    let vp = viewport(n, n);
     let streams = [Some(VertexBinding {
         buffer: &vb,
         offset: 0,
@@ -8480,7 +8485,7 @@ pub fn each_draw_takes_its_own_scissor<B: Gpu>(mut b: B) {
         x: 0,
         y: 0,
         width: 1,
-        height: N,
+        height: n,
     }];
     let second = [ScissorRect {
         x: 2,
@@ -8525,15 +8530,15 @@ pub fn each_draw_takes_its_own_scissor<B: Gpu>(mut b: B) {
             },
         ],
     );
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-    let want = picture(N, |x, y| {
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    let want = picture(n, |x, y| {
         if in_first(x) || in_second(x, y) {
             red(0.4)
         } else {
             [0; 4]
         }
     });
-    assert_close(&got, &want, 0, 4, N as usize);
+    assert_close(&got, &want, 0, 4, n as usize);
     pass_of(
         &mut b,
         &pass,
@@ -8549,29 +8554,31 @@ pub fn each_draw_takes_its_own_scissor<B: Gpu>(mut b: B) {
             },
         ],
     );
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-    let want = picture(N, |x, y| {
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    let want = picture(n, |x, y| {
         if in_second(x, y) {
             red(0.4)
-        } else if x < N / 2 {
+        } else if x < n / 2 {
             red(0.8)
         } else {
             [0; 4]
         }
     });
-    assert_close(&got, &want, 0, 4, N as usize);
+    assert_close(&got, &want, 0, 4, n as usize);
     ok(&mut b);
 }
 
-/// Each draw takes its own viewport and depth range: the full quad at depth 0.5, writing its window
-/// depth into red, through the top left quarter with depths 0 to 0.4 writes 0.2 there, then through the
-/// bottom right quarter with depths 0.6 to 1 writes 0.8 there, in one pass. The next pass draws through
-/// the bottom right quarter with depths 0 to 0.4: 0.2 there alone. Window depth is the range's minimum
-/// plus the depth times its width (WebGPU's viewport transform).
+/// Draws through two viewports with two depth ranges in one pass, then through a third, and states both pictures.
 pub fn each_draw_takes_its_own_viewport_and_depth_range<B: Gpu>(mut b: B) {
-    const N: u32 = 4;
-    let (t, v) = rgba8_target(&mut b, N);
-    let vb = vertex_buffer(&mut b, &column_quads(N, &[(0, N, 0.5, false)]));
+    // Each draw takes its own viewport and depth range: the full quad at depth 0.5, writing its window depth
+    // into red, through the top left quarter with depths 0 to 0.4 writes 0.2 there, then through the bottom
+    // right quarter with depths 0.6 to 1 writes 0.8 there, in one pass.
+
+    // The next pass draws through the bottom right quarter with depths 0 to 0.4: 0.2 there alone. Window
+    // depth is the range's minimum plus the depth times its width (WebGPU's viewport transform).
+    let n: u32 = 4;
+    let (t, v) = rgba8_target(&mut b, n);
+    let vb = vertex_buffer(&mut b, &column_quads(n, &[(0, n, 0.5, false)]));
     let p = program(&mut b, VALUED, "vs", "depth");
     let bl = blend(&mut b, opaque());
     let ds = depth_test(&mut b, None, false);
@@ -8612,38 +8619,39 @@ pub fn each_draw_takes_its_own_viewport_and_depth_range<B: Gpu>(mut b: B) {
     let red = |v: f32| [unorm8(v), 0, 0, 255];
     let pass = pass_with::<B>(&v, None);
     pass_of(&mut b, &pass, &[draw(&top_left), draw(&bottom_right)]);
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-    let want = picture(N, |x, y| match (x < 2, y < 2) {
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    let want = picture(n, |x, y| match (x < 2, y < 2) {
         (true, true) => red(window(near)),
         (false, false) => red(window(far)),
         _ => [0; 4],
     });
-    assert_close(&got, &want, 1, 4, N as usize);
+    assert_close(&got, &want, 1, 4, n as usize);
     pass_of(&mut b, &pass, &[draw(&bottom_right_near)]);
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-    let want = picture(N, |x, y| {
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    let want = picture(n, |x, y| {
         if x >= 2 && y >= 2 {
             red(window(near))
         } else {
             [0; 4]
         }
     });
-    assert_close(&got, &want, 1, 4, N as usize);
+    assert_close(&got, &want, 1, 4, n as usize);
     ok(&mut b);
 }
 
-/// Each draw blends with its own constant: white weighed by the constant (source factor the constant,
-/// destination zero) is the constant, 0.2, 0.4, 0.6, 0.8 over the left half and 0.8, 0.6, 0.4, 0.2 over
-/// the right, in one pass; the next pass draws the whole target with the first.
+/// Blends two draws of one pass with two blend constants, then one draw with the first, and states both pictures.
 pub fn each_draw_blends_with_its_own_constant<B: Gpu>(mut b: B) {
-    const N: u32 = 4;
-    let (t, v) = rgba8_target(&mut b, N);
+    // Each draw blends with its own constant: white weighed by the constant (source factor the constant,
+    // destination zero) is the constant, 0.2, 0.4, 0.6, 0.8 over the left half and 0.8, 0.6, 0.4, 0.2 over
+    // the right, in one pass; the next pass draws the whole target with the first.
+    let n: u32 = 4;
+    let (t, v) = rgba8_target(&mut b, n);
     let quads = column_quads(
-        N,
+        n,
         &[
-            (0, N / 2, 1.0, false),
-            (N / 2, N, 1.0, false),
-            (0, N, 1.0, false),
+            (0, n / 2, 1.0, false),
+            (n / 2, n, 1.0, false),
+            (0, n, 1.0, false),
         ],
     );
     let vb = vertex_buffer(&mut b, &quads);
@@ -8663,7 +8671,7 @@ pub fn each_draw_blends_with_its_own_constant<B: Gpu>(mut b: B) {
     let ds = depth_test(&mut b, None, false);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions_and_values(&mut b);
-    let vp = viewport(N, N);
+    let vp = viewport(n, n);
     let streams = [Some(VertexBinding {
         buffer: &vb,
         offset: 0,
@@ -8686,24 +8694,25 @@ pub fn each_draw_blends_with_its_own_constant<B: Gpu>(mut b: B) {
     let bytes = |c: [f32; 4]| c.map(unorm8);
     let pass = pass_with::<B>(&v, None);
     pass_of(&mut b, &pass, &[draw(0, first), draw(1, second)]);
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-    let want = picture(N, |x, _| bytes(if x < N / 2 { first } else { second }));
-    assert_close(&got, &want, 1, 4, N as usize);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    let want = picture(n, |x, _| bytes(if x < n / 2 { first } else { second }));
+    assert_close(&got, &want, 1, 4, n as usize);
     pass_of(&mut b, &pass, &[draw(2, first)]);
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-    assert_close(&got, &picture(N, |_, _| bytes(first)), 1, 4, N as usize);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    assert_close(&got, &picture(n, |_, _| bytes(first)), 1, 4, n as usize);
     ok(&mut b);
 }
 
-/// Each draw tests the stencil against its own reference. With the stencil cleared to 5 and a test for
-/// equal, a draw over the left half with reference 5 lands and one over the right half with reference 6
-/// does not, in one pass; with the stencil cleared to 6, the next pass's same two draws land on the
-/// right half alone.
+/// Tests the stencil of two draws in one pass against two references, over two stencil values, and states both pictures.
 pub fn each_draw_tests_the_stencil_against_its_own_reference<B: Gpu>(mut b: B) {
-    const N: u32 = 4;
-    let (t, v) = rgba8_target(&mut b, N);
-    let sv = depth_stencil_target(&mut b, Format::Depth24PlusStencil8, N);
-    let quads = column_quads(N, &[(0, N / 2, 0.4, false), (N / 2, N, 0.4, false)]);
+    // Each draw tests the stencil against its own reference. With the stencil cleared to 5 and a test for
+    // equal, a draw over the left half with reference 5 lands and one over the right half with reference 6
+    // does not, in one pass; with the stencil cleared to 6, the next pass's same two draws land on the right
+    // half alone.
+    let n: u32 = 4;
+    let (t, v) = rgba8_target(&mut b, n);
+    let sv = depth_stencil_target(&mut b, Format::Depth24PlusStencil8, n);
+    let quads = column_quads(n, &[(0, n / 2, 0.4, false), (n / 2, n, 0.4, false)]);
     let vb = vertex_buffer(&mut b, &quads);
     let p = program(&mut b, VALUED, "half", "red");
     let bl = blend(&mut b, opaque());
@@ -8725,7 +8734,7 @@ pub fn each_draw_tests_the_stencil_against_its_own_reference<B: Gpu>(mut b: B) {
         .expect("create_depth_stencil");
     let rs = raster(&mut b, CullMode::None);
     let vl = positions_and_values(&mut b);
-    let vp = viewport(N, N);
+    let vp = viewport(n, n);
     let streams = [Some(VertexBinding {
         buffer: &vb,
         offset: 0,
@@ -8751,35 +8760,37 @@ pub fn each_draw_tests_the_stencil_against_its_own_reference<B: Gpu>(mut b: B) {
             &pass_with::<B>(&v, Some((&sv, 1.0, Some(cleared)))),
             &[draw(0, 5), draw(1, 6)],
         );
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-        let want = picture(N, |x, _| {
-            if (x < N / 2) == lands_left {
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        let want = picture(n, |x, _| {
+            if (x < n / 2) == lands_left {
                 red
             } else {
                 [0; 4]
             }
         });
-        assert_close(&got, &want, 0, 4, N as usize);
+        assert_close(&got, &want, 0, 4, n as usize);
     }
     ok(&mut b);
 }
 
-/// Each draw takes its own depth and stencil block, each changing one value of the one before: depth
-/// cleared to 0.5 and stencil to 15, each draw into its own column (or one again) at the depth of its
-/// red value. Twice, in two passes: the second starts from the first's last block. WebGPU's rules give
-/// each column: a test of greater, then less, then none; a depth written by always (0.2) and then
-/// passed by greater (0.4); stencil 15 equal then incremented, not-equal failing, then the test off;
-/// stencil replaced by 7 then found by equal; written through mask 0x0f (so 0x05) then found; written
-/// through 0xff (0x35) then found; read through mask 0x0f, then 0xff.
+/// Draws with depth and stencil blocks that each change one value of the block before, and states the picture twice.
 pub fn each_draw_takes_its_own_depth_and_stencil_block<B: Gpu>(mut b: B) {
-    const N: u32 = 12;
-    let (t, v) = rgba8_target(&mut b, N);
-    let sv = depth_stencil_target(&mut b, Format::Depth24PlusStencil8, N);
+    // Each draw takes its own depth and stencil block, each changing one value of the one before: depth
+    // cleared to 0.5 and stencil to 15, each draw into its own column (or one again) at the depth of its red
+    // value. Twice, in two passes: the second starts from the first's last block.
+
+    // WebGPU's rules give each column: a test of greater, then less, then none; a depth written by always
+    // (0.2) and then passed by greater (0.4); stencil 15 equal then incremented, not-equal failing, then the
+    // test off; stencil replaced by 7 then found by equal; written through mask 0x0f (so 0x05) then found;
+    // written through 0xff (0x35) then found; read through mask 0x0f, then 0xff.
+    let n: u32 = 12;
+    let (t, v) = rgba8_target(&mut b, n);
+    let sv = depth_stencil_target(&mut b, Format::Depth24PlusStencil8, n);
     let p = program(&mut b, VALUED, "vs", "red");
     let bl = blend(&mut b, opaque());
     let rs = raster(&mut b, CullMode::None);
     let vl = positions_and_values(&mut b);
-    let vp = viewport(N, N);
+    let vp = viewport(n, n);
     use CompareFn::{Always, Equal, Greater, Less, NotEqual};
     use StencilOp::{IncrementClamp, Keep, Replace};
     // A depth block: (compare, write).
@@ -8839,7 +8850,7 @@ pub fn each_draw_takes_its_own_depth_and_stencil_block<B: Gpu>(mut b: B) {
         .iter()
         .map(|&(_, _, c, v)| (c, c + 1, v, false))
         .collect();
-    let vb = vertex_buffer(&mut b, &column_quads(N, &quads));
+    let vb = vertex_buffer(&mut b, &column_quads(n, &quads));
     let streams = [Some(VertexBinding {
         buffer: &vb,
         offset: 0,
@@ -8863,7 +8874,7 @@ pub fn each_draw_takes_its_own_depth_and_stencil_block<B: Gpu>(mut b: B) {
         })
         .collect();
     let columns = [0.8, 0.0, 0.8, 0.4, 0.2, 0.0, 0.2, 0.6, 0.6, 0.6, 0.6, 0.0];
-    let want = picture(N, |x, _| {
+    let want = picture(n, |x, _| {
         let v = columns[x as usize];
         if v == 0.0 {
             [0; 4]
@@ -8877,21 +8888,23 @@ pub fn each_draw_takes_its_own_depth_and_stencil_block<B: Gpu>(mut b: B) {
             &pass_with::<B>(&v, Some((&sv, 0.5, Some(15)))),
             &calls,
         );
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-        assert_close(&got, &want, 1, 4, N as usize);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_close(&got, &want, 1, 4, n as usize);
     }
     ok(&mut b);
 }
 
-/// Each draw takes its own blend block, each changing one value of the one before, over a target
-/// cleared to 0.6 in every channel, every channel of the draw 0.2 unless named (WebGPU's blend
-/// equations): add one and one (0.8); reverse subtract (0.6 - 0.2 = 0.4); add one and zero (0.2); add
-/// one and one, then blending off with 0.4 over it (0.4); writing red alone (0.2, 0.6, 0.6, 0.6); then
-/// green and alpha alone (0.6, 0.2, 0.6, 0.2). Twice, in two passes. Where the back end blends each
-/// target its own way, again into two targets, the second written by none of the blocks, so it stays
-/// as cleared.
+/// Draws with blend blocks that each change one value of the block before, and states the picture twice.
 pub fn each_draw_takes_its_own_blend_block<B: Gpu>(mut b: B) {
-    const N: u32 = 6;
+    // Each draw takes its own blend block, each changing one value of the one before, over a target cleared
+    // to 0.6 in every channel, every channel of the draw 0.2 unless named (WebGPU's blend equations): add one
+    // and one (0.8); reverse subtract (0.6 - 0.2 = 0.4); add one and zero (0.2); add one and one, then
+    // blending off with 0.4 over it (0.4); writing red alone (0.2, 0.6, 0.6, 0.6); then green and alpha alone
+    // (0.6, 0.2, 0.6, 0.2).
+
+    // Twice, in two passes. Where the back end blends each target its own way, again into two targets, the
+    // second written by none of the blocks, so it stays as cleared.
+    let n: u32 = 6;
     const TWO: &str = "
 struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) v: f32 }
 struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
@@ -8902,15 +8915,15 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
     return Two(vec4<f32>(i.v), vec4<f32>(i.v));
 }
 ";
-    let (t, v) = rgba8_target(&mut b, N);
-    let (t1, v1) = rgba8_target(&mut b, N);
+    let (t, v) = rgba8_target(&mut b, n);
+    let (t1, v1) = rgba8_target(&mut b, n);
     let independent = b.caps().features.contains(Features::INDEPENDENT_BLEND);
     let one = program(&mut b, VALUED, "half", "grey");
     let two = program(&mut b, TWO, "half", "grey");
     let ds = depth_test(&mut b, None, false);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions_and_values(&mut b);
-    let vp = viewport(N, N);
+    let vp = viewport(n, n);
     use BlendFactor::{One, Zero};
     // Target 0's blend; with `apart`, every other target writes nothing.
     let block = |b: &mut B, first: RenderTargetBlend, apart: bool| {
@@ -8962,7 +8975,7 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
         .iter()
         .map(|&(_, c, v)| (c, c + 1, v, false))
         .collect();
-    let vb = vertex_buffer(&mut b, &column_quads(N, &quads));
+    let vb = vertex_buffer(&mut b, &column_quads(n, &quads));
     let streams = [Some(VertexBinding {
         buffer: &vb,
         offset: 0,
@@ -8975,8 +8988,8 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
         [0.2, 0.6, 0.6, 0.6],
         [0.6, 0.2, 0.6, 0.2],
     ];
-    let want = picture(N, |x, _| columns[x as usize].map(unorm8));
-    let cleared = picture(N, |_, _| [unorm8(0.6); 4]);
+    let want = picture(n, |x, _| columns[x as usize].map(unorm8));
+    let cleared = picture(n, |_, _| [unorm8(0.6); 4]);
     let clear = LoadOp::Clear(f32_bits([0.6; 4]));
     for apart in [false, true] {
         if apart && !independent {
@@ -9012,22 +9025,24 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
         }
         for _ in 0..2 {
             pass_of(&mut b, &pass, &calls);
-            let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-            assert_close(&got, &want, 1, 4, N as usize);
+            let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+            assert_close(&got, &want, 1, 4, n as usize);
             if apart {
-                let got = read_texture(&mut b, region(&t1, 0, 0, 0, 0), extent(N, N, 1), 4);
-                assert_close(&got, &cleared, 1, 4, N as usize);
+                let got = read_texture(&mut b, region(&t1, 0, 0, 0, 0), extent(n, n, 1), 4);
+                assert_close(&got, &cleared, 1, 4, n as usize);
             }
         }
     }
     ok(&mut b);
 }
 
-/// `generate_mips` fills the levels each call names: a three-level 4 by 4 texture of grey 200 at level 0
-/// and 0 below, levels 1 to 2 generated, then level 0 written with 100 and levels 1 to 3 generated. A
-/// level of one colour averages to that colour, so level 1 is 200 and level 2 still 0 after the first,
-/// and both are 100 after the second.
+/// Generates mips twice over two level ranges of one texture and states both levels after each call.
 pub fn generate_mips_fills_the_levels_each_call_names<B: Gpu>(mut b: B) {
+    // `generate_mips` fills the levels each call names: a three-level 4 by 4 texture of grey 200 at level 0
+    // and 0 below, levels 1 to 2 generated, then level 0 written with 100 and levels 1 to 3 generated.
+
+    // A level of one colour averages to that colour, so level 1 is 200 and level 2 still 0 after the first,
+    // and both are 100 after the second.
     needs(
         &b,
         Format::Rgba8Unorm,
@@ -9077,19 +9092,22 @@ pub fn generate_mips_fills_the_levels_each_call_names<B: Gpu>(mut b: B) {
     }
 }
 
-/// Each draw takes its own blend block's alpha to coverage, which covers no sample at alpha 0 and every
-/// sample at alpha 1: on a four-sample target cleared to opaque black, red 0.8 of alpha 0 over the left
-/// half with alpha to coverage covers nothing, then over column 2 without it writes all four samples, then
-/// white over column 3 with it covers all four; resolved, the left half is black, column 2 (204, 0, 0, 0)
-/// and column 3 white. Twice, in two passes. Where the back end draws into four samples.
+/// Draws with alpha to coverage on, then off, then on, into four samples, and states the resolved picture twice.
 pub fn each_draw_takes_its_own_alpha_to_coverage<B: Gpu>(mut b: B) {
-    const N: u32 = 4;
-    let Some((_, msv)) = four_sample_target(&mut b, N) else {
+    // Each draw takes its own blend block's alpha to coverage, which covers no sample at alpha 0 and every
+    // sample at alpha 1: on a four-sample target cleared to opaque black, red 0.8 of alpha 0 over the left
+    // half with alpha to coverage covers nothing, then over column 2 without it writes all four samples, then
+    // white over column 3 with it covers all four; resolved, the left half is black, column 2 (204, 0, 0, 0)
+    // and column 3 white.
+
+    // Twice, in two passes. Where the back end draws into four samples.
+    let n: u32 = 4;
+    let Some((_, msv)) = four_sample_target(&mut b, n) else {
         return;
     };
-    let (t, v) = rgba8_target(&mut b, N);
+    let (t, v) = rgba8_target(&mut b, n);
     let quads = column_quads(
-        N,
+        n,
         &[(0, 2, 0.8, false), (2, 3, 0.8, false), (3, 4, 1.0, false)],
     );
     let vb = vertex_buffer(&mut b, &quads);
@@ -9112,7 +9130,7 @@ pub fn each_draw_takes_its_own_alpha_to_coverage<B: Gpu>(mut b: B) {
     let ds = depth_test(&mut b, None, false);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions_and_values(&mut b);
-    let vp = viewport(N, N);
+    let vp = viewport(n, n);
     let streams = [Some(VertexBinding {
         buffer: &vb,
         offset: 0,
@@ -9138,35 +9156,40 @@ pub fn each_draw_takes_its_own_alpha_to_coverage<B: Gpu>(mut b: B) {
     if let Some(c) = &mut pass.colors[0] {
         c.resolve = Some(&v);
     }
-    let want = picture(N, |x, _| match x {
+    let want = picture(n, |x, _| match x {
         0 | 1 => [0, 0, 0, 255],
         2 => [unorm8(0.8), 0, 0, 0],
         _ => [255; 4],
     });
     for _ in 0..2 {
         pass_of(&mut b, &pass, &calls);
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-        assert_close(&got, &want, 1, 4, N as usize);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_close(&got, &want, 1, 4, n as usize);
     }
     ok(&mut b);
 }
 
-/// Each draw takes its own raster block, each changing one value of the one before, each draw into its
-/// own column in red 0.8 (WebGPU's facing: counter-clockwise as given, y up, is front unless the block
-/// says clockwise): a clockwise quad culled as a back face (column 0); one drawn with fronts culled (1);
-/// a counter-clockwise one drawn with culling off (2); a clockwise one drawn as a front, culling backs
-/// (3). With depth cleared to 0.5 and a test of less, a quad at depth 0.5 offset by minus 1000 steps
-/// lands (4) and one with no offset does not (5). Where depth clamps, a quad at depth 1.5 lands clamped
-/// (6), in red 1, and one clipped does not (7). Where polygons may be drawn as their edges, edges over
-/// columns 8 to 11 offset by minus 1000 steps, then those columns filled, cover them; then the
-/// edges of a quad over columns 12 and 13 at depth 0.5 with no offset do not pass the test. Where the
-/// provoking vertex may be the first or the last, a triangle of red 0.2, 0.4 and 0.6 covering column 16
-/// takes 0.2 from its first vertex, then one covering column 17 takes 0.6 from its last. Twice, in two
-/// passes.
+/// Draws with raster blocks that each change one value of the block before, and states the picture twice.
 pub fn each_draw_takes_its_own_raster_block<B: Gpu>(mut b: B) {
-    const N: u32 = 18;
-    let (t, v) = rgba8_target(&mut b, N);
-    let dv = depth_stencil_target(&mut b, Format::Depth32Float, N);
+    // Each draw takes its own raster block, each changing one value of the one before, each draw into its own
+    // column in red 0.8 (WebGPU's facing: counter-clockwise as given, y up, is front unless the block says
+    // clockwise): a clockwise quad culled as a back face (column 0); one drawn with fronts culled (1); a
+    // counter-clockwise one drawn with culling off (2); a clockwise one drawn as a front, culling backs (3).
+
+    // With depth cleared to 0.5 and a test of less, a quad at depth 0.5 offset by minus 1000 steps lands (4)
+    // and one with no offset does not (5). Where depth clamps, a quad at depth 1.5 lands clamped (6), in red
+    // 1, and one clipped does not (7).
+
+    // Where polygons may be drawn as their edges, edges over columns 8 to 11 offset by minus 1000 steps, then
+    // those columns filled, cover them; then the edges of a quad over columns 12 and 13 at depth 0.5 with no
+    // offset do not pass the test.
+
+    // Where the provoking vertex may be the first or the last, a triangle of red 0.2, 0.4 and 0.6 covering
+    // column 16 takes 0.2 from its first vertex, then one covering column 17 takes 0.6 from its last. Twice,
+    // in two passes.
+    let n: u32 = 18;
+    let (t, v) = rgba8_target(&mut b, n);
+    let dv = depth_stencil_target(&mut b, Format::Depth32Float, n);
     let features = b.caps().features;
     let p = program(&mut b, VALUED, "vs", "red");
     let at_half = program(&mut b, VALUED, "half", "red");
@@ -9174,7 +9197,7 @@ pub fn each_draw_takes_its_own_raster_block<B: Gpu>(mut b: B) {
     let untested = depth_test(&mut b, None, false);
     let less = depth_test(&mut b, Some(CompareFn::Less), false);
     let vl = positions_and_values(&mut b);
-    let vp = viewport(N, N);
+    let vp = viewport(n, n);
     let provoking = any_provoking(&b);
     use FrontFace::{Clockwise, CounterClockwise};
     let solid = RasterDesc {
@@ -9215,7 +9238,7 @@ pub fn each_draw_takes_its_own_raster_block<B: Gpu>(mut b: B) {
         f32,
         bool,
     );
-    let quad = |c: u32, v: f32, ccw: bool| column_quads(N, &[(c, c + 1, v, ccw)]);
+    let quad = |c: u32, v: f32, ccw: bool| column_quads(n, &[(c, c + 1, v, ccw)]);
     let mut draws: Vec<Draw> = vec![
         (
             0,
@@ -9307,10 +9330,10 @@ pub fn each_draw_takes_its_own_raster_block<B: Gpu>(mut b: B) {
     }
     if features.contains(Features::POLYGON_MODE) {
         // Edges through the centres of columns 8 and 11, so every pixel they light lies in 8 to 11.
-        let x = |column: f32| column * 2.0 / N as f32 - 1.0;
+        let x = |column: f32| column * 2.0 / n as f32 - 1.0;
         let (l, r) = (x(8.5), x(11.5));
         let edged = vec![l, -1.0, 0.8, l, 1.0, 0.8, r, -1.0, 0.8, r, 1.0, 0.8];
-        let wide = column_quads(N, &[(8, 12, 0.8, false)]);
+        let wide = column_quads(n, &[(8, 12, 0.8, false)]);
         descs.push(RasterDesc {
             fill: FillMode::Line,
             ..biased
@@ -9340,7 +9363,7 @@ pub fn each_draw_takes_its_own_raster_block<B: Gpu>(mut b: B) {
             0.8,
             true,
         ));
-        let far = column_quads(N, &[(12, 14, 0.8, false)]);
+        let far = column_quads(n, &[(12, 14, 0.8, false)]);
         draws.push((
             edges,
             true,
@@ -9355,7 +9378,7 @@ pub fn each_draw_takes_its_own_raster_block<B: Gpu>(mut b: B) {
     if features.contains(Features::PROVOKING_VERTEX_FIRST | Features::PROVOKING_VERTEX_LAST) {
         // A triangle whose right angle is column c's lower left corner, covering the column.
         let triangle = |c: u32| {
-            let x = |column: u32| column as f32 * 2.0 / N as f32 - 1.0;
+            let x = |column: u32| column as f32 * 2.0 / n as f32 - 1.0;
             let (l, r) = (x(c), x(c + 1));
             vec![l, -1.0, 0.2, l, 3.0, 0.4, 2.0 * r - l, -1.0, 0.6]
         };
@@ -9408,7 +9431,7 @@ pub fn each_draw_takes_its_own_raster_block<B: Gpu>(mut b: B) {
             )
         })
         .collect();
-    let want = picture(N, |x, _| {
+    let want = picture(n, |x, _| {
         match draws.iter().rev().find(|d| d.5.contains(&x)) {
             Some(d) if d.7 => [unorm8(d.6.min(1.0)), 0, 0, 255],
             _ => [0; 4],
@@ -9416,18 +9439,20 @@ pub fn each_draw_takes_its_own_raster_block<B: Gpu>(mut b: B) {
     });
     for _ in 0..2 {
         pass_of(&mut b, &pass_with::<B>(&v, Some((&dv, 0.5, None))), &calls);
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-        assert_close(&got, &want, 0, 4, N as usize);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_close(&got, &want, 0, 4, n as usize);
     }
     ok(&mut b);
 }
 
-/// Each draw runs its own program: red 0.4 in column 0, green 0.4 in column 1, red 0.8 in column 2.
-/// Where clip distances are declared, a program writing one distance (1, clipping nothing) draws green
-/// 0.4 over column 3, then one writing two (1, and a third minus x) draws red 0.8 over columns 3 to 5: it
-/// lands left of x = 1/3, column 3 alone. Twice, in two passes.
+/// Draws with programs that change between draws of one pass and states the picture twice.
 pub fn each_draw_runs_its_own_program<B: Gpu>(mut b: B) {
-    const N: u32 = 6;
+    // Each draw runs its own program: red 0.4 in column 0, green 0.4 in column 1, red 0.8 in column 2.
+
+    // Where clip distances are declared, a program writing one distance (1, clipping nothing) draws green 0.4
+    // over column 3, then one writing two (1, and a third minus x) draws red 0.8 over columns 3 to 5: it
+    // lands left of x = 1/3, column 3 alone. Twice, in two passes.
+    let n: u32 = 6;
     const CLIPPING: &str = "
 enable clip_distances;
 struct One { @builtin(position) pos: vec4<f32>, @builtin(clip_distances) d: array<f32, 1>, @location(0) @interpolate(flat) v: f32 }
@@ -9445,7 +9470,7 @@ struct Two { @builtin(position) pos: vec4<f32>, @builtin(clip_distances) d: arra
     return vec4<f32>(0.0, v, 0.0, 1.0);
 }
 ";
-    let (t, v) = rgba8_target(&mut b, N);
+    let (t, v) = rgba8_target(&mut b, n);
     let clips = b.caps().features.contains(Features::CLIP_DISTANCE);
     let red = program(&mut b, VALUED, "half", "red");
     let green = program(&mut b, VALUED, "half", "green");
@@ -9463,9 +9488,9 @@ struct Two { @builtin(position) pos: vec4<f32>, @builtin(clip_distances) d: arra
     let ds = depth_test(&mut b, None, false);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions_and_values(&mut b);
-    let vp = viewport(N, N);
+    let vp = viewport(n, n);
     let quads: Vec<_> = draws.iter().map(|&(_, f, t, v)| (f, t, v, false)).collect();
-    let vb = vertex_buffer(&mut b, &column_quads(N, &quads));
+    let vb = vertex_buffer(&mut b, &column_quads(n, &quads));
     let streams = [Some(VertexBinding {
         buffer: &vb,
         offset: 0,
@@ -9489,7 +9514,7 @@ struct Two { @builtin(position) pos: vec4<f32>, @builtin(clip_distances) d: arra
         .collect();
     let (r4, r8) = ([unorm8(0.4), 0, 0, 255], [unorm8(0.8), 0, 0, 255]);
     let g4 = [0, unorm8(0.4), 0, 255];
-    let want = picture(N, |x, _| match x {
+    let want = picture(n, |x, _| match x {
         0 => r4,
         1 => g4,
         2 => r8,
@@ -9498,20 +9523,24 @@ struct Two { @builtin(position) pos: vec4<f32>, @builtin(clip_distances) d: arra
     });
     for _ in 0..2 {
         pass_of(&mut b, &pass_with::<B>(&v, None), &calls);
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-        assert_close(&got, &want, 0, 4, N as usize);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_close(&got, &want, 0, 4, n as usize);
     }
     ok(&mut b);
 }
 
-/// Each draw reads its own binding set: a texel sampled nearest at u = 1.25 (repeat reads texel 0 of a
-/// two-texel row, clamp texel 1, the last) times a uniform scale. Set by set, each changing one binding of
-/// the one before, a column each: texture A repeated (A0), texture B (B0), clamped (B1), the scale 0.5
-/// of another buffer (B1 / 2), its range at the next aligned offset holding 0.25 (B1 / 4), then the
-/// first set again (A0); a four-texel texture C clamped through a view of level 1 (C's level 1 texel 1),
-/// then of level 0 (level 0 texel 3). Twice, in two passes.
+/// Draws with binding sets that each change one binding of the set before, and states the picture twice.
 pub fn each_draw_reads_its_own_bindings<B: Gpu>(mut b: B) {
-    const N: u32 = 8;
+    // Each draw reads its own binding set: a texel sampled nearest at u = 1.25 (repeat reads texel 0 of a
+    // two-texel row, clamp texel 1, the last) times a uniform scale.
+
+    // Set by set, each changing one binding of the one before, a column each: texture A repeated (A0),
+    // texture B (B0), clamped (B1), the scale 0.5 of another buffer (B1 / 2), its range at the next aligned
+    // offset holding 0.25 (B1 / 4), then the first set again (A0); a four-texel texture C clamped through a
+    // view of level 1 (C's level 1 texel 1), then of level 0 (level 0 texel 3).
+
+    // Twice, in two passes.
+    let n: u32 = 8;
     const SAMPLED: &str = "
 struct Params { scale: vec4<f32> }
 @group(0) @binding(0) var<uniform> params: Params;
@@ -9526,7 +9555,7 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) 
 }
 ";
     needs(&b, Format::Rgba8Unorm, FormatUse::SAMPLE);
-    let (t, v) = rgba8_target(&mut b, N);
+    let (t, v) = rgba8_target(&mut b, n);
     let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
     let row = |b: &mut B, texels: &[[u8; 4]], mips: u32| {
         let w = texels.len() as u32;
@@ -9657,13 +9686,13 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) 
         .iter()
         .map(|&(_, c)| (c, c + 1, 1.25, false))
         .collect();
-    let vbuf = vertex_buffer(&mut b, &column_quads(N, &quads));
+    let vbuf = vertex_buffer(&mut b, &column_quads(n, &quads));
     let p = program(&mut b, SAMPLED, "vs", "fs");
     let bl = blend(&mut b, opaque());
     let ds = depth_test(&mut b, None, false);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions_and_values(&mut b);
-    let vp = viewport(N, N);
+    let vp = viewport(n, n);
     let streams = [Some(VertexBinding {
         buffer: &vbuf,
         offset: 0,
@@ -9697,31 +9726,33 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) 
         c1[1],
         c0[3],
     ];
-    let want = picture(N, |x, _| columns[x as usize]);
+    let want = picture(n, |x, _| columns[x as usize]);
     for _ in 0..2 {
         pass_of(&mut b, &pass_with::<B>(&v, None), &calls);
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-        assert_close(&got, &want, 1, 4, N as usize);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_close(&got, &want, 1, 4, n as usize);
     }
     ok(&mut b);
 }
 
-/// Each draw reads its own streams and indices, each changing one of the draw before, a column each, the
-/// red value its vertices hold: stream buffer A (0.2); buffer B (0.6); B from the offset of its third
-/// quad (0.8); buffer C through a layout of 16-byte vertices (0.4); C through a program reading the value
-/// at location 2 (0.6); listed through index buffer D's first six indices (A's first quad again, moved
-/// to column 5 by its own quads: 0.2), index buffer E (0.6), and D from the offset of its next six (0.8).
-/// Twice, in two passes.
+/// Draws with streams and indices that each change one of the draw before, and states the picture twice.
 pub fn each_draw_reads_its_own_streams_and_indices<B: Gpu>(mut b: B) {
-    const N: u32 = 8;
-    let (t, v) = rgba8_target(&mut b, N);
+    // Each draw reads its own streams and indices, each changing one of the draw before, a column each, the
+    // red value its vertices hold: stream buffer A (0.2); buffer B (0.6); B from the offset of its third quad
+    // (0.8); buffer C through a layout of 16-byte vertices (0.4);
+
+    // C through a program reading the value at location 2 (0.6); listed through index buffer D's first six
+    // indices (A's first quad again, moved to column 5 by its own quads: 0.2), index buffer E (0.6), and D
+    // from the offset of its next six (0.8). Twice, in two passes.
+    let n: u32 = 8;
+    let (t, v) = rgba8_target(&mut b, n);
     let col = |c: u32, v: f32| (c, c + 1, v, false);
-    let a = vertex_buffer(&mut b, &column_quads(N, &[col(0, 0.2)]));
-    let bq = column_quads(N, &[col(7, 0.0), col(1, 0.6), col(2, 0.8)]);
+    let a = vertex_buffer(&mut b, &column_quads(n, &[col(0, 0.2)]));
+    let bq = column_quads(n, &[col(7, 0.0), col(1, 0.6), col(2, 0.8)]);
     let bb = vertex_buffer(&mut b, &bq);
     // C: 16-byte vertices, the value at byte 12 (location 1) and at byte 8 (location 2).
     let wide = |c: u32, v: f32| {
-        column_quads(N, &[col(c, v)])
+        column_quads(n, &[col(c, v)])
             .chunks(3)
             .flat_map(|p| [p[0], p[1], p[2], p[2]])
             .collect::<Vec<_>>()
@@ -9730,7 +9761,7 @@ pub fn each_draw_reads_its_own_streams_and_indices<B: Gpu>(mut b: B) {
     let cb = vertex_buffer(&mut b, &cq);
     let indexed = vertex_buffer(
         &mut b,
-        &column_quads(N, &[col(5, 0.2), col(6, 0.6), col(7, 0.8)]),
+        &column_quads(n, &[col(5, 0.2), col(6, 0.6), col(7, 0.8)]),
     );
     let index = |b: &mut B, values: &[u16]| {
         let bytes: Vec<u8> = values.iter().flat_map(|i| i.to_le_bytes()).collect();
@@ -9777,7 +9808,7 @@ pub fn each_draw_reads_its_own_streams_and_indices<B: Gpu>(mut b: B) {
     };
     let wide1 = layout(&mut b, 1, 12);
     let wide2 = layout(&mut b, 2, 8);
-    let vp = viewport(N, N);
+    let vp = viewport(n, n);
     let stream = |buffer, offset| [Some(VertexBinding { buffer, offset })];
     let (sa, sb, sb2, sc, si) = (
         stream(&a, 0),
@@ -9834,25 +9865,27 @@ pub fn each_draw_reads_its_own_streams_and_indices<B: Gpu>(mut b: B) {
         listed(&d, 12),
     ];
     let columns = [0.2, 0.6, 0.8, 0.4, 0.6, 0.2, 0.6, 0.8];
-    let want = picture(N, |x, _| [unorm8(columns[x as usize]), 0, 0, 255]);
+    let want = picture(n, |x, _| [unorm8(columns[x as usize]), 0, 0, 255]);
     for _ in 0..2 {
         pass_of(&mut b, &pass_with::<B>(&v, None), &calls);
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-        assert_close(&got, &want, 1, 4, N as usize);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_close(&got, &want, 1, 4, n as usize);
     }
     ok(&mut b);
 }
 
-/// A pass without attachments writes into no target of an earlier pass: an empty 4 by 4 pass draws white
-/// over itself, then a pass clears a 4 by 4 target to red 0.4 and draws red 0.8 over its left half, then
-/// another empty pass of the same size draws white over itself. The target holds the second pass's
-/// picture before the last pass and after it.
+/// Draws in a pass without attachments after a pass into a target and states that target before and after.
 pub fn a_pass_without_attachments_writes_no_earlier_target<B: Gpu>(mut b: B) {
-    const N: u32 = 4;
-    let (t, v) = rgba8_target(&mut b, N);
+    // A pass without attachments writes into no target of an earlier pass: an empty 4 by 4 pass draws white
+    // over itself, then a pass clears a 4 by 4 target to red 0.4 and draws red 0.8 over its left half, then
+    // another empty pass of the same size draws white over itself.
+
+    // The target holds the second pass's picture before the last pass and after it.
+    let n: u32 = 4;
+    let (t, v) = rgba8_target(&mut b, n);
     let vb = vertex_buffer(
         &mut b,
-        &column_quads(N, &[(0, N, 1.0, false), (0, N / 2, 0.8, false)]),
+        &column_quads(n, &[(0, n, 1.0, false), (0, n / 2, 0.8, false)]),
     );
     let white = program(&mut b, VALUED, "half", "grey");
     let red = program(&mut b, VALUED, "half", "red");
@@ -9860,7 +9893,7 @@ pub fn a_pass_without_attachments_writes_no_earlier_target<B: Gpu>(mut b: B) {
     let ds = depth_test(&mut b, None, false);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions_and_values(&mut b);
-    let vp = viewport(N, N);
+    let vp = viewport(n, n);
     let streams = [Some(VertexBinding {
         buffer: &vb,
         offset: 0,
@@ -9869,8 +9902,8 @@ pub fn a_pass_without_attachments_writes_no_earlier_target<B: Gpu>(mut b: B) {
         colors: Default::default(),
         depth: None,
         empty: Some(EmptyPass {
-            width: N,
-            height: N,
+            width: n,
+            height: n,
             samples: 1,
         }),
         occlusion: None,
@@ -9894,22 +9927,23 @@ pub fn a_pass_without_attachments_writes_no_earlier_target<B: Gpu>(mut b: B) {
         &color_pass::<B>(&v, LoadOp::Clear(f32_bits([0.4, 0.0, 0.0, 1.0]))),
         &[over(&red, 4)],
     );
-    let want = picture(N, |x, _| {
-        [unorm8(if x < N / 2 { 0.8 } else { 0.4 }), 0, 0, 255]
+    let want = picture(n, |x, _| {
+        [unorm8(if x < n / 2 { 0.8 } else { 0.4 }), 0, 0, 255]
     });
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-    assert_close(&got, &want, 1, 4, N as usize);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    assert_close(&got, &want, 1, 4, n as usize);
     pass_of(&mut b, &empty, &[over(&white, 0)]);
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-    assert_close(&got, &want, 1, 4, N as usize);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    assert_close(&got, &want, 1, 4, n as usize);
     ok(&mut b);
 }
 
-/// Each draw samples its own aspect of a depth and stencil texture: with depth 0.25 and stencil 7 stored,
-/// a draw through the stencil view writes 7 into texel 0, and draws through the depth view with a
-/// comparison sampler of greater write whether 0.3 and 0.2 are greater than the depth (1, then 0) into
-/// texels 1 and 2, in one pass; the next pass draws the depth first, then the stencil.
+/// Samples the stencil and the compared depth of one texture in draws of one pass, in two orders, and states both.
 pub fn each_draw_samples_its_own_aspect<B: Gpu>(mut b: B) {
+    // Each draw samples its own aspect of a depth and stencil texture: with depth 0.25 and stencil 7 stored,
+    // a draw through the stencil view writes 7 into texel 0, and draws through the depth view with a
+    // comparison sampler of greater write whether 0.3 and 0.2 are greater than the depth (1, then 0) into
+    // texels 1 and 2, in one pass; the next pass draws the depth first, then the stencil.
     const ASPECTS: &str = "
 @group(0) @binding(32) var s: texture_2d<u32>;
 @group(0) @binding(33) var d: texture_depth_2d;
@@ -10077,14 +10111,16 @@ fn compared(r: f32) -> vec4<u32> {
     ok(&mut b);
 }
 
-/// A copy takes none of the state of the draw before it: a 4 by 4 `rgba8unorm` target cleared to 0.6
-/// is drawn over with 0.2 adding one and one, red written alone, culling the face the quad does not
-/// show (0.8, 0.6, 0.6, 0.6), then a pattern of `rgba8sint` texels is copied over it, which keeps every
-/// bit; once culling fronts and once backs. Where polygons may be drawn as their edges, the target is
-/// cleared to 0.6 again, a quad's edges are drawn into another target, and the pattern copied over the
-/// target keeps every bit.
+/// Copies over a target after draws with blending, a write mask, culling or edges, and states the picture each time.
 pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
-    const N: u32 = 4;
+    // A copy takes none of the state of the draw before it: a 4 by 4 `rgba8unorm` target cleared to 0.6 is
+    // drawn over with 0.2 adding one and one, red written alone, culling the face the quad does not show
+    // (0.8, 0.6, 0.6, 0.6), then a pattern of `rgba8sint` texels is copied over it, which keeps every bit;
+    // once culling fronts and once backs.
+
+    // Where polygons may be drawn as their edges, the target is cleared to 0.6 again, a quad's edges are
+    // drawn into another target, and the pattern copied over the target keeps every bit.
+    let n: u32 = 4;
     let has = |b: &B, f: Format, u: FormatUse| b.caps().formats.uses[f as usize].contains(u);
     if !has(&b, Format::Rgba8Sint, FormatUse::SAMPLE)
         || !has(
@@ -10099,16 +10135,16 @@ pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
         | TextureUsage::COPY_SRC
         | TextureUsage::COPY_DST
         | TextureUsage::SAMPLE;
-    let t = texture(&mut b, Format::Rgba8Unorm, (N, N), 1, 1, usage);
+    let t = texture(&mut b, Format::Rgba8Unorm, (n, n), 1, 1, usage);
     let v = view(&mut b, &t, Format::Rgba8Unorm);
-    let pattern: Vec<u8> = (0..4 * N * N).map(|i| (i * 67 + 13) as u8).collect();
-    let src = texture(&mut b, Format::Rgba8Sint, (N, N), 1, 1, usage);
+    let pattern: Vec<u8> = (0..4 * n * n).map(|i| (i * 67 + 13) as u8).collect();
+    let src = texture(&mut b, Format::Rgba8Sint, (n, n), 1, 1, usage);
     b.write_texture(
         &region(&src, 0, 0, 0, 0),
-        extent(N, N, 1),
+        extent(n, n, 1),
         &pattern,
-        4 * N,
-        N,
+        4 * n,
+        n,
         WriteMode::Ordered,
     );
     let p = program(&mut b, VALUED, "half", "grey");
@@ -10126,12 +10162,12 @@ pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
     );
     let ds = depth_test(&mut b, None, false);
     let vl = positions_and_values(&mut b);
-    let vp = viewport(N, N);
-    let drawn = picture(N, |_, _| [0.8, 0.6, 0.6, 0.6].map(unorm8));
+    let vp = viewport(n, n);
+    let drawn = picture(n, |_, _| [0.8, 0.6, 0.6, 0.6].map(unorm8));
     // (culled face, the quad's winding: counter-clockwise shows its front)
     for (cull, ccw) in [(CullMode::Front, false), (CullMode::Back, true)] {
         let rs = raster(&mut b, cull);
-        let vb = vertex_buffer(&mut b, &column_quads(N, &[(0, N, 0.2, ccw)]));
+        let vb = vertex_buffer(&mut b, &column_quads(n, &[(0, n, 0.2, ccw)]));
         let streams = [Some(VertexBinding {
             buffer: &vb,
             offset: 0,
@@ -10151,33 +10187,33 @@ pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
                 vertices(0, 4),
             )],
         );
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-        assert_close(&got, &drawn, 1, 4, N as usize);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_close(&got, &drawn, 1, 4, n as usize);
         b.copy_texture(
             &region(&src, 0, 0, 0, 0),
             &region(&t, 0, 0, 0, 0),
-            extent(N, N, 1),
+            extent(n, n, 1),
         );
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
         assert_eq!(got, pattern, "the copy after a draw culling {cull:?}");
     }
     if b.caps().features.contains(Features::POLYGON_MODE) {
-        let (_, other) = rgba8_target(&mut b, N);
+        let (_, other) = rgba8_target(&mut b, n);
         let rs = b
             .create_raster(&RasterDesc {
                 fill: FillMode::Line,
                 ..raster_desc(any_provoking(&b))
             })
             .expect("create_raster");
-        let vb = vertex_buffer(&mut b, &column_quads(N, &[(0, N, 0.2, false)]));
+        let vb = vertex_buffer(&mut b, &column_quads(n, &[(0, n, 0.2, false)]));
         let streams = [Some(VertexBinding {
             buffer: &vb,
             offset: 0,
         })];
         let grey = LoadOp::Clear(f32_bits([0.6; 4]));
         pass_of(&mut b, &color_pass::<B>(&v, grey), &[]);
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-        assert_close(&got, &picture(N, |_, _| [unorm8(0.6); 4]), 1, 4, N as usize);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_close(&got, &picture(n, |_, _| [unorm8(0.6); 4]), 1, 4, n as usize);
         pass_of(
             &mut b,
             &color_pass::<B>(&other, LoadOp::Clear([0; 4])),
@@ -10196,9 +10232,9 @@ pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
         b.copy_texture(
             &region(&src, 0, 0, 0, 0),
             &region(&t, 0, 0, 0, 0),
-            extent(N, N, 1),
+            extent(n, n, 1),
         );
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
         assert_eq!(got, pattern, "the copy after a draw of edges");
     }
     ok(&mut b);
