@@ -1028,10 +1028,11 @@ fn fitted_targets_each_get_a_temporary_of_their_own_size() {
     // A depth target of 8 by 8: one new 8 by 8 temporary.
     let mut targets = colors(a);
     targets.depth = Some(attachment(&mut k, 8, 8, Format::Depth32Float, 1));
+    let textures = k.calls("create_texture");
     passes.set_targets(&mut k.r, targets).unwrap();
     passes.before_draw(&mut k.r, &[]).unwrap();
     passes.close(&mut k.r).unwrap();
-    assert_eq!(k.calls("create_texture"), textures + 3);
+    assert_eq!(k.calls("create_texture"), textures + 1);
     k.healthy();
 }
 
