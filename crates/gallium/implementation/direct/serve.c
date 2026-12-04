@@ -111,32 +111,6 @@ uintptr_t wc_key_of_stream_output_target(const struct pipe_stream_output_target 
     return object ? ((const struct wc_stream_output_target *)object)->key : 0;
 }
 
-struct wc_keys {
-    uint32_t count;
-    uintptr_t keys[PIPE_MAX_SAMPLERS];
-};
-
-struct wc_vertex_elements {
-    uint32_t count;
-    struct wc_flat_pipe_vertex_element elements[PIPE_MAX_ATTRIBS];
-};
-
-struct wc_scissor_list {
-    uint32_t count;
-    struct wc_flat_pipe_scissor_state elements[PIPE_MAX_VIEWPORTS];
-};
-
-struct wc_viewport_list {
-    uint32_t count;
-    struct wc_flat_pipe_viewport_state elements[PIPE_MAX_VIEWPORTS];
-};
-
-struct wc_sampler_view_keys {
-    uint32_t count;
-    uint8_t given;
-    uintptr_t keys[PIPE_MAX_SHADER_SAMPLER_VIEWS];
-};
-
 /* Rust's table (serve.rs `Table`, the same order). */
 struct wc_table {
     uintptr_t (*context_create)(uintptr_t screen, uintptr_t context, uintptr_t priv, uint32_t flags);
@@ -158,17 +132,17 @@ struct wc_table {
     void (*bind_rasterizer_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
     void (*delete_rasterizer_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
     uintptr_t (*create_sampler_state)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_sampler_state state);
-    void (*bind_sampler_states)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, struct wc_keys slots);
+    void (*bind_sampler_states)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, const uintptr_t *keys, uintptr_t count);
     void (*delete_sampler_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
-    uintptr_t (*create_vertex_elements_state)(uintptr_t screen, uintptr_t context, struct wc_vertex_elements list);
+    uintptr_t (*create_vertex_elements_state)(uintptr_t screen, uintptr_t context, const struct wc_flat_pipe_vertex_element *elements, uintptr_t count);
     void (*bind_vertex_elements_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
     void (*delete_vertex_elements_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
     void (*set_blend_color)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_blend_color state);
     void (*set_stencil_ref)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_stencil_ref state);
     void (*set_clip_state)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_clip_state state);
     void (*set_polygon_stipple)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_poly_stipple state);
-    void (*set_scissor_states)(uintptr_t screen, uintptr_t context, uint32_t start_slot, struct wc_scissor_list list);
-    void (*set_viewport_states)(uintptr_t screen, uintptr_t context, uint32_t start_slot, struct wc_viewport_list list);
+    void (*set_scissor_states)(uintptr_t screen, uintptr_t context, uint32_t start_slot, const struct wc_flat_pipe_scissor_state *elements, uintptr_t count);
+    void (*set_viewport_states)(uintptr_t screen, uintptr_t context, uint32_t start_slot, const struct wc_flat_pipe_viewport_state *elements, uintptr_t count);
     void (*set_sample_mask)(uintptr_t screen, uintptr_t context, uint32_t sample_mask);
     void (*set_patch_vertices)(uintptr_t screen, uintptr_t context, uint8_t patch_vertices);
     void (*set_active_query_state)(uintptr_t screen, uintptr_t context, uint8_t enable);
@@ -178,7 +152,7 @@ struct wc_table {
     uint32_t (*get_device_reset_status)(uintptr_t screen, uintptr_t context);
     uintptr_t (*create_sampler_view)(uintptr_t screen, uintptr_t context, uintptr_t read, struct wc_flat_pipe_sampler_view state);
     uint8_t (*sampler_view_destroy)(uintptr_t screen, uintptr_t context, uintptr_t object);
-    void (*set_sampler_views)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, uint32_t unbind, struct wc_sampler_view_keys slots);
+    void (*set_sampler_views)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, uint32_t unbind, const uintptr_t *keys, uintptr_t count, uint8_t given);
     void (*set_framebuffer_state)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_framebuffer_state state);
     uintptr_t (*create_vs_state)(uintptr_t screen, uintptr_t context, struct nir_shader *program, struct wc_flat_pipe_shader_state state);
     void (*bind_vs_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
@@ -551,12 +525,10 @@ static void wc_bind_sampler_states(struct pipe_context *pipe, mesa_shader_stage 
     struct wc_context *c = (struct wc_context *)pipe;
     if (count > PIPE_MAX_SAMPLERS || start_slot > PIPE_MAX_SAMPLERS - count)
         return;
-    struct wc_keys slots;
-    memset(&slots, 0, sizeof slots);
-    slots.count = count;
+    uintptr_t keys[PIPE_MAX_SAMPLERS];
     for (unsigned i = 0; i < count; i++)
-        slots.keys[i] = states ? (uintptr_t)states[i] : 0;
-    c->screen->table->bind_sampler_states(c->screen->key, c->key, (int32_t)shader, start_slot, slots);
+        keys[i] = states ? (uintptr_t)states[i] : 0;
+    c->screen->table->bind_sampler_states(c->screen->key, c->key, (int32_t)shader, start_slot, keys, count);
 }
 
 static void wc_delete_sampler_state(struct pipe_context *pipe, void *state)
@@ -570,12 +542,10 @@ static void *wc_create_vertex_elements_state(struct pipe_context *pipe, unsigned
     struct wc_context *c = (struct wc_context *)pipe;
     if (count > PIPE_MAX_ATTRIBS || (count && !elements))
         return NULL;
-    struct wc_vertex_elements list;
-    memset(&list, 0, sizeof list);
-    list.count = count;
+    struct wc_flat_pipe_vertex_element copied[PIPE_MAX_ATTRIBS];
     for (unsigned i = 0; i < count; i++)
-        wc_flat_pipe_vertex_element_from(&elements[i], &list.elements[i]);
-    return (void *)c->screen->table->create_vertex_elements_state(c->screen->key, c->key, list);
+        wc_flat_pipe_vertex_element_from(&elements[i], &copied[i]);
+    return (void *)c->screen->table->create_vertex_elements_state(c->screen->key, c->key, copied, count);
 }
 
 static void wc_bind_vertex_elements_state(struct pipe_context *pipe, void *state)
@@ -633,12 +603,10 @@ static void wc_set_scissor_states(struct pipe_context *pipe, unsigned start_slot
     struct wc_context *c = (struct wc_context *)pipe;
     if (count > PIPE_MAX_VIEWPORTS || start_slot > PIPE_MAX_VIEWPORTS - count || (count && !states))
         return;
-    struct wc_scissor_list list;
-    memset(&list, 0, sizeof list);
-    list.count = count;
+    struct wc_flat_pipe_scissor_state copied[PIPE_MAX_VIEWPORTS];
     for (unsigned i = 0; i < count; i++)
-        wc_flat_pipe_scissor_state_from(&states[i], &list.elements[i]);
-    c->screen->table->set_scissor_states(c->screen->key, c->key, start_slot, list);
+        wc_flat_pipe_scissor_state_from(&states[i], &copied[i]);
+    c->screen->table->set_scissor_states(c->screen->key, c->key, start_slot, copied, count);
 }
 
 static void wc_set_viewport_states(struct pipe_context *pipe, unsigned start_slot, unsigned count, const struct pipe_viewport_state *states)
@@ -646,12 +614,10 @@ static void wc_set_viewport_states(struct pipe_context *pipe, unsigned start_slo
     struct wc_context *c = (struct wc_context *)pipe;
     if (count > PIPE_MAX_VIEWPORTS || start_slot > PIPE_MAX_VIEWPORTS - count || (count && !states))
         return;
-    struct wc_viewport_list list;
-    memset(&list, 0, sizeof list);
-    list.count = count;
+    struct wc_flat_pipe_viewport_state copied[PIPE_MAX_VIEWPORTS];
     for (unsigned i = 0; i < count; i++)
-        wc_flat_pipe_viewport_state_from(&states[i], &list.elements[i]);
-    c->screen->table->set_viewport_states(c->screen->key, c->key, start_slot, list);
+        wc_flat_pipe_viewport_state_from(&states[i], &copied[i]);
+    c->screen->table->set_viewport_states(c->screen->key, c->key, start_slot, copied, count);
 }
 
 static void wc_set_sample_mask(struct pipe_context *pipe, unsigned sample_mask)
@@ -746,13 +712,10 @@ static void wc_set_sampler_views(struct pipe_context *pipe, mesa_shader_stage sh
     struct wc_context *c = (struct wc_context *)pipe;
     if (count > PIPE_MAX_SHADER_SAMPLER_VIEWS || start_slot > PIPE_MAX_SHADER_SAMPLER_VIEWS - count || unbind > PIPE_MAX_SHADER_SAMPLER_VIEWS - count - start_slot)
         return;
-    struct wc_sampler_view_keys slots;
-    memset(&slots, 0, sizeof slots);
-    slots.count = count;
-    slots.given = objects != NULL;
-    for (unsigned i = 0; objects && i < count; i++)
-        slots.keys[i] = objects[i] ? ((struct wc_sampler_view *)objects[i])->key : 0;
-    c->screen->table->set_sampler_views(c->screen->key, c->key, (int32_t)shader, start_slot, unbind, slots);
+    uintptr_t keys[PIPE_MAX_SHADER_SAMPLER_VIEWS];
+    for (unsigned i = 0; i < count; i++)
+        keys[i] = objects && objects[i] ? ((struct wc_sampler_view *)objects[i])->key : 0;
+    c->screen->table->set_sampler_views(c->screen->key, c->key, (int32_t)shader, start_slot, unbind, keys, count, objects != NULL);
 }
 
 static void wc_set_framebuffer_state(struct pipe_context *pipe, const struct pipe_framebuffer_state *state)

@@ -23,26 +23,6 @@ pub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge,
 
 impl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync> + Send + Sync + 'static> Servable for G {}
 
-/// A bounded list of keys (states at slots), as serve.c's `struct wc_keys`: `count` of them, at most 32.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct KeysList {
-    /// How many keys are given.
-    pub count: u32,
-    /// The keys (zero names none).
-    pub keys: [usize; 32],
-}
-
-/// A bounded list of vertex elements, as serve.c's `struct wc_vertex_elements`: `count` of them, at most 32.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct VertexElementsList {
-    /// How many elements are given.
-    pub count: u32,
-    /// The elements.
-    pub elements: [FlatVertexElement; 32],
-}
-
 /// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES).
 ///
 /// Mesa's own drivers keep their names in buffers of fixed size too.
@@ -67,43 +47,6 @@ impl Bytes {
         }
         Bytes { bytes }
     }
-}
-
-/// A bounded list of `pipe_scissor_state` for `set_scissor_states`, as serve.c's `struct wc_scissor_list`: `count` of them, at most
-/// 16 (PIPE_MAX_VIEWPORTS).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct ScissorList {
-    /// How many are given.
-    pub count: u32,
-    /// The structures.
-    pub elements: [FlatScissorState; 16],
-}
-
-/// A bounded list of `pipe_viewport_state` for `set_viewport_states`, as serve.c's `struct wc_viewport_list`: `count` of them, at most
-/// 16 (PIPE_MAX_VIEWPORTS).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct ViewportList {
-    /// How many are given.
-    pub count: u32,
-    /// The structures.
-    pub elements: [FlatViewportState; 16],
-}
-
-/// The keys of SamplerViews bound at slots by `set_sampler_views`, as serve.c's `struct wc_sampler_view_keys`.
-///
-/// `count` of them, at most 128 (PIPE_MAX_SHADER_SAMPLER_VIEWS), and whether Mesa gave a list at all (`given`, 0 or 1; none unbinds the
-/// slots).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SamplerViewKeys {
-    /// How many slots are given.
-    pub count: u32,
-    /// Whether a list was given (else no key is).
-    pub given: u8,
-    /// The keys (zero names none).
-    pub keys: [usize; 128],
 }
 
 /// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).
@@ -148,11 +91,11 @@ pub struct Table {
     /// `pipe_context.create_sampler_state`.
     create_sampler_state: extern "C" fn(usize, usize, FlatSamplerState) -> usize,
     /// `pipe_context.bind_sampler_states`.
-    bind_sampler_states: extern "C" fn(usize, usize, i32, u32, KeysList),
+    bind_sampler_states: extern "C" fn(usize, usize, i32, u32, *const usize, usize),
     /// `pipe_context.delete_sampler_state`.
     delete_sampler_state: extern "C" fn(usize, usize, usize),
     /// `pipe_context.create_vertex_elements_state`.
-    create_vertex_elements_state: extern "C" fn(usize, usize, VertexElementsList) -> usize,
+    create_vertex_elements_state: extern "C" fn(usize, usize, *const FlatVertexElement, usize) -> usize,
     /// `pipe_context.bind_vertex_elements_state`.
     bind_vertex_elements_state: extern "C" fn(usize, usize, usize),
     /// `pipe_context.delete_vertex_elements_state`.
@@ -166,9 +109,9 @@ pub struct Table {
     /// `pipe_context.set_polygon_stipple`.
     set_polygon_stipple: extern "C" fn(usize, usize, FlatPolyStipple),
     /// `pipe_context.set_scissor_states`.
-    set_scissor_states: extern "C" fn(usize, usize, u32, ScissorList),
+    set_scissor_states: extern "C" fn(usize, usize, u32, *const FlatScissorState, usize),
     /// `pipe_context.set_viewport_states`.
-    set_viewport_states: extern "C" fn(usize, usize, u32, ViewportList),
+    set_viewport_states: extern "C" fn(usize, usize, u32, *const FlatViewportState, usize),
     /// `pipe_context.set_sample_mask`.
     set_sample_mask: extern "C" fn(usize, usize, u32),
     /// `pipe_context.set_patch_vertices`.
@@ -188,7 +131,7 @@ pub struct Table {
     /// `pipe_context.sampler_view_destroy`.
     sampler_view_destroy: extern "C" fn(usize, usize, usize) -> u8,
     /// `pipe_context.set_sampler_views`.
-    set_sampler_views: extern "C" fn(usize, usize, i32, u32, u32, SamplerViewKeys),
+    set_sampler_views: extern "C" fn(usize, usize, i32, u32, u32, *const usize, usize, u8),
     /// `pipe_context.set_framebuffer_state`.
     set_framebuffer_state: extern "C" fn(usize, usize, FlatFramebufferState),
     /// `pipe_context.create_vs_state`.
@@ -614,11 +557,13 @@ extern "C" fn create_sampler_state<G: Servable>(screen: usize, context: usize, s
 }
 
 /// Mesa's `pipe_context.bind_sampler_states`, from its trampoline in serve.c.
-extern "C" fn bind_sampler_states<G: Servable>(screen: usize, context: usize, shader: i32, start_slot: u32, slots: KeysList) {
+extern "C" fn bind_sampler_states<G: Servable>(screen: usize, context: usize, shader: i32, start_slot: u32, keys: *const usize, count: usize) {
     registry::guarded((), || {
         let Some(served) = registry::screen::<Served<G>>(screen) else { return };
         let Some(context) = served.contexts.get(context) else { return };
-        let Some(keys) = slots.keys.get(..usize::try_from(slots.count).unwrap_or(usize::MAX)) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_bind_sampler_states passes its own array of the count's keys, written, live until this entry returns and written by nothing else meanwhile (a count of 0: the array is still its own)")]
+        // SAFETY: the pointer and the count are those of serve.c's array of keys, live for this call.
+        let keys = unsafe { core::slice::from_raw_parts(keys, count) };
         let mut objects = Vec::with_capacity(keys.len());
         for &key in keys {
             if key == 0 {
@@ -644,12 +589,14 @@ extern "C" fn delete_sampler_state<G: Servable>(screen: usize, context: usize, s
 }
 
 /// Mesa's `pipe_context.create_vertex_elements_state`, from its trampoline in serve.c.
-extern "C" fn create_vertex_elements_state<G: Servable>(screen: usize, context: usize, list: VertexElementsList) -> usize {
+extern "C" fn create_vertex_elements_state<G: Servable>(screen: usize, context: usize, elements: *const FlatVertexElement, count: usize) -> usize {
     registry::guarded(0, || {
         let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
         let Some(context) = served.contexts.get(context) else { return 0 };
         let held = Held::<G>::new();
-        let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return 0 };
+        #[expect(unsafe_code, reason = "serve.c's wc_create_vertex_elements_state passes its own array of the count's flat copies, written, live until this entry returns and written by nothing else meanwhile (a count of 0: the array is still its own)")]
+        // SAFETY: the pointer and the count are those of serve.c's array of flat copies, live for this call.
+        let elements = unsafe { core::slice::from_raw_parts(elements, count) };
         let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return 0 };
         context.create_vertex_elements_state(&owned).map_or(0, |made| served.vertex_elements.insert(made))
     })
@@ -723,24 +670,28 @@ extern "C" fn set_polygon_stipple<G: Servable>(screen: usize, context: usize, st
 }
 
 /// Mesa's `pipe_context.set_scissor_states`, from its trampoline in serve.c.
-extern "C" fn set_scissor_states<G: Servable>(screen: usize, context: usize, start_slot: u32, list: ScissorList) {
+extern "C" fn set_scissor_states<G: Servable>(screen: usize, context: usize, start_slot: u32, elements: *const FlatScissorState, count: usize) {
     registry::guarded((), || {
         let Some(served) = registry::screen::<Served<G>>(screen) else { return };
         let Some(context) = served.contexts.get(context) else { return };
         let held = Held::<G>::new();
-        let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_set_scissor_states passes its own array of the count's flat copies, written, live until this entry returns and written by nothing else meanwhile (a count of 0: the array is still its own)")]
+        // SAFETY: the pointer and the count are those of serve.c's array of flat copies, live for this call.
+        let elements = unsafe { core::slice::from_raw_parts(elements, count) };
         let owned: Vec<_> = elements.iter().map(|element| element.owned(&held)).collect();
         context.set_scissor_states(start_slot, &owned);
     })
 }
 
 /// Mesa's `pipe_context.set_viewport_states`, from its trampoline in serve.c.
-extern "C" fn set_viewport_states<G: Servable>(screen: usize, context: usize, start_slot: u32, list: ViewportList) {
+extern "C" fn set_viewport_states<G: Servable>(screen: usize, context: usize, start_slot: u32, elements: *const FlatViewportState, count: usize) {
     registry::guarded((), || {
         let Some(served) = registry::screen::<Served<G>>(screen) else { return };
         let Some(context) = served.contexts.get(context) else { return };
         let held = Held::<G>::new();
-        let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_set_viewport_states passes its own array of the count's flat copies, written, live until this entry returns and written by nothing else meanwhile (a count of 0: the array is still its own)")]
+        // SAFETY: the pointer and the count are those of serve.c's array of flat copies, live for this call.
+        let elements = unsafe { core::slice::from_raw_parts(elements, count) };
         let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return };
         context.set_viewport_states(start_slot, &owned);
     })
@@ -829,11 +780,14 @@ extern "C" fn sampler_view_destroy<G: Servable>(screen: usize, _context: usize, 
 }
 
 /// Mesa's `pipe_context.set_sampler_views`, from its trampoline in serve.c.
-extern "C" fn set_sampler_views<G: Servable>(screen: usize, context: usize, shader: i32, start_slot: u32, unbind: u32, slots: SamplerViewKeys) {
+extern "C" fn set_sampler_views<G: Servable>(screen: usize, context: usize, shader: i32, start_slot: u32, unbind: u32, keys: *const usize, count: usize, given: u8) {
     registry::guarded((), || {
         let Some(served) = registry::screen::<Served<G>>(screen) else { return };
         let Some(context) = served.contexts.get(context) else { return };
-        let Some(keys) = slots.keys.get(..usize::try_from(slots.count).unwrap_or(usize::MAX)) else { return };
+        let Ok(listed) = u32::try_from(count) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_set_sampler_views passes its own array of the count's keys, written, live until this entry returns and written by nothing else meanwhile (a count of 0: the array is still its own)")]
+        // SAFETY: the pointer and the count are those of serve.c's array of keys, live for this call.
+        let keys = unsafe { core::slice::from_raw_parts(keys, count) };
         let mut objects = Vec::with_capacity(keys.len());
         for &key in keys {
             if key == 0 {
@@ -844,8 +798,8 @@ extern "C" fn set_sampler_views<G: Servable>(screen: usize, context: usize, shad
             }
         }
         let lent: Vec<_> = objects.iter().map(|object| object.as_deref().map(Shield::get)).collect();
-        let Some(given) = flag(slots.given) else { return };
-        context.set_sampler_views(values::MesaShaderStage(shader), start_slot, slots.count, unbind, given.then_some(lent.as_slice()));
+        let Some(given) = flag(given) else { return };
+        context.set_sampler_views(values::MesaShaderStage(shader), start_slot, listed, unbind, given.then_some(lent.as_slice()));
     })
 }
 
@@ -1206,7 +1160,7 @@ mod tests {
 
     use wcontainers_gallium_recording::{Drops, Recording, RecordingContext};
 
-    use super::{SamplerViewKeys, Served, caps, compute_caps, context_create, context_destroy, create_sampler_view, get_device_reset_status, get_device_vendor, get_name, get_timestamp, get_vendor, is_format_supported, resource_create, resource_destroy, sampler_view_destroy, screen_destroy, set_framebuffer_state, set_sampler_views, shader_caps};
+    use super::{Served, caps, compute_caps, context_create, context_destroy, create_sampler_view, get_device_reset_status, get_device_vendor, get_name, get_timestamp, get_vendor, is_format_supported, resource_create, resource_destroy, sampler_view_destroy, screen_destroy, set_framebuffer_state, set_sampler_views, shader_caps};
     use crate::flat::{FlatCaps, FlatComputeCaps, FlatFramebufferState, FlatReference, FlatSamplerViewTemplate, FlatSamplerViewU, FlatSamplerViewUBuf, FlatSamplerViewUTex, FlatShaderCaps, FlatSurface, FlatTex2dFromBuf};
     use crate::held::{Keys, ObjectKind};
     use crate::registry;
@@ -1372,19 +1326,18 @@ mod tests {
         };
         let (made_resource, made_view) = (wcontainers_gallium_recording::Object::new("Resource", 0), wcontainers_gallium_recording::Object::new("SamplerView", 1));
         assert_eq!(log.calls().last(), Some(&format!("create_sampler_view texture {made_resource:?} templat {zero:?}")), "the view made of the resource as templated");
-        let slots = |keys: &[usize], given: u8| {
-            let mut list = SamplerViewKeys { count: u32::try_from(keys.len()).unwrap_or(u32::MAX), given, keys: std::array::from_fn(|_| 0) };
-            list.keys[..keys.len()].copy_from_slice(keys);
-            list
-        };
         let before = log.calls().len();
-        set_sampler_views::<Recording>(key, context, 1, 2, 3, slots(&[view, NEVER_HANDED_OUT], 1));
-        set_sampler_views::<Recording>(key, context, 1, 2, 3, slots(&[view], 2));
-        set_sampler_views::<Recording>(key, NEVER_HANDED_OUT, 1, 2, 3, slots(&[view], 1));
+        let (not_held, one, past) = ([view, NEVER_HANDED_OUT], [view], [view, 0, 0]);
+        set_sampler_views::<Recording>(key, context, 1, 2, 3, not_held.as_ptr(), not_held.len(), 1);
+        set_sampler_views::<Recording>(key, context, 1, 2, 3, one.as_ptr(), one.len(), 2);
+        set_sampler_views::<Recording>(key, NEVER_HANDED_OUT, 1, 2, 3, one.as_ptr(), one.len(), 1);
+        // (A count past 32 bits is refused before anything is lent: the pointer is never read.)
+        set_sampler_views::<Recording>(key, context, 1, 2, 3, one.as_ptr(), 1 << 32, 1);
         assert_eq!(log.calls().len(), before, "refused bindings reach nothing: {:?}", log.calls());
-        set_sampler_views::<Recording>(key, context, 1, 2, 3, slots(&[view, 0], 1));
-        set_sampler_views::<Recording>(key, context, 4, 5, 6, slots(&[0, 0, 0], 0));
-        let bound = [format!("set_sampler_views shader MesaShaderStage(1) start_slot 2 num_views 2 unbind_num_trailing_slots 3 views Some([Some({made_view:?}), None])"), "set_sampler_views shader MesaShaderStage(4) start_slot 5 num_views 3 unbind_num_trailing_slots 6 views None".to_string()];
+        // (The array lent at the count alone: the slots past it are never read.)
+        set_sampler_views::<Recording>(key, context, 1, 2, 3, past.as_ptr(), 2, 1);
+        set_sampler_views::<Recording>(key, context, 4, 5, 6, past[1..].as_ptr(), 2, 0);
+        let bound = [format!("set_sampler_views shader MesaShaderStage(1) start_slot 2 num_views 2 unbind_num_trailing_slots 3 views Some([Some({made_view:?}), None])"), "set_sampler_views shader MesaShaderStage(4) start_slot 5 num_views 2 unbind_num_trailing_slots 6 views None".to_string()];
         assert_eq!(log.calls().get(before..), Some(&bound[..]), "the bindings as given");
         assert_eq!(sampler_view_destroy::<Recording>(key, context, NEVER_HANDED_OUT), 0, "a view of a key not held");
         assert_eq!(sampler_view_destroy::<Recording>(NEVER_HANDED_OUT, context, view), 0, "a view on a screen not served");
