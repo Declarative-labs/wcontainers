@@ -3768,8 +3768,9 @@ fn a_base_moved_by_a_32_bit_add_gets_no_region() {
     ]);
 }
 
-/// Where window 2 is placed in the guest memory: right after window 0's place and the page after it, which shows
-/// window 1's first page as the contract asks and nothing more.
+/// Where window 2 is placed in the guest memory: right after the page that follows window 0's place.
+///
+/// That page shows window 1's first page, as the contract asks, and nothing more.
 const WINDOW_2_PLACE: u64 = WINDOW_BYTES + PAGE_SIZE;
 
 /// Where window 1 is placed in the guest memory: after window 2's first page.
@@ -3778,10 +3779,10 @@ const WINDOW_1_PLACE: u64 = WINDOW_2_PLACE + PAGE_SIZE;
 /// The guest memory of a machine with address windows: window 0's place, then window 1's first two pages.
 const WINDOWS_MEMORY_BYTES: u64 = WINDOW_1_PLACE + 2 * PAGE_SIZE;
 
-/// `code` run with address windows (translated for speed, which they need) from x4 `x4`, on a host that places window
-/// 2 right after the page that shows window 1's first page: how it stopped, and the times a proof failed.
+/// Runs `code` from x4 `x4` on a host with address windows: how it stopped, and the times a proof failed.
 ///
-/// Readable: window 0's last page, the page after window 0's place, window 2's first page and window 1's first page;
+/// The code is translated for speed, which address windows need. The host places window 2 right after the page that
+/// shows window 1's first page. Readable: window 0's last page, the page after window 0's place, window 2's first page and window 1's first page;
 /// window 1's second page allows nothing.
 fn proven_with_windows(code: &[u8], x4: u64) -> (Stopped, u64) {
     let slots = (PAGE_SIZE / Arm64::ALIGN) as u32;
@@ -3829,13 +3830,12 @@ fn proven_with_windows(code: &[u8], x4: u64) -> (Stopped, u64) {
     (stopped, machine.count(Reason::LoopNotProven))
 }
 
-/// A proof ends at the end of window 0 whatever the pages placed after it allow.
+/// Pages placed after window 0 never stretch a loop's proof, or a run of pages its checks keep, past window 0.
 ///
 /// Four loads at x4, each followed by `add x4, x4, #4096`, from 8 bytes below 2^32: the first is on window 0's last
 /// page, the second on window 1's first page, which allows reading, and the third on window 1's second page, which
 /// allows nothing, so it faults there, checked. The pages placed after window 0's place, which an address as computed
-/// past 2^32 would read, allow reading: the proof must end at window 0's end, not merely start before it, and so
-/// fails, and the checked copy must not keep a run of pages past that end either.
+/// past 2^32 would reach, allow reading, yet the proof, which starts in window 0 and ends past it, fails.
 #[test]
 fn a_proof_ends_at_the_end_of_window_0() {
     let code =
@@ -4546,6 +4546,24 @@ fn switch_guarded_after(
     })
 }
 
+/// A loop of four turns that loads x6 at all 64 bits and, guarded by its low 32 bits, loads at x4 plus w6 times 8.
+///
+/// Each turn loads x6 from x4 (`ldr x6, [x4]`, 0 in these runs), skips the access unless w6 read as 32 bits unsigned is
+/// below 4 (`cmp w6, #4`, `b.hs`), and loads at x4 plus w6 zero extended (or sign extended when `signed`) times 8; then
+/// x5 counts down from 4 and the loop goes back while not 0.
+fn guarded_32_bit_index(signed: bool) -> Vec<u8> {
+    assembled(|ops| {
+        let (top, skip) = (ops.new_dynamic_label(), ops.new_dynamic_label());
+        dynasm!(ops ; .arch aarch64 ; movz x5, #4 ; =>top ; ldr x6, [x4] ; cmp w6, #4 ; b.hs =>skip);
+        if signed {
+            dynasm!(ops ; .arch aarch64 ; ldr x2, [x4, w6, sxtw #3]);
+        } else {
+            dynasm!(ops ; .arch aarch64 ; ldr x2, [x4, w6, uxtw #3]);
+        }
+        dynasm!(ops ; .arch aarch64 ; =>skip ; subs x5, x5, #1 ; b.ne =>top);
+    })
+}
+
 /// A loop of four turns that loads its index with `load` and then loads at x4 plus the index times 8.
 fn index_loaded(load: fn(&mut Ops)) -> Vec<u8> {
     assembled(|ops| {
@@ -4572,7 +4590,8 @@ fn index_loaded(load: fn(&mut Ops)) -> Vec<u8> {
 /// A guard on another register, a guard after which the index is set again, and a loop placed at the very start (so
 /// its first turn comes in with no guard) bound nothing, and their proofs cover only their loads of x6. From 1 below
 /// [`STACK`] with only the page above allowed, the load of x6 faults there, checked. A 32-bit guard bounds an index a
-/// 4-byte load set in its block, and so does a guard below 4 when the index is 4 at the loop's entry (the bound, not
+/// 4-byte load set in its block, and an index read as its low 32 bits, zero or sign extended, whatever set it (a 32-bit
+/// guard below 4 leaves only 0 to 3 in those bits); so does a guard below 4 when the index is 4 at the loop's entry (the bound, not
 /// that value, places the bytes); a guard at most 3 bounds it as one below 4 does. A signed guard (below 4, or at
 /// most 3) lets the index -1 through, and a 32-bit guard lets through the
 /// 64-bit index 2^32 that a load sets in its block or in the block before: none of them bounds anything, so the
@@ -4662,6 +4681,26 @@ fn every_index_bound_covers_exactly_its_values() {
                 |ops| dynasm!(ops ; .arch aarch64 ; ldr w6, [x4]),
                 |ops, skip| dynasm!(ops ; .arch aarch64 ; cmp w6, #4 ; b.hs =>skip),
             ),
+            runs: vec![
+                (-32, -1, (finished, 0)),
+                (-31, -1, (finished, 1)),
+                (0, 0, (finished, 0)),
+                below(1),
+            ],
+        },
+        StatedRuns {
+            place: "a 32-bit guard below 4 on an index read zero extended from 32 bits, which a 64-bit load sets",
+            code: guarded_32_bit_index(false),
+            runs: vec![
+                (-32, -1, (finished, 0)),
+                (-31, -1, (finished, 1)),
+                (0, 0, (finished, 0)),
+                below(1),
+            ],
+        },
+        StatedRuns {
+            place: "a 32-bit guard below 4 on an index read sign extended from 32 bits, which a 64-bit load sets",
+            code: guarded_32_bit_index(true),
             runs: vec![
                 (-32, -1, (finished, 0)),
                 (-31, -1, (finished, 1)),
