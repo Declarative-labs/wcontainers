@@ -8,7 +8,45 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-04 morning: every width flag and both table-end checks planted (newest)
+## X2, 2026-12-04 afternoon: the width class planted from the code (newest)
+
+The check of run 59 found A05: in `step_value` the `narrow` test with its S32 arm dropped survived every suite, so an
+immediate step under a signed 32-bit count was read as all 64 bits (a lost proof, not an escape). The morning's
+"every width decision" was wrong: that `narrow` was not planted. Now the class is generated from the code
+(`evidence/run60/width_plants.py`): every place `full/proof.rs` matches on a `Domain` or a width, 15 places, the same
+count as a grep of the three forms (`matches!` on a domain or bits, `bits == U32_BITS` or `U64_BITS`, `match` on a
+domain or a bits pair). One plant per arm dropped and per member added: 39, plus 3 for the region's fallback domain.
+
+Code changes in `full/proof.rs`, each general:
+
+- `Domain::bits` gives the width a domain reads; every "is it 32 bits" question asks it, so the S32 and U32 arms are
+  written once. The step's rule is the width alone: all 64 bits, then the low 32 sign extended when the width is 32,
+  for an immediate and a register alike. The separate immediate-only guard is gone.
+- A moving region's lower address is picked by the step's sign bit (`i64::MIN`), with no bare 0.
+
+Rows added in `full_runs.rs`, each stating the value by ARM64 or x86-64 meaning: ecx from 1024 by `add ecx,
+0xFFFFFF00` while above 0 signed (four turns: proof holds from 32 below the page end, fails a byte higher); x5 by a
+register step of 2^32 + 1 while below 4, unsigned and signed (one turn; the step is above the largest, so the proof
+fails); a moving 64-bit index from -32 (four loads below x4; the proof holds).
+
+Plants (MEASURED, each applied alone, built and run; generators shape and full_runs, then every translator suite):
+at `8f4089b5c` 41 of 42 caught by a generator; the survivor, `bits() == U32_BITS` of the moving index's end check
+with U64 added, is caught by the negative index row (job `xw60-fin`). At `e78569a55` all 42 again (jobs `xw60-f0`,
+`xw60-f1`) and 6 plants of the sign-bit pick (`order_plants.py`, job `xw60-ord`): caught 6 of 6. The check's own A05
+and A06, applied to `full/proof.rs` as it was at `0aee97a17`: A05 now fails the new x86-64 row (planted
+`(Finished(0), 1)`, stated `(Finished(0), 0)`); A06 is caught by the rows it was caught by before.
+
+cargo-mutants 27.1.0 on `full/proof.rs` at `e78569a55` (job `xw60-mu`): 149 mutants, 131 caught, 18 unviable, 0
+missed. The bar at `e78569a55` (job `xw60-bar3`, his staged volatile-bytes patches applied for building only): FMT 0
+for all 6 packages, CLIPPY 0 (translator, guest-cpu, arm64, x86), CLIPPY_SHAPE 0, TRANS 0, TT_LIB 0, TT 0 (full_runs
+55 passed), RANDOM 0. The linter (reviewable-rust da55b9d7): 0 findings on lines changed since `505aead0e`, the
+last run's `i64_const(0)` among them.
+
+The executor suite does not build on this branch: his `VolatileBytesMut::copy_from` has no implementation in
+`wcontainers-wasmtime-direct` (E0046) even with his staged volatile-bytes patches applied (job `xw60-bar3`: CHECK
+volatile-bytes 0, pointer 0, wasmtime-direct 101, executor-wasmtime 101). So no plant ran it; the translator suites did.
+
+## X2, 2026-12-04 morning: every width flag and both table-end checks planted
 
 The check of run 58 found two survivors in translator code: M13, the `wide` argument of `moves` for the index planted
 false (an index moved by a 32-bit add was proven as a fixed 64-bit step: an escape), and CT10, the table end checked on
