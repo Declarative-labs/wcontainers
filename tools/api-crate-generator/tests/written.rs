@@ -1,7 +1,8 @@
 //! What the generator writes for the Direct3D set (`direct3d-glue`) is, byte for byte, what the repository keeps in
-//! crates/, the crates every suite runs on, and the mapping rule it states is the repository's MAPPING.md. With `GAC_WINMD` (the pinned metadata) and `GAC_TREE` (the repository's
-//! root) set, this is the mutation run's oracle for the generator: any change of what it writes is seen. Without them it
-//! checks nothing (the generator's own runs never need the repository).
+//! crates/, the crates every suite runs on, and the mapping rule it states is the repository's MAPPING.md. It needs
+//! `GAC_WINMD` (the pinned metadata) and `GAC_TREE` (the repository's root), so it is ignored unless asked for
+//! (`--include-ignored`), and fails when asked for without them: it never passes having checked nothing. It is the
+//! mutation run's oracle for the generator: any change of what it writes is seen.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -31,9 +32,10 @@ fn files(root: &Path) -> Vec<PathBuf> {
 }
 
 #[test]
+#[ignore = "needs GAC_WINMD and GAC_TREE"]
 fn written_equals_the_tree() {
     let (Some(winmd), Some(tree)) = (std::env::var_os("GAC_WINMD"), std::env::var_os("GAC_TREE")) else {
-        return;
+        panic!("GAC_WINMD (the pinned metadata) and GAC_TREE (the repository's root) must be set");
     };
     let out = std::env::temp_dir().join(format!("gac-written-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
