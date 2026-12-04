@@ -4701,16 +4701,17 @@ fn simulate_complex_multiply_accumulate<LevelSpecific>(
     let fpcr = processor.floating_point_control;
     let negate = |value: u128| value ^ (1 << (esize - 1));
     let mut result = 0;
-    for pair in 0..elements_in(datasize, 2 * esize) {
+    // Each complex number is an element pair: the real part at an even element, the imaginary part after it.
+    for re_index in (0..elements_in(datasize, esize)).step_by(2) {
         let (second_real, second_imaginary) = match element_pair {
             Some((register, index)) => (
                 element(register, 2 * index, esize),
                 element(register, 2 * index + 1, esize),
             ),
-            None => (element(m, 2 * pair, esize), element(m, 2 * pair + 1, esize)),
+            None => (element(m, re_index, esize), element(m, re_index + 1, esize)),
         };
-        let first_real = element(n, 2 * pair, esize);
-        let first_imaginary = element(n, 2 * pair + 1, esize);
+        let first_real = element(n, re_index, esize);
+        let first_imaginary = element(n, re_index + 1, esize);
         let (element1, element2, element3, element4) = match rotation {
             0 => (second_real, first_real, second_imaginary, first_real),
             1 if crate::planted::is(3043) => (
@@ -4750,10 +4751,10 @@ fn simulate_complex_multiply_accumulate<LevelSpecific>(
                 flags,
             ))
         };
-        let real_part = fma(element(d, 2 * pair, esize), element2, element1, flags);
-        let imaginary = fma(element(d, 2 * pair + 1, esize), element4, element3, flags);
-        result = with_element(result, 2 * pair, esize, real_part);
-        result = with_element(result, 2 * pair + 1, esize, imaginary);
+        let real_part = fma(element(d, re_index, esize), element2, element1, flags);
+        let imaginary = fma(element(d, re_index + 1, esize), element4, element3, flags);
+        result = with_element(result, re_index, esize, real_part);
+        result = with_element(result, re_index + 1, esize, imaginary);
     }
     write(processor, decoded.d, result, datasize);
     Ok(())
@@ -4783,18 +4784,18 @@ fn simulate_complex_add<LevelSpecific>(
         ))
     };
     let mut result = 0;
-    for pair in 0..elements_in(datasize, 2 * esize) {
-        let (second_real, second_imaginary) =
-            (element(m, 2 * pair, esize), element(m, 2 * pair + 1, esize));
+    // Each complex number is an element pair: the real part at an even element, the imaginary part after it.
+    for re_index in (0..elements_in(datasize, esize)).step_by(2) {
+        let (second_real, second_imaginary) = (element(m, re_index, esize), element(m, re_index + 1, esize));
         let (element1, element3) = if rotate_270 {
             (second_imaginary, negate(second_real))
         } else {
             (negate(second_imaginary), second_real)
         };
-        let real_part = add(element(n, 2 * pair, esize), element1, flags);
-        let imaginary = add(element(n, 2 * pair + 1, esize), element3, flags);
-        result = with_element(result, 2 * pair, esize, real_part);
-        result = with_element(result, 2 * pair + 1, esize, imaginary);
+        let real_part = add(element(n, re_index, esize), element1, flags);
+        let imaginary = add(element(n, re_index + 1, esize), element3, flags);
+        result = with_element(result, re_index, esize, real_part);
+        result = with_element(result, re_index + 1, esize, imaginary);
     }
     write(processor, decoded.d, result, datasize);
     Ok(())
