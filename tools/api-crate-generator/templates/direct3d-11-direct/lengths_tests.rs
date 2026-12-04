@@ -392,6 +392,26 @@ fn a_texture_3d_is_checked_by_its_documented_ranges() {
     }
 }
 
+/// The most subresources a texture description the documented ranges accept can have: a full chain of 15 mips (a side
+/// of 16384 texels) in each of 2048 slices, 30720, and 12 mips for a 3D texture (a side of 2048): under the glues' limit
+/// on elements (1 << 16), so the serving glue, which judges a description by its ranges as soon as it reads it, needs
+/// no limit of its own on the initial data records it then reads.
+#[test]
+fn a_texture_the_ranges_accept_has_fewer_subresources_than_the_glues_limit() {
+    let widest_1d = texture_1d_desc(16384, 0, 2048, RGBA8);
+    assert!(crate::lengths::checked_texture_1d(&widest_1d));
+    assert_eq!(crate::lengths::subresources_texture_1d(&widest_1d), Some(30720));
+    assert!(!crate::lengths::checked_texture_1d(&texture_1d_desc(16384, 16, 2048, RGBA8)));
+    let widest_2d = texture_2d_desc(16384, 1, 0, 2048, RGBA8);
+    assert!(crate::lengths::checked_texture_2d(&widest_2d));
+    assert_eq!(crate::lengths::subresources_texture_2d(&widest_2d), Some(30720));
+    assert!(!crate::lengths::checked_texture_2d(&texture_2d_desc(16384, 1, 16, 2048, RGBA8)));
+    let deepest_3d = texture_3d_desc(2048, 1, 1, 0, RGBA8);
+    assert!(crate::lengths::checked_texture_3d(&deepest_3d));
+    assert_eq!(crate::lengths::subresources_texture_3d(&deepest_3d), Some(12));
+    assert!(!crate::lengths::checked_texture_3d(&texture_3d_desc(2048, 1, 1, 13, RGBA8)));
+}
+
 /// A swap chain of `count` buffers of `width` x `height` texels of `format`, `samples` samples.
 fn swap_chain(width: u32, height: u32, format: i32, count: u32, samples: u32) -> directx_graphics_infrastructure::structures::SwapChainDesc {
     use directx_graphics_infrastructure::{enumerations, structures};

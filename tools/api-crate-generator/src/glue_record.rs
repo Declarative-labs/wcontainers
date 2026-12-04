@@ -94,6 +94,21 @@ fn record(call: String) {
     LOG.lock().unwrap_or_else(PoisonError::into_inner).push(call);
 }
 
+/// How many elements a list the C side asks how many of first (a count by pointer) holds: two, or what a test set.
+static LIST_LENGTH: AtomicU64 = AtomicU64::new(2);
+
+/// Sets how many elements each list asked how many of first holds from now on (none: two, as before any test set it), so
+/// that a test drives the glues' limit on such a list.
+pub fn answer_lists_of(length: Option<u32>) {
+    LIST_LENGTH.store(length.map_or(2, u64::from), Ordering::SeqCst);
+}
+
+/// How many elements a list asked how many of first holds now (`answer_lists_of`).
+#[allow(dead_code, reason = "a recorder with no list asked how many of first reads none")]
+fn answered_list_length() -> u32 {
+    u32::try_from(LIST_LENGTH.load(Ordering::SeqCst)).unwrap_or(u32::MAX)
+}
+
 /// Logs one call's arguments.
 fn record_arguments(call: String) {
     ARGUMENTS.lock().unwrap_or_else(PoisonError::into_inner).push(call);
@@ -713,7 +728,7 @@ impl Writer<'_, '_> {
                     let value = self.element_value(element);
                     // A few elements: the room C gave (or asked how many of) is the glue's to respect, not the recorder's.
                     // A count the trait drops (it is an array in's length) is not the recorder's to read.
-                    let number = if *by_pointer || !matches!(glued.parts[*count].1, Part::Value { .. }) { "2_u32".to_string() } else { if self.hostile.get() { format!("{}.min(4)", glued.parts[*count].0) } else { glued.parts[*count].0.clone() } };
+                    let number = if *by_pointer && !self.hostile.get() { "answered_list_length()".to_string() } else if *by_pointer || !matches!(glued.parts[*count].1, Part::Value { .. }) { "2_u32".to_string() } else { if self.hostile.get() { format!("{}.min(4)", glued.parts[*count].0) } else { glued.parts[*count].0.clone() } };
                     answers.push(if known { format!("{KNOWN_MARK}{number}") } else { format!("(0..{number}).map(|_| {value}).collect()") });
                 }
                 Part::ObjectsOut { kind, count } => {

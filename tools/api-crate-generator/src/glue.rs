@@ -31,9 +31,37 @@ const MOST_ELEMENTS: &str = "1 << 16";
 /// the serving glue allocate without bound. (d3d12.h states no limit; a shader or a cached state past 16 MiB is refused.)
 const MOST_BYTES: &str = "1 << 24";
 
+/// `MOST_ELEMENTS` as a number, for the generator's own judgments and the C caller (a test checks the two agree).
+const MOST_ELEMENTS_NUMBER: u64 = 1 << 16;
+
+/// `MOST_BYTES` as a number, for the C caller (a test checks the two agree).
+const MOST_BYTES_NUMBER: u64 = 1 << 24;
+
 /// The limit on what an `Indirect` field points at: `MOST_BYTES` for bytes, `MOST_ELEMENTS` for elements.
 fn most_of(what: &Pointed) -> &'static str {
     if matches!(what, Pointed::Bytes) { MOST_BYTES } else { MOST_ELEMENTS }
+}
+
+/// The glue's limit on the count at `count` of a glued entry's parts, in both glues: `MOST_BYTES` when every array it
+/// counts is of bytes (a shader, private data: bytes, not elements, as a structure's field of bytes), `MOST_ELEMENTS` for
+/// any other array; none when it counts no array, or counts only arrays in whose count the header's range (an exception
+/// line, which the serving glue judges first) already bounds under `MOST_ELEMENTS`.
+fn count_limit(glued: &Glued, count: usize) -> Option<&'static str> {
+    let counted: Vec<(bool, bool)> = glued
+        .parts
+        .iter()
+        .filter_map(|(_, part)| match part {
+            Part::ValuesIn { count: c, size, .. } if *c == count => Some((true, *size == 1)),
+            Part::ObjectsIn { count: c, .. } if *c == count => Some((true, false)),
+            Part::ValuesOut { count: c, .. } | Part::ObjectsOut { count: c, .. } if *c == count => Some((false, false)),
+            _ => None,
+        })
+        .collect();
+    let ranged = glued.ranges.iter().any(|(c, most, ..)| *c == count && u64::from(*most) <= MOST_ELEMENTS_NUMBER);
+    if counted.is_empty() || (ranged && counted.iter().all(|(input, _)| *input)) {
+        return None;
+    }
+    Some(if counted.iter().all(|(_, bytes)| *bytes) { MOST_BYTES } else { MOST_ELEMENTS })
 }
 
 /// Where a rendering is: a direct crate, which names every API by its alias, never as `crate`.
@@ -315,6 +343,9 @@ pub(super) struct Writer<'g, 'a> {
     pub(super) union_tests: RefCell<Vec<(String, String)>>,
     /// The structures whose offsets of fields pointing at memory (`POINTED_`) the crate being written holds.
     pointed_written: RefCell<BTreeSet<String>>,
+    /// While the conformance suite writes a call of its limit drive: the arguments at a glue's limit, by name, each an
+    /// array (`true`: the one element the suite passes, `at` times) or a count (`false`: `at`).
+    suite_limit: RefCell<Vec<(String, bool)>>,
 }
 
 impl<'g, 'a> Writer<'g, 'a> {
@@ -338,6 +369,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             mirror_checks: RefCell::new(String::new()),
             union_tests: RefCell::new(Vec::new()),
             pointed_written: RefCell::new(BTreeSet::new()),
+            suite_limit: RefCell::new(Vec::new()),
         }
     }
 
@@ -1591,5 +1623,23 @@ mod uint64_tests {
         super::uint64s(&read.records, "M", "p", range, &mut seen, &mut found);
         super::uint64s(&read.records, "M", "p", range, &mut seen, &mut found);
         assert_eq!(found, vec![("D3D12_RANGE".to_string(), "Begin".to_string()), ("D3D12_RANGE".to_string(), "End".to_string())]);
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    /// The value a limit's text (`1 << n`) states, as the emitted code computes it.
+    fn shifted(text: &str) -> Option<u64> {
+        let (one, shift) = text.split_once(" << ")?;
+        (one == "1").then_some(())?;
+        1_u64.checked_shl(shift.parse().ok()?)
+    }
+
+    #[test]
+    fn each_limit_is_one_number_in_both_forms() {
+        assert_eq!(shifted(super::MOST_ELEMENTS), Some(super::MOST_ELEMENTS_NUMBER));
+        assert_eq!(shifted(super::MOST_BYTES), Some(super::MOST_BYTES_NUMBER));
+        assert_eq!(super::MOST_ELEMENTS_NUMBER, 65_536);
+        assert_eq!(super::MOST_BYTES_NUMBER, 16_777_216);
     }
 }

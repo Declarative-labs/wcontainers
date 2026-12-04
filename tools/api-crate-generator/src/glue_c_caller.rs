@@ -22,14 +22,34 @@ use crate::emit::{HEADER, Key, package};
 use crate::metadata::Method;
 
 /// The glue's limit on array elements, as a number for C (src/glue.rs `MOST_ELEMENTS`).
-const MOST: u64 = 1 << 16;
+const MOST: u64 = super::MOST_ELEMENTS_NUMBER;
 
-/// The glue's limit on a structure's field of bytes, as a number for C (src/glue.rs `MOST_BYTES`).
-const MOST_BYTES: u64 = 1 << 24;
+/// The glue's limit on bytes (a structure's field of bytes, an array of bytes), as a number for C (src/glue.rs
+/// `MOST_BYTES`).
+const MOST_BYTES: u64 = super::MOST_BYTES_NUMBER;
+
+/// The serving glue's limit on a text, its zero unit included (component-object-model's pointers.rs `MOST_TEXT_UNITS`;
+/// a test checks the two agree).
+const MOST_TEXT_UNITS: u64 = 1 << 16;
+
+/// A count or a text a call of the C caller draws, in the order it draws them: the serving glue's limit on it (the most
+/// elements, bytes or units it takes; none when it keeps none), and what it is, for the report.
+struct Pick {
+    most: Option<u64>,
+    what: String,
+}
+
+/// A limit of src/glue.rs's, as a number.
+fn limit_number(text: &str) -> u64 {
+    if text == super::MOST_BYTES { MOST_BYTES } else { MOST }
+}
 
 /// How many calls the null sweep makes of one out-pointer of one case at most, until one succeeds having asked the
 /// implementation as the case asks it.
 const NULL_TRIES: u32 = 1024;
+
+/// How many calls the limit sweep makes of one limit at most, until one at the limit reaches the implementation.
+const LIMIT_TRIES: u64 = 4096;
 
 /// What one run counts, in the order the C writes them.
 const COUNTED: [&str; 29] = [
@@ -102,6 +122,18 @@ struct Caller {
     /// Per case, then per export: the optional out-pointers the comparing sweep passes null while another out of a fixed
     /// size is written (`compared_outs`).
     compared: Vec<u32>,
+    /// Every limit of the serving glue a call draws a count or a text against.
+    limits: Vec<Limit>,
+}
+
+/// A limit of the serving glue on a count or a text a case (or an export, numbered after the cases) draws: the case, its
+/// name, the pick's number in its call, the limit, and what is drawn.
+struct Limit {
+    which: usize,
+    name: String,
+    pick: usize,
+    most: u64,
+    what: String,
 }
 
 /// The C caller's view of the set: every interface, its id, base and table, and the exports.
@@ -113,7 +145,7 @@ struct Plan {
 impl Writer<'_, '_> {
     /// One call of a table entry or an export, as C code inside a `case`: the arguments chosen, the call through the
     /// function read from the table (or the export's address), and what it handed out kept.
-    fn c_call(&self, plan: &Plan, glued: &Glued, method: &Method, place: &str, function: &str, this: Option<&str>) -> Result<String, String> {
+    fn c_call(&self, plan: &Plan, glued: &Glued, method: &Method, place: &str, function: &str, this: Option<&str>) -> Result<(String, Vec<Pick>), String> {
         let (parameters, returned) = self.c_signature(glued, method);
         let mut types: Vec<String> = Vec::new();
         if this.is_some() {
@@ -135,15 +167,25 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "        F f = (F)({function});\n        if (!f) {{ fprintf(stderr, \"C CALLER: a null entry\\n\"); abort(); }}");
         // Counts first: each array it counts is allocated by it.
         let mut counts: BTreeMap<usize, String> = BTreeMap::new();
+        // Every count and text the call draws, in the order it draws them (the limit sweep's numbering), each with the
+        // serving glue's limit on it, if any.
+        let mut picks: Vec<Pick> = Vec::new();
         // A count passed by value of an array out, and a count by pointer, are counts too: C allocates by them.
         let out_counts: Vec<usize> = glued.parts.iter().filter_map(|(_, part)| match part {
             Part::ValuesOut { count, .. } | Part::ObjectsOut { count, .. } => Some(*count),
             _ => None,
         }).collect();
+        // Each count's limit as C names it, by the count's place.
+        let mut most_of_count: BTreeMap<usize, &str> = BTreeMap::new();
         for (position, (_, part)) in glued.parts.iter().enumerate() {
             if matches!(part, Part::Count | Part::CountByPointer) || out_counts.contains(&position) {
-                let _ = writeln!(text, "        uint64_t n{position} = pick_count(s);");
+                // Against the glue's limit on what it counts (src/glue.rs `count_limit`): bytes or elements.
+                let most = super::count_limit(glued, position);
+                let c_most = if most == Some(super::MOST_BYTES) { "MOST_BYTES" } else { "MOST" };
+                let _ = writeln!(text, "        uint64_t n{position} = pick_count_most(s, {c_most});");
                 counts.insert(position, format!("n{position}"));
+                most_of_count.insert(position, c_most);
+                picks.push(Pick { most: most.map(limit_number), what: format!("count {}", method.params[position].name) });
             }
             // A list of descriptors' range flag, which the list's allocation reads (the descriptor line).
             if matches!(part, Part::RangeFlag) {
@@ -207,8 +249,10 @@ impl Writer<'_, '_> {
                         let p = format!("{a}_{index}");
                         let at = item.at_number;
                         let (size, texts) = match &item.what {
-                            super::Pointed::Object { .. } => {
-                                let _ = writeln!(text, "        if ({a}) {{ void *object = pick_object(s, 1); memcpy({a} + {at}, &object, sizeof object); }}");
+                            super::Pointed::Object { kind } => {
+                                // In the limit sweep, an object of the field's kind (or null), so that the call goes on.
+                                let interface = self.kind_interface(plan, *kind);
+                                let _ = writeln!(text, "        if ({a}) {{ void *object = s->limit_on ? held_kind_polite(s, {interface}, 1) : pick_object(s, 1); memcpy({a} + {at}, &object, sizeof object); }}");
                                 continue;
                             }
                             super::Pointed::Bytes => (1, Vec::new()),
@@ -219,8 +263,9 @@ impl Writer<'_, '_> {
                         // Against the glue's limit on what the field points at (src/glue.rs `most_of`).
                         let most = if super::most_of(&item.what) == super::MOST_BYTES { "MOST_BYTES" } else { "MOST" };
                         let _ = writeln!(text, "        uint64_t {p}_n = pick_count_most(s, {most});\n        uint8_t *{p} = elements_most(s, {p}_n, {size}, {most});");
+                        picks.push(Pick { most: Some(limit_number(super::most_of(&item.what))), what: format!("{} field {}", method.params[position].name, item.label) });
                         for offset in texts {
-                            let _ = writeln!(text, "        if ({p}) for (uint64_t i = 0; i < ({p}_n > MOST ? 1 : {p}_n); i++) put_text(s, {p} + i * {size} + {offset});");
+                            let _ = writeln!(text, "        if ({p}) for (uint64_t i = 0; i < ROOM(s, {p}_n, MOST); i++) put_text(s, {p} + i * {size} + {offset});");
                         }
                         let count = if *count_type == "u32" { format!("uint32_t count = (uint32_t){p}_n;") } else { format!("uint64_t count = {p}_n;") };
                         let _ = writeln!(text, "        if ({a}) {{ {count} memcpy({a} + {count_at}, &count, sizeof count); memcpy({a} + {at}, &{p}, sizeof {p}); }}");
@@ -229,23 +274,31 @@ impl Writer<'_, '_> {
                 }
                 Part::ValuesIn { count, size, element, .. } => {
                     let n = counts.get(count).cloned().unwrap_or_else(|| "0".to_string());
-                    let _ = writeln!(text, "        uint8_t *{a} = elements(s, {n}, {size});");
+                    let most = most_of_count.get(count).copied().unwrap_or("MOST");
+                    let _ = writeln!(text, "        uint8_t *{a} = elements_most(s, {n}, {size}, {most});");
                     // A structure's texts: each a text of ours or null, never the random bytes' address.
                     if let Part::StructIn { coded, .. } = element.as_ref() {
                         for (_, _, offset, _) in &coded.texts {
-                            let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ({n} > MOST ? 1 : {n}); i++) put_text(s, {a} + i * {size} + {offset});");
+                            let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ROOM(s, {n}, MOST); i++) put_text(s, {a} + i * {size} + {offset});");
                         }
-                        // Its GPU addresses (the GPU address line): each of C's choosing, mostly a buffer's.
+                        // Its GPU addresses (the GPU address line): each of C's choosing, mostly a buffer's; in the limit sweep
+                        // every element zero but its addresses, each the start of the one buffer the call chose (sizes of
+                        // zero), so that the call goes on.
+                        if !coded.addresses.is_empty() {
+                            let _ = writeln!(text, "        if ({a} && s->limit_on) memset({a}, 0, ROOM(s, {n}, MOST) * {size});");
+                        }
                         for (_, _, _, offset, _) in &coded.addresses {
-                            let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ({n} > MOST ? 1 : {n}); i++) {{ uint64_t value = pick_address(s); memcpy({a} + i * {size} + {offset}, &value, 8); }}");
+                            let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ROOM(s, {n}, MOST); i++) {{ uint64_t value = pick_address(s); memcpy({a} + i * {size} + {offset}, &value, 8); }}");
                         }
                     }
                     frees.push(a.clone());
                 }
-                Part::ObjectsIn { count, .. } => {
+                Part::ObjectsIn { count, kind, .. } => {
                     let n = counts.get(count).cloned().unwrap_or_else(|| "0".to_string());
                     let _ = writeln!(text, "        void **{a} = (void **)elements(s, {n}, sizeof(void *));");
-                    let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ({n} > MOST ? 1 : {n}); i++) {a}[i] = pick_object(s, 1);");
+                    // In the limit sweep, objects of the array's kind (or null), so that the call goes on.
+                    let interface = self.kind_interface(plan, *kind);
+                    let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ROOM(s, {n}, MOST); i++) {a}[i] = s->limit_on ? held_kind_polite(s, {interface}, 1) : pick_object(s, 1);");
                     frees.push(a.clone());
                 }
                 Part::BytesOut { count, .. } => {
@@ -293,7 +346,7 @@ impl Writer<'_, '_> {
                     // That many descriptor handles (one for a range), each of C's choosing; the count as C chose it.
                     let n = counts.get(count).cloned().unwrap_or_else(|| "0".to_string());
                     let _ = writeln!(text, "        uint64_t {a}_n = a{range} ? 1 : {n};\n        uint8_t *{a} = elements(s, {a}_n, 8);");
-                    let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ({a}_n > MOST ? 1 : {a}_n); i++) {{ uint64_t value = pick_descriptor(s); memcpy({a} + i * 8, &value, 8); }}");
+                    let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ROOM(s, {a}_n, MOST); i++) {{ uint64_t value = pick_descriptor(s); memcpy({a} + i * 8, &value, 8); }}");
                     frees.push(a.clone());
                 }
                 // Chosen with the counts, above.
@@ -304,6 +357,9 @@ impl Writer<'_, '_> {
                 }
                 Part::TextIn { wide, .. } => {
                     let _ = writeln!(text, "        uint8_t *{a} = pick_text(s, {});", if *wide { 2 } else { 1 });
+                    // The serving glue copies a text of at most `MOST_TEXT_UNITS` units, its zero unit included
+                    // (component-object-model's pointers.rs `read_text`): that many units but one, then the zero.
+                    picks.push(Pick { most: Some(MOST_TEXT_UNITS - 1), what: format!("text {}", method.params[position].name) });
                     frees.push(a.clone());
                 }
                 Part::ObjectIn { optional, .. } => {
@@ -381,7 +437,7 @@ impl Writer<'_, '_> {
         for a in frees {
             let _ = writeln!(text, "        free((void *){a});");
         }
-        Ok(text)
+        Ok((text, picks))
     }
 
     /// The C caller's source, the exports' fields in the order C takes them, how many entries it calls, the cases'
@@ -392,7 +448,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(c, "/* {HEADER}\n   The hostile C caller (tools/api-crate-generator/src/glue_c_caller.rs). */\n");
         c.push_str(C_PRELUDE);
         let count = plan.interfaces.len();
-        let _ = writeln!(c, "#define INTERFACES {count}\n#define MOST {MOST}u\n#define MOST_BYTES {MOST_BYTES}u\n#define CHECKED_BIT {CHECKED_BIT}\n#define NULL_TRIES {NULL_TRIES}\n");
+        let _ = writeln!(c, "#define INTERFACES {count}\n#define MOST {MOST}u\n#define MOST_BYTES {MOST_BYTES}u\n#define CHECKED_BIT {CHECKED_BIT}\n#define NULL_TRIES {NULL_TRIES}\n#define LIMIT_TRIES {LIMIT_TRIES}\n");
         // Interface ids, bases and the interfaces each one's slots may be called through.
         let _ = writeln!(c, "static const uint8_t IIDS[INTERFACES][16] = {{");
         for key in &plan.interfaces {
@@ -437,6 +493,13 @@ impl Writer<'_, '_> {
         let mut export_riid: Vec<bool> = Vec::new();
         let mut export_makes: Vec<usize> = Vec::new();
         let mut called = 0_usize;
+        // Every limit of the serving glue the calls draw a count or text against: by case (exports' numbered after the
+        // cases, below), with the pick's number in its call.
+        let mut limits: Vec<Limit> = Vec::new();
+        let mut export_limits: Vec<Limit> = Vec::new();
+        let limits_of = |which: usize, name: &str, picks: Vec<Pick>| -> Vec<Limit> {
+            picks.into_iter().enumerate().filter_map(|(pick, Pick { most, what })| Some(Limit { which, name: name.to_string(), pick, most: most?, what })).collect()
+        };
         let saved = self.not_glued.borrow().len();
         for (interface_index, key) in plan.interfaces.iter().enumerate() {
             self.current.set(g.interface_api[key]);
@@ -468,7 +531,9 @@ impl Writer<'_, '_> {
                 case_outs.push(slot.glued.as_ref().map_or(0, |glued| glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position))));
                 match &slot.glued {
                     Some(glued) => {
-                        cases.push_str(&self.c_call(plan, glued, slot.method, &format!("{}::{}", key.1, slot.method.name), &format!("(*(void ***)right)[{place}]"), Some("this"))?);
+                        let (call, picks) = self.c_call(plan, glued, slot.method, &format!("{}::{}", key.1, slot.method.name), &format!("(*(void ***)right)[{place}]"), Some("this"))?;
+                        cases.push_str(&call);
+                        limits.extend(limits_of(case, &case_place, picks));
                         called += 1;
                     }
                     None if self.answers(&case_place) => {
@@ -505,13 +570,17 @@ impl Writer<'_, '_> {
                 export_outs.push(glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position)));
                 let at = exports.len();
                 let _ = writeln!(export_cases, "    case {at}: {{ /* {} */", function.name);
-                export_cases.push_str(&self.c_call(plan, &glued, function, &function.name, &format!("exports[{at}]"), None)?);
+                let (call, picks) = self.c_call(plan, &glued, function, &function.name, &format!("exports[{at}]"), None)?;
+                export_cases.push_str(&call);
+                export_limits.extend(limits_of(at, &function.name, picks));
                 let _ = writeln!(export_cases, "        break;\n    }}");
                 exports.push((api, snake(&function.name)));
                 called += 1;
             }
         }
         self.not_glued.borrow_mut().truncate(saved);
+        // The exports' limits, numbered after every case as `reached` numbers them.
+        limits.extend(export_limits.into_iter().map(|limit| Limit { which: case + limit.which, ..limit }));
         let reach = self.reach(plan, &case_interface, &case_makes, &export_makes);
         let _ = writeln!(c, "#define CASES {case}\n#define EXPORTS {}\n", exports.len());
         let interfaces_of_cases: Vec<String> = case_interface.iter().map(ToString::to_string).collect();
@@ -559,7 +628,13 @@ impl Writer<'_, '_> {
             optional_outs: case_optional_outs.into_iter().chain(export_optional_outs).collect(),
             glued: case_glued.into_iter().chain(export_glued).collect(),
             compared: case_compared.into_iter().chain(export_compared).collect(),
+            limits,
         })
+    }
+
+    /// The C caller's number of the interface a kind's objects are first obtained as (its oldest version's), or -1.
+    fn kind_interface(&self, plan: &Plan, kind: usize) -> String {
+        plan.index.get(&self.g.kinds[kind].root).map_or("-1".to_string(), ToString::to_string)
     }
 
     /// Whether `param` of the method at `place` is a description an exception line has the glues judge.
@@ -882,7 +957,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let interfaces: Vec<Key> = g.interface_api.keys().filter(|key| g.read.interfaces.contains_key(*key)).cloned().collect();
     let index: BTreeMap<Key, usize> = interfaces.iter().enumerate().map(|(at, key)| (key.clone(), at)).collect();
     let plan = Plan { interfaces, index };
-    let Caller { c, exports, called, case_names, reach, null_answered, checked, optional_outs, glued, compared, .. } = writer.c_caller(&plan)?;
+    let Caller { c, exports, called, case_names, reach, null_answered, checked, optional_outs, glued, compared, limits, .. } = writer.c_caller(&plan)?;
     // The interfaces no object the caller can hold answers must be exactly those src/api.rs names, each with its reason.
     // The spike's slice is Direct3D 11 cut down; Direct3D 12 is cut to what its users call, a set of its own kind.
     let sliced = g.apis.iter().any(|api| api.folder == "direct3d-11" && !api.only.is_empty());
@@ -988,7 +1063,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
         compared.len(),
         words(compared.iter().map(|mask| format!("{mask:#x}")).collect())
     );
-    let _ = writeln!(lib, "#[expect(unsafe_code, reason = \"the hostile C caller's entries, which build.rs compiles\")]\nunsafe extern \"C\" {{\n    fn hostile_c_run(seed: u64, calls: u64, threads: u32, exports: *const usize, count: usize, report: *mut u64, reached: *mut u64, answered: *mut u64, reached_count: usize, asked: extern \"C\" fn() -> u64) -> i32;\n    fn hostile_c_compare(seed: u64, calls: u64, exports: *const usize, count: usize, report: *mut u64, compared: *mut u64, dropped: *mut u64, compared_count: usize, asked: extern \"C\" fn() -> u64) -> i32;\n    fn hostile_c_self_test(results: *mut u64) -> i32;\n}}\n");
+    let _ = writeln!(lib, "#[expect(unsafe_code, reason = \"the hostile C caller's entries, which build.rs compiles\")]\nunsafe extern \"C\" {{\n    fn hostile_c_run(seed: u64, calls: u64, threads: u32, exports: *const usize, count: usize, report: *mut u64, reached: *mut u64, answered: *mut u64, reached_count: usize, asked: extern \"C\" fn() -> u64) -> i32;\n    fn hostile_c_compare(seed: u64, calls: u64, exports: *const usize, count: usize, report: *mut u64, compared: *mut u64, dropped: *mut u64, compared_count: usize, asked: extern \"C\" fn() -> u64) -> i32;\n    fn hostile_c_self_test(results: *mut u64) -> i32;\n    fn hostile_c_limits(seed: u64, calls: u64, exports: *const usize, count: usize, entries: *const u64, entry_count: usize, results: *mut u64, asked: extern \"C\" fn() -> u64) -> i32;\n}}\n");
     let _ = writeln!(lib, "/// The hostile implementation served as the libraries' exports, each as the address C calls, in C's order.\npub fn hostile_exports() -> Vec<usize> {{");
     let mut served: Vec<usize> = exports.iter().map(|(api, _)| *api).collect();
     served.dedup();
@@ -1027,6 +1102,25 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let _ = writeln!(lib, "    if exports.len() != EXPORTS {{\n        return None;\n    }}\n    let mut counts = [0_u64; {}];\n    let mut compared = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];\n    let mut dropped = vec![0_u64; compared.len()];", COUNTED.len());
     let _ = writeln!(lib, "    #[expect(unsafe_code, reason = \"the hostile C caller's comparing entry, given our own serving glue's exports and room for its counts\")]\n    // SAFETY: `hostile_c_compare` reads `count` words at `exports`, each the address of an export of the serving glue in\n    // the order caller.c's EXPORTS names them, writes COUNTED's length of words at `report` and `compared_count` words at\n    // `compared` and at `dropped`, which it first checks to be its cases and exports, and calls `recorders_asked`, a\n    // function of ours.");
     let _ = writeln!(lib, "    let status = unsafe {{ hostile_c_compare(seed, calls, exports.as_ptr(), exports.len(), counts.as_mut_ptr(), compared.as_mut_ptr(), dropped.as_mut_ptr(), compared.len(), recorders_asked) }};\n    (status == 0).then_some(Compared {{ counts, compared, dropped }})\n}}");
+    // The limit sweep: every limit of the serving glue on a count or a text the C side draws, each the case (or export) by
+    // its number, its name, the pick's number in its call, the limit and what is drawn.
+    let limit_rows: Vec<String> = limits.iter().map(|limit| format!("    ({}, \"{}\", {}, {}, \"{}\"),", limit.which, limit.name, limit.pick, limit.most, limit.what)).collect();
+    for (name, _) in crate::api::LIMITS_NOT_SWEPT {
+        if !sliced && !limits.iter().any(|limit| limit.name == *name) {
+            return Err(format!("C CALLER LIMITS: src/api.rs LIMITS_NOT_SWEPT names {name}, which has no limit of the C caller's"));
+        }
+    }
+    let not_swept: Vec<String> = crate::api::LIMITS_NOT_SWEPT.iter().map(|(name, why)| format!("    (\"{name}\", \"{why}\"),")).collect();
+    let _ = writeln!(lib, "/// The limits the limit sweep cannot reach at their value, each with why (src/api.rs `LIMITS_NOT_SWEPT`): each is still\n/// refused one past it.\npub const LIMITS_NOT_SWEPT: [(&str, &str); {}] = [\n{}\n];\n", not_swept.len(), not_swept.join("\n"));
+    let _ = writeln!(
+        lib,
+        "\n/// Every limit of the serving glue on a count or a text the C caller passes, an argument's or a field's of a description\n/// (src/glue.rs `count_limit`, `most_of`; component-object-model's `MOST_TEXT_UNITS`): the case (exports numbered after the\n/// cases), its name, the pick's number among the counts and texts its call draws, the most it takes, and what it is.\npub const LIMITS: [(usize, &str, u32, u64, &str); {}] = [\n{}\n];\n",
+        limit_rows.len(),
+        limit_rows.join("\n")
+    );
+    let _ = writeln!(lib, "/// Each limit of `LIMITS` judged by the limit sweep from `seed` over `exports` (C's order), after `calls` calls at random:\n/// per limit the tries the call at the limit took to reach the implementation (`LIMIT_TRIES` when none did), the\n/// implementation's calls it made, and those the same call one past the limit made; none when C refused the arguments.\npub fn limits(seed: u64, calls: u64, exports: &[usize]) -> Option<Vec<[u64; 3]>> {{\n    if exports.len() != EXPORTS {{\n        return None;\n    }}\n    let entries: Vec<u64> = LIMITS.iter().flat_map(|(which, _, pick, most, _)| [u64::try_from(*which).unwrap_or(u64::MAX), u64::from(*pick), *most]).collect();\n    let mut results = vec![0_u64; LIMITS.len() * 3];");
+    let _ = writeln!(lib, "    #[expect(unsafe_code, reason = \"the hostile C caller's limit sweep, given our own serving glue's exports and room for its results\")]\n    // SAFETY: `hostile_c_limits` reads `count` words at `exports`, each the address of an export of the serving glue in the\n    // order caller.c's EXPORTS names them, reads three words per entry at `entries` and writes three per entry at `results`,\n    // and calls `recorders_asked`, a function of ours.");
+    let _ = writeln!(lib, "    let status = unsafe {{ hostile_c_limits(seed, calls, exports.as_ptr(), exports.len(), entries.as_ptr(), LIMITS.len(), results.as_mut_ptr(), recorders_asked) }};\n    (status == 0).then(|| results.chunks(3).map(|chunk| [chunk[0], chunk[1], chunk[2]]).collect())\n}}\n\n/// The tries the limit sweep makes of a call at the limit before it gives up (caller.c `LIMIT_TRIES`).\npub const LIMIT_TRIES: u64 = {LIMIT_TRIES};");
     std::fs::write(folder.join("caller.rs"), lib).map_err(|error| error.to_string())?;
     // The direct crate's manifest: the feature, cc only under it, the tests' own crates, and the two tests needing it.
     let manifest_path = direct.join("Cargo.toml");
@@ -1188,7 +1282,16 @@ struct State {
     uint8_t kept[32][256];
     uint32_t kept_size[32], kept_valid, compared_now, dropped_now;
     uint64_t compared[CASES + EXPORTS + 1], dropped[CASES + EXPORTS + 1];
+    /* The limit sweep (`hostile_c_limits`): while `limit_on`, the call's pick numbered `limit_pick` (its counts and texts
+       in the order the case draws them, `picks` so far) is `limit_count`, every other count 0 or 1 and every text short;
+       every array is allocated whole, past the glue's limit too, and every element of it made as within the limit. */
+    int limit_on, limit_pick, picks;
+    uint64_t limit_count, limit_address;
 };
+
+/* How many elements of an array of `n` the caller makes: all, within the glue's limit `most` or in the limit sweep; else
+   one element's memory only (which the glue must refuse before reading). */
+#define ROOM(s, n, most) ((s)->limit_on || (n) <= (most) ? (n) : 1)
 
 /* The self-test's stand-in entries (SELF_CASES), numbered past every case and export, and the count of the calls they ask
    their implementation, which the self-test reads as the sweeps read the implementations'. */
@@ -1282,6 +1385,7 @@ static void remember_address(State *s, uint64_t address) {
    released since: stale), at a small offset; else null, just below a buffer, far past its start, or random. */
 static uint64_t pick_address(State *s) {
     s->counted[ADDRESSES_PASSED]++;
+    if (s->limit_on) return s->limit_address;
     uint64_t start = s->addresses_count ? s->addresses[below(s, s->addresses_count)] : (1ull << 32);
     if (s->polite || below(s, 2)) return start + 16 * below(s, 4);
     switch (below(s, 5)) {
@@ -1311,6 +1415,7 @@ static double pick_float(State *s) {
 
 /* A count of C's choosing: mostly small, sometimes at the glue's limit `most`, past it, or all ones. */
 static uint64_t pick_count_most(State *s, uint64_t most) {
+    if (s->limit_on) return s->picks++ == s->limit_pick ? s->limit_count : below(s, 2);
     if (s->polite) return below(s, 2);
     uint64_t roll = below(s, 1024);
     if (roll == 0) { s->counted[BIG_COUNTS]++; return most; }
@@ -1354,7 +1459,7 @@ static uint64_t pick_count(State *s) { return pick_count_most(s, MOST); }
    glue must refuse before reading), or null now and then. */
 static uint8_t *elements_most(State *s, uint64_t count, uint64_t size, uint64_t most) {
     if (s->polite) {
-        uint64_t length = (count > most ? 1 : count) * size;
+        uint64_t length = ROOM(s, count, most) * size;
         uint8_t *bytes = malloc(length ? length : 1);
         if (bytes) small_words(s, bytes, length);
         return bytes;
@@ -1381,7 +1486,7 @@ static uint8_t *out_bytes(State *s, uint64_t count) {
    must refuse before writing), or null now and then. */
 static uint8_t *out_elements(State *s, uint64_t count, uint64_t size) {
     if (!s->polite && below(s, 32) == 0) { s->counted[NULL_POINTERS]++; return NULL; }
-    uint64_t length = (count > MOST ? 1 : count) * size;
+    uint64_t length = ROOM(s, count, MOST) * size;
     uint8_t *bytes = malloc(length ? length : 1);
     if (bytes) memset(bytes, 0xa5, length);
     return bytes;
@@ -1420,7 +1525,7 @@ static uint8_t *maybe_bytes(State *s, uint64_t size) {
 /* A text of `unit`-byte units ending at a zero unit, of a length of C's choosing (some long), or null now and then. */
 static uint8_t *pick_text(State *s, uint64_t unit) {
     if (!s->polite && below(s, 16) == 0) { s->counted[NULL_POINTERS]++; return NULL; }
-    uint64_t units = below(s, 8) == 0 ? below(s, 70000) : below(s, 40);
+    uint64_t units = s->limit_on ? (s->picks++ == s->limit_pick ? s->limit_count : below(s, 40)) : below(s, 8) == 0 ? below(s, 70000) : below(s, 40);
     uint8_t *bytes = malloc((units + 1) * unit);
     if (!bytes) return NULL;
     for (uint64_t at = 0; at < units * unit; at++) bytes[at] = (uint8_t)(1 + below(s, 255));
@@ -1436,7 +1541,8 @@ static const char LONG_TEXT[70001] = { [0 ... 69999] = 'A' };
 static void put_text(State *s, uint8_t *at) {
     static const char *const TEXTS[] = { "POSITION", "TEXCOORD", "SV_Position", "", "COLOR" };
     const char *text;
-    if (below(s, 16) == 0) { s->counted[NULL_POINTERS]++; text = NULL; }
+    if (s->limit_on) text = TEXTS[below(s, 3)];
+    else if (below(s, 16) == 0) { s->counted[NULL_POINTERS]++; text = NULL; }
     else if (below(s, 16) == 0) text = LONG_TEXT;
     else text = TEXTS[below(s, sizeof TEXTS / sizeof TEXTS[0])];
     memcpy(at, &text, sizeof text);
@@ -1866,6 +1972,78 @@ int hostile_c_compare(uint64_t seed, uint64_t calls, const uintptr_t *exports, s
     return 0;
 }
 
+/* The limit sweep, on one thread: the exports until some object is held, `calls` calls at random and the sweeps to hold an
+   object of every kind the caller can, then each limit of `entries` (a case or export, the pick's number in its call, the
+   limit: three words each) judged on its own. The call is made politely on its own object with that pick at the limit,
+   every other count 0 or 1, until it reaches the implementation (up to LIMIT_TRIES tries, each with other choices); then
+   the same call again, every choice the same (the random numbers put back), with that pick one past the limit. Writes
+   three words per entry: the tries the first call took (LIMIT_TRIES when none reached the implementation), the calls of
+   the implementation the call at the limit made, and those the call one past it made. */
+
+int hostile_c_limits(uint64_t seed, uint64_t calls, const uintptr_t *exports, size_t count, const uint64_t *entries, size_t entry_count, uint64_t *results, uint64_t (*asked)(void)) {
+    if (count != EXPORTS || !asked) return 1;
+    State *s = calloc(1, sizeof(State));
+    if (!s) return 2;
+    s->rng = seed * 0x9e3779b97f4a7c15ull + 1;
+    s->asked = asked;
+    s->forced_riid = -1;
+    s->null_out = -1;
+    for (int tries = 0; tries < 4096; tries++) {
+        call_export(s, exports, below(s, EXPORTS ? EXPORTS : 1));
+        if (any_held(s) && tries > 64) break;
+    }
+    random_calls(s, exports, calls);
+    sweep(s, exports);
+    for (size_t at = 0; at < entry_count; at++) {
+        uint64_t which = entries[3 * at], pick = entries[3 * at + 1], most = entries[3 * at + 2];
+        results[3 * at] = LIMIT_TRIES;
+        results[3 * at + 1] = 0;
+        results[3 * at + 2] = 0;
+        if (which >= CASES + EXPORTS) continue;
+        s->exact = 1;
+        s->polite = 1;
+        s->limit_on = 1;
+        s->limit_pick = (int)pick;
+        for (uint64_t again = 0; again < LIMIT_TRIES; again++) {
+            void *right = NULL;
+            if (which < CASES) {
+                uint64_t start = below(s, INTERFACES);
+                for (uint64_t step = 0; step < INTERFACES && !right; step++) {
+                    uint64_t of = (start + step) % INTERFACES;
+                    if (s->count[of] && is_a((int)of, CASE_INTERFACE[which])) right = s->held[of][below(s, s->count[of])];
+                }
+                if (!right) break;
+            }
+            /* One buffer's start for every address of the call (a live buffer's or not: the next try chooses again). */
+            s->limit_address = s->addresses_count ? s->addresses[below(s, s->addresses_count)] : 0;
+            uint64_t rng = s->rng;
+            s->picks = 0;
+            s->limit_count = most;
+            uint64_t before = s->asked();
+            if (which < CASES) call_slot(s, which, right);
+            else call_export(s, exports, which - CASES);
+            uint64_t reached = s->asked() - before;
+            if (!reached) continue;
+            s->rng = rng;
+            s->picks = 0;
+            s->limit_count = most + 1;
+            before = s->asked();
+            if (which < CASES) call_slot(s, which, right);
+            else call_export(s, exports, which - CASES);
+            results[3 * at] = again;
+            results[3 * at + 1] = reached;
+            results[3 * at + 2] = s->asked() - before;
+            break;
+        }
+        s->limit_on = 0;
+        s->polite = 0;
+        s->exact = 0;
+    }
+    for (int at = 0; at < INTERFACES; at++) while (s->count[at]) release(s, s->held[at][--s->count[at]]);
+    free(s);
+    return 0;
+}
+
 int hostile_c_run(uint64_t seed, uint64_t calls, uint32_t threads, const uintptr_t *exports, size_t count, uint64_t *report, uint64_t *reached, uint64_t *answered, size_t reached_count, uint64_t (*asked)(void)) {
     if (count != EXPORTS || reached_count != CASES + EXPORTS || threads == 0 || threads > 64 || !asked) return 1;
     pthread_t ids[64];
@@ -1928,6 +2106,13 @@ mod tests {
         assert_eq!(out_read_as_in, Err("I::M: parameter 0 (pOut) is written by its annotation but not written by the glue's reading".to_string()));
         let in_read_as_out = null_answered(&glued(vec![value_out()]), &method(vec![param("Value", true, false, false)]), "I::M");
         assert_eq!(in_read_as_out, Err("I::M: parameter 0 (Value) is not written by its annotation but written by the glue's reading".to_string()));
+    }
+
+    #[test]
+    fn the_text_limit_is_the_one_component_object_models_pointers_state() {
+        let pointers = include_str!("../templates/component-object-model-direct/pointers.rs");
+        assert!(pointers.contains("pub const MOST_TEXT_UNITS: usize = 1 << 16;"));
+        assert_eq!(super::MOST_TEXT_UNITS, 65_536);
     }
 
     #[test]

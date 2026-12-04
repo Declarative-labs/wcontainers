@@ -435,6 +435,9 @@ impl Writer<'_, '_> {
             let _ = writeln!(body, "        // SAFETY: `{face_iid}` names the interface `{face_table}` lays out.");
             let _ = writeln!(body, "        let Some(object) = (unsafe {{ self.object.query::<{face_table}>(&{face_iid}) }}) else {{ {} }};", if result.starts_with("Result<") { "return Err(E_NOINTERFACE);" } else { &fail });
         }
+        // The counts of arrays out already judged against the glue's limit: once each, however many arrays they count (one
+        // comparison per count, which a test reaches at and one past the limit).
+        let mut limited: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
         for ((name, part), param) in glued.parts.iter().zip(&method.params) {
             match part {
                 // A value a pin lets pass only as zero (false, null) is passed as that zero: the caller's value never reaches
@@ -606,7 +609,10 @@ impl Writer<'_, '_> {
                 }
                 Part::ValuesOut { element, size, by_pointer: false, count } => {
                     let count_name = &glued.parts[*count].0;
-                    let _ = writeln!(body, "        let Some({name}_length) = {}.filter(|count| *count <= {MOST_ELEMENTS}).map(|count| {}) else {{ {fail} }};", self.to_usize(method, *count, count_name), super::times("count", &size.to_string()));
+                    if limited.insert(*count) {
+                        let _ = writeln!(body, "        let Some({count_name}_most) = {}.filter(|count| *count <= {MOST_ELEMENTS}) else {{ {fail} }};", self.to_usize(method, *count, count_name));
+                    }
+                    let _ = writeln!(body, "        let {name}_length = {};", super::times(&format!("{count_name}_most"), &size.to_string()));
                     let _ = writeln!(body, "        let mut {name}_words = vec![0_u64; {name}_length.div_ceil(8)];");
                     args.push(format!("{name}_words.as_mut_ptr().cast::<u8>()"));
                     let read = Self::element_read(element, "element");
@@ -620,7 +626,10 @@ impl Writer<'_, '_> {
                     // The first call passes no array (null), the second the room the first's count asked for.
                     args.push(format!("{ASKED_ARRAY}{name}{ASKED_ARRAY}"));
                     asked.push(name.clone());
-                    let _ = writeln!(by_pointer, "        let Some({name}_room) = usize::try_from({count_name}_cell).ok().filter(|count| *count <= {MOST_ELEMENTS}) else {{ {fail} }};");
+                    if limited.insert(*count) {
+                        let _ = writeln!(by_pointer, "        let Some({count_name}_most) = usize::try_from({count_name}_cell).ok().filter(|count| *count <= {MOST_ELEMENTS}) else {{ {fail} }};");
+                    }
+                    let _ = writeln!(by_pointer, "        let {name}_room = {count_name}_most;");
                     let _ = writeln!(by_pointer, "        let mut {name}_words = vec![0_u64; ({}).div_ceil(8).max(1)];", super::times(&format!("{name}_room"), &size.to_string()));
                     let _ = writeln!(by_pointer, "        let Ok(room) = u32::try_from({name}_room) else {{ {fail} }};\n        {count_name}_cell = room;");
                     let read = Self::element_read(element, "element");
@@ -640,7 +649,10 @@ impl Writer<'_, '_> {
                     let newest = self.g.kinds[*kind].newest.first().cloned();
                     let adopt = if newest.as_ref() == interface_key.as_ref() { "from_owned" } else { "from_owned_older" };
                     let system = self.system_path(*kind, api_type);
-                    let _ = writeln!(body, "        let Some({name}_count) = {}.filter(|count| *count <= {MOST_ELEMENTS}) else {{ {fail} }};", self.to_usize(method, *count, count_name));
+                    if limited.insert(*count) {
+                        let _ = writeln!(body, "        let Some({count_name}_most) = {}.filter(|count| *count <= {MOST_ELEMENTS}) else {{ {fail} }};", self.to_usize(method, *count, count_name));
+                    }
+                    let _ = writeln!(body, "        let {name}_count = {count_name}_most;");
                     let _ = writeln!(body, "        let mut {name}: Vec<Raw> = vec![null_mut(); {name}_count];");
                     args.push(format!("{name}.as_mut_ptr()"));
                     let _ = writeln!(after, "        let mut {name}_adopted = Vec::new();\n        for raw in {name} {{");

@@ -167,6 +167,14 @@ impl Writer<'_, '_> {
 
     // ---- The serving glue.
 
+    /// The rule of lengths.rs an exception line has the glues judge parameter `param` of the method at `place` by, if any.
+    fn checked_rule(&self, place: &str, param: &str) -> Option<&'static str> {
+        self.g.exceptions().find_map(|exception| match exception {
+            Exception::Checked { method, param: checked, rule } if *method == place && *checked == param => Some(*rule),
+            _ => None,
+        })
+    }
+
     /// One serving entry: `this` is the bound on the object's type, or none for an export (whose module is `M`).
     fn serving_entry(&self, fn_name: &str, method: &Method, glued: &Glued, bound: Option<&str>, top: &str, place: &str) -> String {
         let (parameters, returned) = self.c_signature(glued, method);
@@ -204,8 +212,10 @@ impl Writer<'_, '_> {
             }
         }
         // Before the call: the bytes each array out takes, from the count C passed (or the room a count by pointer
-        // holds), none past the glue's limit; then nothing of it is written.
+        // holds), none past the glue's limit; then nothing of it is written. Each count is judged against the limit once,
+        // however many arrays it counts (one comparison per count, which a test reaches at and one past the limit).
         let mut pre = String::new();
+        let mut limited_out: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
         for ((name, part), param) in glued.parts.iter().zip(&method.params) {
             let (count, size, by_pointer) = match part {
                 Part::ValuesOut { count, size, by_pointer, .. } => (*count, size.to_string(), *by_pointer),
@@ -214,16 +224,23 @@ impl Writer<'_, '_> {
             };
             let count_name = &glued.parts[count].0;
             let count_metadata = &method.params[count].name;
+            let first = limited_out.insert(count);
             if by_pointer {
-                let _ = writeln!(pre, "    let mut {count_name}_room = [u8::MIN; 4];");
-                let _ = writeln!(pre, "    #[expect(unsafe_code, reason = \"{place}: {count_metadata}, as the header declares it for the C side\")]");
-                let _ = writeln!(pre, "    // SAFETY: the metadata's `{count_metadata}` is a UINT in and out: four bytes, readable for the call, or null.");
-                let _ = writeln!(pre, "    let {count_name}_read = unsafe {{ read_bytes({count_name}, &mut {count_name}_room) }};");
+                if first {
+                    let _ = writeln!(pre, "    let mut {count_name}_room = [u8::MIN; 4];");
+                    let _ = writeln!(pre, "    #[expect(unsafe_code, reason = \"{place}: {count_metadata}, as the header declares it for the C side\")]");
+                    let _ = writeln!(pre, "    // SAFETY: the metadata's `{count_metadata}` is a UINT in and out: four bytes, readable for the call, or null.");
+                    let _ = writeln!(pre, "    let {count_name}_read = unsafe {{ read_bytes({count_name}, &mut {count_name}_room) }};");
+                    let _ = writeln!(pre, "    let {count_name}_most: Option<usize> = usize::try_from(get_u32(&{count_name}_room, 0)).ok().filter(|room| *room <= {MOST_ELEMENTS});");
+                }
                 let bytes = super::times("room", &size);
-                let _ = writeln!(pre, "    let {name}_length: Option<usize> = if !{count_name}_read {{ None }} else if {name}.is_null() {{ Some(0) }} else {{ usize::try_from(get_u32(&{count_name}_room, 0)).ok().filter(|room| *room <= {MOST_ELEMENTS}).map(|room| {bytes}) }};");
+                let _ = writeln!(pre, "    let {name}_length: Option<usize> = if !{count_name}_read {{ None }} else if {name}.is_null() {{ Some(0) }} else {{ {count_name}_most.map(|room| {bytes}) }};");
             } else {
+                if first {
+                    let _ = writeln!(pre, "    let {count_name}_most: Option<usize> = {}.filter(|count| *count <= {MOST_ELEMENTS});", self.to_usize(method, count, count_name));
+                }
                 let bytes = super::times("count", &size);
-                let _ = writeln!(pre, "    let {name}_length: Option<usize> = {}.filter(|count| *count <= {MOST_ELEMENTS}).map(|count| {bytes});", self.to_usize(method, count, count_name));
+                let _ = writeln!(pre, "    let {name}_length: Option<usize> = {count_name}_most.map(|count| {bytes});");
             }
             let _ = writeln!(inner, "            let {name}_length = {};", fail(&format!("{name}_length"), "E_INVALIDARG"));
             let _ = param;
@@ -259,8 +276,23 @@ impl Writer<'_, '_> {
         let mut outs: Vec<(String, &Part, String)> = Vec::new();
         // Whether the call's device is bound yet (`call_device`), for a descriptor's judgment.
         let mut call_device = false;
-        let counts: Vec<&String> = Vec::new();
-        let _ = counts;
+        // The counts of arrays in already judged against the glue's limit (once each, however many arrays they count); a
+        // count the header's range bounds (an exception line, refused above) needs no limit of the glue's.
+        let mut limited_in: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+        let mut count_in = |inner: &mut String, name: &str, count: usize| {
+            let count_name = &glued.parts[count].0;
+            let usize_of = self.to_usize(method, count, count_name);
+            let Some(most) = super::count_limit(glued, count) else {
+                let _ = writeln!(inner, "            let {name}_count = {};", fail(&usize_of, "E_INVALIDARG"));
+                return;
+            };
+            if limited_in.insert(count) {
+                let _ = writeln!(inner, "            let {count_name}_most = {};", fail(&format!("{usize_of}.filter(|count| *count <= {most})"), "E_INVALIDARG"));
+            }
+            let _ = writeln!(inner, "            let {name}_count = {count_name}_most;");
+        };
+        // The descriptions judged by the header's ranges as soon as they were read (an exception line), not again below.
+        let mut judged_early: Vec<String> = Vec::new();
         for ((name, part), param) in glued.parts.iter().zip(&method.params) {
             let metadata = &param.name;
             match part {
@@ -302,9 +334,19 @@ impl Writer<'_, '_> {
                         args.push(format!("&{name}"));
                     } else if *optional {
                         let _ = writeln!(inner, "            if !{name}_read && !{name}_null {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                        // A description the header's ranges judge (an exception line) is judged as soon as it is read, so
+                        // that nothing it counts is read past those ranges.
+                        if let Some(rule) = self.checked_rule(place, metadata) {
+                            let _ = writeln!(inner, "            if {name}.as_ref().is_some_and(|value| !crate::lengths::{rule}(value)) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                            judged_early.push(name.clone());
+                        }
                         args.push(format!("{name}.as_ref()"));
                     } else {
                         let _ = writeln!(inner, "            let {name} = {};", fail(name, "E_INVALIDARG"));
+                        if let Some(rule) = self.checked_rule(place, metadata) {
+                            let _ = writeln!(inner, "            if !crate::lengths::{rule}(&{name}) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                            judged_early.push(name.clone());
+                        }
                         args.push(format!("&{name}"));
                     }
                 }
@@ -333,13 +375,12 @@ impl Writer<'_, '_> {
                     if *as_option {
                         let _ = writeln!(inner, "            let {name}_absent = {name}.is_null();");
                     }
-                    let count_name = &glued.parts[*count].0;
                     let position = glued.parts.iter().position(|(n, _)| n == name).unwrap_or(usize::MAX);
                     let keep = kept_by.get(&position).cloned();
                     if let Some(keep) = &keep {
                         let _ = writeln!(inner, "            let {name}: Option<Vec<_>> = if {keep} {{ None }} else {{ Some({{");
                     }
-                    let _ = writeln!(inner, "            let {name}_count = {};", fail(&format!("{}.filter(|count| *count <= {MOST_ELEMENTS})", self.to_usize(method, *count, count_name)), "E_INVALIDARG"));
+                    count_in(&mut inner, name, *count);
                     let empty = if *optional { format!("{name}_count == 0 || {name}.is_null()") } else { format!("{name}_count == 0") };
                     let _ = writeln!(inner, "            let {name}_bytes = if {empty} {{ Some(Vec::new()) }} else {{");
                     let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
@@ -387,11 +428,10 @@ impl Writer<'_, '_> {
                     }
                 }
                 Part::ObjectsIn { count, kind, optional } => {
-                    let count_name = &glued.parts[*count].0;
                     let kind_type = self.kind_type(*kind, api_type);
                     let position = glued.parts.iter().position(|(n, _)| n == name).unwrap_or(usize::MAX);
                     let keep = kept_by.get(&position).cloned();
-                    let _ = writeln!(inner, "            let {name}_count = {};", fail(&format!("{}.filter(|count| *count <= {MOST_ELEMENTS})", self.to_usize(method, *count, count_name)), "E_INVALIDARG"));
+                    count_in(&mut inner, name, *count);
                     // A null array of an `_opt_` parameter is that many nulls; under a keep value none is read.
                     let mut empty = format!("{name}_count == 0");
                     if let Some(keep) = &keep {
@@ -432,7 +472,12 @@ impl Writer<'_, '_> {
                     let suffix = shape.suffix();
                     let [bytes_field, pitch_field, slice_field] = fields;
                     let _ = writeln!(inner, "            let {name}_records: Vec<{path}> = if {name}.is_null() {{ Vec::new() }} else {{");
-                    if *per_subresource {
+                    if *per_subresource && judged_early.contains(desc_name) {
+                        // The description was judged by the header's ranges as soon as it was read (an exception line):
+                        // its subresources are at most 2048 slices of 15 mips, under the glue's limit, so no limit of the
+                        // glue's is reached here.
+                        let _ = writeln!(inner, "                let count = {};", fail(&format!("crate::lengths::subresources_{suffix}(&{desc_name})"), "E_INVALIDARG"));
+                    } else if *per_subresource {
                         let _ = writeln!(inner, "                let count = {};", fail(&format!("crate::lengths::subresources_{suffix}(&{desc_name}).filter(|count| *count <= {MOST_ELEMENTS})"), "E_INVALIDARG"));
                     } else {
                         let _ = writeln!(inner, "                let count = 1;");
@@ -601,6 +646,7 @@ impl Writer<'_, '_> {
             if let Exception::Checked { method: m, param, rule } = exception
                 && *m == place
                 && let Some((name, part)) = glued.parts.iter().find(|(n, _)| *n == names::value_name(param))
+                && !judged_early.contains(name)
             {
                 let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
                 match part {
