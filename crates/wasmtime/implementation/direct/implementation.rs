@@ -445,12 +445,9 @@ unsafe impl LinearMemory for OwnMemory {
     unsafe_code,
     reason = "wasmtime's trait for making the memories of an engine is unsafe"
 )]
-// SAFETY: a memory of the type `new_memory` asked for on this thread is its host memory, whose length holds the most it
-// may grow to, so also its size (a type's minimum is at most its maximum, which wasmtime validates before it asks), and
-// the reservation wasmtime asked for, followed by at least the guard it asked for; one that may grow without end is
-// refused. Any other
-// memory is a fresh reservation of that size and guard. Either way every bounds check wasmtime leaves out lands on a
-// byte the memory has or a page that allows nothing.
+// SAFETY: a memory of the type `new_memory` asked for on this thread is its host memory, whose length holds its maximum
+// (so its size) and its reservation, then its guard; one with no maximum is refused. Any other is a fresh reservation
+// of that size and guard. Every bounds check wasmtime leaves out lands on a byte or a guard page.
 unsafe impl MemoryCreator for HostMemories {
     fn new_memory(
         &self,
