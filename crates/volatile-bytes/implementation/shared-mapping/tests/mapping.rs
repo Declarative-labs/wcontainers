@@ -2,7 +2,7 @@
 //! process writes, and every check of a file mapping.
 #![cfg(target_os = "linux")]
 
-use wcontainers_volatile_bytes::{VolatileBytes, StandaloneVolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{SharedVolatileBytes, StandaloneVolatileBytes, VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_shared_mapping::{Mapped, SharedMapping};
 
 /// The bytes the other party writes, from the start: an odd count, so that its copies end mid-word.
@@ -31,7 +31,7 @@ fn page() -> usize {
 #[test]
 fn copies_across_page_edges_exactly() {
     let page = page();
-    let whole = anonymous(4 * page);
+    let mut whole = anonymous(4 * page);
     let pattern: Vec<u8> = (0..2 * page).map(|index| (index * 7) as u8 | 1).collect();
     for edge in [page, 2 * page] {
         for count in (1..=65).chain([page - 1, page, page + 1]) {
@@ -51,7 +51,7 @@ fn copies_across_page_edges_exactly() {
 }
 
 /// Writes the other party's bytes, each of the two values in turn, until the stop byte is set.
-fn write_until_stopped(memory: &SharedMapping) {
+fn write_until_stopped(memory: &mut SharedMapping) {
     let mut byte = [0];
     for round in 0.. {
         memory.write_at(0, &[WRITTEN[round % 2]; OTHER]);
@@ -64,7 +64,7 @@ fn write_until_stopped(memory: &SharedMapping) {
 
 /// Copies this thread's bytes in and back while the other party writes the bytes before them, checks that each byte of
 /// the other party's it reads holds a value written, and then stops the other party.
-fn copy_while_another_writes(memory: &SharedMapping) {
+fn copy_while_another_writes(memory: &mut SharedMapping) {
     let (mut read, mut seen) = (vec![0; OTHER.max(MINE)], [false; 2]);
     for round in 0..ROUNDS {
         let value = 0x10 + (round % 16) as u8;
@@ -84,10 +84,11 @@ fn copy_while_another_writes(memory: &SharedMapping) {
 #[cfg(not(miri))]
 #[test]
 fn copies_while_another_thread_writes() {
-    let memory = anonymous(2 * STOP as usize);
+    let mut memory = anonymous(2 * STOP as usize);
+    let mut other = memory.narrow(0, memory.len());
     std::thread::scope(|scope| {
-        scope.spawn(|| write_until_stopped(&memory));
-        copy_while_another_writes(&memory);
+        scope.spawn(move || write_until_stopped(&mut other));
+        copy_while_another_writes(&mut memory);
     });
 }
 
@@ -128,13 +129,13 @@ mod file {
         };
         set_parent_process_death_signal(Some(Signal::KILL)).expect("the parent-death signal is set");
         let file = std::fs::OpenOptions::new().read(true).write(true).open(path).expect("the file opens");
-        write_until_stopped(&map(&file, 0, 2 * STOP as usize).expect("the host maps the file"));
+        write_until_stopped(&mut map(&file, 0, 2 * STOP as usize).expect("the host maps the file"));
     }
 
     #[test]
     fn copies_while_another_process_writes() {
         let file = memory_file(2 * STOP, SealFlags::SHRINK);
-        let memory = map(&file, 0, 2 * STOP as usize).expect("the host maps the file");
+        let mut memory = map(&file, 0, 2 * STOP as usize).expect("the host maps the file");
         let mut child = std::process::Command::new(std::env::current_exe().expect("this test binary"))
             .args(["--exact", "file::the_other_process", "--test-threads=1"])
             .env(PATH, format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd()))
@@ -144,7 +145,7 @@ mod file {
         while memory.read(&mut first) == 1 && first[0] == 0 {
             assert!(Instant::now() < deadline, "the other process never started");
         }
-        copy_while_another_writes(&memory);
+        copy_while_another_writes(&mut memory);
         assert!(child.wait().expect("the other process ends").success());
     }
 
@@ -202,7 +203,7 @@ mod file {
     fn writes_at_an_offset_reach_the_files_bytes_at_that_offset() {
         let length = 2 * page();
         let file = memory_file(length as u64, SealFlags::SHRINK);
-        let memory = map(&file, 0, length).expect("inside");
+        let mut memory = map(&file, 0, length).expect("inside");
         let (mut expected, written) = (vec![0; length], [u8::MAX, u8::MAX - 1]);
         for offset in [0, 1, page() - 1, page(), length - 1] {
             assert_eq!(memory.write_at(offset as u64, &written), written.len().min(length - offset), "{offset}");
