@@ -281,9 +281,7 @@ fn float_size(ftype: u32) -> Option<u8> {
 
 fn float(f: &Fields, stem: &str, group: &str) -> Option<Instruction> {
     use Instruction as I;
-    if f.has("M") && (f.bit("M") || f.bit("S")) {
-        return Some(I::Undefined);
-    }
+    // M and S are 0 in every float form of Arm's (forms.rs): a word with either set has no form and is undefined.
     let Some(size) = float_size(f.get("ftype")) else {
         return Some(I::Undefined);
     };

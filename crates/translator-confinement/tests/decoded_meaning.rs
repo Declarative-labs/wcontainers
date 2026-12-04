@@ -150,3 +150,113 @@ fn a_float_to_integer_rounds_as_its_rmode_says_with_its_fraction_bits() {
         assert_eq!(decode(word), decoded, "{word:#010x}");
     }
 }
+
+/// `msr` of a PSTATE field (op1, op2): SSBS (3, 1), DIT (3, 2), SVCR (3, 3) and TCO (3, 4) are EL0's on CPUs with
+/// their features, which we do not present (unsupported); DAIFSet (3, 6) and PAN (0, 4) are EL1's (undefined).
+/// `sys` cache operations: `dc zva`, `dc cvau`, `dc civac`, `ic ivau` on x1; `dc gva` (MTE) and `dc cvap` (DPB) are
+/// EL0's on CPUs with their features (unsupported); `dc isw` is EL1's. A barrier does nothing to one thread; `clrex`
+/// clears the exclusive monitor.
+#[test]
+fn a_system_instruction_is_what_el0_may_do_with_it() {
+    let x1 = Reg::X(1);
+    for (word, decoded) in [
+        (0xd503_413f, I::Unsupported),
+        (0xd503_415f, I::Unsupported),
+        (0xd503_437f, I::Unsupported),
+        (0xd503_419f, I::Unsupported),
+        (0xd503_42df, I::Undefined),
+        (0xd500_419f, I::Undefined),
+        (0xd50b_7421, I::ZeroBlock { rn: x1 }),
+        (0xd50b_7b21, I::CleanCache { rn: x1 }),
+        (0xd50b_7e21, I::CleanCache { rn: x1 }),
+        (0xd50b_7521, I::CodeChanged { rn: x1 }),
+        (0xd50b_7461, I::Unsupported),
+        (0xd50b_7c21, I::Unsupported),
+        (0xd508_7641, I::Undefined),
+        (0xd503_3bbf, I::Nothing),
+        (0xd503_3fdf, I::Nothing),
+        (0xd503_3f5f, I::ClearExclusive),
+    ] {
+        assert_eq!(decode(word), decoded, "{word:#010x}");
+    }
+}
+
+/// `mrs x0` and `msr <register>, x0` of the registers EL0 may use: NZCV and TPIDR_EL0 both ways; CNTFRQ_EL0 (the one
+/// we present, 1 GHz) and DCZID_EL0 (4, 64-byte blocks) read only; SSBS (3, 3, 4, 2, 6) and RNDR (3, 3, 2, 4, 0) on CPUs
+/// with their features only (unsupported), RNDR read only.
+#[test]
+fn a_system_register_is_read_and_written_as_el0_may() {
+    let x0 = Reg::X(0);
+    let read = |register| I::ReadSystem { register, rt: x0 };
+    let write = |register| I::WriteSystem { register, rt: x0 };
+    for (word, decoded) in [
+        (0xd53b_4200, read(SystemRegister::Nzcv)),
+        (0xd51b_4200, write(SystemRegister::Nzcv)),
+        (0xd53b_d040, read(SystemRegister::TpidrEl0)),
+        (0xd51b_d040, write(SystemRegister::TpidrEl0)),
+        (0xd53b_e000, read(SystemRegister::Fixed(1_000_000_000))),
+        (0xd51b_e000, I::Undefined),
+        (0xd53b_00e0, read(SystemRegister::Fixed(4))),
+        (0xd51b_00e0, I::Undefined),
+        (0xd53b_42c0, I::Unsupported),
+        (0xd51b_42c0, I::Unsupported),
+        (0xd53b_2400, I::Unsupported),
+        (0xd51b_2400, I::Undefined),
+    ] {
+        assert_eq!(decode(word), decoded, "{word:#010x}");
+    }
+}
+
+/// `fmadd`, `fmsub`, `fnmadd` and `fnmsub d0, d1, d2, d3` (o1, o0 00, 01, 10, 11): a + n×m, a − n×m, −a − n×m and
+/// −a + n×m; `fmadd d5, d1, d2, d3` into d5; `scvtf` and `ucvtf d0, x1`.
+#[test]
+fn a_float_multiply_add_negates_as_its_name_says_and_a_conversion_keeps_its_sign() {
+    let fused = |negate_addend, negate_product| I::FloatMulAdd {
+        negate_addend,
+        negate_product,
+        size: 8,
+        rd: 0,
+        rn: 1,
+        rm: 2,
+        ra: 3,
+    };
+    let from = |signed| I::IntegerToFloat {
+        size: 8,
+        width: Width::X64,
+        signed,
+        fraction_bits: 0,
+        rd: 0,
+        rn: Reg::X(1),
+    };
+    for (word, decoded) in [
+        (0x1f42_0c20, fused(false, false)),
+        (0x1f42_8c20, fused(false, true)),
+        (0x1f62_0c20, fused(true, true)),
+        (0x1f62_8c20, fused(true, false)),
+        (
+            0x1f42_0c25,
+            I::FloatMulAdd {
+                negate_addend: false,
+                negate_product: false,
+                size: 8,
+                rd: 5,
+                rn: 1,
+                rm: 2,
+                ra: 3,
+            },
+        ),
+        (0x9e62_0020, from(true)),
+        (0x9e63_0020, from(false)),
+    ] {
+        assert_eq!(decode(word), decoded, "{word:#010x}");
+    }
+}
+
+/// A floating point data processing word with M (bit 31) or S (bit 29) set is unallocated: `fadd d0, d1, d2` with
+/// each.
+#[test]
+fn a_float_word_with_m_or_s_set_is_undefined() {
+    for word in [0x9e62_2820, 0x3e62_2820] {
+        assert_eq!(decode(word), I::Undefined, "{word:#010x}");
+    }
+}
