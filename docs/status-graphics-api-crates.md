@@ -2295,3 +2295,25 @@ This track owns every outside graphics API crate, including the OpenGL ES and EG
 (glow over ANGLE, crates/gpu-webgl) and the Mesa compiler calls of the shader path (crates/nir's bridge). They are
 milestones AC10 (OpenGL ES and EGL) and AC11 (the Mesa compiler), after Direct3D 12. The implementations track uses
 these traits and writes no glue.
+
+## Run 35: the check of e860e7c2f did not hold; every hook and injection now stated to have run (2026-12-04, logs wcontainers-scratch/graphics-api-crates/r35/logs/, evidence graphics-api-crates/r35/)
+
+The check's W01 (the recording's `Log::during` never calling its hook) survived, and hid a real bug (U01: buffer_subdata
+lending Mesa's bytes, not C's copy). Fixed, then the same class looked for in every test of the track.
+
+- The hook is given the number of calls recorded before its method, and is called only in methods the glue lends
+  client bytes (`gallium_serve::lending_client_bytes`; buffer_subdata today). The subdata run states the hook's calls
+  (the three buffer_subdata calls, each before its record) and the client's bytes after the calls (all 0xee).
+- The recording counts the calls it panicked at (`Log::panicked_calls`); every hostile recording's run states its
+  count (15 sites). Before, a void call panicking left the same log as one not panicking.
+- The recording numbers its contexts; a fence wait shows which context it got (a unit test waits through the second).
+- The draws asking the second allocation refused state the refusal (the next draw's list is refused); the ES stand-in
+  states its hold of eglMakeCurrent, its release before the limit, and the client extensions it named.
+- The recording's plant list is generated (`<out>/plants/gallium-recording.txt`, 7 plants).
+
+MEASURED at 28a88bfff (job gac-z/20261204-193447-100352, exit 0; gac-zm/20261204-193507-103441, exit 0): REPORT SAME x3;
+every track test, clippy, ASan with leaks, served x3: status 0. Plants, each alone after an unplanted pass: recording
+7/7, hostile recordings 15/15, refusals and the hook 12/12, ES ways 13/13, the wrong context 1/1, run 34's subdata
+22/22. U01 alone and with each recording plant: 8/8 caught. cargo-mutants on the generator's diff: 19 caught, 0 missed,
+2 unviable; registry.rs 16 caught, 0 missed, 18 unviable. Unsafe: gallium direct 113 -> 114 lines and marks (the test's
+reader of the client's bytes); the rest unchanged.
