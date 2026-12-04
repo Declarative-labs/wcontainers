@@ -9083,17 +9083,13 @@ pub fn each_draw_blends_with_each_channel_of_its_own_constant<B: Gpu>(mut b: B) 
 
 /// The stencil value WebGPU leaves after a fragment of `face` with `reference` meets `held`.
 ///
-/// The read and write masks are 0xff; `depth_passes` says whether the depth test passed.
+/// The read and write masks are 0xff; `depth_passes` says whether the depth test passed. It models the
+/// compares and operations its test draws with alone.
 fn stencil_after(face: &StencilFace, reference: u8, held: u8, depth_passes: bool) -> u8 {
     let passes = match face.compare {
         CompareFn::Never => false,
-        CompareFn::Less => reference < held,
-        CompareFn::Equal => reference == held,
-        CompareFn::LessEqual => reference <= held,
-        CompareFn::Greater => reference > held,
-        CompareFn::NotEqual => reference != held,
-        CompareFn::GreaterEqual => reference >= held,
         CompareFn::Always => true,
+        other => panic!("{other:?} is not modelled here"),
     };
     let op = match (passes, depth_passes) {
         (false, _) => face.fail,
@@ -9105,10 +9101,8 @@ fn stencil_after(face: &StencilFace, reference: u8, held: u8, depth_passes: bool
         StencilOp::Zero => 0,
         StencilOp::Replace => reference,
         StencilOp::IncrementClamp => held.saturating_add(1),
-        StencilOp::DecrementClamp => held.saturating_sub(1),
         StencilOp::Invert => !held,
-        StencilOp::IncrementWrap => held.wrapping_add(1),
-        StencilOp::DecrementWrap => held.wrapping_sub(1),
+        other => panic!("{other:?} is not modelled here"),
     }
 }
 
@@ -9490,10 +9484,12 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
     let want = picture(n, |x, _| columns[x as usize].map(unorm8));
     let cleared = picture(n, |_, _| [unorm8(0.6); 4]);
     let clear = LoadOp::Clear(f32_bits([0.6; 4]));
+    let mut forms = 0;
     for apart in [false, true] {
         if apart && !independent {
             continue;
         }
+        forms += 1;
         let blocks: Vec<_> = firsts.iter().map(|f| block(&mut b, *f, apart)).collect();
         let calls: Vec<_> = draws
             .iter()
@@ -9532,6 +9528,7 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
             }
         }
     }
+    assert_eq!(forms, if independent { 2 } else { 1 }, "the forms drawn");
     ok(&mut b);
 }
 
@@ -9546,10 +9543,8 @@ fn blended(c: &BlendComponent, src: f32, dst: f32, src_alpha: f32) -> f32 {
     let (s, d) = (src * weight(c.src), dst * weight(c.dst));
     let v = match c.op {
         BlendOp::Add => s + d,
-        BlendOp::Subtract => s - d,
         BlendOp::ReverseSubtract => d - s,
-        BlendOp::Min => src.min(dst),
-        BlendOp::Max => src.max(dst),
+        other => panic!("{other:?} is not modelled here"),
     };
     v.clamp(0.0, 1.0)
 }
@@ -9658,10 +9653,12 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
         offset: 0,
     })];
     let clear = LoadOp::Clear(f32_bits(cleared));
+    let mut forms = 0;
     for apart in [false, true] {
         if apart && !independent {
             continue;
         }
+        forms += 1;
         let p = program(&mut b, SOURCE, "vs", if apart { "two" } else { "one" });
         let second = |i: usize| steps[(i + 1) % steps.len()];
         let blocks: Vec<_> = (0..steps.len())
@@ -9720,6 +9717,7 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
             assert_close(&got, &want, 1, 4, n as usize);
         }
     }
+    assert_eq!(forms, if independent { 2 } else { 1 }, "the forms drawn");
     ok(&mut b);
 }
 
@@ -9829,11 +9827,8 @@ pub fn copies_take_each_field_of_their_own_region<B: Gpu>(mut b: B) {
     // width or height alone. Destination i then holds i + 1 inside rectangle i and 0 elsewhere.
     let n: u32 = 8;
     let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::RENDER;
-    if !b.caps().formats.uses[Format::Rgba8Uint as usize].contains(FormatUse::COPY_OUT)
-        || !b.caps().formats.uses[Format::Rgba8Unorm as usize].contains(FormatUse::COPY_OUT)
-    {
-        return;
-    }
+    needs(&b, Format::Rgba8Uint, FormatUse::COPY_OUT);
+    needs(&b, Format::Rgba8Unorm, FormatUse::COPY_OUT);
     let mut copied = Vec::new();
     for (i, r) in one_field_rects().iter().enumerate() {
         let value = i as u8 + 1;
@@ -11335,9 +11330,10 @@ pub fn a_copy_of_samples_takes_no_alpha_to_coverage_of_the_draw_before<B: Gpu>(m
     // WebGPU's alpha 0 covers none, so it resolves to blue. The whole source is then copied over it; a
     // copy takes no draw state, so every sample is the source's and it resolves to (255, 0, 0, 0).
     let n: u32 = 4;
-    if !b.caps().formats.takes_samples(Format::Rgba8Unorm, 4) {
-        return;
-    }
+    assert!(
+        b.caps().formats.takes_samples(Format::Rgba8Unorm, 4),
+        "four samples of rgba8unorm, which WebGPU guarantees"
+    );
     let samples = |b: &mut B| {
         b.create_texture(&TextureDesc {
             dimension: TextureDimension::D2,
