@@ -19,6 +19,10 @@ path = "conformance_run.rs"
 name = "volatile_bytes"
 path = "volatile_bytes_run.rs"
 
+[[test]]
+name = "copy_from"
+path = "copy_from_run.rs"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 wcontainers-wasmtime = { path = "../.." }
 wasmtime = { version = "50.0.1", default-features = false, features = ["anyhow", "cranelift", "runtime", "std", "gc", "gc-drc", "threads", "parallel-compilation"] }
