@@ -136,11 +136,27 @@ fn white(r: &mut Recorder, dimension: TextureDimension, view: ViewDimension, lay
             base_mip: 0,
             mip_count: 1,
             base_layer: 0,
-            layer_count: if view == ViewDimension::D2Array { layers } else { 1 },
+            layer_count: if view == ViewDimension::D2Array {
+                layers
+            } else {
+                1
+            },
             stencil: false,
         },
     )
     .unwrap()
+}
+
+/// All of `size` bytes of `buffer` as storage.
+fn storage(buffer: &Id, size: u64, writable: bool) -> BindingResource<'_, Recorder> {
+    BindingResource::StorageBuffer {
+        range: BufferRange {
+            buffer,
+            offset: 0,
+            size,
+        },
+        writable,
+    }
 }
 
 /// Runs `entry` once with `inputs`, and gives the first `words` words it wrote.
@@ -153,14 +169,6 @@ fn run(entry: &str, inputs: &[f32], words: usize) -> Vec<u32> {
     let flat = white(&mut r, TextureDimension::D2, ViewDimension::D2, 1);
     let layered = white(&mut r, TextureDimension::D2, ViewDimension::D2Array, 2);
     let deep = white(&mut r, TextureDimension::D3, ViewDimension::D3, 2);
-    let storage = |buffer: &Id, writable: bool| BindingResource::StorageBuffer {
-        range: BufferRange {
-            buffer,
-            offset: 0,
-            size: if writable { 128 } else { 64 },
-        },
-        writable,
-    };
     let entry_of = |binding: u32, resource| BindingEntry {
         binding,
         stages: StageSet::COMPUTE,
@@ -168,8 +176,8 @@ fn run(entry: &str, inputs: &[f32], words: usize) -> Vec<u32> {
     };
     let set = r
         .create_binding_set(&[
-            entry_of(0, storage(&out, true)),
-            entry_of(1, storage(&given, false)),
+            entry_of(0, storage(&out, 128, true)),
+            entry_of(1, storage(&given, 64, false)),
             entry_of(32, BindingResource::Texture(&flat)),
             entry_of(33, BindingResource::Texture(&layered)),
             entry_of(34, BindingResource::Texture(&deep)),

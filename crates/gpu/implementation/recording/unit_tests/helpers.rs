@@ -827,10 +827,7 @@ fn attachment(
 /// An explicit pass begun on a 2 by 2 colour target and a depth target of `depth` (if any) with `ops`,
 /// where one draw writes storage and the next reads it: the tracker's answer to the second draw, and
 /// how many times it split a pass.
-fn split_with(
-    depth: Option<Format>,
-    ops: PassOps,
-) -> (Result<Option<ScissorRect>, GpuError>, u64) {
+fn split_with(depth: Option<Format>, ops: PassOps) -> (Result<Option<ScissorRect>, GpuError>, u64) {
     let mut k = Kit::new();
     let color = k.target(2, 2, Format::Rgba8Unorm);
     let mut targets = colors(color);

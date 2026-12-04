@@ -11707,7 +11707,11 @@ pub fn depth_is_written_only_where_both_tests_pass<B: Gpu>(mut b: B) {
         Topology::TriangleStrip,
         vertices(12, 4),
     ));
-    pass_of(&mut b, &pass_with::<B>(&v, Some((&sv, 1.0, Some(0)))), &calls);
+    pass_of(
+        &mut b,
+        &pass_with::<B>(&v, Some((&sv, 1.0, Some(0)))),
+        &calls,
+    );
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
     let want = picture(n, |x, _| {
         if x < 2 {
