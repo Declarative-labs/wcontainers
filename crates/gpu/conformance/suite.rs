@@ -8773,6 +8773,437 @@ pub fn each_draw_tests_the_stencil_against_its_own_reference<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Eight rectangles, each differing from the one before in one of x, y, width and height, then back.
+///
+/// Each is (x, y, width, height) in texels of an 8 by 8 target from its top left.
+const ONE_FIELD_RECTS: [[u32; 4]; 8] = [
+    [1, 1, 4, 4],
+    [2, 1, 4, 4],
+    [2, 2, 4, 4],
+    [2, 2, 3, 4],
+    [2, 2, 3, 3],
+    [2, 2, 3, 4],
+    [2, 2, 4, 4],
+    [2, 1, 4, 4],
+];
+
+/// The picture of eight draws adding red 1, 2, 4 and on to 128 (in 255ths), draw `i` over `rects[i]`.
+///
+/// A texel's red is the sum of the draws covering it, so it names each one; alpha is 255 where any
+/// draw covers it and 0 elsewhere.
+fn summed_rects(n: u32, rects: &[[u32; 4]; 8]) -> Vec<u8> {
+    picture(n, |x, y| {
+        let covered =
+            |r: &[u32; 4]| (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y);
+        let red = rects
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| covered(r))
+            .map(|(i, _)| 1u8 << i)
+            .fold(0, |sum, bit| sum | bit);
+        if red == 0 { [0; 4] } else { [red, 0, 0, 255] }
+    })
+}
+
+/// Draws eight quads adding red, each through a scissor or viewport differing from the one before in one field.
+///
+/// `scissored` gives each draw its scissor from [`ONE_FIELD_RECTS`] (with the full viewport), else
+/// its viewport. The quad covers its whole viewport, so either way draw `i` covers rectangle `i`.
+fn draws_through_one_field_rects<B: Gpu>(mut b: B, scissored: bool) {
+    let n: u32 = 8;
+    let (t, v) = rgba8_target(&mut b, n);
+    let weights: Vec<_> = (0..8)
+        .map(|i| (0, n, (1u32 << i) as f32 / 255.0, false))
+        .collect();
+    let vb = vertex_buffer(&mut b, &column_quads(n, &weights));
+    let p = program(&mut b, VALUED, "half", "red");
+    let add = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    let bl = blend(
+        &mut b,
+        RenderTargetBlend {
+            blend: Some((add, add)),
+            writes: ColorWrites::all(),
+        },
+    );
+    let ds = depth_test(&mut b, None, false);
+    let rs = b
+        .create_raster(&RasterDesc {
+            scissor: scissored,
+            ..raster_desc(any_provoking(&b))
+        })
+        .expect("create_raster");
+    let vl = positions_and_values(&mut b);
+    let full = viewport(n, n);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let scissors = ONE_FIELD_RECTS.map(|r| {
+        [ScissorRect {
+            x: r[0],
+            y: r[1],
+            width: r[2],
+            height: r[3],
+        }]
+    });
+    let viewports = ONE_FIELD_RECTS.map(|r| {
+        [Viewport {
+            x: (r[0] as f32).to_bits(),
+            y: (r[1] as f32).to_bits(),
+            width: (r[2] as f32).to_bits(),
+            height: (r[3] as f32).to_bits(),
+            min_depth: 0.0f32.to_bits(),
+            max_depth: 1.0f32.to_bits(),
+        }]
+    });
+    let calls: Vec<_> = (0..8)
+        .map(|i| DrawCall {
+            scissors: if scissored { &scissors[i][..] } else { &[] },
+            ..call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                if scissored { &full } else { &viewports[i] },
+                Topology::TriangleStrip,
+                vertices(4 * i as u32, 4),
+            )
+        })
+        .collect();
+    pass_of(&mut b, &pass_with::<B>(&v, None), &calls);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    assert_close(&got, &summed_rects(n, &ONE_FIELD_RECTS), 0, 4, n as usize);
+    ok(&mut b);
+}
+
+/// Draws through eight scissors that each change one field of the one before, and states the picture.
+pub fn each_draw_takes_each_field_of_its_own_scissor<B: Gpu>(b: B) {
+    // WebGPU's scissor bounds each draw to its own rectangle: eight draws of the whole target adding
+    // red 1, 2, 4 and on, through scissors that change x, y, width and height in turn and then back,
+    // leave in each texel the sum of the draws whose scissor holds it.
+    draws_through_one_field_rects(b, true);
+}
+
+/// Draws through eight viewports that each change one field of the one before, and states the picture.
+pub fn each_draw_takes_each_field_of_its_own_viewport<B: Gpu>(b: B) {
+    // WebGPU's viewport maps the quad over the whole of clip space onto its own rectangle: eight draws
+    // adding red 1, 2, 4 and on, through viewports that change x, y, width and height in turn and then
+    // back, leave in each texel the sum of the draws whose viewport holds it.
+    draws_through_one_field_rects(b, false);
+}
+
+/// Draws through depth ranges that each change near or far alone, and states the depth each wrote.
+pub fn each_draw_takes_each_end_of_its_own_depth_range<B: Gpu>(mut b: B) {
+    // Five draws of a quad at depth 0.5, each through the viewport of its own column, write their window
+    // depth into red: near plus 0.5 times far minus near (WebGPU's viewport transform). The ranges change
+    // near, then far, then near and far back: (0.2, 0.6), (0.4, 0.6), (0.4, 0.8), (0.2, 0.8), (0.2, 0.6)
+    // write 0.4, 0.5, 0.6, 0.5 and 0.4.
+    let n: u32 = 8;
+    let ranges: [[f32; 2]; 5] = [[0.2, 0.6], [0.4, 0.6], [0.4, 0.8], [0.2, 0.8], [0.2, 0.6]];
+    let (t, v) = rgba8_target(&mut b, n);
+    let vb = vertex_buffer(&mut b, &column_quads(n, &[(0, n, 0.5, false)]));
+    let p = program(&mut b, VALUED, "half", "depth");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let viewports = core::array::from_fn::<_, 5, _>(|i| {
+        [Viewport {
+            x: (i as f32).to_bits(),
+            y: 0.0f32.to_bits(),
+            width: 1.0f32.to_bits(),
+            height: (n as f32).to_bits(),
+            min_depth: ranges[i][0].to_bits(),
+            max_depth: ranges[i][1].to_bits(),
+        }]
+    });
+    let calls: Vec<_> = viewports
+        .iter()
+        .map(|vp| {
+            call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                vp,
+                Topology::TriangleStrip,
+                vertices(0, 4),
+            )
+        })
+        .collect();
+    pass_of(&mut b, &pass_with::<B>(&v, None), &calls);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    let want = picture(n, |x, _| match ranges.get(x as usize) {
+        Some(r) => [unorm8(r[0] + 0.5 * (r[1] - r[0])), 0, 0, 255],
+        None => [0; 4],
+    });
+    assert_close(&got, &want, 1, 4, n as usize);
+    ok(&mut b);
+}
+
+/// Blends five draws with constants that each change one channel of the one before, and states the picture.
+pub fn each_draw_blends_with_each_channel_of_its_own_constant<B: Gpu>(mut b: B) {
+    // White weighed by the constant (source factor the constant, destination zero) is the constant. Five
+    // draws, each over its own column, take constants that change red, green, blue and alpha in turn:
+    // each column holds its draw's constant.
+    let n: u32 = 8;
+    let constants: [[f32; 4]; 5] = [
+        [0.2, 0.4, 0.6, 0.8],
+        [0.6, 0.4, 0.6, 0.8],
+        [0.6, 0.2, 0.6, 0.8],
+        [0.6, 0.2, 0.4, 0.8],
+        [0.6, 0.2, 0.4, 0.2],
+    ];
+    let (t, v) = rgba8_target(&mut b, n);
+    let quads: Vec<_> = (0..5).map(|i| (i, i + 1, 1.0, false)).collect();
+    let vb = vertex_buffer(&mut b, &column_quads(n, &quads));
+    let p = program(&mut b, VALUED, "half", "grey");
+    let weighed = BlendComponent {
+        src: BlendFactor::Constant,
+        dst: BlendFactor::Zero,
+        op: BlendOp::Add,
+    };
+    let bl = blend(
+        &mut b,
+        RenderTargetBlend {
+            blend: Some((weighed, weighed)),
+            writes: ColorWrites::all(),
+        },
+    );
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(n, n);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let calls: Vec<_> = constants
+        .iter()
+        .enumerate()
+        .map(|(i, c)| DrawCall {
+            blend_constant: f32_bits(*c),
+            ..call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(4 * i as u32, 4),
+            )
+        })
+        .collect();
+    pass_of(&mut b, &pass_with::<B>(&v, None), &calls);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    let want = picture(n, |x, _| match constants.get(x as usize) {
+        Some(c) => c.map(unorm8),
+        None => [0; 4],
+    });
+    assert_close(&got, &want, 1, 4, n as usize);
+    ok(&mut b);
+}
+
+/// The stencil value WebGPU leaves after a fragment of `face` with `reference` meets `held`.
+///
+/// The read and write masks are 0xff; `depth_passes` says whether the depth test passed.
+fn stencil_after(face: &StencilFace, reference: u8, held: u8, depth_passes: bool) -> u8 {
+    let passes = match face.compare {
+        CompareFn::Never => false,
+        CompareFn::Less => reference < held,
+        CompareFn::Equal => reference == held,
+        CompareFn::LessEqual => reference <= held,
+        CompareFn::Greater => reference > held,
+        CompareFn::NotEqual => reference != held,
+        CompareFn::GreaterEqual => reference >= held,
+        CompareFn::Always => true,
+    };
+    let op = match (passes, depth_passes) {
+        (false, _) => face.fail,
+        (true, false) => face.depth_fail,
+        (true, true) => face.pass,
+    };
+    match op {
+        StencilOp::Keep => held,
+        StencilOp::Zero => 0,
+        StencilOp::Replace => reference,
+        StencilOp::IncrementClamp => held.saturating_add(1),
+        StencilOp::DecrementClamp => held.saturating_sub(1),
+        StencilOp::Invert => !held,
+        StencilOp::IncrementWrap => held.wrapping_add(1),
+        StencilOp::DecrementWrap => held.wrapping_sub(1),
+    }
+}
+
+/// Draws with stencil blocks that each change one field of one face, and states each column's stencil.
+pub fn each_draw_takes_each_field_of_each_face_of_its_own_stencil_block<B: Gpu>(mut b: B) {
+    // Eleven draws, each over its own column of a target whose stencil is cleared to 0x10 and depth to
+    // 0.5, with reference 0x20 and a depth test of less that writes no depth. Each block changes one field
+    // of one face of the block before: the back face's pass, compare, fail, compare and depth-fail
+    // operations, drawn by quads showing their back, then the front's, drawn by quads showing their front.
+    // A quad at depth 0.25 passes the depth test, one at 0.75 fails it. The stencil each leaves follows
+    // WebGPU's rules (`stencil_after`); draws testing for equality with it then write each column red.
+    let n: u32 = 12;
+    needs(&b, Format::Depth24PlusStencil8, FormatUse::DEPTH_STENCIL);
+    use CompareFn::{Always, Equal, Never};
+    use StencilOp::{IncrementClamp, Invert, Keep, Replace, Zero};
+    let face = |compare, fail, depth_fail, pass| StencilFace {
+        compare,
+        fail,
+        depth_fail,
+        pass,
+    };
+    let f0 = face(Always, Keep, Keep, Replace);
+    let f1 = face(Always, Keep, Keep, IncrementClamp);
+    let f2 = face(Never, Keep, Keep, IncrementClamp);
+    let f3 = face(Never, Zero, Keep, IncrementClamp);
+    let f4 = face(Always, Zero, Keep, IncrementClamp);
+    let f5 = face(Always, Zero, Invert, IncrementClamp);
+    // (front, back, shows its front, depth passes)
+    let steps = [
+        (f0, f0, false, true),
+        (f0, f1, false, true),
+        (f0, f2, false, true),
+        (f0, f3, false, true),
+        (f0, f4, false, false),
+        (f0, f5, false, false),
+        (f1, f5, true, true),
+        (f2, f5, true, true),
+        (f3, f5, true, true),
+        (f4, f5, true, false),
+        (f5, f5, true, false),
+    ];
+    let reference: u8 = 0x20;
+    let cleared: u8 = 0x10;
+    let (t, v) = rgba8_target(&mut b, n);
+    let sv = depth_stencil_target(&mut b, Format::Depth24PlusStencil8, n);
+    let mut quads: Vec<_> = steps
+        .iter()
+        .enumerate()
+        .map(|(i, &(_, _, shows_front, depth_passes))| {
+            let i = i as u32;
+            (
+                i,
+                i + 1,
+                if depth_passes { 0.25 } else { 0.75 },
+                shows_front,
+            )
+        })
+        .collect();
+    quads.extend((0..steps.len() as u32).map(|i| (i, i + 1, 1.0, true)));
+    let vb = vertex_buffer(&mut b, &column_quads(n, &quads));
+    let writer = program(&mut b, VALUED, "vs", "red");
+    let probe = program(&mut b, VALUED, "half", "red");
+    let unwritten = blend(
+        &mut b,
+        RenderTargetBlend {
+            blend: None,
+            writes: ColorWrites::empty(),
+        },
+    );
+    let bl = blend(&mut b, opaque());
+    let block = |b: &mut B, depth, front, back| {
+        b.create_depth_stencil(&DepthStencilDesc {
+            depth_compare: depth,
+            depth_write: false,
+            stencil: Some((front, back)),
+            stencil_read_mask: [0xff; 2],
+            stencil_write_mask: [0xff; 2],
+            depth_bounds: None,
+        })
+        .expect("create_depth_stencil")
+    };
+    let blocks: Vec<_> = steps
+        .iter()
+        .map(|&(front, back, ..)| block(&mut b, Some(CompareFn::Less), front, back))
+        .collect();
+    let equal = face(Equal, Keep, Keep, Keep);
+    let equal = block(&mut b, None, equal, equal);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(n, n);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let held: Vec<u8> = steps
+        .iter()
+        .map(|&(front, back, shows_front, depth_passes)| {
+            let f = if shows_front { front } else { back };
+            stencil_after(&f, reference, cleared, depth_passes)
+        })
+        .collect();
+    let mut calls = Vec::new();
+    for (i, ds) in blocks.iter().enumerate() {
+        calls.push(DrawCall {
+            stencil_reference: [reference; 2],
+            ..call(
+                &writer,
+                &unwritten,
+                ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(4 * i as u32, 4),
+            )
+        });
+    }
+    for (i, value) in held.iter().enumerate() {
+        calls.push(DrawCall {
+            stencil_reference: [*value; 2],
+            ..call(
+                &probe,
+                &bl,
+                &equal,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(4 * (steps.len() + i) as u32, 4),
+            )
+        });
+    }
+    pass_of(
+        &mut b,
+        &pass_with::<B>(&v, Some((&sv, 0.5, Some(cleared)))),
+        &calls,
+    );
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    let want = picture(n, |x, _| {
+        if (x as usize) < steps.len() {
+            [255, 0, 0, 255]
+        } else {
+            [0; 4]
+        }
+    });
+    assert_eq!(
+        held,
+        [
+            0x20, 0x11, 0x10, 0x00, 0x10, 0xef, 0x11, 0x10, 0x00, 0x10, 0xef
+        ],
+        "the model's stencils"
+    );
+    assert_close(&got, &want, 0, 4, n as usize);
+    ok(&mut b);
+}
+
 /// Draws with depth and stencil blocks that each change one value of the block before, and states the picture twice.
 pub fn each_draw_takes_its_own_depth_and_stencil_block<B: Gpu>(mut b: B) {
     // Each draw takes its own depth and stencil block, each changing one value of the one before: depth
@@ -10250,6 +10681,95 @@ pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Copies four-sample texels of alpha 0 after a draw with alpha to coverage, and states the copy.
+pub fn a_copy_of_samples_takes_no_alpha_to_coverage_of_the_draw_before<B: Gpu>(mut b: B) {
+    // A copy takes no alpha to coverage from the draw before it. Two 4 by 4 four-sample `rgba8unorm`
+    // textures: the source cleared to (1, 0, 0, 0), the destination cleared to blue (0, 0, 1, 1) and
+    // drawn over with alpha to coverage on by a quad of alpha 0, which covers no sample (WebGPU: alpha 0
+    // covers none), so it resolves to blue. The whole source is then copied over it; a copy takes no
+    // draw state, so every sample is the source's and it resolves to (255, 0, 0, 0).
+    let n: u32 = 4;
+    if !b.caps().formats.takes_samples(Format::Rgba8Unorm, 4) {
+        return;
+    }
+    let samples = |b: &mut B| {
+        b.create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba8Unorm,
+            width: n,
+            height: n,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 4,
+            usage: TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture")
+    };
+    let (src, dst) = (samples(&mut b), samples(&mut b));
+    let sv = view(&mut b, &src, Format::Rgba8Unorm);
+    let dv = view(&mut b, &dst, Format::Rgba8Unorm);
+    let (t, _) = rgba8_target(&mut b, n);
+    let vb = vertex_buffer(&mut b, &column_quads(n, &[(0, n, 0.8, false)]));
+    let p = program(&mut b, VALUED, "half", "transparent");
+    let coverage = b
+        .create_blend(&BlendDesc {
+            targets: [opaque(); MAX_COLOR_TARGETS],
+            same_for_all: true,
+            alpha_to_coverage: true,
+            logic_op: None,
+        })
+        .expect("create_blend");
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(n, n);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let draw = call(
+        &p,
+        &coverage,
+        &ds,
+        &rs,
+        &vl,
+        &streams,
+        &vp,
+        Topology::TriangleStrip,
+        vertices(0, 4),
+    );
+    pass_of(
+        &mut b,
+        &color_pass::<B>(&sv, LoadOp::Clear(f32_bits([1.0, 0.0, 0.0, 0.0]))),
+        &[],
+    );
+    pass_of(
+        &mut b,
+        &color_pass::<B>(&dv, LoadOp::Clear(f32_bits([0.0, 0.0, 1.0, 1.0]))),
+        &[draw],
+    );
+    let resolved = |b: &mut B| {
+        b.resolve(
+            &region(&dst, 0, 0, 0, 0),
+            &region(&t, 0, 0, 0, 0),
+            Format::Rgba8Unorm,
+        );
+        read_texture(b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4)
+    };
+    let got = resolved(&mut b);
+    assert_eq!(got, picture(n, |_, _| [0, 0, 255, 255]), "the draw");
+    b.copy_texture(
+        &region(&src, 0, 0, 0, 0),
+        &region(&dst, 0, 0, 0, 0),
+        extent(n, n, 1),
+    );
+    let got = resolved(&mut b);
+    assert_eq!(got, picture(n, |_, _| [255, 0, 0, 0]), "the copy");
+    ok(&mut b);
+}
+
 /// Runs each suite function as its own test on a back end made anew for every test.
 ///
 /// A back end is built alone through [`StandaloneGpu`], so every implementation says `StandaloneGpu: yes`.
@@ -10752,6 +11272,31 @@ macro_rules! tests {
         }
 
         #[test]
+        fn each_draw_takes_each_field_of_its_own_scissor() {
+            $crate::each_draw_takes_each_field_of_its_own_scissor($value);
+        }
+
+        #[test]
+        fn each_draw_takes_each_field_of_its_own_viewport() {
+            $crate::each_draw_takes_each_field_of_its_own_viewport($value);
+        }
+
+        #[test]
+        fn each_draw_takes_each_end_of_its_own_depth_range() {
+            $crate::each_draw_takes_each_end_of_its_own_depth_range($value);
+        }
+
+        #[test]
+        fn each_draw_blends_with_each_channel_of_its_own_constant() {
+            $crate::each_draw_blends_with_each_channel_of_its_own_constant($value);
+        }
+
+        #[test]
+        fn each_draw_takes_each_field_of_each_face_of_its_own_stencil_block() {
+            $crate::each_draw_takes_each_field_of_each_face_of_its_own_stencil_block($value);
+        }
+
+        #[test]
         fn each_draw_takes_its_own_depth_and_stencil_block() {
             $crate::each_draw_takes_its_own_depth_and_stencil_block($value);
         }
@@ -10804,6 +11349,11 @@ macro_rules! tests {
         #[test]
         fn a_copy_takes_none_of_the_state_of_the_draw_before() {
             $crate::a_copy_takes_none_of_the_state_of_the_draw_before($value);
+        }
+
+        #[test]
+        fn a_copy_of_samples_takes_no_alpha_to_coverage_of_the_draw_before() {
+            $crate::a_copy_of_samples_takes_no_alpha_to_coverage_of_the_draw_before($value);
         }
 
         $crate::tests!(@StandaloneGpu $standalone_gpu ($value) $(($standalone_gpu_value))?);
