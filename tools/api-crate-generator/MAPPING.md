@@ -41,5 +41,5 @@ and returns of the set it was written for each row maps.
 | LargeInteger | LARGE_INTEGER -> i64 | 0 |
 | Descriptor | CPU or GPU descriptor handle (D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE) -> Descriptor { heap, index }: a heap the call holds and an index into it (a GPU one: shader visible); a list of them -> &[Descriptor], its count and range flag dropped (the descriptor line of src/api.rs) | 6 |
 | GpuAddress | GPU virtual address (D3D12_GPU_VIRTUAL_ADDRESS, a UINT64 the metadata does not name) -> GpuAddress { resource, offset }: a buffer the call holds and an offset into it; a structure holding them is generic over its addresses, Option where a size of zero leaves them unused (the GPU address line of src/api.rs) | 7 |
-| ExceptionLine | a form the metadata alone does not describe -> as its exception line in src/api.rs says | 16 |
-| Unmapped | no row: written as &mut impl VolatileBytesMut (caller bytes) or Vec<u8>, and listed | 107 |
+| ExceptionLine | a form the metadata alone does not describe -> as its exception line in src/api.rs says | 17 |
+| Unmapped | no row: written as &mut impl VolatileBytesMut (caller bytes) or Vec<u8>, and listed | 106 |
