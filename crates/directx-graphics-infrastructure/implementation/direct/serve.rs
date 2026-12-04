@@ -3302,10 +3302,7 @@ pub unsafe extern "system" fn device2_reclaim_resources<
         let answer = guarded(Err(E_FAIL), move || {
             let discarded_length = discarded_length.ok_or(E_INVALIDARG)?;
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let num_resources_most = usize::try_from(num_resources)
-                .ok()
-                .filter(|count| *count <= 1 << 16)
-                .ok_or(E_INVALIDARG)?;
+            let num_resources_most = num_resources_most.ok_or(E_INVALIDARG)?;
             let resources_count = num_resources_most;
             let resources_bytes = if resources_count == 0 {
                 Some(Vec::new())
@@ -3495,10 +3492,7 @@ pub unsafe extern "system" fn device4_reclaim_resources1<
         let answer = guarded(Err(E_FAIL), move || {
             let results_length = results_length.ok_or(E_INVALIDARG)?;
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let num_resources_most = usize::try_from(num_resources)
-                .ok()
-                .filter(|count| *count <= 1 << 16)
-                .ok_or(E_INVALIDARG)?;
+            let num_resources_most = num_resources_most.ok_or(E_INVALIDARG)?;
             let resources_count = num_resources_most;
             let resources_bytes = if resources_count == 0 {
                 Some(Vec::new())

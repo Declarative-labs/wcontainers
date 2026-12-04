@@ -472,18 +472,36 @@ pub fn every_limit_holds_through_both_glues<
         .map(|(label, _, _, _)| *label)
         .collect();
     let mut wrong_past = Vec::new();
+    // Each call's own lines: what the implementation received under its label, and its answer the line before it.
     for (label, place, answer, asked_first) in LIMITS
         .iter()
         .filter(|(label, _, _, _)| !not_made.contains(label))
     {
-        let received = format!("{label}: the implementation received []");
-        if !asked_first && !past.contains(&received) {
+        let Some(at) = past
+            .iter()
+            .position(|line| line.starts_with(&format!("{label}: the implementation received ")))
+        else {
+            wrong_past.push(format!("{label}: not driven"));
+            continue;
+        };
+        if !asked_first && past[at] != format!("{label}: the implementation received []") {
             wrong_past.push(format!("{label}: the implementation received something"));
         }
+        // (The caller's bytes the call wrote are noted between its answer and what the implementation received.)
+        let mut answered_at = at;
+        while answered_at > 0 && past[answered_at - 1].starts_with(&format!("{place} wrote ")) {
+            answered_at -= 1;
+        }
         if let Some(answer) = answer
-            && !past.contains(&format!("{place} -> {answer}"))
+            && (answered_at == 0 || past[answered_at - 1] != format!("{place} -> {answer}"))
         {
-            wrong_past.push(format!("{label}: answered other than {answer}"));
+            wrong_past.push(format!(
+                "{label}: answered {}, not {answer}",
+                past[answered_at.saturating_sub(1)]
+                    .chars()
+                    .take(200)
+                    .collect::<String>()
+            ));
         }
     }
     println!(
