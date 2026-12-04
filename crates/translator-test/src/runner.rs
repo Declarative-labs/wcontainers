@@ -2240,7 +2240,7 @@ mod tests {
         assert_eq!(bytes, stated);
     }
 
-    /// A fill after the table writes exactly the bytes between its zero byte and the slots.
+    /// Filling the room past a table changes exactly that room.
     ///
     /// A memory of one WebAssembly page has a table of 16 pages, so its zero byte is at [`PERMISSIONS_AT`] + 16 and 16
     /// bytes follow it before the slots, at the next multiple of the slot size: after the fill that zero byte and the
