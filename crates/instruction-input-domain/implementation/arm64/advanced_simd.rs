@@ -294,7 +294,7 @@ fn to_lane_values(kind: LaneKind, bits: u32, word: u32) -> Vec<u128> {
 }
 
 /// Pattern k of the kind at lanes of `bits` bits.
-fn to_pattern(kind: LaneKind, bits: u32, k: usize, word: u32, offset: u32) -> u128 {
+pub(crate) fn to_pattern(kind: LaneKind, bits: u32, k: usize, word: u32, offset: u32) -> u128 {
     let most_negative = 1_u128 << (bits - 1);
     let largest = most_negative - 1;
     // A list of lane values laid over the patterns in turn, `step` new values in the lowest lanes of each.
@@ -402,10 +402,11 @@ fn to_pattern(kind: LaneKind, bits: u32, k: usize, word: u32, offset: u32) -> u1
                 fill(bits, |lane| base[(start + lane as usize * 7) % base.len()])
             } else {
                 // An estimate's prefixes: each eight fraction bits below the binary point in the lowest lane, its
-                // exponent's parity the prefix's lowest bit there and the other in the next lane.
+                // exponent's parity the prefix's lowest bit there and the other in the next lane. The exponent's bias
+                // is the precision's, so that a byte lane holds a single's lowest byte.
                 let prefix = (k - base_count) as u128;
                 let fraction_bits = precision.to_fraction_bits();
-                let bias = (1_u128 << (bits - fraction_bits - 2)) - 1;
+                let bias = (1_u128 << (precision.to_bits() - fraction_bits - 2)) - 1;
                 fill(bits, |lane| {
                     let parity = (prefix + u128::from(lane)) & 1;
                     ((bias + parity) << fraction_bits) | (prefix << (fraction_bits - 8)) | 1

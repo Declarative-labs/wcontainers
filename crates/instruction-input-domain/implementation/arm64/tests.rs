@@ -621,3 +621,33 @@ fn to_vector_or_predicate(
         _ => None,
     }
 }
+
+/// An estimate's prefix patterns follow the 20 plain floating-point ones. Pattern 20 + p holds, in each even lane, the
+/// exponent of 1.0 (the bias) with the prefix's lowest bit added, p in the eight fraction bits below the binary point
+/// and the lowest bit set; each odd lane the other parity. Worked out by hand from IEEE 754 for each precision: half
+/// (bias 15, 10 fraction bits), single (127, 23) and double (1023, 52); a byte lane, which no floating-point lane is,
+/// holds a single's lowest byte, 0x01.
+#[test]
+fn an_estimate_prefix_pattern_is_laid_out_in_each_lane_width() {
+    use crate::advanced_simd::{LaneKind, to_pattern};
+    let repeated = |lanes: u128, bits: u32| {
+        (0..128 / bits).fold(0, |vector, place| vector | lanes << (place * bits))
+    };
+    // (bits, prefix, the two lowest lanes together)
+    let cases: [(u32, usize, u128); 7] = [
+        (16, 0, 0x4001_3C01),
+        (16, 3, 0x3C0D_400D),
+        (32, 0, 0x4000_0001_3F80_0001),
+        (32, 3, 0x3F81_8001_4001_8001),
+        (64, 0, 0x4000_0000_0000_0001_3FF0_0000_0000_0001),
+        (64, 3, 0x3FF0_3000_0000_0001_4000_3000_0000_0001),
+        (8, 3, 0x0101),
+    ];
+    for (bits, prefix, lanes) in cases {
+        assert_eq!(
+            to_pattern(LaneKind::FloatingPointEstimate, bits, 20 + prefix, 0, 0),
+            repeated(lanes, 2 * bits),
+            "{bits} bits, prefix {prefix}"
+        );
+    }
+}
