@@ -5177,6 +5177,103 @@ fn a_narrow_constant_step_counts_as_its_32_bits_x86_64() {
     );
 }
 
+/// The opcode of a `jg` with a 1-byte offset.
+const JG_SHORT_X86_64: u8 = 0x7F;
+
+/// The opcode bytes of `mov ecx` with a 4-byte immediate (which clears rcx's top half).
+const MOV_ECX_IMM32_X86_64: [u8; 1] = [0xB9];
+
+/// The opcode bytes of `add ecx` with a 4-byte immediate.
+const ADD_ECX_IMM32_X86_64: [u8; 2] = [0x81, 0xC1];
+
+/// A loop counted by rcx: `start` sets it, then each turn loads at rdi and moves rdi up by 8, runs `step` and
+/// `compare`, and goes back under the 1-byte `jump`.
+fn counted_x86_64(start: &[u8], step: &[u8], compare: &[u8], jump: u8) -> Vec<u8> {
+    let back = LOAD_RAX_AT_RDI_THEN_MOVE_RDI_X86_64.len()
+        + step.len()
+        + compare.len()
+        + SHORT_JUMP_BYTES_X86_64;
+    let back = (-i8::try_from(back).expect("a short jump")).cast_unsigned();
+    [
+        &RDI_FROM_RSP_X86_64[..],
+        start,
+        &LOAD_RAX_AT_RDI_THEN_MOVE_RDI_X86_64,
+        step,
+        compare,
+        &[jump, back],
+        &EXIT_X86_64,
+    ]
+    .concat()
+}
+
+/// A constant step of a 32-bit counter compared signed counts as its low 32 bits read signed.
+///
+/// ecx from 1024 by `add ecx, 0xFFFFFF00` (a 4-byte immediate, -256 at 32 bits) while above 0 signed (`jg`), with a
+/// load at rdi that moves rdi up by 8 each turn: four turns by x86-64 meaning, so from 32 below [`STACK`] with that page
+/// allowed the proof holds and the run finishes, and a byte higher the proof fails and the fourth load faults at
+/// [`STACK`], checked.
+#[test]
+fn a_narrow_constant_step_of_a_signed_count_counts_as_its_32_bits_x86_64() {
+    let step: i32 = 256;
+    let add_ecx_minus_step = [
+        &ADD_ECX_IMM32_X86_64[..],
+        &(-step).cast_unsigned().to_le_bytes(),
+    ]
+    .concat();
+    let start = [
+        &MOV_ECX_IMM32_X86_64[..],
+        &(4 * step).cast_unsigned().to_le_bytes(),
+    ]
+    .concat();
+    let code = counted_x86_64(
+        &start,
+        &add_ecx_minus_step,
+        &COMPARE_ECX_WITH_0_X86_64,
+        JG_SHORT_X86_64,
+    );
+    assert_eq!(
+        [
+            proven_x86_64(&code, &[page(-1)], STACK - 32),
+            proven_x86_64(&code, &[page(-1)], STACK - 31),
+        ],
+        [(Stopped::Finished(0), 0), (read_fault(STACK), 1)],
+        "from 32 below the page's end, then from 31 below it",
+    );
+}
+
+/// A register step of a 64-bit counter counts all its 64 bits.
+///
+/// x5 from 0 moved each turn by x6, which is 2^32 + 1 (its low 32 bits 1), while below x7, which is 4, unsigned (`b.lo`)
+/// and signed (`b.lt`): by ARM64 meaning one turn, whose load finishes, and the step is above the largest a proof
+/// allows, so from 32 below [`STACK`] the proof fails at the entry.
+#[test]
+fn a_64_bit_register_step_counts_all_its_bits() {
+    let step = (1 << u32::BITS) + 1;
+    let below: [(&'static str, fn(&mut Ops, DynamicLabel)); 2] = [
+        ("x5 by 2^32 + 1 while below 4 (b.lo)", |ops, top| {
+            dynasm!(ops ; .arch aarch64 ; cmp x5, x7 ; b.lo =>top);
+        }),
+        ("x5 by 2^32 + 1 while less than 4 (b.lt)", |ops, top| {
+            dynasm!(ops ; .arch aarch64 ; cmp x5, x7 ; b.lt =>top);
+        }),
+    ];
+    runs_as_stated(
+        below
+            .into_iter()
+            .map(|(place, compare)| StatedRuns {
+                place,
+                code: assembled(|ops| {
+                    let top = ops.new_dynamic_label();
+                    set_x6_and_x7(ops, step, 4);
+                    dynasm!(ops ; .arch aarch64 ; movz x5, #0 ; =>top ; add x5, x5, x6 ; ldr x2, [x4], #8);
+                    compare(ops, top);
+                }),
+                runs: vec![(-32, -1, (Stopped::Finished(0), 1))],
+            })
+            .collect(),
+    );
+}
+
 /// `mov rdx, [rdi]`: the index of a switch, loaded each turn.
 const LOAD_RDX_AT_RDI_X86_64: [u8; 3] = [0x48, 0x8B, 0x17];
 

@@ -53,6 +53,14 @@ impl Domain {
         }
     }
 
+    /// The bits the value is read at.
+    fn bits(self) -> u8 {
+        match self {
+            Domain::U32 | Domain::S32 => U32_BITS,
+            Domain::U64 | Domain::S64 => U64_BITS,
+        }
+    }
+
     fn of_extend(extend: Extend) -> Option<Domain> {
         match (extend.from_bits, extend.signed) {
             (U32_BITS, false) => Some(Domain::U32),
@@ -268,21 +276,19 @@ pub(super) fn versioned<G: Guest>(shape: &LoopShape<'_, G>) -> Option<Versioned>
         };
         let mut index_max = None;
         let index_moves = match index {
-            Some((bit, domain, shift)) => {
-                match moves(bit, !matches!(domain, Domain::U32 | Domain::S32)) {
-                    Some(m) => m,
-                    None => {
-                        let Some(max) = index_bound(shape, b, o, bit, domain) else {
-                            continue;
-                        };
-                        if base_moves.is_some() || max > MAX_STEP >> shift {
-                            continue;
-                        }
-                        index_max = Some(max);
-                        None
+            Some((bit, domain, shift)) => match moves(bit, domain.bits() == U64_BITS) {
+                Some(m) => m,
+                None => {
+                    let Some(max) = index_bound(shape, b, o, bit, domain) else {
+                        continue;
+                    };
+                    if base_moves.is_some() || max > MAX_STEP >> shift {
+                        continue;
                     }
+                    index_max = Some(max);
+                    None
                 }
-            }
+            },
             None => None,
         };
         let moving = match (base_moves, index_moves) {
@@ -494,7 +500,7 @@ fn index_bound<G: Guest>(
         return None;
     }
     // A 32 bit comparison bounds all 64 bits only when what set the register cleared the top half.
-    if c.bits == U32_BITS && !matches!(domain, Domain::U32 | Domain::S32) {
+    if c.bits == U32_BITS && domain.bits() == U64_BITS {
         let def = before(p, c.at).find(sets)?;
         loaded(def)?;
     }
@@ -730,7 +736,7 @@ impl<G: Guest> FullEmitter<'_, G> {
                     .i64_const(2 * MAX_STEP)
                     .i64_gt_u()
                     .br_if(0);
-                if matches!(domain, Domain::U32 | Domain::S32) {
+                if domain.bits() == U32_BITS {
                     // The index's last value stays within its 32 bits, so it never wraps.
                     let (dmin, dmax) = domain.bounds();
                     self.read(Value::Reg(m.bit), domain, end);
@@ -831,15 +837,12 @@ impl<G: Guest> FullEmitter<'_, G> {
         }
     }
 
-    /// Set i64 local `to` to an induction's step as `domain` reads its changes: sign extended from 32 bits
-    /// when only the low 32 bits count (a 32-bit change is only ever read at 32 bits).
+    /// Set i64 local `to` to an induction's step as `domain` reads its changes: all 64 bits, then, when only the
+    /// low 32 bits count, those sign extended (a 32-bit change is only ever read at 32 bits).
     fn step_value(&mut self, i: &Induction, domain: Domain, to: u32) {
-        let narrow = matches!(domain, Domain::U32 | Domain::S32);
-        self.read(i.step, if narrow { Domain::S32 } else { domain }, to);
+        self.read(i.step, Domain::U64, to);
         let mut s = self.sink();
-        if let Value::Imm(_) = i.step
-            && narrow
-        {
+        if domain.bits() == U32_BITS {
             s.local_get(to).i64_extend32_s().local_set(to);
         }
         if i.negate {
