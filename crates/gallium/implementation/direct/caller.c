@@ -1714,8 +1714,8 @@ void wc_caller_query_life(uintptr_t address)
 /* Fences of the first screen as Mesa keeps them: a flush asking a fence; the fence referenced twice more, waited on
  * through the context and through none, one reference let go and the fence waited on again (still held); a flush
  * whose fence replaces the one Mesa held (that one let go of once, kept by the other reference); the other reference
- * let go (the first fence's handle let go then, at its last); a flush asking no fence; the last fence let go. As Mesa
- * never would: a wait on no fence, a wait through the second screen's context, a reference of no pointer, a fence set
+ * let go (the first fence's handle let go then, at its last); a flush asking no fence; a flush whose fence C cannot
+ * allocate (the last fence let go, none given). As Mesa never would: a wait on no fence, a wait through the second screen's context, a reference of no pointer, a fence set
  * to itself. C's own fences are counted as it holds them (`wc_gallium_held`). 0 when each answer and count is as
  * stated, 2 when an object was not made, 3 when an answer or a count is not; the contexts and both screens are
  * destroyed. */
@@ -1746,11 +1746,19 @@ int wc_caller_fences(uintptr_t first, uintptr_t second)
         wrong |= wc_gallium_held(first) != 2;
         ctx->flush(ctx, &fence, 0);
         wrong |= !fence || fence == copy || wc_gallium_held(first) != 3;
+        /* (Set to itself at its one reference: never let go.) */
+        one->fence_reference(one, &fence, fence);
+        wrong |= wc_gallium_held(first) != 3;
         one->fence_reference(one, &copy, NULL);
         wrong |= copy != NULL || wc_gallium_held(first) != 2;
         ctx->flush(ctx, NULL, PIPE_FLUSH_ASYNC);
         wrong |= wc_gallium_held(first) != 2;
         wrong |= !one->fence_finish(one, ctx, fence, 9);
+        /* C's fence not allocated: Mesa's old fence let go and none given. */
+        wc_gallium_refuse_allocation(0);
+        ctx->flush(ctx, &fence, PIPE_FLUSH_END_OF_FRAME);
+        wc_gallium_refuse_allocation(-1);
+        wrong |= fence != NULL || wc_gallium_held(first) != 1;
         one->fence_reference(one, &fence, NULL);
         wrong |= fence != NULL || wc_gallium_held(first) != 1;
         if (wrong)

@@ -201,7 +201,7 @@ pub struct Table {
     /// `pipe_context.flush`.
     flush: extern "C" fn(usize, usize, u8, u32) -> usize,
     /// `pipe_screen.fence_reference`.
-    fence_reference: extern "C" fn(usize, usize, usize) -> u8,
+    fence_reference: extern "C" fn(usize, usize, usize),
     /// `pipe_screen.fence_finish`.
     fence_finish: extern "C" fn(usize, usize, usize, u64) -> u8,
     /// `pipe_screen.shader_caps`, by stage.
@@ -1333,9 +1333,9 @@ extern "C" fn flush<G: Servable>(screen: usize, context: usize, wanted: u8, flag
 }
 
 /// Mesa's `pipe_screen.fence_reference`, from its trampoline in serve.c.
-extern "C" fn fence_reference<G: Servable>(screen: usize, _context: usize, fence: usize) -> u8 {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
-    u8::from(served.fences.remove(fence).is_some())
+extern "C" fn fence_reference<G: Servable>(screen: usize, _context: usize, fence: usize) {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+    let _ = served.fences.remove(fence);
 }
 
 /// Mesa's `pipe_screen.fence_finish`, from its trampoline in serve.c.
@@ -2435,8 +2435,8 @@ mod tests {
 
     /// The fences' entries refuse each key not held and each flag other than 0 or 1.
     ///
-    /// A screen not served, a context not held, a fence not held; a fence no flush asked is not kept; one let go of is
-    /// let go once.
+    /// A screen not served, a context not held, a fence not held; a fence no flush asked is not kept; one let go of
+    /// dies then, and is no longer held.
     #[test]
     fn fences_refuse_each_key_not_held() {
         let recording = Recording::new();
@@ -2453,14 +2453,16 @@ mod tests {
         for (screen, context, held) in [(NEVER_HANDED_OUT, 0, fence), (key, NEVER_HANDED_OUT, fence), (key, 0, NEVER_HANDED_OUT)] {
             assert_eq!(super::fence_finish::<Recording>(screen, context, held, 1), 0, "a wait refused");
         }
-        assert_eq!(super::fence_reference::<Recording>(NEVER_HANDED_OUT, 0, fence), 0, "a fence of a screen not served");
-        assert_eq!(super::fence_reference::<Recording>(key, 0, NEVER_HANDED_OUT), 0, "a fence not held");
+        super::fence_reference::<Recording>(NEVER_HANDED_OUT, 0, fence);
+        super::fence_reference::<Recording>(key, 0, NEVER_HANDED_OUT);
         assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
         assert_eq!(super::flush::<Recording>(key, context, 0, 3), 0, "a fence no flush asked is not kept");
         assert_eq!(super::fence_finish::<Recording>(key, 0, fence, 0x8001_0002), 1, "a wait through no context");
         assert_eq!(super::fence_finish::<Recording>(key, context, fence, 4), 1, "a wait through the context");
-        assert_eq!(super::fence_reference::<Recording>(key, 0, fence), 1, "the fence let go");
-        assert_eq!(super::fence_reference::<Recording>(key, 0, fence), 0, "the fence let go again");
+        assert_eq!(log.deaths(), ["Fence"], "the fence no flush asked died as it was made, the other lives");
+        super::fence_reference::<Recording>(key, 0, fence);
+        assert_eq!(log.deaths(), ["Fence", "Fence"], "the fence let go died");
+        super::fence_reference::<Recording>(key, 0, fence);
         assert_eq!(super::fence_finish::<Recording>(key, 0, fence, 5), 0, "a wait on a fence let go");
         let first = wcontainers_gallium_recording::Object::new("Fence", 0);
         let expected = [

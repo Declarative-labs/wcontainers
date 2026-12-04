@@ -58,8 +58,9 @@ pub struct Answers {
     pub bytes: Option<Vec<u8>>,
     /// Whether the objects asked for are made (true by default); else each is refused (None).
     pub objects: bool,
-    /// The kinds of object refused although the others are made, and the methods whose turns are refused (the object
-    /// handed back): none by default.
+    /// The kinds of object refused although the others are made, and the methods whose turns are refused.
+    ///
+    /// A turn refused hands its object back. None by default.
     pub refused: Vec<&'static str>,
     /// Whether the implementation keeps a handle of every counted object it is given (false by default).
     ///

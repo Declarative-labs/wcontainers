@@ -2403,15 +2403,16 @@ fn fence_run(run: &str) -> Option<Result<(), String>> {
             format!("flush flags {:?}", FlushFlags(0)),
             format!("flush flags {:?}", FlushFlags::PIPE_FLUSH_ASYNC),
             format!("fence_finish ctx Some(\"context\") fence {:?} timeout 9", fence(1)),
+            format!("flush flags {:?}", FlushFlags::PIPE_FLUSH_END_OF_FRAME),
             "destroy".to_string(),
             "destroy".to_string(),
         ];
         let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![PLAIN_CONTEXT.to_string(), "destroy".to_string(), "destroy".to_string()]), "the second screen's implementation")?;
-        // (The first fence dies at its last reference, before the fence no flush asked, which dies as it is made.)
-        let fences: Vec<&str> = first_log.deaths().into_iter().filter(|what| *what == "Fence").collect();
-        same(fences.len(), 3, "the fences that died")?;
+        // (The four fences die before the context: the first at its last reference, those no flush kept as they are made,
+        // the second at its last reference.)
+        same(first_log.deaths(), vec!["Fence", "Fence", "Fence", "Fence", "context", "screen"], "what died, in order")?;
         same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
@@ -2442,7 +2443,7 @@ fn panicking_fences() -> Result<(), String> {
 /// Byte i is i * 7 + 3, wrapped to a byte.
 const SUBDATA: usize = 300;
 
-/// Data set from client bytes reaches the implementation as given, the bytes copied exactly.
+/// Client bytes given as a resource's data reach the implementation as given, copied exactly.
 ///
 /// A length of 0 is no bytes, whatever the address. A length with no bytes, no resource, another screen's resource and
 /// C's copy refused reach nothing; a panic stays in Rust. Each run a process of its own.
@@ -2504,9 +2505,8 @@ fn a_view_flagged_tex2d_from_buf_carries_it_whatever_its_target() {
 
 /// Each list caller.c's `wc_caller_slots` gives: its number, Mesa's bound, and whether slots are unbound after it.
 ///
-/// Bounds of p_state.h: PIPE_MAX_SAMPLERS 32 (:68), PIPE_MAX_VIEWPORTS 16 for scissors and viewports (:77),
-/// PIPE_MAX_SHADER_SAMPLER_VIEWS 128 (:71), PIPE_MAX_ATTRIBS 32 for vertex elements, which have no slots (:64); the
-/// samplers again, given no list.
+/// Bounds of p_state.h: PIPE_MAX_SAMPLERS 32 (:68; again given no list), PIPE_MAX_VIEWPORTS 16 for scissors and
+/// viewports (:77), PIPE_MAX_SHADER_SAMPLER_VIEWS 128 (:71), PIPE_MAX_ATTRIBS 32 for vertex elements (:64).
 const SLOT_CALLS: [(i32, u32, bool); 6] = [(0, 32, false), (1, 16, false), (2, 16, false), (3, SHADER_SAMPLER_VIEWS, true), (VERTEX_ELEMENTS, 32, false), (NO_SAMPLER_LIST, 32, false)];
 
 /// `wc_caller_slots`'s number of samplers bound from no list (each slot none).

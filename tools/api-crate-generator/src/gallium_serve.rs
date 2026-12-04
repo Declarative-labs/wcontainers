@@ -137,8 +137,8 @@ enum QueryCall {
 /// The calls on a fence.
 ///
 /// Mesa's `pipe_fence_handle` is the driver's own (opaque to Mesa), so C's `struct wc_fence` is it: Mesa's count, kept
-/// by C as fence_reference keeps it, and the key of the glue's handle of the implementation's fence. The glue's handle
-/// is let go where Mesa's count reaches zero; C frees its fence where Rust answers it was held.
+/// by C as fence_reference keeps it, and the key of the glue's handle of the implementation's fence. At Mesa's count
+/// of zero the glue's handle is let go, then C's fence freed.
 #[derive(Clone, Copy)]
 enum FenceCall {
     /// `pipe_context.flush`, a fence kept where Mesa asks one (its old fence let go first), else dropped.
@@ -150,7 +150,7 @@ enum FenceCall {
 }
 
 /// The text of serve.c's fence, which is Mesa's `pipe_fence_handle`.
-const FENCE_C: &str = "/* A fence as serve.c makes it: Mesa's pipe_fence_handle is the driver's own type, so this is it. Mesa's count of it (kept\n * as fence_reference keeps it, atomically) and the key of the glue's handle of the implementation's fence. */\nstruct wc_fence {\n    int32_t count;\n    uintptr_t key;\n    struct wc_link link;\n};\n\n";
+const FENCE_C: &str = "/* A fence as made here: Mesa's pipe_fence_handle is the driver's own type, so this is it. Mesa's count of it (kept\n * as fence_reference keeps it, atomically) and the key of the glue's handle of the implementation's fence. */\nstruct wc_fence {\n    int32_t count;\n    uintptr_t key;\n    struct wc_link link;\n};\n\n";
 
 /// The kinds a query is held as, each a bound of `Servable` (the glue keeps them across Mesa's threads).
 const QUERY_KINDS: &[&str] = &["Query", "ActiveQuery", "EndOnlyQuery"];
@@ -169,8 +169,9 @@ enum Arg {
     Structure(&'static str, &'static str),
     /// A declared value Mesa passes as `unsigned`: (name, its type in values.rs).
     Value(&'static str, &'static str),
-    /// Client bytes, of a length Mesa passes first: (the length's name, the bytes' name). C copies them once into an
-    /// allocation of its own (a length but no bytes refused); Rust lends the copy for the call.
+    /// Client bytes of a length Mesa passes first: (the length's name, the bytes' name).
+    ///
+    /// C copies them once into an allocation of its own (a length but no bytes refused); Rust lends the copy for the call.
     Bytes(&'static str, &'static str),
 }
 
@@ -463,7 +464,7 @@ fn entry_types(how: Served) -> Option<(String, String, String, &'static str)> {
         // (A fence crosses as its key; whether Mesa asks one, as a byte.)
         Served::Fence(call) => match call {
             FenceCall::Flush => ("uintptr_t".into(), "uint8_t wanted, uint32_t flags".into(), "wanted: u8, flags: u32".into(), "usize"),
-            FenceCall::Reference => ("uint8_t".into(), "uintptr_t fence".into(), "fence: usize".into(), "u8"),
+            FenceCall::Reference => ("void".into(), "uintptr_t fence".into(), "fence: usize".into(), ""),
             FenceCall::Finish => ("uint8_t".into(), "uintptr_t fence, uint64_t timeout".into(), "fence: usize, timeout: u64".into(), "u8"),
         },
         Served::Reads(args) => {
@@ -683,7 +684,7 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
             "{find_screen}{find_context}    let Some(wanted) = flag(wanted) else {{ return 0 }};\n    let made = context.{pointer}(values::FlushFlags(flags));\n    match made {{\n        Some(fence) if wanted => served.fences.insert(Arc::new(fence)),\n        _ => 0,\n    }}\n"
         ),
         // (As a counted object's release: the glue's handle let go whoever else holds one.)
-        Served::Fence(FenceCall::Reference) => format!("{find_screen}    u8::from(served.fences.remove(fence).is_some())\n"),
+        Served::Fence(FenceCall::Reference) => format!("{find_screen}    let _ = served.fences.remove(fence);\n    1\n"),
         Served::Fence(FenceCall::Finish) => format!(
             "{find_screen}    let context = if context == 0 {{\n        None\n    }} else {{\n        let Some(context) = served.contexts.get(context) else {{ return 0 }};\n        Some(context)\n    }};\n    let Some(fence) = served.fences.get(fence) else {{ return 0 }};\n    u8::from(served.screen.{pointer}(context.as_deref().map(Shield::get), fence.get(), timeout))\n"
         ),
@@ -1000,10 +1001,10 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
         Served::Fence(FenceCall::Flush) => format!(
             "static void wc_{name}(struct pipe_context *pipe, struct pipe_fence_handle **fence, unsigned flags)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    struct wc_screen *s = c->screen;\n    struct wc_fence *made = fence ? wc_calloc(1, sizeof *made) : NULL;\n    const uintptr_t key = s->table->{name}(s->key, c->key, made != NULL, (uint32_t)flags);\n    if (!fence)\n        return;\n    wc_fence_reference(&s->base, fence, NULL);\n    if (!key) {{\n        free(made);\n        return;\n    }}\n    made->count = 1;\n    made->key = key;\n    wc_hold(s, &made->link, made);\n    *fence = (struct pipe_fence_handle *)made;\n}}\n"
         ),
-        // (`*ptr` set to `fence`, as a driver's fence_reference sets it: the fence given one more, the old one less, at
-        // zero its handle let go and C's fence freed where Rust held it.)
+        // (`*ptr` set to `fence`, as a driver's fence_reference sets it: the fence given one more first, so a fence set to
+        // itself is never let go; the old one less, at zero its handle let go, then C's fence freed.)
         Served::Fence(FenceCall::Reference) => format!(
-            "static void wc_{name}(struct pipe_screen *screen, struct pipe_fence_handle **ptr, struct pipe_fence_handle *fence)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    if (!ptr)\n        return;\n    struct wc_fence *old = (struct wc_fence *)*ptr, *given = (struct wc_fence *)fence;\n    if (old != given) {{\n        if (given)\n            __atomic_add_fetch(&given->count, 1, __ATOMIC_ACQ_REL);\n        if (old && __atomic_sub_fetch(&old->count, 1, __ATOMIC_ACQ_REL) == 0 && s->table->{name}(s->key, 0, old->key))\n            wc_let_go(s, &old->link);\n    }}\n    *ptr = fence;\n}}\n"
+            "static void wc_{name}(struct pipe_screen *screen, struct pipe_fence_handle **ptr, struct pipe_fence_handle *fence)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    if (!ptr)\n        return;\n    struct wc_fence *old = (struct wc_fence *)*ptr, *given = (struct wc_fence *)fence;\n    if (given)\n        __atomic_add_fetch(&given->count, 1, __ATOMIC_ACQ_REL);\n    if (old && __atomic_sub_fetch(&old->count, 1, __ATOMIC_ACQ_REL) == 0) {{\n        s->table->{name}(s->key, 0, old->key);\n        wc_let_go(s, &old->link);\n    }}\n    *ptr = fence;\n}}\n"
         ),
         Served::Fence(FenceCall::Finish) => format!(
             "static bool wc_{name}(struct pipe_screen *screen, struct pipe_context *ctx, struct pipe_fence_handle *fence, uint64_t timeout)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    if (!fence)\n        return false;\n    return s->table->{name}(s->key, ctx ? ((struct wc_context *)ctx)->key : 0, ((struct wc_fence *)fence)->key, timeout) != 0;\n}}\n"
@@ -1458,8 +1459,8 @@ const QUERY_TESTS: &str = r#"
 const FENCE_TESTS: &str = r#"
     /// The fences' entries refuse each key not held and each flag other than 0 or 1.
     ///
-    /// A screen not served, a context not held, a fence not held; a fence no flush asked is not kept; one let go of is
-    /// let go once.
+    /// A screen not served, a context not held, a fence not held; a fence no flush asked is not kept; one let go of
+    /// dies then, and is no longer held.
     #[test]
     fn fences_refuse_each_key_not_held() {
         let recording = Recording::new();
@@ -1476,14 +1477,16 @@ const FENCE_TESTS: &str = r#"
         for (screen, context, held) in [(NEVER_HANDED_OUT, 0, fence), (key, NEVER_HANDED_OUT, fence), (key, 0, NEVER_HANDED_OUT)] {
             assert_eq!(super::fence_finish::<Recording>(screen, context, held, 1), 0, "a wait refused");
         }
-        assert_eq!(super::fence_reference::<Recording>(NEVER_HANDED_OUT, 0, fence), 0, "a fence of a screen not served");
-        assert_eq!(super::fence_reference::<Recording>(key, 0, NEVER_HANDED_OUT), 0, "a fence not held");
+        super::fence_reference::<Recording>(NEVER_HANDED_OUT, 0, fence);
+        super::fence_reference::<Recording>(key, 0, NEVER_HANDED_OUT);
         assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
         assert_eq!(super::flush::<Recording>(key, context, 0, 3), 0, "a fence no flush asked is not kept");
         assert_eq!(super::fence_finish::<Recording>(key, 0, fence, 0x8001_0002), 1, "a wait through no context");
         assert_eq!(super::fence_finish::<Recording>(key, context, fence, 4), 1, "a wait through the context");
-        assert_eq!(super::fence_reference::<Recording>(key, 0, fence), 1, "the fence let go");
-        assert_eq!(super::fence_reference::<Recording>(key, 0, fence), 0, "the fence let go again");
+        assert_eq!(log.deaths(), ["Fence"], "the fence no flush asked died as it was made, the other lives");
+        super::fence_reference::<Recording>(key, 0, fence);
+        assert_eq!(log.deaths(), ["Fence", "Fence"], "the fence let go died");
+        super::fence_reference::<Recording>(key, 0, fence);
         assert_eq!(super::fence_finish::<Recording>(key, 0, fence, 5), 0, "a wait on a fence let go");
         let first = wcontainers_gallium_recording::Object::new("Fence", 0);
         let expected = [

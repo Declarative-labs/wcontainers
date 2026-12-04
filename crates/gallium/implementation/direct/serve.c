@@ -111,7 +111,7 @@ uintptr_t wc_key_of_stream_output_target(const struct pipe_stream_output_target 
     return object ? ((const struct wc_stream_output_target *)object)->key : 0;
 }
 
-/* A fence as serve.c makes it: Mesa's pipe_fence_handle is the driver's own type, so this is it. Mesa's count of it (kept
+/* A fence as made here: Mesa's pipe_fence_handle is the driver's own type, so this is it. Mesa's count of it (kept
  * as fence_reference keeps it, atomically) and the key of the glue's handle of the implementation's fence. */
 struct wc_fence {
     int32_t count;
@@ -195,7 +195,7 @@ struct wc_table {
     uint8_t (*get_query_result)(uintptr_t screen, uintptr_t context, uintptr_t query, uint8_t wait, uint8_t *result, uintptr_t length);
     void (*render_condition)(uintptr_t screen, uintptr_t context, uintptr_t query, uint8_t condition, uint32_t mode);
     uintptr_t (*flush)(uintptr_t screen, uintptr_t context, uint8_t wanted, uint32_t flags);
-    uint8_t (*fence_reference)(uintptr_t screen, uintptr_t context, uintptr_t fence);
+    void (*fence_reference)(uintptr_t screen, uintptr_t context, uintptr_t fence);
     uint8_t (*fence_finish)(uintptr_t screen, uintptr_t context, uintptr_t fence, uint64_t timeout);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
@@ -1149,11 +1149,11 @@ static void wc_fence_reference(struct pipe_screen *screen, struct pipe_fence_han
     if (!ptr)
         return;
     struct wc_fence *old = (struct wc_fence *)*ptr, *given = (struct wc_fence *)fence;
-    if (old != given) {
-        if (given)
-            __atomic_add_fetch(&given->count, 1, __ATOMIC_ACQ_REL);
-        if (old && __atomic_sub_fetch(&old->count, 1, __ATOMIC_ACQ_REL) == 0 && s->table->fence_reference(s->key, 0, old->key))
-            wc_let_go(s, &old->link);
+    if (given)
+        __atomic_add_fetch(&given->count, 1, __ATOMIC_ACQ_REL);
+    if (old && __atomic_sub_fetch(&old->count, 1, __ATOMIC_ACQ_REL) == 0) {
+        s->table->fence_reference(s->key, 0, old->key);
+        wc_let_go(s, &old->link);
     }
     *ptr = fence;
 }
