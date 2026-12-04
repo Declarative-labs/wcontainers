@@ -9980,6 +9980,140 @@ struct Out { @builtin(position) pos: vec4<f32> }
     ok(&mut b);
 }
 
+/// A view of level 1 loaded by one draw, then sampled by the next beside another texture, reads level 1 both times.
+pub fn a_view_loaded_then_sampled_beside_another_texture_reads_its_own_level<B: Gpu>(mut b: B) {
+    // Texture V holds red at level 0 and green at level 1; a view of its level 1 alone is read with
+    // texture X by the first draw (V loaded, X sampled) and with Y by the second (V sampled, Y loaded).
+    // X and Y hold blue 64 and 192. WebGPU reads a view's own levels whether it is loaded or sampled, so
+    // the draws write (0, 255, 64, 255) and (0, 255, 192, 255) into their columns.
+    const READ: &str = "
+@group(0) @binding(32) var a: texture_2d<f32>;
+@group(0) @binding(33) var v: texture_2d<f32>;
+@group(0) @binding(16) var s: sampler;
+struct Out { @builtin(position) pos: vec4<f32> }
+@vertex fn vs(@location(0) p: vec2<f32>, @location(1) x: f32) -> Out {
+    return Out(vec4<f32>(p, 0.5, 1.0));
+}
+@fragment fn loaded() -> @location(0) vec4<f32> {
+    let c = textureLoad(v, vec2<i32>(0, 0), 0);
+    return vec4<f32>(c.r, c.g, textureSampleLevel(a, s, vec2<f32>(0.5, 0.5), 0.0).b, 1.0);
+}
+@fragment fn sampled() -> @location(0) vec4<f32> {
+    let c = textureSampleLevel(v, s, vec2<f32>(0.5, 0.5), 0.0);
+    return vec4<f32>(c.r, c.g, textureLoad(a, vec2<i32>(0, 0), 0).b, 1.0);
+}
+";
+    let n: u32 = 2;
+    needs(&b, Format::Rgba8Unorm, FormatUse::SAMPLE);
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let filled = |b: &mut B, side: u32, mips: u32, levels: &[[u8; 4]]| {
+        let t = texture(b, Format::Rgba8Unorm, (side, side), 1, mips, usage);
+        for (mip, texel) in levels.iter().enumerate() {
+            let w = side >> mip;
+            b.write_texture(
+                &region(&t, mip as u32, 0, 0, 0),
+                extent(w, w, 1),
+                &texel.repeat((w * w) as usize),
+                4 * w,
+                w,
+                WriteMode::Ordered,
+            );
+        }
+        t
+    };
+    let tv = filled(&mut b, 2, 2, &[[255, 0, 0, 255], [0, 255, 0, 255]]);
+    let tx = filled(&mut b, 1, 1, &[[0, 0, 64, 255]]);
+    let ty = filled(&mut b, 1, 1, &[[0, 0, 192, 255]]);
+    let level_one = b
+        .create_view(
+            &tv,
+            &TextureViewDesc {
+                format: Format::Rgba8Unorm,
+                dimension: ViewDimension::D2,
+                base_mip: 1,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .expect("create_view");
+    let vx = view(&mut b, &tx, Format::Rgba8Unorm);
+    let vy = view(&mut b, &ty, Format::Rgba8Unorm);
+    let sampler = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let set = |b: &mut B, other: &B::TextureView| {
+        b.create_binding_set(&[
+            BindingEntry {
+                binding: 16,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Sampler(&sampler),
+            },
+            BindingEntry {
+                binding: 32,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(other),
+            },
+            BindingEntry {
+                binding: 33,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&level_one),
+            },
+        ])
+        .expect("create_binding_set")
+    };
+    let sets = [set(&mut b, &vx), set(&mut b, &vy)];
+    let programs = [
+        program(&mut b, READ, "vs", "loaded"),
+        program(&mut b, READ, "vs", "sampled"),
+    ];
+    let (t, v) = rgba8_target(&mut b, n);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(n, n);
+    let vb = vertex_buffer(
+        &mut b,
+        &column_quads(n, &[(0, 1, 0.0, false), (1, 2, 0.0, false)]),
+    );
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let calls: Vec<_> = (0..2)
+        .map(|i| DrawCall {
+            bindings: [Some(&sets[i]), None, None, None],
+            ..call(
+                &programs[i],
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(4 * i as u32, 4),
+            )
+        })
+        .collect();
+    pass_of(&mut b, &pass_with::<B>(&v, None), &calls);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    let want = picture(n, |x, _| [0, 255, if x == 0 { 64 } else { 192 }, 255]);
+    assert_eq!(got, want);
+    ok(&mut b);
+}
+
 /// Generates mips twice over two level ranges of one texture and states both levels after each call.
 pub fn generate_mips_fills_the_levels_each_call_names<B: Gpu>(mut b: B) {
     // `generate_mips` fills the levels each call names: a three-level 4 by 4 texture of grey 200 at level 0
@@ -11831,6 +11965,11 @@ macro_rules! tests {
         #[test]
         fn each_draw_reads_each_dimension_of_its_own_texture() {
             $crate::each_draw_reads_each_dimension_of_its_own_texture($value);
+        }
+
+        #[test]
+        fn a_view_loaded_then_sampled_beside_another_texture_reads_its_own_level() {
+            $crate::a_view_loaded_then_sampled_beside_another_texture_reads_its_own_level($value);
         }
 
         #[test]

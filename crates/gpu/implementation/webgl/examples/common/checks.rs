@@ -1292,6 +1292,68 @@ pub fn fans_and_rewritten_indices_keep_their_numbers() {
     }
 }
 
+/// Vertices 65533, 65534 and 65535 at the centres of pixels (0, 0), (3, 0) and (3, 3) of a 4 by 4 target.
+const LOOP_CORNERS: &str = "
+@vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
+    let corners = array<vec2<f32>, 3>(vec2<f32>(3.5, 3.5), vec2<f32>(0.5, 0.5), vec2<f32>(3.5, 0.5));
+    let at = corners[v % 3u] / 4.0;
+    return vec4<f32>(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
+";
+
+/// A line loop of the guest's 16-bit indices without restart draws its largest index as a vertex.
+///
+/// Indices 65533, 65534 and 65535 without restart are three vertices (`DrawCall::restart`), so the loop
+/// draws row 0, column 3 and the diagonal; the pixels inside each edge are lit, those off every edge not.
+pub fn a_loop_of_guest_indices_without_restart_keeps_its_largest_index() {
+    use crate::kit::{self, Kit};
+    let mut b = host::make();
+    let k = Kit::new(&mut b);
+    let program = kit::program(&mut b, LOOP_CORNERS, "vs", "fs");
+    let f = Format::Rgba8Unorm;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let t = kit::texture(&mut b, TextureDimension::D2, f, [4, 4, 1], 1, usage, false);
+    let v = kit::target(&mut b, &t, f, 0, 0);
+    let vp = [kit::viewport(0.0, 0.0, 4.0, 4.0)];
+    let indices: Vec<u8> = [65533u16, 65534, 65535]
+        .iter()
+        .flat_map(|i| i.to_le_bytes())
+        .collect();
+    b.begin_pass(&kit::pass(&v, [0; 4], None));
+    b.draw_fan_or_loop(
+        &kit::call(&k, &program, None, &vp, Topology::LineLoop, 3),
+        FanOrLoop::LineLoop,
+        IndexSource::Guest {
+            indices: &indices,
+            format: IndexFormat::U16,
+            base_vertex: 0,
+        },
+        ProvokingVertex::Last,
+        0,
+        1,
+    )
+    .expect("draw_fan_or_loop");
+    b.end_pass();
+    let got = kit::read(&mut b, &t, 0, 0, [4, 4, 1], 4, false);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    let texel = |x: usize, y: usize| &got[4 * (4 * y + x)..][..4];
+    for (x, y) in [(1, 0), (2, 0), (3, 1), (3, 2), (1, 1), (2, 2)] {
+        assert_eq!(
+            texel(x, y),
+            [255; 4],
+            "pixel ({x}, {y}) on an edge: {got:?}"
+        );
+    }
+    for (x, y) in [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 1), (2, 3)] {
+        assert_eq!(
+            texel(x, y),
+            [0; 4],
+            "pixel ({x}, {y}) off every edge: {got:?}"
+        );
+    }
+}
+
 /// A `Discard` write of part of a buffer gives it fresh storage: a read back recorded before it sees the
 /// old bytes, and `NoOverwrite` writes above the part land beside it.
 pub fn discard_then_no_overwrite_writes() {

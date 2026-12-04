@@ -162,6 +162,11 @@ fn fans_and_rewritten_indices_keep_their_numbers() {
 }
 
 #[test]
+fn a_loop_of_guest_indices_without_restart_keeps_its_largest_index() {
+    reached(checks::a_loop_of_guest_indices_without_restart_keeps_its_largest_index);
+}
+
+#[test]
 fn immediates_of_every_type_reach_the_program() {
     reached(checks::immediates_of_every_type_reach_the_program);
 }
