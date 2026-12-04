@@ -2112,8 +2112,8 @@ fn read_framebuffer<O: OpenGlEs>(gpu: &mut Gl<O>, texture: &TextureRef, mip: u32
     }
 }
 
-/// The framebuffer holding one level and layer of `texture` alone, made if new; the draw binding
-/// stays as it was.
+/// The framebuffer holding one level and layer of `texture` alone, made if new (which binds it for
+/// drawing, as `applied` records: every user binds what it draws into through `applied`).
 fn texture_framebuffer<O: OpenGlEs>(
     gpu: &mut Gl<O>,
     texture: &TextureRef,
@@ -2124,8 +2124,8 @@ fn texture_framebuffer<O: OpenGlEs>(
 }
 
 /// The framebuffer of the back end's own holding `parts` (each a texture, level and layer; colour
-/// ones on targets 0, 1 and on, a depth or stencil one on its point), made if new; the draw binding
-/// stays as it was.
+/// ones on targets 0, 1 and on, a depth or stencil one on its point), made if new (which binds it for
+/// drawing, as `applied` records).
 fn own_framebuffer<O: OpenGlEs>(gpu: &mut Gl<O>, parts: &[(&TextureRef, u32, u32)]) -> u32 {
     let mut key: FramebufferKey = [None; MAX_COLOR_TARGETS + 1];
     let mut views: [Option<ViewRef>; MAX_COLOR_TARGETS + 1] = Default::default();
@@ -2153,14 +2153,7 @@ fn own_framebuffer<O: OpenGlEs>(gpu: &mut Gl<O>, parts: &[(&TextureRef, u32, u32
         })));
     }
     let views = views.each_ref().map(Option::as_ref);
-    let draw = gpu.applied.draw_framebuffer;
-    let fb = framebuffer(gpu, key, &views);
-    if gpu.applied.draw_framebuffer != draw {
-        gpu.gl
-            .bind_framebuffer(gles::DRAW_FRAMEBUFFER, draw.unwrap_or(0));
-        gpu.applied.draw_framebuffer = draw;
-    }
-    fb
+    framebuffer(gpu, key, &views)
 }
 
 /// Draws the depth (or with `region.stencil` the stencil) of a region into a new `r32uint` texture
