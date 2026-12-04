@@ -2454,6 +2454,35 @@ fn floating_point_across_four_singles_reduces_the_four_lanes() {
     }
 }
 
+/// An element is `esize` bits from bit index * esize, and one past the vector is zero: replacing it changes nothing.
+#[test]
+fn an_element_lies_at_its_index_and_one_past_the_vector_is_zero() {
+    use crate::advanced_simd::{element, with_element};
+    let vector = 0x0F0E_0D0C_0B0A_0908_0706_0504_0302_0100_u128;
+    for (index, esize, expected) in [
+        (0, 8, 0x00),
+        (15, 8, 0x0F),
+        (3, 32, 0x0F0E_0D0C),
+        (1, 64, 0x0F0E_0D0C_0B0A_0908),
+        (0, 128, vector),
+        (16, 8, 0),
+        (4, 32, 0),
+        (2, 64, 0),
+        (1, 128, 0),
+    ] {
+        assert_eq!(element(vector, index, esize), expected, "{index} {esize}");
+    }
+    assert_eq!(with_element(vector, 1, 64, 0xAA), 0xAA_0706_0504_0302_0100);
+    assert_eq!(with_element(vector, 0, 8, 0x1FF), vector | 0xFF);
+    for (index, esize) in [(16, 8), (4, 32), (2, 64)] {
+        assert_eq!(
+            with_element(vector, index, esize, u128::MAX),
+            vector,
+            "{index} {esize}"
+        );
+    }
+}
+
 /// Two doubles in a vector register, the first in the lower half.
 fn to_doubles(values: [f64; 2]) -> u128 {
     u128::from(values[0].to_bits()) | u128::from(values[1].to_bits()) << 64
