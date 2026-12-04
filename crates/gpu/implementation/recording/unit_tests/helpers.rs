@@ -1089,8 +1089,7 @@ fn a_fitted_multisampled_target_is_copied_in_only_where_loaded() {
 
 /// A query past its set's room ends only the interface query that was begun.
 ///
-/// The pass past the room is refused its segment, and ending the query ends only the interface query that was
-/// begun.
+/// The pass past the room is refused its segment.
 #[test]
 fn a_query_past_its_sets_room_ends_only_what_was_begun() {
     let mut k = Kit::new();

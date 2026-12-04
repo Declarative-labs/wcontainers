@@ -3139,6 +3139,55 @@ were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments a
 - Still open, each listed with its plants in scratch evidence/r34: the survivors in the table; shaders, nir and
   opengl (1,397 code terms) not yet run; own_depth_draw_into's depth range (k20) waits on ANGLE on Direct3D 11.
 
+## The thirty-fifth run (2026-12-04): a set above the first stated, gpu core's survivors closed
+
+- His main 6e3d8f3f3 is merged (4360730c4): his `copy_from` implementations and the channel's `LentBytes`. The
+  build-only volatile-bytes patch is gone from every build copy. Every file under crates/volatile-bytes and
+  crates/channel, and all 35 `crates/*/interface.rs`, are byte-identical to his main (MEASURED with git diff).
+- The skip in webgl's apply_bindings compares all binding sets. The new shared test
+  `each_draw_reads_its_own_set_above_the_first` draws one program twice per set index 1, 2 and 3, only that set
+  changing (a texture and a uniform), and states both columns by WebGPU's rules: (30, 100, 51, 255) and (30, 200,
+  153, 255). It passes on recording, webgl (Mesa), webgpu (lavapipe) and in Chrome 155. The check's plant w08
+  (compare set 0 only) is CAUGHT on Mesa (`PLANTS 1: caught 1`) and in Chrome (`the second draw's set at index 1`).
+- gpu core: 37 survivors at the thirty-fourth run; now 61 plants, 59 CAUGHT, 1 SURVIVED, 1 that did not build is
+  CAUGHT after its closure was written to compile under the plant (all MEASURED). New tests: the pass tracker's
+  split refusals and clears per attachment and aspect, its pooled temporaries, a multisampled target copied in only
+  where loaded, a query past its set's room, a storage write after a read; the occlusion counter's depth copied
+  once, halves with and without a depth target, a multisampled count making no texture twice, a strip with restart
+  refused; a line loop's pieces of fewer than two vertices; the counter's GPU-summing derivation handed stated caps.
+  Removed as redundant over every call: the pass tracker's first conflict conjunct (it is false only where the
+  second is), `count <= 128` in takes_samples (a power of two above 128 keeps no bit of the byte), the counter's
+  `size.2 > 1` (its single-sampled key is `t` itself). The one survivor: end_into's `sum == 0`, reached only where
+  one query is summed partly on the GPU and partly past the bound, which lavapipe cannot reach in a test's time.
+- recording: 295 plants, 241 CAUGHT, 54 SURVIVED (MEASURED); outside the proptest strategies of sequence.rs (24),
+  30 survive, from 51. New tests: matrix arithmetic, `break if`, texel loads outside a view on every axis, indexed
+  bases, per-face references and 8-bit indices with their features, draws writing nothing into read-only aspects,
+  and the shared `depth_is_written_only_where_both_tests_pass`. Removed: the Bool arm of `Value::numbers` (no
+  validated module gives a boolean there) and the raster's depth read-only term (such a draw is refused first).
+- webgpu: the format uses and the adapter choice are functions now, tested with stated usages, flags and adapter
+  reports (unit_tests/derivations.rs); their 27 plants are all CAUGHT on lavapipe. The `!depth` term of the drawn
+  resolve is removed (no depth format samples as float), and so are the origin terms of three whole-region checks
+  (a region within its texture as wide and high as its level starts at 0; a region outside is unspecified).
+- nir: its 131 code plants ran for the first time against the suites that build under `forbid` (lib, route,
+  hostile_compiler, arguments, forwarded): 48 CAUGHT, 83 SURVIVED, all 83 in src/direct.rs, which no test that
+  builds today reaches (its corpus tests need the Mesa compiler API crate, GI8 part B).
+- opengl: none of its 551 plants can run. The package does not compile on this tree, even with the old lints table
+  in a scratch copy (TEST-OPENGL-LIB exit 101: 8 errors, the `wcontainers_nir::mesa` items it names are gone);
+  it waits on GI8 part B. shaders (1,039 plants) not run in this run.
+- Not closed, with what each needs: webgl's 167 survivors (most are state caches whose drop repeats a GL call with
+  the same value: a counting wrapper over the OpenGL ES trait); webgl's other_aspect format term (w07) is not
+  redundant: without it the stencil copy, a colour texture, gets a stencil mode call every draw, so it waits on that
+  wrapper too; webgpu's survivors outside the derivations (about 46, INFERRED from the thirty-fourth run's 65 less
+  those closed); w05 (a capture program's reset of the applied sets), no probe made.
+- The suite at 0c19fb78f (job gi-r35j, MEASURED): webgl on Mesa 217 passed; OpenGL ES direct 18; recording, gpu and
+  trace 578; recording without features 121; conformance lib 1; webgpu on lavapipe 394 passed, the known 3 failed, 4
+  ignored; shaders 158 passed, 5 ignored; clippy (gpu and nir), fmt and the wasm32 builds exit 0; Chrome 155 `121
+  passed; 0 not run; 0 failed`. The lock is fdd7799aac949c0c before and after.
+- Linter, on the lines this run added in the track's crates (MEASURED at 245020f7a by matching its findings to the
+  diff): 108 magic_literal in the new suite tests, as in every suite test before them (text rules, left for after
+  the moves); in occlusion_methods.rs one magic_literal on a moved line and two number_constant_without_link (the
+  summing program's own sizes, which no outside page states); one summary_repeated, fixed after that run.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -3304,3 +3353,8 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   dependency (the lock fdd7799aac949c0c before and after; recording gained a test target only). Tools on the
   machine only (cargo-mutants 27.1.0, wasm-bindgen-cli, playwright-core, the linter build, the guard-terms tool),
   deleted at the end. No hostile-guest suite exists, none was run.
+- Thirty-fifth run (4360730c4 to the record): the same 424 lines in the track's crates (MEASURED on `git archive`
+  exports of 59ec3ed99 and 081b018c2, comments and strings stripped: webgpu 19, shaders 71, shader-converters 5, nir
+  56, opengl 261, test-window 12, the rest 0). The run's own .rs diff adds no line naming `unsafe`; the 4 such lines
+  in the branch diff are his merged volatile-bytes code. No marked exception written; no new dependency (the lock
+  fdd7799aac949c0c before and after). No hostile-guest suite exists, none was run.
