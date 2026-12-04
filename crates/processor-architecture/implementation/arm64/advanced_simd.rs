@@ -4685,10 +4685,11 @@ fn simulate_complex_multiply_accumulate<LevelSpecific>(
             ELEMENT_M.read(word),
         );
         let rm = ELEMENT_RM.read(word) as usize;
+        // Apart bits, so they are added.
         let (register, index) = if esize == u16::BITS {
-            (rm | ((m as usize) << 4), (h << 1) | l)
+            (rm + ((m as usize) << 4), (h << 1) + l)
         } else {
-            (rm | ((m as usize) << 4), h)
+            (rm + ((m as usize) << 4), h)
         };
         Some((processor.vector_registers[register], index))
     } else {
@@ -4827,7 +4828,8 @@ fn simulate_widening_multiply_accumulate<LevelSpecific>(
         let register = ELEMENT_RM.read(decoded.word) as usize;
         Some(element(
             processor.vector_registers[register],
-            (h << 2) | (l << 1) | mm,
+            // Apart bits, so they are added.
+            (h << 2) + (l << 1) + mm,
             u16::BITS,
         ))
     } else {
