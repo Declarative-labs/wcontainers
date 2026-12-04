@@ -24,10 +24,16 @@ fn to_singles(values: [f32; 4]) -> u128 {
     })
 }
 
-/// Runs the instruction's four-single form on V0 (destination), V1 and V2 holding the values; gives V0 after.
-fn run(instruction: Instruction<Infallible>, vectors: [u128; 3]) -> u128 {
-    let word = [(RD, 0), (RN, 1), (RM, 2), (Q, 1)]
+/// Runs the instruction with the fields, Rd naming V0 and Rn V1, on V0 to V2 holding the values; gives V0 and FPSR
+/// after.
+fn run(
+    instruction: Instruction<Infallible>,
+    fields: &[(Field, u32)],
+    vectors: [u128; 3],
+) -> (u128, u64) {
+    let word = [(RD, 0), (RN, 1)]
         .iter()
+        .chain(fields)
         .fold(instruction.to_fixed_bits().value, |word, (field, value)| {
             word | field.to_bits(*value)
         });
@@ -59,7 +65,7 @@ fn run(instruction: Instruction<Infallible>, vectors: [u128; 3]) -> u128 {
     let after = after.processor.processor;
     assert_eq!(after.exception, None, "{instruction:?}");
     assert_eq!(after.program_counter, CODE + 4, "{instruction:?}");
-    after.vector_registers[0]
+    (after.vector_registers[0], after.floating_point_status)
 }
 
 fn bug(number: u32) -> PlantedBug {
@@ -72,16 +78,19 @@ fn bug(number: u32) -> PlantedBug {
     }
 }
 
-/// Each case: the bug, the vectors V0 to V2, the value as Arm gives it, and the value the bug's description gives.
+/// Each case: the bug, its fields, the vectors V0 to V2, V0 and FPSR as Arm gives them, and as the bug's description
+/// gives them.
 #[test]
 fn each_planted_lane_bug_does_what_it_says() {
     let n = to_singles([1.0, 2.0, 3.0, 4.0]);
     let m = to_singles([10.0, 20.0, 30.0, 40.0]);
-    let cases = [
+    let quad: &[(Field, u32)] = &[(Q, 1), (RM, 2)];
+    let cases: [(u32, &[(Field, u32)], [u128; 3], u128, u128); 3] = [
         // FADDP (vector) adds the adjacent pairs of Vn, then of Vm; "every pair is taken from the first source"
         // adds those of Vn twice.
         (
             3029,
+            quad,
             [0, n, m],
             to_singles([3.0, 7.0, 30.0, 70.0]),
             to_singles([3.0, 7.0, 3.0, 7.0]),
@@ -90,6 +99,7 @@ fn each_planted_lane_bug_does_what_it_says() {
         // largest of lanes 0 and 1.
         (
             3030,
+            &[],
             [0, to_singles([1.0, 2.0, 7.5, 0.5]), 0],
             u128::from(7.5_f32.to_bits()),
             u128::from(2.0_f32.to_bits()),
@@ -98,6 +108,7 @@ fn each_planted_lane_bug_does_what_it_says() {
         // of both kinds in Vn and Vd, so a sign set is told from a sign turned.
         (
             3042,
+            quad,
             [
                 to_singles([1.0, -1.0, 1.0, -1.0]),
                 to_singles([1.0, -2.0, 3.0, -4.0]),
@@ -107,12 +118,16 @@ fn each_planted_lane_bug_does_what_it_says() {
             to_singles([9.0, -39.0, 89.0, -159.0]),
         ),
     ];
-    for (number, vectors, right, planted_value) in cases {
+    for (number, fields, vectors, right, planted_value) in cases {
         let bug = bug(number);
         planted::plant(planted::NONE);
-        assert_eq!(run(bug.instruction, vectors), right, "{number} unplanted");
+        assert_eq!(
+            run(bug.instruction, fields, vectors).0,
+            right,
+            "{number} unplanted"
+        );
         planted::plant(number);
-        let value = run(bug.instruction, vectors);
+        let value = run(bug.instruction, fields, vectors).0;
         planted::plant(planted::NONE);
         assert_eq!(value, planted_value, "{number}: {}", bug.what);
     }

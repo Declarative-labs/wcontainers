@@ -3071,3 +3071,524 @@ fn every_two_listed_instructions_one_word_decodes_as_have_one_winner_by_arm_s_de
     // MEASURED on the list of 2026-09: 179 pairs one inside the other, 20 of a modified immediate and a shift.
     assert_eq!((nested, modified_immediate), (179, 20));
 }
+
+/// size<23:22> of an Advanced SIMD integer encoding: 0 bytes, 1 halfwords, 2 words, 3 doublewords.
+const ELEMENT_SIZE: Field = Field::new(22, 2);
+/// FPSR.QC, the cumulative saturation bit.
+const QC: u64 = 1 << 27;
+
+/// Elements of `esize` bits in a vector register, the first in the lowest bits; each value's low `esize` bits.
+fn to_lanes(values: &[i128], esize: u32) -> u128 {
+    values.iter().enumerate().fold(0, |vector, (index, value)| {
+        vector | ((*value as u128) & ((1_u128 << esize) - 1)) << (index as u32 * esize)
+    })
+}
+
+/// Runs the instruction with the fields on V0 (destination), V1 (first source) and V2 (second source) holding the
+/// values and FPSR clear; gives V0 and FPSR.QC after.
+fn run_saturating(
+    instruction: Instruction<Infallible>,
+    fields: &[(Field, u32)],
+    vectors: [u128; 3],
+) -> (u128, u64) {
+    let mut all = vec![(RD, 0), (RN, 1)];
+    all.extend_from_slice(fields);
+    let word = encode(instruction, &all);
+    let mut before = to_state(word, READ_WRITE, READ_WRITE);
+    before.processor.vector_registers[..3].copy_from_slice(&vectors);
+    let processor = before.processor.clone();
+    let (after, _) = run(to_documented(instruction), before);
+    assert_completed(&processor, &after);
+    (after.vector_registers[0], after.floating_point_status & QC)
+}
+
+/// SQADD, UQADD, SQSUB and UQSUB (vector): each element pair summed or subtracted as integers, signed or not, then
+/// clamped to the element (`SatQ`), setting FPSR.QC where any element was clamped; Q clear keeps only the lower half:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SQADD--Signed-saturating-add-
+#[test]
+fn saturating_adds_and_subtracts_clamp_each_element_and_set_qc() {
+    use Instruction as I;
+    let cases: [(I<Infallible>, u32, u32, &[i128], &[i128], &[i128], u64); 7] = [
+        // 127 + 1 and -128 + -1 clamp; 1 + 1 and -1 + -1 do not.
+        (
+            I::SqaddVector,
+            1,
+            0,
+            &[0x7F, -0x80, 1, -1],
+            &[1, -1, 1, -1],
+            &[0x7F, -0x80, 2, -2],
+            QC,
+        ),
+        (
+            I::SqaddVector,
+            1,
+            0,
+            &[0x10, -0x10],
+            &[0x20, -0x10],
+            &[0x30, -0x20],
+            0,
+        ),
+        // 255 + 1 clamps to 255; 128 + 127 is 255.
+        (
+            I::UqaddVector,
+            1,
+            0,
+            &[0xFF, 0x80],
+            &[1, 0x7F],
+            &[0xFF, 0xFF],
+            QC,
+        ),
+        // 0 - 1 clamps to 0.
+        (
+            I::UqsubVector,
+            1,
+            0,
+            &[0, 5, 0xFF],
+            &[1, 3, 1],
+            &[0, 2, 0xFE],
+            QC,
+        ),
+        // Doublewords: the least - 1 clamps; 10 - 20 is -10.
+        (
+            I::SqsubVector,
+            1,
+            3,
+            &[i64::MIN as i128, 10],
+            &[1, 20],
+            &[i64::MIN as i128, -10],
+            QC,
+        ),
+        // Two words (Q clear): the greatest + 1 clamps, 5 + -6 is -1; the upper half of each source is not read and
+        // the destination's is cleared.
+        (
+            I::SqaddVector,
+            0,
+            2,
+            &[0x7FFF_FFFF, 5, 9, 9],
+            &[1, -6, 9, 9],
+            &[0x7FFF_FFFF, -1],
+            QC,
+        ),
+        // Halfwords: -32768 + -32768 clamps to -32768.
+        (I::SqaddVector, 1, 1, &[-0x8000], &[-0x8000], &[-0x8000], QC),
+    ];
+    for (instruction, q, size, n, m, expected, qc) in cases {
+        let esize = 8 << size;
+        let lanes = |values: &[i128]| to_lanes(values, esize);
+        assert_eq!(
+            run_saturating(
+                instruction,
+                &[(Q, q), (ELEMENT_SIZE, size), (RM, 2)],
+                [u128::MAX, lanes(n), lanes(m)],
+            ),
+            (lanes(expected), qc),
+            "{instruction:?} {n:?} {m:?}"
+        );
+    }
+}
+
+/// SQSHL, UQSHL, SRSHL and SQRSHL (register): each element shifted by the signed low byte of the second source's
+/// element, left where it is positive and right (arithmetic for signed) where negative, the rounding forms adding half
+/// of the last bit shifted out first; the saturating forms clamp the result to the element (`SatQ`, setting QC), the
+/// others keep its low bits:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SQSHL--register---Signed-saturating-shift-left--register--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SRSHL--Signed-rounding-shift-left--register--
+#[test]
+fn shifts_by_register_shift_each_element_by_a_signed_byte() {
+    use Instruction as I;
+    let cases: [(I<Infallible>, u32, &[i128], &[i128], &[i128], u64); 7] = [
+        // 1 << 3; 64 << 1 = 128 clamps to 127; -16 << 2; 5 >> 1; 1 << 64 clamps; 0 << 64 is 0; -16 >> 100 is -1.
+        (
+            I::SqshlVector,
+            0,
+            &[1, 0x40, -0x10, 5, 1, 0, -0x10],
+            &[3, 1, 2, -1, 0x40, 0x40, -100],
+            &[8, 0x7F, -0x40, 2, 0x7F, 0, -1],
+            QC,
+        ),
+        // -1 << 64 clamps to the least.
+        (I::SqshlVector, 0, &[-1], &[0x40], &[-0x80], QC),
+        // 128 << 1 clamps to 255; 3 >> 1 is 1.
+        (I::UqshlVector, 0, &[0x80, 3], &[1, -1], &[0xFF, 1], QC),
+        // (5 + 1) >> 1; (-5 + 1) >> 1; (-16 + 2^99) >> 100 is 0; 1 << 1; 64 << 2 keeps its low byte, 0.
+        (
+            I::SrshlVector,
+            0,
+            &[5, -5, -0x10, 1, 0x40],
+            &[-1, -1, -100, 1, 2],
+            &[3, -2, 0, 2, 0],
+            0,
+        ),
+        // (127 + 1) >> 1 is 64, no clamp.
+        (I::SqrshlVector, 0, &[0x7F], &[-1], &[0x40], 0),
+        // Doublewords: 1 << 64 clamps to the greatest, -1 << 64 to the least.
+        (
+            I::SqshlVector,
+            3,
+            &[1, -1],
+            &[0x40, 0x40],
+            &[i64::MAX as i128, i64::MIN as i128],
+            QC,
+        ),
+        // Doublewords: (2^63 - 1 + 2^62) >> 63 is 1; (-1 + 2^64) >> 65 is 0.
+        (
+            I::SrshlVector,
+            3,
+            &[i64::MAX as i128, -1],
+            &[-63, -65],
+            &[1, 0],
+            0,
+        ),
+    ];
+    for (instruction, size, n, m, expected, qc) in cases {
+        let esize = 8 << size;
+        let lanes = |values: &[i128]| to_lanes(values, esize);
+        // The shift is the low byte of each element of the second source.
+        let shifts = to_lanes(
+            &m.iter().map(|shift| shift & 0xFF).collect::<Vec<_>>(),
+            esize,
+        );
+        assert_eq!(
+            run_saturating(
+                instruction,
+                &[(Q, 1), (ELEMENT_SIZE, size), (RM, 2)],
+                [u128::MAX, lanes(n), shifts],
+            ),
+            (lanes(expected), qc),
+            "{instruction:?} {n:?} {m:?}"
+        );
+    }
+}
+
+/// XTN keeps the low half of each element in the lower half of the destination, clearing the upper; XTN2 writes the
+/// upper half and keeps the lower (`Vpart`). SADDW adds the sign-extended lower (SADDW2: upper) elements of the second
+/// source to the wide elements of the first:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/XTN--XTN2--Extract-narrow-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SADDW--SADDW2--Signed-add-wide-
+#[test]
+fn narrowing_writes_one_half_and_widening_reads_one_half() {
+    let n = to_lanes(&[0x1111_1111_2222_2222, 0x3333_3333_4444_4444], 64);
+    let d = 0xAAAA_AAAA_AAAA_AAAA_BBBB_BBBB_BBBB_BBBB;
+    let narrowed = 0x4444_4444_2222_2222;
+    for (q, expected) in [(0, narrowed), (1, (narrowed << 64) | 0xBBBB_BBBB_BBBB_BBBB)] {
+        assert_eq!(
+            run_saturating(Instruction::Xtn, &[(Q, q), (ELEMENT_SIZE, 2)], [d, n, 0]),
+            (expected, 0),
+            "Q={q}"
+        );
+    }
+    let wide = to_lanes(&[10, -1], 64);
+    let m = to_lanes(&[-2, 3, -1, 7], 32);
+    for (q, expected) in [(0, [8, 2]), (1, [9, 6])] {
+        assert_eq!(
+            run_saturating(
+                Instruction::Saddw,
+                &[(Q, q), (ELEMENT_SIZE, 2), (RM, 2)],
+                [u128::MAX, wide, m]
+            ),
+            (to_lanes(&expected, 64), 0),
+            "Q={q}"
+        );
+    }
+}
+
+/// imm5<20:16> and imm4<14:11> of the copy and extract encodings.
+const IMM5_FIELD: Field = Field::new(16, 5);
+const IMM4_FIELD: Field = Field::new(11, 4);
+
+/// The bytes of a vector register, the first the lowest.
+fn to_bytes(values: [u8; 16]) -> u128 {
+    u128::from_le_bytes(values)
+}
+
+/// Runs the instruction with the fields (Rd 0 and Rn 1 unless they say otherwise) on the vector registers given, X0
+/// all ones; gives V0 and X0 after.
+fn run_on(
+    instruction: Instruction<Infallible>,
+    fields: &[(Field, u32)],
+    registers: &[(usize, u128)],
+) -> (u128, u64) {
+    let mut all = vec![(RD, 0), (RN, 1)];
+    all.extend_from_slice(fields);
+    let word = all
+        .iter()
+        .fold(instruction.to_fixed_bits().value, |word, (field, value)| {
+            (word & !field.to_bits(u32::MAX)) | field.to_bits(*value)
+        });
+    let mut before = to_state(word, READ_WRITE, READ_WRITE);
+    before.processor.general_purpose_registers[0] = u64::MAX;
+    for (number, value) in registers {
+        before.processor.vector_registers[*number] = *value;
+    }
+    let processor = before.processor.clone();
+    let (after, _) = run(to_documented(instruction), before);
+    assert_completed(&processor, &after);
+    (
+        after.vector_registers[0],
+        after.general_purpose_registers[0],
+    )
+}
+
+/// TBL looks each byte of Vm up in the table of one to four registers from Vn (V31 followed by V0), zero past it; TBX
+/// keeps the destination's byte there instead. Q clear looks up eight bytes and clears the upper half:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/TBL--Table-vector-lookup-
+#[test]
+fn a_table_lookup_reads_each_index_from_its_register() {
+    use Instruction as I;
+    let first = to_bytes(core::array::from_fn(|byte| 0x20 + byte as u8));
+    let second = to_bytes(core::array::from_fn(|byte| 0x30 + byte as u8));
+    let indices = to_bytes([0, 15, 16, 31, 32, 255, 5, 17, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let mut looked_up = [0x20; 16];
+    looked_up[..8].copy_from_slice(&[0x20, 0x2F, 0x30, 0x3F, 0, 0, 0x25, 0x31]);
+    let mut one = [0x20; 16];
+    one[..8].copy_from_slice(&[0x20, 0x2F, 0xAA, 0xAA, 0xAA, 0xAA, 0x25, 0xAA]);
+    let cases: [(I<Infallible>, &[(Field, u32)], &[(usize, u128)], u128); 5] = [
+        (
+            I::TblVectorTwo,
+            &[(Q, 1), (RM, 3)],
+            &[(0, u128::MAX), (1, first), (2, second), (3, indices)],
+            to_bytes(looked_up),
+        ),
+        // Eight bytes: the upper half cleared.
+        (
+            I::TblVectorTwo,
+            &[(Q, 0), (RM, 3)],
+            &[(0, u128::MAX), (1, first), (2, second), (3, indices)],
+            to_bytes(looked_up) & u128::from(u64::MAX),
+        ),
+        // V31 and then V0: index 16 is V0's byte 0, read before V0 is written.
+        (
+            I::TblVectorTwo,
+            &[(Q, 1), (RN, 31), (RM, 3)],
+            &[(0, second), (31, first), (3, indices)],
+            to_bytes(looked_up),
+        ),
+        (
+            I::TbxVectorOne,
+            &[(Q, 1), (RM, 3)],
+            &[(0, to_bytes([0xAA; 16])), (1, first), (3, indices)],
+            to_bytes(one),
+        ),
+        (
+            I::TblVectorOne,
+            &[(Q, 1), (RM, 3)],
+            &[(0, u128::MAX), (1, first), (3, indices)],
+            to_bytes(one)
+                & !to_bytes([
+                    0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0,
+                ]),
+        ),
+    ];
+    for (instruction, fields, registers, expected) in cases {
+        assert_eq!(
+            run_on(instruction, fields, registers).0,
+            expected,
+            "{instruction:?} {fields:?}"
+        );
+    }
+}
+
+/// EXT takes the bytes of Vm:Vn from byte imm4 on; with Q clear only the lower halves, and the upper half cleared:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/EXT--Extract-vector-from-pair-of-vectors-
+#[test]
+fn extract_takes_the_bytes_of_the_pair_from_the_position() {
+    let low = to_bytes(core::array::from_fn(|byte| byte as u8));
+    let high = to_bytes(core::array::from_fn(|byte| 0x10 + byte as u8));
+    let registers = [(0, u128::MAX), (1, low), (2, high)];
+    for (q, position, expected) in [
+        (1, 3, core::array::from_fn(|byte| byte as u8 + 3)),
+        (1, 0, core::array::from_fn(|byte| byte as u8)),
+        (1, 15, core::array::from_fn(|byte| byte as u8 + 15)),
+        (
+            0,
+            3,
+            [3, 4, 5, 6, 7, 0x10, 0x11, 0x12, 0, 0, 0, 0, 0, 0, 0, 0],
+        ),
+    ] {
+        assert_eq!(
+            run_on(
+                Instruction::ExtVector,
+                &[(Q, q), (RM, 2), (IMM4_FIELD, position)],
+                &registers
+            )
+            .0,
+            to_bytes(expected),
+            "Q={q} {position}"
+        );
+    }
+}
+
+/// DUP (element) copies element imm5 of Vn to every lane, INS (element) element imm4 of Vn to element imm5 of Vd; imm5's
+/// lowest set bit names the size and the bits above it the index, imm4 the source's byte offset:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/DUP--element---Duplicate-vector-element-to-vector-or-scalar-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/INS--element---Insert-vector-element-from-another-vector-element-
+#[test]
+fn copies_of_an_element_take_the_element_imm5_names() {
+    let source = to_lanes(&[0x10, 0x11, 0x12, 0x13], 32);
+    let bytes = to_bytes(core::array::from_fn(|byte| 0x40 + byte as u8));
+    let doubles = to_lanes(&[0x1111, 0x2222], 64);
+    let destination = to_lanes(&[0xA0, 0xA1, 0xA2, 0xA3], 32);
+    let cases: [(Instruction<Infallible>, u32, u32, u32, u128, u128, u128); 7] = [
+        // DUP: word 2 to four lanes, byte 5 to eight (upper half cleared), doubleword 1 to two.
+        (
+            Instruction::DupVectorElement,
+            1,
+            2 << 3 | 0b100,
+            0,
+            u128::MAX,
+            source,
+            to_lanes(&[0x12; 4], 32),
+        ),
+        (
+            Instruction::DupVectorElement,
+            0,
+            5 << 1 | 1,
+            0,
+            u128::MAX,
+            bytes,
+            to_lanes(&[0x45; 8], 8),
+        ),
+        (
+            Instruction::DupVectorElement,
+            1,
+            1 << 4 | 0b1000,
+            0,
+            u128::MAX,
+            doubles,
+            to_lanes(&[0x2222; 2], 64),
+        ),
+        // INS: word 3 into word 1; byte 0 into byte 15; doubleword 1 into doubleword 0; halfword 6 into halfword 2.
+        (
+            Instruction::InsVector,
+            1,
+            1 << 3 | 0b100,
+            3 << 2,
+            destination,
+            source,
+            to_lanes(&[0xA0, 0x13, 0xA2, 0xA3], 32),
+        ),
+        (
+            Instruction::InsVector,
+            1,
+            15 << 1 | 1,
+            0,
+            destination,
+            bytes,
+            destination & !(0xFF << 120) | 0x40 << 120,
+        ),
+        (
+            Instruction::InsVector,
+            1,
+            0b1000,
+            1 << 3,
+            destination,
+            doubles,
+            destination & !u128::from(u64::MAX) | 0x2222,
+        ),
+        (
+            Instruction::InsVector,
+            1,
+            2 << 2 | 0b10,
+            6 << 1,
+            destination,
+            bytes,
+            destination & !(0xFFFF << 32) | 0x4D4C << 32,
+        ),
+    ];
+    for (instruction, q, imm5, imm4, d, n, expected) in cases {
+        assert_eq!(
+            run_on(
+                instruction,
+                &[(Q, q), (IMM5_FIELD, imm5), (IMM4_FIELD, imm4)],
+                &[(0, d), (1, n)]
+            )
+            .0,
+            expected,
+            "{instruction:?} {imm5:#b} {imm4:#b}"
+        );
+    }
+}
+
+/// SMOV sign-extends element imm5 of Vn into Wd or Xd; UMOV zero-extends it. A W destination clears the upper half of
+/// X:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SMOV--Signed-move-vector-element-to-general-purpose-register-
+#[test]
+fn moves_to_a_general_register_extend_the_element() {
+    let n = to_lanes(&[0x7F, 0x80_0001, 0x8000_0000, 0x1234_5678], 32) | 0x80 << 24;
+    let cases: [(Instruction<Infallible>, u32, u64); 7] = [
+        // Byte 3 is 0x80, halfword 1 0x8000, halfword 3 0x0080 and word 2 0x8000_0000.
+        (Instruction::SmovScalar32, 3 << 1 | 1, 0xFFFF_FF80),
+        (Instruction::SmovScalar32, 1 << 2 | 0b10, 0xFFFF_8000),
+        (Instruction::SmovScalar32, 3 << 2 | 0b10, 0x80),
+        (Instruction::SmovScalar64, 3 << 1 | 1, 0xFFFF_FFFF_FFFF_FF80),
+        (
+            Instruction::SmovScalar64,
+            2 << 3 | 0b100,
+            0xFFFF_FFFF_8000_0000,
+        ),
+        (Instruction::UmovScalar32, 3 << 1 | 1, 0x80),
+        (Instruction::UmovScalar32, 2 << 3 | 0b100, 0x8000_0000),
+    ];
+    for (instruction, imm5, expected) in cases {
+        assert_eq!(
+            run_on(instruction, &[(IMM5_FIELD, imm5)], &[(1, n)]).1,
+            expected,
+            "{instruction:?} {imm5:#b}"
+        );
+    }
+}
+
+/// SDOT, UDOT and USDOT add to each word of Vd the four products of the bytes of the same word of Vn and of Vm, the
+/// bytes signed or not as the instruction says (USDOT: Vn unsigned, Vm signed); the sum wraps at 32 bits:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SDOT--vector---Dot-product-signed-arithmetic--vector--
+#[test]
+fn dot_products_add_four_byte_products_to_each_word() {
+    // Word 0: bytes 1, -2, 3, -4 and 5, 6, -7, 8; word 1: bytes 2 and 3 four times each, onto -1.
+    let n = to_lanes(&[1, -2, 3, -4, 2, 2, 2, 2], 8);
+    let m = to_lanes(&[5, 6, -7, 8, 3, 3, 3, 3], 8);
+    let d = to_lanes(&[100, -1, 7, 9], 32);
+    for (instruction, first) in [
+        // 5 - 12 - 21 - 32 = -60.
+        (Instruction::SdotVector, -60),
+        // 5 + 254 * 6 + 3 * 249 + 252 * 8 = 4292.
+        (Instruction::UdotVector, 4292),
+        // 5 + 254 * 6 - 21 + 252 * 8 = 3524.
+        (Instruction::UsdotVector, 3524),
+    ] {
+        assert_eq!(
+            run_on(instruction, &[(Q, 1), (RM, 2)], &[(0, d), (1, n), (2, m)]).0,
+            to_lanes(&[100 + first, 23, 7, 9], 32),
+            "{instruction:?}"
+        );
+    }
+    assert_eq!(
+        run_on(
+            Instruction::SdotVector,
+            &[(Q, 0), (RM, 2)],
+            &[(0, d), (1, n), (2, m)]
+        )
+        .0,
+        to_lanes(&[40, 23], 32),
+    );
+}
+
+/// SMMLA, UMMLA and USMMLA add to the 2x2 words of Vd the product of the 2x8 bytes of Vn by the transposed 2x8 bytes
+/// of Vm: element (row, column) gains the sum over k of Vn[8 row + k] * Vm[8 column + k]:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SMMLA--vector---Signed-8-bit-integer-matrix-multiply-accumulate--vector--
+#[test]
+fn matrix_multiplies_add_row_by_column_products() {
+    let n = to_lanes(&[1, 2, 3, 4, 5, 6, 7, 8, -1, -1, -1, -1, -1, -1, -1, -1], 8);
+    let m = to_lanes(&[1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, -1], 8);
+    let d = to_lanes(&[10, 20, 30, 40], 32);
+    for (instruction, expected) in [
+        (Instruction::SmmlaVector, [46, 12, 22, 41]),
+        (Instruction::UmmlaVector, [46, 2060, 2070, 65065]),
+        (Instruction::UsmmlaVector, [46, 12, 2070, -215]),
+    ] {
+        assert_eq!(
+            run_on(instruction, &[(RM, 2)], &[(0, d), (1, n), (2, m)]).0,
+            to_lanes(&expected, 32),
+            "{instruction:?}"
+        );
+    }
+}
