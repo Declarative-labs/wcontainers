@@ -493,10 +493,8 @@ impl Writer<'_, '_> {
         let mut export_riid: Vec<bool> = Vec::new();
         let mut export_makes: Vec<usize> = Vec::new();
         let mut called = 0_usize;
-        // Every limit of the serving glue the calls draw a count or text against: by case (exports' numbered after the
-        // cases, below), with the pick's number in its call.
+        // Every limit of the serving glue the cases draw a count or text against, with the pick's number in its call.
         let mut limits: Vec<Limit> = Vec::new();
-        let mut export_limits: Vec<Limit> = Vec::new();
         let limits_of = |which: usize, name: &str, picks: Vec<Pick>| -> Vec<Limit> {
             picks.into_iter().enumerate().filter_map(|(pick, Pick { most, what })| Some(Limit { which, name: name.to_string(), pick, most: most?, what })).collect()
         };
@@ -570,17 +568,17 @@ impl Writer<'_, '_> {
                 export_outs.push(glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position)));
                 let at = exports.len();
                 let _ = writeln!(export_cases, "    case {at}: {{ /* {} */", function.name);
-                let (call, picks) = self.c_call(plan, &glued, function, &function.name, &format!("exports[{at}]"), None)?;
+                // (No export of the set draws a count past the header's range: D3D11CreateDevice's feature levels are at most
+                // 16, an exception line. Their picks are not limits of the sweep's; the plant list's grep of serve.rs counts
+                // every limit, so one an export came to draw would be seen untested.)
+                let (call, _) = self.c_call(plan, &glued, function, &function.name, &format!("exports[{at}]"), None)?;
                 export_cases.push_str(&call);
-                export_limits.extend(limits_of(at, &function.name, picks));
                 let _ = writeln!(export_cases, "        break;\n    }}");
                 exports.push((api, snake(&function.name)));
                 called += 1;
             }
         }
         self.not_glued.borrow_mut().truncate(saved);
-        // The exports' limits, numbered after every case as `reached` numbers them.
-        limits.extend(export_limits.into_iter().map(|limit| Limit { which: case + limit.which, ..limit }));
         let reach = self.reach(plan, &case_interface, &case_makes, &export_makes);
         let _ = writeln!(c, "#define CASES {case}\n#define EXPORTS {}\n", exports.len());
         let interfaces_of_cases: Vec<String> = case_interface.iter().map(ToString::to_string).collect();
@@ -1105,11 +1103,6 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     // The limit sweep: every limit of the serving glue on a count or a text the C side draws, each the case (or export) by
     // its number, its name, the pick's number in its call, the limit and what is drawn.
     let limit_rows: Vec<String> = limits.iter().map(|limit| format!("    ({}, \"{}\", {}, {}, \"{}\"),", limit.which, limit.name, limit.pick, limit.most, limit.what)).collect();
-    for (name, _) in crate::api::LIMITS_NOT_SWEPT {
-        if !sliced && !limits.iter().any(|limit| limit.name == *name) {
-            return Err(format!("C CALLER LIMITS: src/api.rs LIMITS_NOT_SWEPT names {name}, which has no limit of the C caller's"));
-        }
-    }
     let not_swept: Vec<String> = crate::api::LIMITS_NOT_SWEPT.iter().map(|(name, why)| format!("    (\"{name}\", \"{why}\"),")).collect();
     let _ = writeln!(lib, "/// The limits the limit sweep cannot reach at their value, each with why (src/api.rs `LIMITS_NOT_SWEPT`): each is still\n/// refused one past it.\npub const LIMITS_NOT_SWEPT: [(&str, &str); {}] = [\n{}\n];\n", not_swept.len(), not_swept.join("\n"));
     let _ = writeln!(

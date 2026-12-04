@@ -977,7 +977,7 @@ impl Writer<'_, '_> {
             let value = value?;
             let (before, after) = if value.starts_with("Some(") { ("Some(", ")") } else { ("", "") };
             let element = value.strip_prefix(before)?.strip_suffix(after)?.strip_prefix("&[")?.strip_suffix(']')?;
-            if element.is_empty() || !one_element(element) {
+            if !one_element(element) {
                 return None;
             }
             return Some(format!("{before}&(0..at).map(|_| {element}).collect::<Vec<_>>()[..]{after}"));
@@ -1613,8 +1613,8 @@ struct Maker {
 }
 
 /// Splits a tuple's types at their top-level commas.
-/// Whether a list's text (an array's, between its brackets) is one element: no comma outside every bracket, parenthesis
-/// and brace.
+/// Whether a list's text (an array's, between its brackets) is one element: not empty, and no comma outside every
+/// bracket, parenthesis and brace.
 fn one_element(list: &str) -> bool {
     let mut depth = 0_i32;
     for ch in list.chars() {
@@ -1625,7 +1625,7 @@ fn one_element(list: &str) -> bool {
             _ => {}
         }
     }
-    true
+    !list.trim().is_empty()
 }
 
 fn split_top(list: &str) -> Vec<String> {
@@ -2643,8 +2643,6 @@ fn refused_debug(ty: &str) -> Option<String> {
     }
     match ty {
         "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => Some("0".to_string()),
-        "bool" => Some("false".to_string()),
-        "f32" | "f64" => Some("0.0".to_string()),
         _ => None,
     }
 }
@@ -2760,4 +2758,36 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
         }
     }
     shapes
+}
+
+#[cfg(test)]
+mod limit_drive_tests {
+    use super::{one_element, refused_answer};
+
+    #[test]
+    fn one_element_is_one_value_whatever_brackets_it_holds() {
+        assert!(one_element("o.k4.as_ref()"));
+        assert!(one_element("Rect { left: 1, top: 2 }"));
+        assert!(one_element("f(a, b)"));
+        assert!(one_element("[a, b]"));
+        assert!(!one_element("a, b"));
+        assert!(!one_element("Rect { left: 1 }, Rect { left: 2 }"));
+        assert!(!one_element(""));
+        assert!(!one_element("  "));
+    }
+
+    #[test]
+    fn a_refused_call_answers_as_the_answer_line_shows_a_refusal() {
+        assert_eq!(refused_answer("()").as_deref(), Some("nothing"));
+        assert_eq!(refused_answer("Vec<Option<<Self::Api as A>::Buffer>>").as_deref(), Some("[]"));
+        assert_eq!(refused_answer("Result<<Self::Api as A>::Surface, HResult>").as_deref(), Some("Err(0x80070057)"));
+        assert_eq!(refused_answer("Option<<Self::Api as A>::Buffer>").as_deref(), Some("None"));
+        assert_eq!(refused_answer("Result<Vec<u32>, HResult>").as_deref(), Some("Err(HResult(-2147024809))"));
+        assert_eq!(refused_answer("(Vec<Footprint>, Vec<u32>, Vec<u64>, u64)").as_deref(), Some("([], [], [], 0)"));
+        assert_eq!(refused_answer("(Vec<<Self::Api as A>::Buffer>, u32)").as_deref(), Some("([], 0)"));
+        assert_eq!(refused_answer("Option<u32>").as_deref(), Some("None"));
+        assert_eq!(refused_answer("Vec<u32>").as_deref(), Some("[]"));
+        assert_eq!(refused_answer("Footprint"), None);
+        assert_eq!(refused_answer("(<Self::Api as A>::Buffer, u32)"), None);
+    }
 }

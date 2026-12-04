@@ -1643,3 +1643,52 @@ mod limit_tests {
         assert_eq!(super::MOST_BYTES_NUMBER, 16_777_216);
     }
 }
+
+#[cfg(test)]
+mod count_limit_tests {
+    use super::{Glued, MOST_BYTES, MOST_ELEMENTS, Part, ValueForm, bytes_element, count_limit};
+
+    fn u32_value() -> Part {
+        Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: ValueForm::Same }
+    }
+
+    fn glued(parts: Vec<Part>, ranges: Vec<super::CountRange>) -> Glued {
+        let parts = parts.into_iter().enumerate().map(|(at, part)| (format!("p{at}"), part)).collect();
+        Glued { parts, ranges, status: true, returned: None, not_yet: None, returns_pointer: false }
+    }
+
+    fn values_in(count: usize, size: u64) -> Part {
+        let element = if size == 1 { bytes_element() } else { u32_value() };
+        Part::ValuesIn { count, element: Box::new(element), size, optional: false, as_option: false }
+    }
+
+    #[test]
+    fn a_count_of_bytes_takes_the_byte_limit_and_any_other_the_element_limit() {
+        let bytes = glued(vec![Part::Count, values_in(0, 1)], Vec::new());
+        assert_eq!(count_limit(&bytes, 0), Some(MOST_BYTES));
+        let words = glued(vec![Part::Count, values_in(0, 4)], Vec::new());
+        assert_eq!(count_limit(&words, 0), Some(MOST_ELEMENTS));
+        let mixed = glued(vec![Part::Count, values_in(0, 1), values_in(0, 4)], Vec::new());
+        assert_eq!(count_limit(&mixed, 0), Some(MOST_ELEMENTS));
+        let objects = glued(vec![Part::Count, Part::ObjectsIn { count: 0, kind: 0, optional: true }], Vec::new());
+        assert_eq!(count_limit(&objects, 0), Some(MOST_ELEMENTS));
+        let out = glued(vec![u32_value(), Part::ObjectsOut { count: 0, kind: 0 }], Vec::new());
+        assert_eq!(count_limit(&out, 0), Some(MOST_ELEMENTS));
+        let out_bytes = glued(vec![u32_value(), Part::ValuesOut { count: 0, element: Box::new(bytes_element()), size: 1, by_pointer: false }], Vec::new());
+        assert_eq!(count_limit(&out_bytes, 0), Some(MOST_ELEMENTS));
+    }
+
+    #[test]
+    fn a_count_of_no_array_or_one_the_header_ranges_under_the_limit_has_none() {
+        let none = glued(vec![Part::Count, u32_value()], Vec::new());
+        assert_eq!(count_limit(&none, 0), None);
+        let ranged = glued(vec![Part::Count, values_in(0, 4)], vec![(0, 32, None, None, Vec::new())]);
+        assert_eq!(count_limit(&ranged, 0), None);
+        let wide_range = glued(vec![Part::Count, values_in(0, 4)], vec![(0, 1 << 20, None, None, Vec::new())]);
+        assert_eq!(count_limit(&wide_range, 0), Some(MOST_ELEMENTS));
+        // Another count's range says nothing of this one.
+        let other = glued(vec![Part::Count, values_in(0, 4), Part::Count, values_in(2, 4)], vec![(2, 8, None, None, Vec::new())]);
+        assert_eq!(count_limit(&other, 0), Some(MOST_ELEMENTS));
+        assert_eq!(count_limit(&other, 2), None);
+    }
+}
