@@ -660,14 +660,17 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
     })
 }
 
-/// The static assertion of serve.c that draw_vbo's length of user indices cannot wrap.
+/// The static assertions of serve.c that draw_vbo's lengths cannot wrap a size_t.
 ///
-/// It is at most 4 bytes (the largest index size) times the largest end of a draw in 32 bits.
-const DRAW_ASSERTION_C: &str = "/* The indices draw_vbo copies are at most 4 bytes (the largest index size) times the largest end of a draw (2^32 - 1). */\n_Static_assert(SIZE_MAX / 4 >= UINT32_MAX, \"draw_vbo's length of user indices fits a size_t\");\n";
+/// The user indices are at most 4 bytes (the largest index size) times the largest end of a draw in 32 bits; the list
+/// is at most a count of 32 bits of flat draws.
+const DRAW_ASSERTION_C: &str = "/* The indices draw_vbo copies are at most 4 bytes (the largest index size) times the largest end of a draw (2^32 - 1). */\n_Static_assert(SIZE_MAX / 4 >= UINT32_MAX, \"draw_vbo's length of user indices fits a size_t\");\n/* Its list is at most 2^32 - 1 draws (a count of 32 bits) of its flat draw each. */\n_Static_assert(SIZE_MAX / sizeof(struct wc_flat_pipe_draw_start_count_bias) >= UINT32_MAX, \"draw_vbo's list of draws fits a size_t\");\n";
 
 /// serve.c's allocations, each through `wc_calloc`, which a test can ask to refuse as if the system had no memory
 /// (`wc_gallium_refuse_allocation`, the hostile caller's): each allocation refused must leave nothing behind and give Mesa none.
-const ALLOCATION_C: &str = "/* The allocation a test asked refused (wc_gallium_refuse_allocation), counted down to it on this thread; negative for none.\n * Every allocation of serve.c goes through wc_calloc. */\nstatic _Thread_local int64_t wc_refused_allocation = -1;\n\nvoid wc_gallium_refuse_allocation(int64_t count);\n\n/* Asks for serve.c's allocation `count` from now on this thread (0: the next) to be refused and the others made; a\n * negative count refuses none. */\nvoid wc_gallium_refuse_allocation(int64_t count)\n{\n    wc_refused_allocation = count;\n}\n\nstatic void *wc_calloc(size_t count, size_t size)\n{\n    if (wc_refused_allocation >= 0 && wc_refused_allocation-- == 0)\n        return NULL;\n    return calloc(count, size);\n}\n";
+/// The refused one's count and size are kept for the test (`wc_gallium_refused_count`, `wc_gallium_refused_size`), so a
+/// length a 32-bit product would wrap is shown asked in full without the memory it names.
+const ALLOCATION_C: &str = "/* The allocation a test asked refused (wc_gallium_refuse_allocation), counted down to it on this thread; negative for none.\n * Every allocation of serve.c goes through wc_calloc. */\nstatic _Thread_local int64_t wc_refused_allocation = -1;\n\n/* The count and the size the refused allocation asked for on this thread, so a test can state the length asked in full;\n * the count 0 from the test's last ask until one is refused (so their product is 0). */\nstatic _Thread_local size_t wc_refused_count;\nstatic _Thread_local size_t wc_refused_size;\n\nvoid wc_gallium_refuse_allocation(int64_t count);\nsize_t wc_gallium_refused_count(void);\nsize_t wc_gallium_refused_size(void);\n\n/* Asks for serve.c's allocation `count` from now on this thread (0: the next) to be refused and the others made; a\n * negative count refuses none. Either way no allocation has been refused since. */\nvoid wc_gallium_refuse_allocation(int64_t count)\n{\n    wc_refused_allocation = count;\n    wc_refused_count = 0;\n}\n\n/* The count the allocation refused since the last ask asked for; 0 for none. */\nsize_t wc_gallium_refused_count(void)\n{\n    return wc_refused_count;\n}\n\n/* The size of each of that count. */\nsize_t wc_gallium_refused_size(void)\n{\n    return wc_refused_size;\n}\n\nstatic void *wc_calloc(size_t count, size_t size)\n{\n    if (wc_refused_allocation >= 0 && wc_refused_allocation-- == 0) {\n        wc_refused_count = count;\n        wc_refused_size = size;\n        return NULL;\n    }\n    return calloc(count, size);\n}\n";
 
 /// serve.c's list of what a screen holds of C's: each context and resource made is put in it, taken out and freed when
 /// let go of, and those Mesa left behind are freed at the screen's end (after Rust has ended their objects).
@@ -1103,6 +1106,7 @@ mod tests {
         assert!(c.contains("        memcpy(indices, (const void *)flat_info.index.user, index_bytes);\n"), "{c}");
         assert!(c.ends_with("    c->screen->table->draw_vbo(c->screen->key, c->key, flat_info, drawid_offset, indirect != NULL, flat_indirect, flat_draws, num_draws, indices, index_bytes);\n    free(indices);\n    free(flat_draws);\n}\n"), "{c}");
         assert!(super::DRAW_ASSERTION_C.contains("_Static_assert(SIZE_MAX / 4 >= UINT32_MAX,"));
+        assert!(super::DRAW_ASSERTION_C.contains("_Static_assert(SIZE_MAX / sizeof(struct wc_flat_pipe_draw_start_count_bias) >= UINT32_MAX,"));
         let rust = rust_function("pipe_context", "draw_vbo", Served::Draw, &|structure| structure != "pipe_draw_start_count_bias", &|_| true, &|_| Vec::new()).unwrap_or_default();
         assert!(rust.contains("(screen: usize, context: usize, info: FlatDrawInfo, drawid_offset: u32, indirect_given: u8, indirect: FlatDrawIndirectInfo, draws: *const FlatDrawStartCountBias, num_draws: usize, indices: *const u8, index_bytes: usize) {\n    registry::guarded((), || {\n"), "{rust}");
         assert!(rust.contains("        let draws = unsafe { core::slice::from_raw_parts(draws, num_draws) };\n"), "{rust}");

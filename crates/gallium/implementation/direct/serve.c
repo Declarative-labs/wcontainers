@@ -26,24 +26,49 @@ struct wc_bytes {
  * Every allocation of serve.c goes through wc_calloc. */
 static _Thread_local int64_t wc_refused_allocation = -1;
 
+/* The count and the size the refused allocation asked for on this thread, so a test can state the length asked in full;
+ * the count 0 from the test's last ask until one is refused (so their product is 0). */
+static _Thread_local size_t wc_refused_count;
+static _Thread_local size_t wc_refused_size;
+
 void wc_gallium_refuse_allocation(int64_t count);
+size_t wc_gallium_refused_count(void);
+size_t wc_gallium_refused_size(void);
 
 /* Asks for serve.c's allocation `count` from now on this thread (0: the next) to be refused and the others made; a
- * negative count refuses none. */
+ * negative count refuses none. Either way no allocation has been refused since. */
 void wc_gallium_refuse_allocation(int64_t count)
 {
     wc_refused_allocation = count;
+    wc_refused_count = 0;
+}
+
+/* The count the allocation refused since the last ask asked for; 0 for none. */
+size_t wc_gallium_refused_count(void)
+{
+    return wc_refused_count;
+}
+
+/* The size of each of that count. */
+size_t wc_gallium_refused_size(void)
+{
+    return wc_refused_size;
 }
 
 static void *wc_calloc(size_t count, size_t size)
 {
-    if (wc_refused_allocation >= 0 && wc_refused_allocation-- == 0)
+    if (wc_refused_allocation >= 0 && wc_refused_allocation-- == 0) {
+        wc_refused_count = count;
+        wc_refused_size = size;
         return NULL;
+    }
     return calloc(count, size);
 }
 
 /* The indices draw_vbo copies are at most 4 bytes (the largest index size) times the largest end of a draw (2^32 - 1). */
 _Static_assert(SIZE_MAX / 4 >= UINT32_MAX, "draw_vbo's length of user indices fits a size_t");
+/* Its list is at most 2^32 - 1 draws (a count of 32 bits) of its flat draw each. */
+_Static_assert(SIZE_MAX / sizeof(struct wc_flat_pipe_draw_start_count_bias) >= UINT32_MAX, "draw_vbo's list of draws fits a size_t");
 
 /* One object of C's that a screen holds (a context, a resource): in the screen's list until let go of, and freed at the
  * screen's end if Mesa left it behind. `whole` is the allocation it is in. */

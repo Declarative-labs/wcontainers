@@ -30,6 +30,8 @@ unsafe extern "C" {
     fn wc_caller_refused_resource(address: usize) -> i32;
     fn wc_caller_refused_allocations(address: usize) -> i32;
     fn wc_gallium_refuse_allocation(count: i64);
+    fn wc_gallium_refused_count() -> usize;
+    fn wc_gallium_refused_size() -> usize;
     fn wc_caller_resource_churn(address: usize, rounds: i32) -> i32;
     fn wc_caller_screen_destroy(address: usize);
     fn wc_gallium_held(address: usize) -> usize;
@@ -2472,6 +2474,65 @@ fn a_panicking_draw_stays_in_rust() {
     panicking_runs(&["panicking draw".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
+/// Each length serve.c asks for a draw is asked in full where a product of 32 bits would wrap.
+///
+/// The list: its count times 12 bytes (Mesa's three members of 32 bits) at the last count whose product fits 32 bits,
+/// the first that passes them, and u32::MAX. The user indices: the furthest end times the index size, for 4 and 2
+/// bytes one end below, at and one past the end where the product reaches 2^32, and u32::MAX for 4, 2 and 1 bytes;
+/// each end a sum of a start and a count. Each case's allocation is refused (the length names gigabytes), so the draw
+/// is refused and nothing reaches the implementation; the refused allocation asked for the case's bytes, no fewer. A
+/// product in a size_t (64 bits) cannot wrap: each term is of 32 bits, the largest (u32::MAX) is given and asked in
+/// full. A draw that makes no refused allocation leaves none asked. Nothing is left. A process of its own.
+#[test]
+fn draw_lengths_asked_in_full_where_32_bits_would_wrap() {
+    panicking_runs(&["draw lengths".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Bytes of one of Mesa's `struct pipe_draw_start_count_bias` (p_state.h:833: start, count and index_bias, 32 bits each).
+const DRAW_BYTES: u128 = 12;
+
+/// The bytes the allocation serve.c refused since the last ask asked for: its count times its size, in full.
+///
+/// serve.c's wc_gallium_refused_count and wc_gallium_refused_size; 0 where none was refused.
+fn refused_bytes() -> u128 {
+    #[expect(unsafe_code, reason = "serve.c: wc_gallium_refused_count reads a number of this thread and nothing of ours")]
+    // SAFETY: a plain call of our own C function.
+    let count = unsafe { wc_gallium_refused_count() };
+    #[expect(unsafe_code, reason = "serve.c: wc_gallium_refused_size reads a number of this thread and nothing of ours")]
+    // SAFETY: a plain call of our own C function.
+    let size = unsafe { wc_gallium_refused_size() };
+    u128::try_from(count).unwrap_or(u128::MAX).saturating_mul(u128::try_from(size).unwrap_or(u128::MAX))
+}
+
+/// One draw of `draw_length_cases`: its name, serve.c's allocation refused (0 the list's, 1 the indices'), the draw, its
+/// list (empty: the draw's own count and address), and the bytes that allocation must ask for.
+type DrawLengthCase = (String, i64, CallerDraw, Vec<CallerStartCountBias>, u128);
+
+/// Every draw of `draw_lengths_asked_in_full_where_32_bits_would_wrap`, its list at `list` and its user indices at
+/// `indices` (neither read: each allocation is refused first).
+fn draw_length_cases(list: usize, indices: usize) -> Vec<DrawLengthCase> {
+    let mut cases: Vec<DrawLengthCase> = Vec::new();
+    let wrapping = 1_u128 << u32::BITS;
+    // (The first count whose list passes 2^32 bytes, rounding up.)
+    let first_past = u32::try_from(wrapping.div_ceil(DRAW_BYTES)).unwrap_or(u32::MAX);
+    for num_draws in [first_past - 1, first_past, u32::MAX] {
+        let draw = CallerDraw { num_draws, draws: list, ..draw_base() };
+        cases.push((format!("a list of {num_draws} draws"), 0, draw, Vec::new(), u128::from(num_draws) * DRAW_BYTES));
+    }
+    let user = CallerDraw { has_user_indices: 1, index: indices, ..draw_base() };
+    for size in [4_u32, 2, 1] {
+        // (The end at which the length reaches 2^32: none below u32::MAX for 1 byte.)
+        let reaching = u32::try_from(wrapping / u128::from(size)).ok();
+        let ends: Vec<u32> = reaching.map_or_else(Vec::new, |end| vec![end - 1, end, end + 1]).into_iter().chain([u32::MAX]).collect();
+        for end in ends {
+            let start = end / 2;
+            let draw = CallerDraw { index_size: size, ..user };
+            cases.push((format!("user indices of {size} bytes to the end {end}"), 1, draw, draw_list(&[(start, end - start, 0)]), u128::from(end) * u128::from(size)));
+        }
+    }
+    cases
+}
+
 /// Runs the draws' runs in the process `one_panicking_run` makes for each.
 ///
 /// None for a run of another name.
@@ -2536,6 +2597,58 @@ fn draw_run(run: &str) -> Option<Result<(), String>> {
             }
             same(cases.len(), 31, "draws tried (12 accepted, 19 refused; counted apart from draw_cases)")?;
             same(wrong, Vec::<String>::new(), "draws whose outcome is not the case's")?;
+            same(log.alive(), 0, "values of the implementation alive")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        "draw lengths" => (|| -> Result<(), String> {
+            let recording = Recording::new();
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_context takes the address serve returned (serve.c's live struct pipe_screen) and makes a context of it")]
+            // SAFETY: the address is the screen serve made just now, not yet destroyed.
+            let context = unsafe { wc_caller_context(address) };
+            same(context != 0, true, "the context made")?;
+            let list = draw_list(&[(2, 9, 0)]);
+            let indices = user_indices();
+            let cases = draw_length_cases(list.as_ptr().expose_provenance(), indices.as_ptr().expose_provenance());
+            let mut wrong = Vec::new();
+            let mut tried = |name: &str, refused: i64, draw: CallerDraw, list: &[CallerStartCountBias], bytes: u128| {
+                let before = log.calls().len();
+                #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+                // SAFETY: a plain call of our own C function.
+                unsafe { wc_gallium_refuse_allocation(refused) };
+                give_draw(context, draw, list);
+                let asked = refused_bytes();
+                #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+                // SAFETY: a plain call of our own C function.
+                unsafe { wc_gallium_refuse_allocation(-1) };
+                let reached = log.calls().get(before..).map(<[String]>::to_vec).unwrap_or_default();
+                if asked != bytes || !reached.is_empty() {
+                    wrong.push(format!("{name}: asked {asked} bytes and reached {reached:?}, expected {bytes} bytes and nothing reached"));
+                }
+            };
+            for (name, refused, draw, list, bytes) in &cases {
+                tried(name, *refused, *draw, list, *bytes);
+            }
+            // (After a case that asked: a draw not indexed makes one allocation, so its second refused is none asked.)
+            let before = log.calls().len();
+            #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+            // SAFETY: a plain call of our own C function.
+            unsafe { wc_gallium_refuse_allocation(1) };
+            give_draw(context, draw_base(), &list);
+            let asked = refused_bytes();
+            #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+            // SAFETY: a plain call of our own C function.
+            unsafe { wc_gallium_refuse_allocation(-1) };
+            same((asked, log.calls().get(before..).map(<[String]>::to_vec)), (0, Some(vec![drawn(&draw_base(), None, None, None, &list)])), "a draw making no refused allocation: bytes asked, and the calls")?;
+            #[expect(unsafe_code, reason = "caller.c: each call takes a live object made above and destroys it once")]
+            // SAFETY: the context and the screen are live and each destroyed once, here.
+            unsafe {
+                wc_caller_context_destroy(context);
+                wc_caller_screen_destroy(address);
+            }
+            same(cases.len(), 3 + 4 + 4 + 1, "lengths tried (3 lists; 4, 4 and 1 ends of 4, 2 and 1 bytes; counted apart from draw_length_cases)")?;
+            same(wrong, Vec::<String>::new(), "lengths not asked in full, or draws not refused")?;
             same(log.alive(), 0, "values of the implementation alive")?;
             same(leaks_now(), false, "memory serve.c allocated is left")
         })(),
