@@ -3332,7 +3332,8 @@ fn apply_bindings<O: OpenGlEs>(
         let first = levels.0;
         let other_aspect = FORMAT_FACTS[t.desc.format as usize].depth_stencil
             && t.stencil_mode.get() != v.desc.stencil;
-        if gpu.applied.units[unit] != ids || t.levels.get() != levels || other_aspect {
+        // A new sampler alone binds no texture: `bind_sampler` below names the unit itself.
+        if gpu.applied.units[unit].0 != ids.0 || t.levels.get() != levels || other_aspect {
             gpu.gl.active_texture(gles::TEXTURE0 + unit as u32);
             gpu.gl.bind_texture(t.target, raw);
         }
