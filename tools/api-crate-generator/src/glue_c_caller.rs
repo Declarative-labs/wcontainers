@@ -545,7 +545,8 @@ impl Writer<'_, '_> {
                 case_glued.push(serving_glued.is_some());
                 case_compared.push(serving_glued.map_or(0, |glued| compared_outs(glued, *case_null_answered.last().unwrap_or(&0))));
                 case_checked.push(serving_glued.is_some_and(|glued| self.has_checked(glued, slot.method, &format!("{}::{}", key.1, slot.method.name))));
-                case_outs.push(serving_glued.map_or(0, |glued| glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position))));
+                // (Each out-pointer's bit, of the first 32 parameters: a shift past the mask's width gives none.)
+                case_outs.push(serving_glued.map_or(0, |glued| glued.parts.iter().enumerate().filter(|(_, (_, part))| is_out_pointer(part)).filter_map(|(position, _)| u32::try_from(position).ok().and_then(|position| 1_u32.checked_shl(position))).sum::<u32>()));
                 match serving_glued {
                     Some(glued) => {
                         let (call, picks) = self.c_call(plan, glued, slot.method, &format!("{}::{}", key.1, slot.method.name), &format!("(*(void ***)right)[{place}]"), Some("this"))?;

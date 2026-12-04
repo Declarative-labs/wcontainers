@@ -1603,8 +1603,11 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         // C signature the calling glue calls the system with.
         for slot in slots.iter().filter(|slot| slot.interface == *interface_key) {
             let place = format!("{}::{}", slot.interface.1, slot.method.name);
+            if writer.g.mapped_line_of(&place).is_none() {
+                continue;
+            }
             let Some(glued) = &slot.glued else { continue };
-            if writer.g.mapped_line_of(&place).is_none() || !entries_written.insert(slot.name.clone()) {
+            if !entries_written.insert(slot.name.clone()) {
                 continue;
             }
             serve.push_str(&writer.mapped_refusal_entry(&format!("{}_refused", slot.name), &place, glued, slot.method));
@@ -1999,18 +2002,21 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let lengths_module = if descriptors { format!("{lengths_module}#[path = \"descriptors.rs\"]\nmod descriptors;\n#[path = \"heaps.rs\"]\nmod heaps;\n") } else { lengths_module.to_string() };
     let lengths_module = if addresses { format!("#[path = \"addresses.rs\"]\nmod addresses;\n#[path = \"buffers.rs\"]\nmod buffers;\n{lengths_module}") } else { lengths_module };
     // The Mapped line's records (templates/direct3d-12-direct/mapped.rs), where the API has the line: its lengths are the
-    // GPU address line's records of buffers.
-    let mapped = addresses && spec.exceptions.iter().any(|e| matches!(e, Exception::Mapped { .. }));
+    // GPU address line's records of buffers (crate::buffers), which an API with the line has.
+    let mapped = spec.exceptions.iter().any(|e| matches!(e, Exception::Mapped { .. }));
     let lengths_module = if mapped { format!("{lengths_module}#[path = \"mapped.rs\"]\nmod mapped;\n") } else { lengths_module };
     let lib = format!(
         "//! {HEADER}\n//!\n//! {} through its C ABI: the serving glue (raw C calls in, any implementation of the traits out) and the\n//! calling glue (the C side's objects as an implementation of the traits). Every `unsafe` of the API is here, each marked.\n\n#[path = \"abi.rs\"]\npub mod abi;\n#[path = \"call.rs\"]\nmod call;\n#[path = \"data.rs\"]\nmod data;\n{lengths_module}#[path = \"serve.rs\"]\nmod serve;\n\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use abi::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use call::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use serve::*;\n{heaps_use}\nuse wcontainers_component_object_model_direct::GlueKey;\n\n#[expect(unsafe_code, reason = \"the glue's key, which only this crate's glue holds\")]\n// SAFETY: kept in this private static and passed only to the COM crate's glue functions.\nstatic KEY: GlueKey = unsafe {{ GlueKey::new() }};\n",
         spec.summary.trim_end_matches('.'),
-        heaps_use = match (descriptors, addresses) {
-            (true, true) if mapped => "pub use buffers::buffers_ranged;\npub use heaps::heaps_numbered;\npub use mapped::mapped_outstanding;\n",
-            (true, true) => "pub use buffers::buffers_ranged;\npub use heaps::heaps_numbered;\n",
-            (true, false) => "pub use heaps::heaps_numbered;\n",
-            _ => "",
-        }
+        heaps_use = format!(
+            "{}{}",
+            match (descriptors, addresses) {
+                (true, true) => "pub use buffers::buffers_ranged;\npub use heaps::heaps_numbered;\n",
+                (true, false) => "pub use heaps::heaps_numbered;\n",
+                _ => "",
+            },
+            if mapped { "pub use mapped::mapped_outstanding;\n" } else { "" }
+        )
     );
     // A codec no glue of the crate calls is reached by nothing: it is not written.
     let users = format!("{lib}{abi_text}{serving}{calling}");

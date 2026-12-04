@@ -918,15 +918,9 @@ impl Writer<'_, '_> {
         }
         // The trait every API value of the recorder meets: its kinds are this crate's types.
         let mut bindings: Vec<String> = own_kinds.iter().map(|&k| format!("{} = Recorded{}<Self>", g.kinds[k].name, g.kinds[k].name)).collect();
-        for exception in spec.exceptions {
-            match exception {
-                Exception::BoundObject { name, kind, .. } => {
-                    let _ = kind;
-                    let _ = name;
-                }
-                Exception::Lent { .. } | Exception::Mapped { .. } if !bindings.iter().any(|b| b.starts_with("Mapped")) => bindings.push("Mapped = RecordedBytes".to_string()),
-                _ => {}
-            }
+        // Memory a Map lends (an exception line), once for the API.
+        if spec.exceptions.iter().any(|exception| matches!(exception, Exception::Lent { .. } | Exception::Mapped { .. })) {
+            bindings.push("Mapped = RecordedBytes".to_string());
         }
         let supers: Vec<String> = spec.supertraits.iter().map(|folder| format!("{}::Recorded", recorder_alias(folder))).collect();
         let mut bound = format!("{top}<{}>", bindings.join(", "));
@@ -996,15 +990,15 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "/// The recorder's library: `{top_name}` and every API it extends.\n#[derive(Clone, Copy, Debug, Default)]\npub struct Recorder;\n");
             let mut top_bindings: Vec<String> = own_kinds.iter().map(|&k| format!("    type {} = Recorded{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
             for exception in spec.exceptions {
-                match exception {
-                    Exception::BoundObject { name, kind, .. } => {
-                        if let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k)) {
-                            top_bindings.push(format!("    type {name} = Recorded{}<Self>;", g.kinds[kind_index].name));
-                        }
-                    }
-                    Exception::Lent { .. } | Exception::Mapped { .. } if !top_bindings.iter().any(|b| b.contains("type Mapped")) => top_bindings.push("    type Mapped = RecordedBytes;".to_string()),
-                    _ => {}
+                if let Exception::BoundObject { name, kind, .. } = exception
+                    && let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k))
+                {
+                    top_bindings.push(format!("    type {name} = Recorded{}<Self>;", g.kinds[kind_index].name));
                 }
+            }
+            // Memory a Map lends (an exception line), once for the API.
+            if spec.exceptions.iter().any(|exception| matches!(exception, Exception::Lent { .. } | Exception::Mapped { .. })) {
+                top_bindings.push("    type Mapped = RecordedBytes;".to_string());
             }
             let _ = writeln!(text, "impl {top} for Recorder {{\n{}\n", top_bindings.join("\n"));
             for function in self.exported(api) {

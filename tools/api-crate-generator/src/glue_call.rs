@@ -1320,11 +1320,13 @@ impl Writer<'_, '_> {
         // The trait every API value of the calling glue meets: its kinds are this crate's object types.
         let mut bindings: Vec<String> = own_kinds.iter().map(|&k| format!("{} = System{}<Self>", g.kinds[k].name, g.kinds[k].name)).collect();
         for exception in spec.exceptions {
-            match exception {
-                Exception::BoundObject { name, .. } => bindings.push(format!("{name}: Adopt")),
-                Exception::Lent { .. } | Exception::Mapped { .. } if !bindings.iter().any(|b| b.starts_with("Mapped")) => bindings.push("Mapped = ForeignLent".to_string()),
-                _ => {}
+            if let Exception::BoundObject { name, .. } = exception {
+                bindings.push(format!("{name}: Adopt"));
             }
+        }
+        // Memory a Map lends (an exception line), once for the API.
+        if spec.exceptions.iter().any(|exception| matches!(exception, Exception::Lent { .. } | Exception::Mapped { .. })) {
+            bindings.push("Mapped = ForeignLent".to_string());
         }
         let supers: Vec<String> = spec
             .supertraits
@@ -1428,15 +1430,15 @@ impl Writer<'_, '_> {
             }
             let mut top_bindings: Vec<String> = own_kinds.iter().map(|&k| format!("    type {} = System{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
             for exception in spec.exceptions {
-                match exception {
-                    Exception::BoundObject { name, kind, .. } => {
-                        if let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k)) {
-                            top_bindings.push(format!("    type {name} = System{}<Self>;", g.kinds[kind_index].name));
-                        }
-                    }
-                    Exception::Lent { .. } | Exception::Mapped { .. } if !top_bindings.iter().any(|b| b.contains("type Mapped")) => top_bindings.push("    type Mapped = ForeignLent;".to_string()),
-                    _ => {}
+                if let Exception::BoundObject { name, kind, .. } = exception
+                    && let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k))
+                {
+                    top_bindings.push(format!("    type {name} = System{}<Self>;", g.kinds[kind_index].name));
                 }
+            }
+            // Memory a Map lends (an exception line), once for the API.
+            if spec.exceptions.iter().any(|exception| matches!(exception, Exception::Lent { .. } | Exception::Mapped { .. })) {
+                top_bindings.push("    type Mapped = ForeignLent;".to_string());
             }
             let _ = writeln!(text, "impl {top} for {name} {{\n{}\n", top_bindings.join("\n"));
             for function in functions {
