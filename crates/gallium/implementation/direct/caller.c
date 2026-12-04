@@ -40,6 +40,7 @@ void wc_caller_resource_let_go(uintptr_t address, uintptr_t resource);
 int wc_caller_view_churn(uintptr_t address, uintptr_t resource, int rounds);
 int wc_caller_views_kept(uintptr_t address);
 int wc_caller_framebuffer(uintptr_t first, uintptr_t second);
+int wc_caller_blit(uintptr_t first, uintptr_t second);
 int wc_caller_mixed_view(uintptr_t address);
 uintptr_t wc_caller_context(uintptr_t address);
 void wc_caller_context_destroy(uintptr_t context);
@@ -1286,7 +1287,7 @@ void wc_caller_context_destroy(uintptr_t context)
  * call has one: `call` 0 binds samplers (bind_sampler_states), 1 sets scissors (set_scissor_states), 2 viewports
  * (set_viewport_states), 3 binds sampler views (set_sampler_views, with `unbind` slots unbound after them; the others
  * have none), 4 makes vertex elements (create_vertex_elements_state, no slots: `start` unread) and gives back what was
- * made. `count` entries from slot `start`, each none (each scissor, viewport and vertex element zero), from a list with
+ * made, 5 binds samplers from no list at all (bind_sampler_states given none: each slot none). `count` entries from slot `start`, each none (each scissor, viewport and vertex element zero), from a list with
  * WC_SLOTS_ROOM entries. 0, or 1 for no such call. */
 int wc_caller_slots(uintptr_t context, int call, uint32_t start, uint32_t count, uint32_t unbind)
 {
@@ -1314,6 +1315,9 @@ int wc_caller_slots(uintptr_t context, int call, uint32_t start, uint32_t count,
         made = ctx->create_vertex_elements_state(ctx, count, elements);
         if (made)
             ctx->delete_vertex_elements_state(ctx, made);
+        return 0;
+    case 5:
+        ctx->bind_sampler_states(ctx, MESA_SHADER_FRAGMENT, start, count, NULL);
         return 0;
     default:
         return 1;
@@ -1405,6 +1409,101 @@ int wc_caller_framebuffer(uintptr_t first, uintptr_t second)
         ctx->set_framebuffer_state(ctx, NULL);
         framebuffer.cbufs[3].texture = other;
         ctx->set_framebuffer_state(ctx, &framebuffer);
+    }
+    if (other)
+        resource_let_go(two, other);
+    if (b)
+        resource_let_go(one, b);
+    if (a)
+        resource_let_go(one, a);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
+    return status;
+}
+
+/* A blit to `dst` from `src`, every other field a value of its own, each flag as `flags` (alpha_blend the other way)
+ * and `rectangles` window rectangles counted, all of them filled (tests/served.rs's `blit_done` states what the
+ * implementation must receive). */
+static void filled_blit(struct pipe_blit_info *info, struct pipe_resource *dst, struct pipe_resource *src, bool flags, unsigned rectangles)
+{
+    memset(info, 0, sizeof *info);
+    info->dst.resource = dst;
+    info->dst.level = WC_TOP_BIT_32 + WC_PAST_16_BITS + 1;
+    info->dst.box.x = -(int32_t)(WC_PAST_16_BITS + 2);
+    info->dst.box.width = (int32_t)(WC_PAST_16_BITS + 3);
+    info->dst.box.y = -(int32_t)(WC_PAST_16_BITS + 4);
+    info->dst.box.height = (int32_t)(WC_PAST_16_BITS + 5);
+    info->dst.box.z = (int16_t)-(int32_t)(WC_PAST_8_BITS + 6);
+    info->dst.box.depth = (int16_t)(WC_PAST_8_BITS + 7);
+    info->dst.format = (enum pipe_format)(WC_PAST_8_BITS + 8);
+    info->src.resource = src;
+    info->src.level = WC_TOP_BIT_32 + WC_PAST_16_BITS + 11;
+    info->src.box.x = -(int32_t)(WC_PAST_16_BITS + 12);
+    info->src.box.width = (int32_t)(WC_PAST_16_BITS + 13);
+    info->src.box.y = -(int32_t)(WC_PAST_16_BITS + 14);
+    info->src.box.height = (int32_t)(WC_PAST_16_BITS + 15);
+    info->src.box.z = (int16_t)-(int32_t)(WC_PAST_8_BITS + 16);
+    info->src.box.depth = (int16_t)(WC_PAST_8_BITS + 17);
+    info->src.format = (enum pipe_format)(WC_PAST_8_BITS + 18);
+    info->mask = WC_TOP_BIT_32 + WC_PAST_16_BITS + 21;
+    info->filter = WC_TOP_BIT_32 + WC_PAST_16_BITS + 22;
+    info->dst_sample = 23;
+    info->sample0_only = flags;
+    info->scissor_enable = flags;
+    info->scissor.minx = WC_TOP_BIT_32 + WC_PAST_16_BITS + 24;
+    info->scissor.miny = WC_TOP_BIT_32 + WC_PAST_16_BITS + 25;
+    info->scissor.maxx = WC_TOP_BIT_32 + WC_PAST_16_BITS + 26;
+    info->scissor.maxy = WC_TOP_BIT_32 + WC_PAST_16_BITS + 27;
+    info->swizzle_enable = flags;
+    for (unsigned i = 0; i < 4; i++)
+        info->swizzle[i] = (uint8_t)(31 + i);
+    info->window_rectangle_include = flags;
+    info->num_window_rectangles = rectangles;
+    for (unsigned i = 0; i < PIPE_MAX_WINDOW_RECTANGLES; i++) {
+        info->window_rectangles[i].minx = WC_TOP_BIT_32 + WC_PAST_16_BITS + 40 + 4 * i;
+        info->window_rectangles[i].miny = WC_TOP_BIT_32 + WC_PAST_16_BITS + 41 + 4 * i;
+        info->window_rectangles[i].maxx = WC_TOP_BIT_32 + WC_PAST_16_BITS + 42 + 4 * i;
+        info->window_rectangles[i].maxy = WC_TOP_BIT_32 + WC_PAST_16_BITS + 43 + 4 * i;
+    }
+    info->render_condition_enable = flags;
+    info->alpha_blend = !flags;
+}
+
+/* Blits between two resources of the first screen (each flag both ways, every window rectangle counted and none, and
+ * one of no destination); then as Mesa never would: none, one window rectangle past their bound and UINT32_MAX of them,
+ * and one naming a resource of the second screen, which the first never made, as its destination, then as its source
+ * (refused: none reaches anything). 0 when every object was made, else 2; the resources are let go of and both screens
+ * destroyed. */
+int wc_caller_blit(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *a = one->resource_create(one, &templat), *b = one->resource_create(one, &templat);
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    if (!ctx || !a || !b || !other) {
+        status = 2;
+    } else {
+        struct pipe_blit_info info;
+        filled_blit(&info, b, a, true, PIPE_MAX_WINDOW_RECTANGLES);
+        ctx->blit(ctx, &info);
+        filled_blit(&info, a, b, false, 0);
+        ctx->blit(ctx, &info);
+        filled_blit(&info, NULL, a, true, 1);
+        ctx->blit(ctx, &info);
+        ctx->blit(ctx, NULL);
+        filled_blit(&info, b, a, true, PIPE_MAX_WINDOW_RECTANGLES + 1);
+        ctx->blit(ctx, &info);
+        filled_blit(&info, b, a, true, UINT32_MAX);
+        ctx->blit(ctx, &info);
+        filled_blit(&info, other, a, true, 0);
+        ctx->blit(ctx, &info);
+        filled_blit(&info, b, other, true, 0);
+        ctx->blit(ctx, &info);
     }
     if (other)
         resource_let_go(two, other);

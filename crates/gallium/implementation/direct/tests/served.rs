@@ -45,6 +45,7 @@ unsafe extern "C" {
     fn wc_caller_view_churn(address: usize, resource: usize, rounds: i32) -> i32;
     fn wc_caller_views_kept(address: usize) -> i32;
     fn wc_caller_framebuffer(first: usize, second: usize) -> i32;
+    fn wc_caller_blit(first: usize, second: usize) -> i32;
     fn wc_caller_mixed_view(address: usize) -> i32;
     fn wc_caller_context(address: usize) -> usize;
     fn wc_caller_context_destroy(context: usize);
@@ -2109,6 +2110,95 @@ fn framebuffer_run(run: &str) -> Option<Result<(), String>> {
     })())
 }
 
+/// The blit caller.c's `filled_blit` gives, as the implementation must receive it.
+///
+/// To `dst` from `src` (the first screen's resources by number, or none), each flag as `flags` (alpha_blend the other
+/// way), `rectangles` window rectangles counted and all eight as filled.
+fn blit_done(dst: Option<usize>, src: Option<usize>, flags: bool, rectangles: u32) -> String {
+    use wcontainers_gallium::values::{Format, TexFilter};
+    use wcontainers_gallium::{BlitInfo, BlitInfoDst, BlitInfoSrc, PipeBox, ScissorState};
+    let resources = [Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0)), Arc::new(wcontainers_gallium_recording::Object::new("Resource", 1))];
+    let resource = |at: Option<usize>| at.and_then(|at| resources.get(at));
+    let negative = |value: u32| -i32::try_from(value).unwrap_or(i32::MAX);
+    let positive = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
+    let boxed = |at: u32| PipeBox {
+        x: negative(PAST_16_BITS + at),
+        width: positive(PAST_16_BITS + at + 1),
+        y: negative(PAST_16_BITS + at + 2),
+        height: positive(PAST_16_BITS + at + 3),
+        z: -i16::try_from(PAST_8_BITS + at + 4).unwrap_or(i16::MAX),
+        depth: i16::try_from(PAST_8_BITS + at + 5).unwrap_or(i16::MAX),
+    };
+    let rectangle = |at: u32| ScissorState { minx: TOP_BIT_32 + PAST_16_BITS + at, miny: TOP_BIT_32 + PAST_16_BITS + at + 1, maxx: TOP_BIT_32 + PAST_16_BITS + at + 2, maxy: TOP_BIT_32 + PAST_16_BITS + at + 3 };
+    let info = BlitInfo {
+        dst: BlitInfoDst { resource: resource(dst), level: TOP_BIT_32 + PAST_16_BITS + 1, box_: boxed(2), format: Format(PAST_8_BITS + 8) },
+        src: BlitInfoSrc { resource: resource(src), level: TOP_BIT_32 + PAST_16_BITS + 11, box_: boxed(12), format: Format(PAST_8_BITS + 18) },
+        mask: TOP_BIT_32 + PAST_16_BITS + 21,
+        filter: TexFilter(TOP_BIT_32 + PAST_16_BITS + 22),
+        dst_sample: 23,
+        sample0_only: flags,
+        scissor_enable: flags,
+        scissor: rectangle(24),
+        swizzle_enable: flags,
+        swizzle: [31, 32, 33, 34],
+        window_rectangle_include: flags,
+        num_window_rectangles: rectangles,
+        window_rectangles: std::array::from_fn(|at| rectangle(40 + 4 * u32::try_from(at).unwrap_or(u32::MAX))),
+        render_condition_enable: flags,
+        alpha_blend: !flags,
+    };
+    format!("blit info {info:?}")
+}
+
+/// Blits between resources reach the implementation as given, each resource by the glue's handle of it, and the
+/// implementation panicking at one stays in Rust.
+///
+/// Every window rectangle counted, and none; a blit of no destination reaches it as none. None given, a count of
+/// window rectangles past their bound or at u32::MAX, and a resource its screen never made as the destination or as
+/// the source reach nothing; nothing is left. Each run a process of its own.
+#[test]
+fn blits_with_their_resources() {
+    panicking_runs(&["blit".to_string(), "panicking blit".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs a blit run in the process `one_panicking_run` makes for it (`panicking blit`: the implementation panics at
+/// the first blit); None for a run of another name.
+fn blit_run(run: &str) -> Option<Result<(), String>> {
+    let panicking = match run {
+        "blit" => false,
+        "panicking blit" => true,
+        _ => return None,
+    };
+    Some((|| -> Result<(), String> {
+        // (The first blit is the call after the context and the two resources.)
+        let first_blit = SCREEN_MADE.len() + 3;
+        let first = if panicking { Recording::panicking(first_blit, first_blit + 1, Drops::Quiet) } else { Recording::new() };
+        let second = Recording::new();
+        let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+        let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+        let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_blit takes the two addresses serve returned (serve.c's live struct pipe_screen), blits between the first's resources and the second's, and destroys both")]
+        // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+        let status = unsafe { wc_caller_blit(one, two) };
+        same(status, 0, "C's status")?;
+        let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+        let expected = vec![
+            PLAIN_CONTEXT.to_string(),
+            RESOURCE_FILLED.to_string(),
+            RESOURCE_FILLED.to_string(),
+            blit_done(Some(1), Some(0), true, 8),
+            blit_done(Some(0), Some(1), false, 0),
+            blit_done(None, Some(0), true, 1),
+            "destroy".to_string(),
+            "destroy".to_string(),
+        ];
+        same(after(&first_log), Some(expected), "the first screen's implementation")?;
+        same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
+        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
+}
+
 /// A view whose flag says its union is `tex2d_from_buf` while its target is a buffer carries `tex2d_from_buf`.
 ///
 /// The flag decides, whatever the target (p_state.h:510); the implementation receives `view_filled(MIXED_VIEW)` and
@@ -2121,8 +2211,12 @@ fn a_view_flagged_tex2d_from_buf_carries_it_whatever_its_target() {
 /// Each list caller.c's `wc_caller_slots` gives: its number, Mesa's bound, and whether slots are unbound after it.
 ///
 /// Bounds of p_state.h: PIPE_MAX_SAMPLERS 32 (:68), PIPE_MAX_VIEWPORTS 16 for scissors and viewports (:77),
-/// PIPE_MAX_SHADER_SAMPLER_VIEWS 128 (:71), PIPE_MAX_ATTRIBS 32 for vertex elements, which have no slots (:64).
-const SLOT_CALLS: [(i32, u32, bool); 5] = [(0, 32, false), (1, 16, false), (2, 16, false), (3, SHADER_SAMPLER_VIEWS, true), (VERTEX_ELEMENTS, 32, false)];
+/// PIPE_MAX_SHADER_SAMPLER_VIEWS 128 (:71), PIPE_MAX_ATTRIBS 32 for vertex elements, which have no slots (:64); the
+/// samplers again, given no list.
+const SLOT_CALLS: [(i32, u32, bool); 6] = [(0, 32, false), (1, 16, false), (2, 16, false), (3, SHADER_SAMPLER_VIEWS, true), (VERTEX_ELEMENTS, 32, false), (NO_SAMPLER_LIST, 32, false)];
+
+/// `wc_caller_slots`'s number of samplers bound from no list (each slot none).
+const NO_SAMPLER_LIST: i32 = 5;
 
 /// `wc_caller_slots`'s number of vertex elements made (a count, no first slot) and given back.
 const VERTEX_ELEMENTS: i32 = 4;
@@ -2164,8 +2258,8 @@ fn kept_within(case: [u32; 3], bound: u32) -> bool {
 
 /// The calls a list of `wc_caller_slots` within its bound must reach the implementation as.
 ///
-/// `count` entries from `start`, each none (each scissor and viewport zero), at the fragment stage where the call has
-/// one. Vertex elements: the elements made, each zero, then the recording's object `made` given back.
+/// `count` entries from `start`, each none (each scissor and viewport zero; samplers given no list none too), at the
+/// fragment stage where the call has one. Vertex elements: the elements made, each zero, then the recording's object `made` given back.
 fn slots_given(call: i32, [start, count, unbind]: [u32; 3], made: usize) -> Vec<String> {
     use wcontainers_gallium::values::{MesaShaderStage, ViewportSwizzle};
     let fragment = MesaShaderStage::MESA_SHADER_FRAGMENT;
@@ -2176,7 +2270,7 @@ fn slots_given(call: i32, [start, count, unbind]: [u32; 3], made: usize) -> Vec<
             let zero = wcontainers_gallium::VertexElement { src_offset: 0, vertex_buffer_index: 0, dual_slot: false, src_format: 0, src_stride: 0, instance_divisor: 0 };
             return vec![format!("create_vertex_elements_state arg2 {:?}", vec![zero; entries]), format!("delete_vertex_elements_state arg1 {}", object("VertexElements", made))];
         }
-        0 => format!("bind_sampler_states shader {fragment:?} start_slot {start} samplers {none:?}"),
+        0 | NO_SAMPLER_LIST => format!("bind_sampler_states shader {fragment:?} start_slot {start} samplers {none:?}"),
         1 => format!("set_scissor_states start_slot {start} arg3 {:?}", vec![wcontainers_gallium::ScissorState { minx: 0, miny: 0, maxx: 0, maxy: 0 }; entries]),
         2 => {
             let zero = ViewportSwizzle(0);
@@ -2249,7 +2343,7 @@ fn slot_run(run: &str) -> Option<Result<(), String>> {
             #[expect(unsafe_code, reason = "caller.c: wc_caller_screen_destroy takes the address serve returned and destroys that screen")]
             // SAFETY: the screen is live and destroyed once, here.
             unsafe { wc_caller_screen_destroy(address) };
-            same(tried, 95, "lists tried (15 each for samplers, scissors and viewports, 46 for sampler views, 4 for vertex elements; counted apart from slot_cases)")?;
+            same(tried, 110, "lists tried (15 each for samplers from a list and from none, scissors and viewports, 46 for sampler views, 4 for vertex elements; counted apart from slot_cases)")?;
             same(wrong, Vec::<String>::new(), "lists whose outcome is not the bound's")?;
             same(log.alive(), 0, "values of the implementation alive")?;
             same(leaks_now(), false, "memory serve.c allocated is left")
@@ -3276,7 +3370,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {

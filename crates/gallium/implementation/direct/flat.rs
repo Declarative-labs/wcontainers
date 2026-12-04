@@ -124,6 +124,17 @@ impl FlatPipeBox {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::PipeBox {
+        wcontainers_gallium::PipeBox {
+            x: self.x,
+            width: self.width,
+            y: self.y,
+            height: self.height,
+            z: self.z,
+            depth: self.depth,
+        }
+    }
 }
 
 /// Mesa's `pipe_blit_info.dst` as the glue's C copies it (`struct wc_flat_pipe_blit_info__dst` of flat.h).
@@ -142,6 +153,17 @@ impl FlatBlitInfoDst {
         keys.object(ObjectKind::Resource, self.resource);
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::BlitInfoDst<'a, G::Resource>> {
+        Some(wcontainers_gallium::BlitInfoDst {
+            resource: held.resource(self.resource)?,
+            level: self.level,
+            box_: self.box_.owned(held),
+            format: wcontainers_gallium::values::Format(self.format),
+        })
+    }
 }
 
 /// Mesa's `pipe_blit_info.src` as the glue's C copies it (`struct wc_flat_pipe_blit_info__src` of flat.h).
@@ -160,6 +182,17 @@ impl FlatBlitInfoSrc {
         keys.object(ObjectKind::Resource, self.resource);
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::BlitInfoSrc<'a, G::Resource>> {
+        Some(wcontainers_gallium::BlitInfoSrc {
+            resource: held.resource(self.resource)?,
+            level: self.level,
+            box_: self.box_.owned(held),
+            format: wcontainers_gallium::values::Format(self.format),
+        })
+    }
 }
 
 /// Mesa's `pipe_scissor_state` as the glue's C copies it (`struct wc_flat_pipe_scissor_state` of flat.h).
@@ -216,6 +249,28 @@ impl FlatBlitInfo {
         self.src.keys(keys);
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::BlitInfo<'a, G::Resource>> {
+        Some(wcontainers_gallium::BlitInfo {
+            dst: self.dst.owned(held)?,
+            src: self.src.owned(held)?,
+            mask: self.mask,
+            filter: wcontainers_gallium::values::TexFilter(self.filter),
+            dst_sample: self.dst_sample,
+            sample0_only: flag(self.sample0_only)?,
+            scissor_enable: flag(self.scissor_enable)?,
+            scissor: self.scissor.owned(held),
+            swizzle_enable: flag(self.swizzle_enable)?,
+            swizzle: self.swizzle,
+            window_rectangle_include: flag(self.window_rectangle_include)?,
+            num_window_rectangles: counting(self.num_window_rectangles, self.window_rectangles.len())?,
+            window_rectangles: self.window_rectangles.each_ref().map(|element0| element0.owned(held)),
+            render_condition_enable: flag(self.render_condition_enable)?,
+            alpha_blend: flag(self.alpha_blend)?,
+        })
+    }
 }
 
 /// Mesa's `pipe_mesh_caps` as the glue's C copies it (`struct wc_flat_pipe_mesh_caps` of flat.h).

@@ -524,6 +524,8 @@ pub(crate) const COUNTS: &[(&str, &str, &str)] = &[
     ("pipe_framebuffer_state", "nr_cbufs", "cbufs"),
     // (p_state.h:281 to 291: num_outputs of the PIPE_MAX_SO_OUTPUTS outputs.)
     ("pipe_stream_output_info", "num_outputs", "output"),
+    // (p_state.h:940 to 941: num_window_rectangles of the PIPE_MAX_WINDOW_RECTANGLES window_rectangles.)
+    ("pipe_blit_info", "num_window_rectangles", "window_rectangles"),
 ];
 
 /// The rows of `rows` (as COUNTS) for structure `name` that name a count or an array it has not, each as a failure.

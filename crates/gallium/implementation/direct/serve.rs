@@ -1,6 +1,6 @@
 // Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.
 //! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the
-//! screen's names, the readers of plain answers, the resources, sampler views and stream output targets made, bound and let go, the framebuffer, the programs of each stage, and the draws. Each entry of
+//! screen's names, the readers of plain answers, the resources, sampler views and stream output targets made, bound and let go, the framebuffer, the programs of each stage, the draws and the blits. Each entry of
 //! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,
 //! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.
 //! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the
@@ -178,6 +178,8 @@ pub struct Table {
     set_stream_output_targets: extern "C" fn(usize, usize, *const usize, *const u32, usize, u32),
     /// `pipe_context.draw_vbo`.
     draw_vbo: extern "C" fn(usize, usize, FlatDrawInfo, u32, u8, FlatDrawIndirectInfo, *const FlatDrawStartCountBias, usize, *const u8, usize),
+    /// `pipe_context.blit`.
+    blit: extern "C" fn(usize, usize, FlatBlitInfo),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -312,6 +314,7 @@ impl<G: Servable> Served<G> {
             stream_output_target_destroy: stream_output_target_destroy::<G>,
             set_stream_output_targets: set_stream_output_targets::<G>,
             draw_vbo: draw_vbo::<G>,
+            blit: blit::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -1109,6 +1112,19 @@ extern "C" fn draw_vbo<G: Servable>(screen: usize, context: usize, info: FlatDra
         };
         let draws: Vec<_> = draws.iter().map(|draw| draw.owned(&held)).collect();
         context.draw_vbo(&owned, drawid_offset, indirect.as_ref(), &draws);
+    })
+}
+
+/// Mesa's `pipe_context.blit`, from its trampoline in serve.c.
+extern "C" fn blit<G: Servable>(screen: usize, context: usize, state: FlatBlitInfo) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let mut keys = Keys::default();
+        state.keys(&mut keys);
+        let held = served.held(&keys);
+        let Some(owned) = state.owned(&held) else { return };
+        context.blit(&owned);
     })
 }
 
@@ -1971,6 +1987,83 @@ mod tests {
         assert_eq!(super::stream_output_target_destroy::<Recording>(key, 0, NEVER_HANDED_OUT), 0, "a target not held let go of");
         assert_eq!(super::stream_output_target_destroy::<Recording>(key, 0, target), 1, "the target let go of");
         assert_eq!(super::stream_output_target_destroy::<Recording>(key, 0, target), 0, "the target let go of again");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// `blit` refuses each key not held, each flag other than 0 or 1 and a count of window rectangles past their room.
+    ///
+    /// Nothing reaches the implementation then. With every key held (a destination of none is none) the implementation
+    /// receives the blit as given, every window rectangle counted.
+    #[test]
+    fn blits_refuse_each_key_not_held() {
+        use crate::flat::{FlatBlitInfo, FlatBlitInfoDst, FlatBlitInfoSrc, FlatPipeBox, FlatResourceTemplate, FlatScissorState};
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let resource = resource_create::<Recording>(key, 0, FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(context != 0 && resource != 0, "a context and a resource made");
+        let made = log.calls().len();
+        let boxed = FlatPipeBox { x: -70_001, width: 70_002, y: -70_003, height: 70_004, z: -300, depth: 301 };
+        let rectangle = |at: u32| FlatScissorState { minx: 0x8001_0000 + at, miny: 0x8001_0001 + at, maxx: 0x8001_0002 + at, maxy: 0x8001_0003 + at };
+        let info = FlatBlitInfo {
+            dst: FlatBlitInfoDst { resource, level: 0x8001_0010, box_: boxed, format: 302 },
+            src: FlatBlitInfoSrc { resource, level: 0x8001_0011, box_: boxed, format: 303 },
+            mask: 0x8001_0012,
+            filter: 0x8001_0013,
+            dst_sample: 7,
+            sample0_only: 1,
+            scissor_enable: 0,
+            scissor: rectangle(20),
+            swizzle_enable: 1,
+            swizzle: [1, 2, 3, 4],
+            window_rectangle_include: 0,
+            num_window_rectangles: 8,
+            window_rectangles: std::array::from_fn(|at| rectangle(40 + 4 * u32::try_from(at).unwrap_or(u32::MAX))),
+            render_condition_enable: 1,
+            alpha_blend: 0,
+        };
+        super::blit::<Recording>(NEVER_HANDED_OUT, context, info);
+        super::blit::<Recording>(key, NEVER_HANDED_OUT, info);
+        super::blit::<Recording>(key, context, FlatBlitInfo { dst: FlatBlitInfoDst { resource: NEVER_HANDED_OUT, ..info.dst }, ..info });
+        super::blit::<Recording>(key, context, FlatBlitInfo { src: FlatBlitInfoSrc { resource: NEVER_HANDED_OUT, ..info.src }, ..info });
+        for flagged in [
+            FlatBlitInfo { sample0_only: 2, ..info },
+            FlatBlitInfo { scissor_enable: 2, ..info },
+            FlatBlitInfo { swizzle_enable: 2, ..info },
+            FlatBlitInfo { window_rectangle_include: 2, ..info },
+            FlatBlitInfo { render_condition_enable: 2, ..info },
+            FlatBlitInfo { alpha_blend: 2, ..info },
+            FlatBlitInfo { num_window_rectangles: 9, ..info },
+        ] {
+            super::blit::<Recording>(key, context, flagged);
+        }
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every blit refused");
+        super::blit::<Recording>(key, context, FlatBlitInfo { dst: FlatBlitInfoDst { resource: 0, ..info.dst }, ..info });
+        let object = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
+        let given_box = wcontainers_gallium::PipeBox { x: -70_001, width: 70_002, y: -70_003, height: 70_004, z: -300, depth: 301 };
+        let given_rectangle = |at: u32| wcontainers_gallium::ScissorState { minx: 0x8001_0000 + at, miny: 0x8001_0001 + at, maxx: 0x8001_0002 + at, maxy: 0x8001_0003 + at };
+        let given = wcontainers_gallium::BlitInfo {
+            dst: wcontainers_gallium::BlitInfoDst { resource: None, level: 0x8001_0010, box_: given_box, format: wcontainers_gallium::values::Format(302) },
+            src: wcontainers_gallium::BlitInfoSrc { resource: Some(&object), level: 0x8001_0011, box_: given_box, format: wcontainers_gallium::values::Format(303) },
+            mask: 0x8001_0012,
+            filter: wcontainers_gallium::values::TexFilter(0x8001_0013),
+            dst_sample: 7,
+            sample0_only: true,
+            scissor_enable: false,
+            scissor: given_rectangle(20),
+            swizzle_enable: true,
+            swizzle: [1, 2, 3, 4],
+            window_rectangle_include: false,
+            num_window_rectangles: 8,
+            window_rectangles: std::array::from_fn(|at| given_rectangle(40 + 4 * u32::try_from(at).unwrap_or(u32::MAX))),
+            render_condition_enable: true,
+            alpha_blend: false,
+        };
+        assert_eq!(log.calls().get(made..), Some(&[format!("blit info {given:?}")][..]), "the blit as given");
         assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");

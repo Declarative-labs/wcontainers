@@ -14,6 +14,7 @@
 
 void wc_flat_pipe_blend_color_from(const struct pipe_blend_color *in, struct wc_flat_pipe_blend_color *out);
 void wc_flat_pipe_blend_state_from(const struct pipe_blend_state *in, struct wc_flat_pipe_blend_state *out);
+void wc_flat_pipe_blit_info_from(const struct pipe_blit_info *in, struct wc_flat_pipe_blit_info *out);
 void wc_flat_pipe_clip_state_from(const struct pipe_clip_state *in, struct wc_flat_pipe_clip_state *out);
 void wc_flat_pipe_compute_state_from(const struct pipe_compute_state *in, struct wc_flat_pipe_compute_state *out);
 void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil_alpha_state *in, struct wc_flat_pipe_depth_stencil_alpha_state *out);
@@ -68,6 +69,52 @@ void wc_flat_pipe_blend_state_from(const struct pipe_blend_state *in, struct wc_
         out->rt[i0].alpha_dst_factor = in->rt[i0].alpha_dst_factor;
         out->rt[i0].colormask = in->rt[i0].colormask;
     }
+}
+
+void wc_flat_pipe_blit_info_from(const struct pipe_blit_info *in, struct wc_flat_pipe_blit_info *out)
+{
+    memset(out, 0, sizeof *out);
+    out->dst.resource = wc_key_of_resource(in->dst.resource);
+    out->dst.level = in->dst.level;
+    out->dst.box.x = in->dst.box.x;
+    out->dst.box.width = in->dst.box.width;
+    out->dst.box.y = in->dst.box.y;
+    out->dst.box.height = in->dst.box.height;
+    out->dst.box.z = in->dst.box.z;
+    out->dst.box.depth = in->dst.box.depth;
+    out->dst.format = in->dst.format;
+    out->src.resource = wc_key_of_resource(in->src.resource);
+    out->src.level = in->src.level;
+    out->src.box.x = in->src.box.x;
+    out->src.box.width = in->src.box.width;
+    out->src.box.y = in->src.box.y;
+    out->src.box.height = in->src.box.height;
+    out->src.box.z = in->src.box.z;
+    out->src.box.depth = in->src.box.depth;
+    out->src.format = in->src.format;
+    out->mask = in->mask;
+    out->filter = in->filter;
+    out->dst_sample = in->dst_sample;
+    out->sample0_only = in->sample0_only;
+    out->scissor_enable = in->scissor_enable;
+    out->scissor.minx = in->scissor.minx;
+    out->scissor.miny = in->scissor.miny;
+    out->scissor.maxx = in->scissor.maxx;
+    out->scissor.maxy = in->scissor.maxy;
+    out->swizzle_enable = in->swizzle_enable;
+    for (unsigned i0 = 0; i0 < 4; i0++) {
+        out->swizzle[i0] = in->swizzle[i0];
+    }
+    out->window_rectangle_include = in->window_rectangle_include;
+    out->num_window_rectangles = in->num_window_rectangles;
+    for (unsigned i0 = 0; i0 < 8; i0++) {
+        out->window_rectangles[i0].minx = in->window_rectangles[i0].minx;
+        out->window_rectangles[i0].miny = in->window_rectangles[i0].miny;
+        out->window_rectangles[i0].maxx = in->window_rectangles[i0].maxx;
+        out->window_rectangles[i0].maxy = in->window_rectangles[i0].maxy;
+    }
+    out->render_condition_enable = in->render_condition_enable;
+    out->alpha_blend = in->alpha_blend;
 }
 
 void wc_flat_pipe_caps_to(const struct wc_flat_pipe_caps *in, struct pipe_caps *out)
