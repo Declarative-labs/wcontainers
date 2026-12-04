@@ -2859,11 +2859,12 @@ fn fcadd_by_270_degrees_adds_the_second_turned_three_quarters() {
     );
 }
 
-/// FCADD and FCMLA on doubles (size 11, Q set): one complex number of two doubles, re in element 0 and im in element
-/// 1. With Vn = 1 + 2i, Vm = 5 + 6i and Vd = 10 + 20i, Arm's pseudocode gives: FCADD rot 90 (n.re - m.im, n.im + m.re)
-/// = (-5, 7), rot 270 (n.re + m.im, n.im - m.re) = (7, -3); FCMLA rot 0 (d.re + n.re * m.re, d.im + n.re * m.im) =
-/// (15, 26), rot 90 (d.re - n.im * m.im, d.im + n.im * m.re) = (-2, 30), rot 180 (d.re - n.re * m.re, d.im - n.re *
-/// m.im) = (5, 14), rot 270 (d.re + n.im * m.im, d.im - n.im * m.re) = (22, 10):
+/// FCADD and FCMLA on doubles (size 11, Q set): one complex number of two doubles, its real part in element 0 and
+/// its imaginary part in element 1. With Vn = 1 + 2i, Vm = 5 + 6i and Vd = 10 + 20i, Arm's pseudocode gives:
+/// FCADD rot 90 (n.re - m.im, n.im + m.re) = (-5, 7), rot 270 (n.re + m.im, n.im - m.re) = (7, -3);
+/// FCMLA rot 0 (d.re + n.re * m.re, d.im + n.re * m.im) = (15, 26), rot 90 (d.re - n.im * m.im,
+/// d.im + n.im * m.re) = (-2, 30), rot 180 (d.re - n.re * m.re, d.im - n.re * m.im) = (5, 14), and rot 270
+/// (d.re + n.im * m.im, d.im - n.im * m.re) = (22, 10):
 /// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCADD--Floating-point-complex-add-
 /// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCMLA--Floating-point-complex-multiply-accumulate-
 #[test]
@@ -3335,7 +3336,11 @@ fn an_unsigned_rounding_shift_of_a_doubleword_right_by_64_rounds_the_top_bit_in(
         run_saturating(
             I::UrsraVectorImmediate,
             &[(Q, 1), right_64],
-            [doublewords([5, u64::MAX]), doublewords([top_set, top_set]), 0],
+            [
+                doublewords([5, u64::MAX]),
+                doublewords([top_set, top_set]),
+                0
+            ],
         ),
         (doublewords([6, 0]), 0)
     );
