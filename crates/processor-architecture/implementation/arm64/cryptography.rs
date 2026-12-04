@@ -18,15 +18,17 @@ use crate::{Exception, Instruction, Processor};
 
 const WORD_BITS: u32 = u32::BITS;
 const DOUBLEWORD_BITS: u32 = u64::BITS;
-/// The bytes of an AES state, four columns of four.
-const AES_STATE_BYTES: usize = 16;
-const AES_COLUMN_BYTES: usize = 4;
-/// The polynomial x^8 + x^4 + x^3 + x + 1 of AES's field, without its x^8.
-const AES_REDUCTION: u8 = 0x1B;
-/// The constant the S-box adds after its affine map.
-const AES_AFFINE_CONSTANT: u8 = 0x63;
-
 vstd::prelude::verus! {
+
+/// The bytes of an AES state, four columns of four.
+const AES_STATE_BYTES: u32 = 16;
+const AES_COLUMN_BYTES: u32 = 4;
+/// The polynomial x^8 + x^4 + x^3 + x + 1 of AES's field, without its x^8.
+pub const AES_REDUCTION: u8 = 0x1B;
+/// The constant the S-box adds after its affine map.
+pub const AES_AFFINE_CONSTANT: u8 = 0x63;
+/// The constant the inverse affine map adds.
+pub const AES_INVERSE_AFFINE_CONSTANT: u8 = 0x05;
 
 /// What one cryptography instruction computes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -305,10 +307,169 @@ pub open spec fn rotated_right(value: u64, rotation: u64) -> u64 {
     }
 }
 
+/// Byte `index` of an AES state, the lowest first: row `index % 4` of column `index / 4`, as a load of the block
+/// places it.
+pub open spec fn aes_byte(state: u128, index: int) -> u8 {
+    (state >> (8 * index) as u128) as u8
+}
+
+/// `xtime` of [FIPS 197](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.197-upd1.pdf), 4.2.1: the element times x,
+/// reduced by AES's polynomial where x^8 appears.
+pub open spec fn aes_times_x(byte: u8) -> u8 {
+    if byte & 0x80u8 == 0 {
+        byte << 1u8
+    } else {
+        (byte << 1u8) ^ AES_REDUCTION
+    }
+}
+
+/// The element times x to the power: `xtime` that many times.
+pub open spec fn aes_times_x_power(byte: u8, power: nat) -> u8
+    decreases power,
+{
+    if power == 0 {
+        byte
+    } else {
+        aes_times_x(aes_times_x_power(byte, (power - 1) as nat))
+    }
+}
+
+/// The product of the first element by the lowest `bits` bits of the second in AES's field (FIPS 197, 4.2): the
+/// exclusive OR of the first times x^i for each bit i of the second that is set.
+pub open spec fn aes_product(first: u8, second: u8, bits: nat) -> u8
+    decreases bits,
+{
+    if bits == 0 {
+        0
+    } else {
+        let below = aes_product(first, second, (bits - 1) as nat);
+        if (second >> (bits - 1) as u8) & 1u8 == 1u8 {
+            below ^ aes_times_x_power(first, (bits - 1) as nat)
+        } else {
+            below
+        }
+    }
+}
+
+/// The product of two elements of AES's field.
+pub open spec fn aes_multiply(first: u8, second: u8) -> u8 {
+    aes_product(first, second, 8)
+}
+
+/// The element to the power in AES's field.
+pub open spec fn aes_power(byte: u8, power: nat) -> u8
+    decreases power,
+{
+    if power == 0 {
+        1
+    } else {
+        aes_multiply(aes_power(byte, (power - 1) as nat), byte)
+    }
+}
+
+/// The multiplicative inverse in AES's field, with 0 taken to 0 (FIPS 197, 5.1.1): the element to the 254th power,
+/// since every nonzero element to the 255th is 1.
+pub open spec fn aes_inverse(byte: u8) -> u8 {
+    aes_power(byte, 254)
+}
+
+/// The byte rotated left, the rotation from 1 to 7.
+pub open spec fn rotated_byte(byte: u8, rotation: u8) -> u8 {
+    (byte << rotation) | (byte >> (8 - rotation) as u8)
+}
+
+/// The affine map of the S-box (FIPS 197, 5.1.1): each bit with the four above it, cyclically, and the constant.
+pub open spec fn aes_affine(byte: u8) -> u8 {
+    byte ^ rotated_byte(byte, 1) ^ rotated_byte(byte, 2) ^ rotated_byte(byte, 3) ^ rotated_byte(byte, 4)
+        ^ AES_AFFINE_CONSTANT
+}
+
+/// The inverse of the affine map (FIPS 197, 5.3.2): bits i + 2, i + 5 and i + 7 of the byte, cyclically, and 0x05.
+pub open spec fn aes_inverse_affine(byte: u8) -> u8 {
+    rotated_byte(byte, 1) ^ rotated_byte(byte, 3) ^ rotated_byte(byte, 6) ^ AES_INVERSE_AFFINE_CONSTANT
+}
+
+/// The S-box of [AESSubBytes](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-crypto#impl-shared.AESSubBytes.1),
+/// or of AESInvSubBytes, as FIPS 197 defines it.
+pub open spec fn aes_substituted(byte: u8, inverse: bool) -> u8 {
+    if inverse {
+        aes_inverse(aes_inverse_affine(byte))
+    } else {
+        aes_affine(aes_inverse(byte))
+    }
+}
+
+/// The byte [AESShiftRows](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-crypto#impl-shared.AESShiftRows.1)
+/// moves to `index`: row r of column c comes from column (c + r) mod 4, or (c - r) mod 4 for AESInvShiftRows.
+pub open spec fn aes_shifted_index(index: int, inverse: bool) -> int {
+    let (row, column) = (index % 4, index / 4);
+    row + 4 * if inverse {
+        (column + 4 - row) % 4
+    } else {
+        (column + row) % 4
+    }
+}
+
+/// The coefficient [AESMixColumns](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-crypto#impl-shared.AESMixColumns.1)
+/// gives a column's byte `place` rows below the one it makes: {02, 03, 01, 01}, or {0E, 0B, 0D, 09} for
+/// AESInvMixColumns (FIPS 197, 5.1.3 and 5.3.3).
+pub open spec fn aes_coefficient(place: int, inverse: bool) -> u8 {
+    if inverse {
+        if place == 0 {
+            0x0Eu8
+        } else if place == 1 {
+            0x0Bu8
+        } else if place == 2 {
+            0x0Du8
+        } else {
+            0x09u8
+        }
+    } else if place == 0 {
+        0x02u8
+    } else if place == 1 {
+        0x03u8
+    } else {
+        0x01u8
+    }
+}
+
+/// Byte `index` of AESMixColumns (or AESInvMixColumns) of the state: for row r of column c, the exclusive OR over the
+/// column's rows p of the coefficient at (p - r) mod 4 times byte p.
+pub open spec fn aes_mixed(state: u128, index: int, inverse: bool) -> u8 {
+    let (row, column) = (index % 4, index / 4);
+    aes_multiply(aes_coefficient((4 - row) % 4, inverse), aes_byte(state, 4 * column))
+        ^ aes_multiply(aes_coefficient((5 - row) % 4, inverse), aes_byte(state, 1 + 4 * column))
+        ^ aes_multiply(aes_coefficient((6 - row) % 4, inverse), aes_byte(state, 2 + 4 * column))
+        ^ aes_multiply(aes_coefficient((7 - row) % 4, inverse), aes_byte(state, 3 + 4 * column))
+}
+
+/// Byte `index` of what the AES operation makes of its input: AESE AESSubBytes(AESShiftRows(input)), AESD
+/// AESInvSubBytes(AESInvShiftRows(input)), AESMC AESMixColumns(input) and AESIMC AESInvMixColumns(input).
+pub open spec fn aes_output_byte(operation: CryptographyOperation, input: u128, index: int) -> u8 {
+    match operation {
+        CryptographyOperation::AesEncrypt => aes_substituted(aes_byte(input, aes_shifted_index(index, false)), false),
+        CryptographyOperation::AesDecrypt => aes_substituted(aes_byte(input, aes_shifted_index(index, true)), true),
+        CryptographyOperation::AesMixColumns => aes_mixed(input, index, false),
+        _ => aes_mixed(input, index, true),
+    }
+}
+
+/// The lowest `count` bytes of what the AES operation makes of its input, the rest zero.
+pub open spec fn aes_output(operation: CryptographyOperation, input: u128, count: nat) -> u128
+    decreases count,
+{
+    if count == 0 {
+        0
+    } else {
+        aes_output(operation, input, (count - 1) as nat)
+            | ((aes_output_byte(operation, input, count - 1) as u128) << (8 * (count - 1)) as u128)
+    }
+}
+
 /// What Vd holds after the operation, from Vd, Vn, Vm, Va and the rotation, as Arm's pseudocode gives it, where the
 /// effect is stated: [EOR3](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/EOR3--Three-way-exclusive-OR-),
-/// BCAX, RAX1 and XAR on each doubleword, SHA1H (`ROL(Sn, 30)`, the rest zero) and SHA1SU0; none for AES and the SHA
-/// rounds and schedule updates, whose loops are not proven yet.
+/// BCAX, RAX1 and XAR on each doubleword, SHA1H (`ROL(Sn, 30)`, the rest zero), SHA1SU0, AESE and AESD (of Vd EOR
+/// Vn) and AESMC and AESIMC (of Vn); none for the SHA rounds and schedule updates, whose loops are not proven yet.
 pub open spec fn cryptography_value(
     operation: CryptographyOperation,
     d: u128,
@@ -330,6 +491,10 @@ pub open spec fn cryptography_value(
         )),
         CryptographyOperation::Sha1FixedRotate => Some((((n as u32) << 30u32) | ((n as u32) >> 2u32)) as u128),
         CryptographyOperation::Sha1ScheduleUpdate0 => Some(((d >> 64u128) | (n << 64u128)) ^ d ^ m),
+        CryptographyOperation::AesEncrypt | CryptographyOperation::AesDecrypt => Some(aes_output(operation, d ^ n, 16)),
+        CryptographyOperation::AesMixColumns | CryptographyOperation::AesInverseMixColumns => Some(
+            aes_output(operation, n, 16),
+        ),
         _ => None,
     }
 }
@@ -378,6 +543,205 @@ fn rotate_doubleword_left_once(value: u64) -> (rotated: u64)
         assert(((value >> 63u64) | (value << 1u64)) == ((value << 1u64) | (value >> 63u64))) by (bit_vector);
     }
     rotate_doubleword_right(value, 63)
+}
+
+/// Byte `index` of an AES state.
+fn read_aes_byte(state: u128, index: u32) -> (byte: u8)
+    requires
+        index < AES_STATE_BYTES,
+    ensures
+        byte == aes_byte(state, index as int),
+{
+    (state >> (8 * index) as u128) as u8
+}
+
+/// `xtime`: the element times x in AES's field.
+fn times_x_aes(byte: u8) -> (product: u8)
+    ensures
+        product == aes_times_x(byte),
+{
+    if byte & 0x80u8 == 0 {
+        byte << 1u8
+    } else {
+        (byte << 1u8) ^ AES_REDUCTION
+    }
+}
+
+/// The product of two elements of AES's field, bit by bit of the second.
+fn multiply_aes(first: u8, second: u8) -> (product: u8)
+    ensures
+        product == aes_multiply(first, second),
+{
+    let mut product = 0u8;
+    let mut power = first;
+    let mut bit = 0u8;
+    while bit < 8
+        invariant
+            bit <= 8,
+            product == aes_product(first, second, bit as nat),
+            power == aes_times_x_power(first, bit as nat),
+        decreases 8 - bit,
+    {
+        if (second >> bit) & 1u8 == 1u8 {
+            product ^= power;
+        }
+        power = times_x_aes(power);
+        bit += 1;
+    }
+    product
+}
+
+/// The multiplicative inverse in AES's field, 0 for 0: the element to the 254th power.
+fn invert_aes(byte: u8) -> (inverse: u8)
+    ensures
+        inverse == aes_inverse(byte),
+{
+    let mut result = 1u8;
+    let mut power = 0u32;
+    while power < 254
+        invariant
+            power <= 254,
+            result == aes_power(byte, power as nat),
+        decreases 254 - power,
+    {
+        result = multiply_aes(result, byte);
+        power += 1;
+    }
+    result
+}
+
+/// The byte rotated left, the rotation from 1 to 7.
+fn rotate_byte_left(byte: u8, rotation: u8) -> (rotated: u8)
+    requires
+        0 < rotation < 8,
+    ensures
+        rotated == rotated_byte(byte, rotation),
+{
+    // The two parts have no bit in common, so an exclusive OR joins them.
+    proof {
+        assert(((byte << rotation) ^ (byte >> (8 - rotation) as u8)) == ((byte << rotation) | (byte >> (8 - rotation) as u8)))
+            by (bit_vector)
+            requires
+                0 < rotation < 8;
+    }
+    (byte << rotation) ^ (byte >> (8 - rotation))
+}
+
+/// The S-box of AESSubBytes, or of AESInvSubBytes.
+fn substitute_aes_byte(byte: u8, inverse: bool) -> (substituted: u8)
+    ensures
+        substituted == aes_substituted(byte, inverse),
+{
+    if inverse {
+        invert_aes(
+            rotate_byte_left(byte, 1) ^ rotate_byte_left(byte, 3) ^ rotate_byte_left(byte, 6)
+                ^ AES_INVERSE_AFFINE_CONSTANT,
+        )
+    } else {
+        let inverted = invert_aes(byte);
+        inverted ^ rotate_byte_left(inverted, 1) ^ rotate_byte_left(inverted, 2) ^ rotate_byte_left(inverted, 3)
+            ^ rotate_byte_left(inverted, 4) ^ AES_AFFINE_CONSTANT
+    }
+}
+
+/// The byte AESShiftRows (or AESInvShiftRows) moves to `index`.
+fn shift_aes_index(index: u32, inverse: bool) -> (shifted: u32)
+    requires
+        index < AES_STATE_BYTES,
+    ensures
+        shifted == aes_shifted_index(index as int, inverse),
+        shifted < AES_STATE_BYTES,
+{
+    let (row, column) = (index % AES_COLUMN_BYTES, index / AES_COLUMN_BYTES);
+    let from = if inverse {
+        (column + AES_COLUMN_BYTES - row) % AES_COLUMN_BYTES
+    } else {
+        (column + row) % AES_COLUMN_BYTES
+    };
+    row + AES_COLUMN_BYTES * from
+}
+
+/// The coefficient AESMixColumns (or AESInvMixColumns) gives a column's byte `place` rows below the one it makes.
+fn aes_mix_coefficient(place: u32, inverse: bool) -> (coefficient: u8)
+    ensures
+        coefficient == aes_coefficient(place as int, inverse),
+{
+    if inverse {
+        if place == 0 {
+            0x0E
+        } else if place == 1 {
+            0x0B
+        } else if place == 2 {
+            0x0D
+        } else {
+            0x09
+        }
+    } else if place == 0 {
+        0x02
+    } else if place == 1 {
+        0x03
+    } else {
+        0x01
+    }
+}
+
+/// Byte `index` of AESMixColumns (or AESInvMixColumns) of the state.
+fn mix_aes_byte(state: u128, index: u32, inverse: bool) -> (mixed: u8)
+    requires
+        index < AES_STATE_BYTES,
+    ensures
+        mixed == aes_mixed(state, index as int, inverse),
+{
+    let (row, column) = (index % AES_COLUMN_BYTES, index / AES_COLUMN_BYTES);
+    let first = AES_COLUMN_BYTES * column;
+    multiply_aes(aes_mix_coefficient((4 - row) % 4, inverse), read_aes_byte(state, first))
+        ^ multiply_aes(aes_mix_coefficient((5 - row) % 4, inverse), read_aes_byte(state, first + 1))
+        ^ multiply_aes(aes_mix_coefficient((6 - row) % 4, inverse), read_aes_byte(state, first + 2))
+        ^ multiply_aes(aes_mix_coefficient((7 - row) % 4, inverse), read_aes_byte(state, first + 3))
+}
+
+/// Whether the operation is one of AES's four.
+pub open spec fn is_aes(operation: CryptographyOperation) -> bool {
+    operation is AesEncrypt || operation is AesDecrypt || operation is AesMixColumns || operation is AesInverseMixColumns
+}
+
+/// What AESE, AESD, AESMC or AESIMC writes to Vd, from Vd and Vn, byte by byte.
+pub fn aes_value(operation: CryptographyOperation, d: u128, n: u128) -> (value: u128)
+    requires
+        is_aes(operation),
+    ensures
+        value == aes_output(operation, if operation is AesEncrypt || operation is AesDecrypt { d ^ n } else { n }, 16),
+{
+    let input = match operation {
+        CryptographyOperation::AesEncrypt => if crate::planted::is(701) { d } else { d ^ n },
+        CryptographyOperation::AesDecrypt => d ^ n,
+        _ => n,
+    };
+    let mut value = 0u128;
+    let mut index = 0u32;
+    while index < AES_STATE_BYTES
+        invariant
+            index <= AES_STATE_BYTES,
+            input == if operation is AesEncrypt || operation is AesDecrypt { d ^ n } else { n },
+            value == aes_output(operation, input, index as nat),
+        decreases AES_STATE_BYTES - index,
+    {
+        let byte = match operation {
+            CryptographyOperation::AesEncrypt => {
+                let from = if crate::planted::is(702) { index } else { shift_aes_index(index, false) };
+                substitute_aes_byte(read_aes_byte(input, from), false)
+            },
+            CryptographyOperation::AesDecrypt => substitute_aes_byte(
+                read_aes_byte(input, shift_aes_index(index, true)),
+                !crate::planted::is(703),
+            ),
+            CryptographyOperation::AesMixColumns => mix_aes_byte(input, index, false),
+            _ => mix_aes_byte(input, index, true),
+        };
+        value |= (byte as u128) << (8 * index) as u128;
+        index += 1;
+    }
+    value
 }
 
 /// Applies the operation where its effect is stated, writing Vd whole; false, changing nothing, for every other one.
@@ -435,6 +799,7 @@ pub fn simulate_stated_cryptography<LevelSpecific>(
             ((low << 30u32) ^ (low >> 2u32)) as u128
         },
         O::Sha1ScheduleUpdate0 => ((d >> 64u128) | (n << 64u128)) ^ d ^ m,
+        O::AesEncrypt | O::AesDecrypt | O::AesMixColumns | O::AesInverseMixColumns => aes_value(operation, d, n),
         _ => return false,
     };
     processor.vector_registers[destination] = value;
@@ -454,20 +819,10 @@ pub fn simulate_cryptography<LevelSpecific>(
     let register = |field: Field| processor.vector_registers[field.read(word) as usize];
     let (d, n, m) = (register(RD), register(RN), register(RM));
     let result = match operation {
-        O::AesEncrypt => {
-            let state = if crate::planted::is(701) { d } else { d ^ n };
-            let shifted = if crate::planted::is(702) {
-                state
-            } else {
-                shift_aes_rows(state, false)
-            };
-            map_aes_bytes(shifted, |byte| substitute_aes_byte(byte, false))
+        // The vector forms are stated, but SVE's AES takes each segment here.
+        O::AesEncrypt | O::AesDecrypt | O::AesMixColumns | O::AesInverseMixColumns => {
+            aes_value(operation, d, n)
         }
-        O::AesDecrypt => map_aes_bytes(shift_aes_rows(d ^ n, true), |byte| {
-            substitute_aes_byte(byte, !crate::planted::is(703))
-        }),
-        O::AesMixColumns => mix_aes_columns(n, false),
-        O::AesInverseMixColumns => mix_aes_columns(n, true),
         O::Sha1Hash(function) => {
             let function = if crate::planted::is(704) && function == Sha1Function::Choose {
                 Sha1Function::Parity
@@ -667,101 +1022,4 @@ fn hash_sha512_second(x: u128, y: u128, w: u128) -> u128 {
         .wrapping_add(sigma0(high))
         .wrapping_add(w_low);
     from_doublewords(low, high)
-}
-
-/// The bytes of an AES state, the lowest first: byte `row + 4 * column`.
-const fn to_aes_bytes(state: u128) -> [u8; AES_STATE_BYTES] {
-    state.to_le_bytes()
-}
-
-fn map_aes_bytes(state: u128, map: impl Fn(u8) -> u8) -> u128 {
-    u128::from_le_bytes(to_aes_bytes(state).map(map))
-}
-
-/// [AESShiftRows](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-crypto#impl-shared.AESShiftRows.1) and AESInvShiftRows: row `r` moves left by `r` columns, or right for the inverse.
-fn shift_aes_rows(state: u128, inverse: bool) -> u128 {
-    let bytes = to_aes_bytes(state);
-    let mut shifted = [0; AES_STATE_BYTES];
-    for column in 0..AES_COLUMN_BYTES {
-        for row in 0..AES_COLUMN_BYTES {
-            let moved = if inverse {
-                (column + AES_COLUMN_BYTES - row) % AES_COLUMN_BYTES
-            } else {
-                (column + row) % AES_COLUMN_BYTES
-            };
-            shifted[row + AES_COLUMN_BYTES * column] = bytes[row + AES_COLUMN_BYTES * moved];
-        }
-    }
-    u128::from_le_bytes(shifted)
-}
-
-/// The product of two elements of AES's field.
-const fn multiply_aes(mut first: u8, mut second: u8) -> u8 {
-    let mut product = 0;
-    while second != 0 {
-        if second & 1 != 0 {
-            product ^= first;
-        }
-        let carry = first & 0x80 != 0;
-        first <<= 1;
-        if carry {
-            first ^= AES_REDUCTION;
-        }
-        second >>= 1;
-    }
-    product
-}
-
-/// The multiplicative inverse in AES's field, zero for zero: the element to the 254th power.
-const fn invert_aes(byte: u8) -> u8 {
-    let mut result = 1;
-    let mut power = 0;
-    while power < 254 {
-        result = multiply_aes(result, byte);
-        power += 1;
-    }
-    result
-}
-
-/// The affine map of the S-box: each bit and the four above it, cyclically, with the constant.
-const fn map_aes_affine(byte: u8) -> u8 {
-    byte ^ byte.rotate_left(1)
-        ^ byte.rotate_left(2)
-        ^ byte.rotate_left(3)
-        ^ byte.rotate_left(4)
-        ^ AES_AFFINE_CONSTANT
-}
-
-/// The inverse of the affine map.
-const fn unmap_aes_affine(byte: u8) -> u8 {
-    byte.rotate_left(1) ^ byte.rotate_left(3) ^ byte.rotate_left(6) ^ 0x05
-}
-
-/// The S-box of [AESSubBytes](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-crypto#impl-shared.AESSubBytes.1), or of AESInvSubBytes, from its definition in FIPS 197.
-const fn substitute_aes_byte(byte: u8, inverse: bool) -> u8 {
-    if inverse {
-        invert_aes(unmap_aes_affine(byte))
-    } else {
-        map_aes_affine(invert_aes(byte))
-    }
-}
-
-/// [AESMixColumns](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-crypto#impl-shared.AESMixColumns.1) and AESInvMixColumns: each column times a fixed polynomial.
-fn mix_aes_columns(state: u128, inverse: bool) -> u128 {
-    let coefficients: [u8; AES_COLUMN_BYTES] = if inverse {
-        [0x0E, 0x0B, 0x0D, 0x09]
-    } else {
-        [0x02, 0x03, 0x01, 0x01]
-    };
-    let bytes = to_aes_bytes(state);
-    let mut mixed = [0; AES_STATE_BYTES];
-    for column in 0..AES_COLUMN_BYTES {
-        for row in 0..AES_COLUMN_BYTES {
-            mixed[row + AES_COLUMN_BYTES * column] = (0..AES_COLUMN_BYTES).fold(0, |sum, place| {
-                let coefficient = coefficients[(place + AES_COLUMN_BYTES - row) % AES_COLUMN_BYTES];
-                sum ^ multiply_aes(coefficient, bytes[place + AES_COLUMN_BYTES * column])
-            });
-        }
-    }
-    u128::from_le_bytes(mixed)
 }
