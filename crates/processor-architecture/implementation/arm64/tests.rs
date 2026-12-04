@@ -4741,3 +4741,366 @@ fn integer_forms_by_element_take_the_element_index_names() {
         );
     }
 }
+
+/// a:b:c<18:16>, d:e:f:g:h<9:5>, cmode<15:12> and the bits of cmode<2:0> a variant leaves free.
+const IMMEDIATE_ABC: Field = Field::new(16, 3);
+const IMMEDIATE_DEFGH: Field = Field::new(5, 5);
+const CMODE_SHIFT_32: Field = Field::new(13, 2);
+const CMODE_SHIFT_16: Field = Field::new(13, 1);
+const CMODE_SHIFT_ONES: Field = Field::new(12, 1);
+
+/// The modified immediates of `AdvSIMDExpandImm`, with imm8 0xAB (a:b:c 101, d:e:f:g:h 01011) or 0x70 and 0xF0 for
+/// FMOV: MOVI and MVNI place it (inverted) at a shift of a word or a halfword, or with ones shifted in (MSL), or
+/// repeat it in each byte, or set each byte of a doubleword to its bit; ORR and BIC set and clear those bits of Vd;
+/// FMOV expands it to 1.0 or -1.0 of the lane's precision. Q clear writes only the lower half:
+/// https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/aarch64-functions-vector#impl-aarch64.AdvSIMDExpandImm.3
+#[test]
+fn modified_immediates_expand_as_arm_gives() {
+    use Instruction as I;
+    let words = |word: i128| to_lanes(&[word; 4], 32);
+    let halves = |half: i128| to_lanes(&[half; 8], 16);
+    let doublewords = |value: i128| to_lanes(&[value; 2], 64);
+    let d = 0x1111_2222_3333_4444_5555_6666_7777_8888;
+    let imm8_ab: &[(Field, u32)] = &[(IMMEDIATE_ABC, 0b101), (IMMEDIATE_DEFGH, 0b01011)];
+    let cases: [(I<Infallible>, u32, &[(Field, u32)], u128, u128); 15] = [
+        (
+            I::MoviVectorImmediate32,
+            1,
+            &[(CMODE_SHIFT_32, 1)],
+            0,
+            words(0xAB00),
+        ),
+        (
+            I::MoviVectorImmediate32,
+            0,
+            &[(CMODE_SHIFT_32, 3)],
+            0,
+            to_lanes(&[0xAB00_0000; 2], 32),
+        ),
+        (
+            I::MvniVectorImmediate32,
+            1,
+            &[(CMODE_SHIFT_32, 0)],
+            0,
+            words(0xFFFF_FF54),
+        ),
+        (
+            I::OrrVectorImmediate32,
+            1,
+            &[(CMODE_SHIFT_32, 2)],
+            d,
+            d | words(0x00AB_0000),
+        ),
+        (
+            I::BicVectorImmediate32,
+            1,
+            &[(CMODE_SHIFT_32, 3)],
+            u128::MAX,
+            words(0x54FF_FFFF),
+        ),
+        (
+            I::MoviVectorImmediate16,
+            1,
+            &[(CMODE_SHIFT_16, 1)],
+            0,
+            halves(0xAB00),
+        ),
+        (
+            I::MvniVectorImmediate16,
+            1,
+            &[(CMODE_SHIFT_16, 0)],
+            0,
+            halves(0xFF54),
+        ),
+        (
+            I::OrrVectorImmediate16,
+            1,
+            &[(CMODE_SHIFT_16, 0)],
+            d,
+            d | halves(0x00AB),
+        ),
+        (
+            I::BicVectorImmediate16,
+            1,
+            &[(CMODE_SHIFT_16, 1)],
+            u128::MAX,
+            halves(0x54FF),
+        ),
+        (
+            I::MoviVectorSMsl,
+            1,
+            &[(CMODE_SHIFT_ONES, 0)],
+            0,
+            words(0xABFF),
+        ),
+        (
+            I::MoviVectorSMsl,
+            1,
+            &[(CMODE_SHIFT_ONES, 1)],
+            0,
+            words(0xAB_FFFF),
+        ),
+        (
+            I::MvniVectorSMsl,
+            1,
+            &[(CMODE_SHIFT_ONES, 0)],
+            0,
+            words(0xFFFF_5400),
+        ),
+        (I::MoviVectorNs, 1, &[], 0, to_lanes(&[0xAB; 16], 8)),
+        // Bits 0, 1, 3, 5 and 7 of 0xAB set: bytes 0, 1, 3, 5 and 7 all ones.
+        (
+            I::MoviVectorDNs,
+            1,
+            &[],
+            0,
+            doublewords(0xFF00_FF00_FF00_FFFF),
+        ),
+        (I::MoviScalar64, 0, &[], u128::MAX, 0xFF00_FF00_FF00_FFFF),
+    ];
+    for (instruction, q, fields, destination, expected) in cases {
+        let mut all = vec![(Q, q)];
+        all.extend_from_slice(imm8_ab);
+        all.extend_from_slice(fields);
+        assert_eq!(
+            run_on(instruction, &all, &[(0, destination)]).0,
+            expected,
+            "{instruction:?} {fields:?}"
+        );
+    }
+    // imm8 0x70 is 1.0, 0xF0 -1.0 (a:NOT(b):b...:c:d:e:f:g:h with b set and c, d set).
+    for (instruction, q, abc, expected) in [
+        (I::FmovVectorImmediateNs32, 1, 0b011, to_singles([1.0; 4])),
+        (
+            I::FmovVectorImmediateNs32,
+            0,
+            0b111,
+            to_singles([-1.0, -1.0, 0.0, 0.0]),
+        ),
+        (
+            I::FmovVectorImmediateNs64,
+            1,
+            0b011,
+            doublewords(0x3FF0_0000_0000_0000),
+        ),
+        (I::FmovVectorImmediateNs16, 1, 0b011, halves(0x3C00)),
+    ] {
+        assert_eq!(
+            run_on(
+                instruction,
+                &[(Q, q), (IMMEDIATE_ABC, abc), (IMMEDIATE_DEFGH, 0b10000)],
+                &[(0, u128::MAX)]
+            )
+            .0,
+            expected,
+            "{instruction:?}"
+        );
+    }
+}
+
+/// FCVTL widens the lower (FCVTL2: upper) half's halves to singles or singles to doubles; FCVTN narrows to the lower
+/// half (FCVTN2: the upper, keeping the lower); FCVTXN rounds to odd; BFCVTN rounds singles to BFloat16 to nearest,
+/// ties to even:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCVTXN--FCVTXN2--Floating-point-convert-to-lower-precision-narrow--rounding-to-odd--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/BFCVTN--BFCVTN2--Floating-point-convert-from-single-precision-to-BFloat16-format--vector--
+#[test]
+fn conversions_between_precisions_take_and_write_the_halves_arm_gives() {
+    use Instruction as I;
+    let halves = |values: &[i128]| to_lanes(values, 16);
+    let doubles = |values: [f64; 2]| to_doubles(values);
+    let kept = 0xBBBB_BBBB_BBBB_BBBB;
+    let one_half_values = halves(&[0x3C00, 0xC000, 0x3800, 0x7C00]);
+    let cases: [(I<Infallible>, u32, u32, u128, u128, u128); 9] = [
+        // 1.0, -2.0, 0.5 and infinity as halves.
+        (
+            I::FcvtlVector,
+            0,
+            0,
+            u128::MAX,
+            one_half_values,
+            to_singles([1.0, -2.0, 0.5, f32::INFINITY]),
+        ),
+        (
+            I::FcvtlVector,
+            1,
+            0,
+            u128::MAX,
+            one_half_values << 64,
+            to_singles([1.0, -2.0, 0.5, f32::INFINITY]),
+        ),
+        (
+            I::FcvtlVector,
+            0,
+            1,
+            u128::MAX,
+            to_singles([1.5, -0.25, 9.0, 9.0]),
+            doubles([1.5, -0.25]),
+        ),
+        (
+            I::FcvtnVectorRegister,
+            0,
+            0,
+            u128::MAX,
+            to_singles([1.0, -2.0, 0.5, 3.0]),
+            halves(&[0x3C00, 0xC000, 0x3800, 0x4200]),
+        ),
+        (
+            I::FcvtnVectorRegister,
+            1,
+            0,
+            kept,
+            to_singles([1.0, -2.0, 0.5, 3.0]),
+            halves(&[0x3C00, 0xC000, 0x3800, 0x4200]) << 64 | kept,
+        ),
+        (
+            I::FcvtnVectorRegister,
+            0,
+            1,
+            u128::MAX,
+            doubles([1.5, -0.25]),
+            to_singles([1.5, -0.25, 0.0, 0.0]),
+        ),
+        // 1 + 2^-30 is between two singles: to odd, the one with the last bit set.
+        (
+            I::FcvtxnVector,
+            0,
+            1,
+            u128::MAX,
+            doubles([1.0, 1.0 + 1.0 / f64::from(1 << 30)]),
+            to_lanes(&[0x3F80_0000, 0x3F80_0001], 32),
+        ),
+        // 0x3F80_8001 is above the half: up; 0x3F80_8000 and 0x3F81_8000 are ties: to the even one.
+        (
+            I::BfcvtnVector,
+            0,
+            0,
+            u128::MAX,
+            to_lanes(&[0x3F80_0000, 0x3F80_8001, 0x3F80_8000, 0x3F81_8000], 32),
+            halves(&[0x3F80, 0x3F81, 0x3F80, 0x3F82]),
+        ),
+        (
+            I::BfcvtnVector,
+            1,
+            0,
+            kept,
+            to_lanes(&[0x4000_0000, 0xBF80_0000, 0, 0], 32),
+            halves(&[0x4000, 0xBF80]) << 64 | kept,
+        ),
+    ];
+    for (instruction, q, sz, d, n, expected) in cases {
+        assert_eq!(
+            run_saturating(instruction, &[(Q, q), (SZ, sz)], [d, n, 0]).0,
+            expected,
+            "{instruction:?} Q={q} sz={sz}"
+        );
+    }
+}
+
+/// FMLAL and FMLSL add (subtract) the products of the halves of the lower half of each source's elements to the
+/// singles of Vd; FMLAL2 takes the upper half's. BFDOT adds both products of each BFloat16 pair, BFMLALB and BFMLALT
+/// the product of the even or odd BFloat16 lane, BFMMLA the 2x4 by 4x2 product; ADDP (scalar) adds the two
+/// doublewords:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FMLAL--FMLAL2--vector---Floating-point-fused-multiply-add-long-to-accumulator--vector--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/BFMMLA--BFloat16-floating-point-matrix-multiply-accumulate-into-2x2-matrix-
+#[test]
+fn widening_and_brain_float_multiplies_take_the_lanes_arm_gives() {
+    use Instruction as I;
+    let halves = |values: &[i128]| to_lanes(values, 16);
+    // 1.0 to 8.0 as halves; 2.0 in every lane.
+    let n = halves(&[
+        0x3C00, 0x4000, 0x4200, 0x4400, 0x4500, 0x4600, 0x4700, 0x4800,
+    ]);
+    let m = halves(&[0x4000; 8]);
+    let ones = to_singles([1.0; 4]);
+    let two_singles = |values: [f32; 2]| to_singles([values[0], values[1], 0.0, 0.0]);
+    // BFloat16 1.0, 2.0, 3.0, 4.0, 0.5, -1.0.
+    let (one, two, three, four, half, minus_one) = (0x3F80, 0x4000, 0x4040, 0x4080, 0x3F00, 0xBF80);
+    let cases: [(I<Infallible>, u32, [u128; 3], u128); 11] = [
+        (I::FmlalVector, 0, [ones, n, m], two_singles([3.0, 5.0])),
+        (
+            I::FmlalVector,
+            1,
+            [ones, n, m],
+            to_singles([3.0, 5.0, 7.0, 9.0]),
+        ),
+        (I::Fmlal2Vector, 0, [ones, n, m], two_singles([7.0, 9.0])),
+        (
+            I::Fmlal2Vector,
+            1,
+            [ones, n, m],
+            to_singles([11.0, 13.0, 15.0, 17.0]),
+        ),
+        (I::FmlslVector, 0, [ones, n, m], two_singles([-1.0, -3.0])),
+        // Lane 0: 1 * 3 + 2 * 0.5 onto 1.0; lane 1: 3 * 1 + 4 * -1 onto 1.0.
+        (
+            I::BfdotVector,
+            0,
+            [
+                ones,
+                halves(&[one, two, three, four]),
+                halves(&[three, half, one, minus_one]),
+            ],
+            two_singles([5.0, 0.0]),
+        ),
+        // Even lanes 1 * 3 and 3 * 1, odd lanes 2 * 0.5 and 4 * -1, onto 1.0.
+        (
+            I::BfmlalAsimdsame2F,
+            0,
+            [
+                ones,
+                halves(&[one, two, three, four]),
+                halves(&[three, half, one, minus_one]),
+            ],
+            to_singles([4.0, 4.0, 1.0, 1.0]),
+        ),
+        (
+            I::BfmlalAsimdsame2F,
+            1,
+            [
+                ones,
+                halves(&[one, two, three, four]),
+                halves(&[three, half, one, minus_one]),
+            ],
+            to_singles([2.0, -3.0, 1.0, 1.0]),
+        ),
+        // Rows [1, 2, 3, 4] and [1, 1, 1, 1] by rows [1, 1, 1, 1] and [0.5, 0, 0, 2].
+        (
+            I::BfmmlaVector,
+            1,
+            [
+                0,
+                halves(&[one, two, three, four, one, one, one, one]),
+                halves(&[one, one, one, one, half, 0, 0, two]),
+            ],
+            to_singles([10.0, 8.5, 4.0, 2.5]),
+        ),
+        (
+            I::BfdotVector,
+            1,
+            [
+                to_singles([0.0, 0.0, 1.0, -1.0]),
+                halves(&[0, 0, 0, 0, one, one, two, two]),
+                halves(&[0, 0, 0, 0, two, two, one, one]),
+            ],
+            to_singles([0.0, 0.0, 5.0, 3.0]),
+        ),
+        (
+            I::FmlslVector,
+            1,
+            [ones, n, m],
+            to_singles([-1.0, -3.0, -5.0, -7.0]),
+        ),
+    ];
+    for (instruction, q, vectors, expected) in cases {
+        assert_eq!(
+            run_saturating(instruction, &[(Q, q), (RM, 2)], vectors).0,
+            expected,
+            "{instruction:?} Q={q}"
+        );
+    }
+    // -1 + 2 wraps to 1.
+    assert_eq!(
+        run_saturating(I::AddpScalarP, &[], [u128::MAX, to_lanes(&[-1, 2], 64), 0]).0,
+        1
+    );
+}
