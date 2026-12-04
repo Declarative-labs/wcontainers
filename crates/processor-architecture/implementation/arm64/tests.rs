@@ -2454,6 +2454,96 @@ fn floating_point_across_four_singles_reduces_the_four_lanes() {
     }
 }
 
+/// Halves in a vector register, the first in the lowest 16 bits, each given by its IEEE 754 binary16 bits.
+fn to_halves(values: [u16; 8]) -> u128 {
+    values
+        .iter()
+        .rev()
+        .fold(0, |vector, half| vector << 16 | u128::from(*half))
+}
+
+/// Across four halves (Q clear, the lower 64 bits) and eight (Q set), as for singles above, into H0 with the rest of V0
+/// cleared: the largest or the smallest wherever it lies among the vector's lanes. In the four-half form the upper four
+/// lanes hold a value beyond the extreme, which Arm's pseudocode never reads (`Vec[n, datasize]` with datasize 64):
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FMAXV--Floating-point-maximum-across-vector-
+#[test]
+fn floating_point_across_halves_reduces_the_vectors_lanes() {
+    // IEEE 754 binary16: 1.0, 2.0, 1.5, 0.5, 7.5, -3.0, 100.0, -100.0 and the default quiet NaN.
+    let (one, two, one_and_half, half) = (0x3C00, 0x4000, 0x3E00, 0x3800);
+    let (seven_and_half, minus_three) = (0x4780, 0xC200);
+    let (hundred, minus_hundred, nan) = (0x5640, 0xD640, 0x7E00);
+    let cases = [
+        (
+            Instruction::FmaxvScalarRegisterV16,
+            seven_and_half,
+            hundred,
+            false,
+        ),
+        (
+            Instruction::FminvScalarRegisterV16,
+            minus_three,
+            minus_hundred,
+            false,
+        ),
+        (
+            Instruction::FmaxnmvScalarRegisterV16,
+            seven_and_half,
+            hundred,
+            true,
+        ),
+        (
+            Instruction::FminnmvScalarRegisterV16,
+            minus_three,
+            minus_hundred,
+            true,
+        ),
+    ];
+    for (instruction, extreme, beyond, with_nan) in cases {
+        for (q, count) in [(0, 4), (1, 8)] {
+            for lane in 0..count {
+                let mut lanes = [one, two, one_and_half, half, one, two, one_and_half, half];
+                if count == 4 {
+                    lanes[4..].fill(beyond);
+                }
+                lanes[lane] = extreme;
+                if with_nan {
+                    lanes[(lane + 1) % count] = nan;
+                }
+                let word = encode(instruction, &[(RD, 0), (RN, 1), (Q, q)]);
+                let mut before = to_state(word, READ_WRITE, READ_WRITE);
+                before.processor.vector_registers[0] = u128::MAX;
+                before.processor.vector_registers[1] = to_halves(lanes);
+                let processor = before.processor.clone();
+                let (after, _) = run(to_documented(instruction), before);
+                assert_completed(&processor, &after);
+                assert_eq!(
+                    after.vector_registers[0],
+                    u128::from(extreme),
+                    "{instruction:?} Q={q} {lanes:04x?}"
+                );
+            }
+        }
+    }
+}
+
+/// FCMEQ (zero) compares each lane with +0.0, so +0.0 and -0.0 are equal to it: all ones there, zero elsewhere. It
+/// names no second register; bits 20:16 of its word are fixed, and the register they would name holds the same lanes:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCMEQ--zero---Floating-point-compare-equal-to-zero--vector--
+#[test]
+fn a_compare_with_zero_reads_no_second_register() {
+    let instruction = Instruction::FcmeqVectorRegisterZero;
+    let word = encode(instruction, &[(RD, 0), (RN, 1), (Q, 1)]);
+    let mut before = to_state(word, READ_WRITE, READ_WRITE);
+    before.processor.vector_registers = [to_singles([1.0, 0.0, -0.0, 2.0]); 32];
+    let processor = before.processor.clone();
+    let (after, _) = run(to_documented(instruction), before);
+    assert_completed(&processor, &after);
+    assert_eq!(
+        after.vector_registers[0],
+        0x0000_0000_FFFF_FFFF_FFFF_FFFF_0000_0000
+    );
+}
+
 /// An element is `esize` bits from bit index * esize, and one past the vector is zero: replacing it changes nothing.
 #[test]
 fn an_element_lies_at_its_index_and_one_past_the_vector_is_zero() {

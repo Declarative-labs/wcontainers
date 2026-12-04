@@ -4628,8 +4628,7 @@ fn simulate_floating_point_lanes<LevelSpecific>(
             flags,
         ))
     };
-    // A vector of one double is reserved; every scalar encoding sets Q (bit 30), so Q alone tells it.
-    let vector_double = !decoded.q && esize == u64::BITS;
+    // A vector of one double, and L set with doubles by element, are reserved: the listing raises them before this runs.
     match shape {
         FloatingPointShape::ScalarPairwise => {
             let second = if crate::planted::is(3064) { 2 } else { 1 };
@@ -4662,9 +4661,6 @@ fn simulate_floating_point_lanes<LevelSpecific>(
             Ok(())
         }
         FloatingPointShape::Pairwise => {
-            if vector_double {
-                return undefined();
-            }
             let datasize = decoded.datasize();
             let elements = datasize / esize;
             let joined = |index: u32| {
@@ -4685,15 +4681,9 @@ fn simulate_floating_point_lanes<LevelSpecific>(
             Ok(())
         }
         _ => {
-            if vector_double {
-                return undefined();
-            }
             let (datasize, elements) = to_same_shape(decoded, esize);
             let by_element = match shape {
                 FloatingPointShape::Element { .. } => {
-                    if esize == u64::BITS && ELEMENT_L.read(word) == 1 {
-                        return undefined();
-                    }
                     let (register, index) = to_element_operand(word, esize);
                     Some(element(processor.vector_registers[register], index, esize))
                 }
@@ -4704,13 +4694,14 @@ fn simulate_floating_point_lanes<LevelSpecific>(
                 let first = element(n, index, esize);
                 let second = by_element.unwrap_or_else(|| element(m, index, esize));
                 let addend = element(d, index, esize);
+                // Each operation reads the sources it names. One source alone: the second of a compare with zero is
+                // zero, not the register bits 20:16 name.
                 let value = match shape {
                     FloatingPointShape::Misc => lane(&[first]),
-                    FloatingPointShape::Same
-                    | FloatingPointShape::Element {
-                        accumulating: false,
-                    } => lane(&[first, second]),
-                    _ if crate::planted::is(3042) => {
+                    FloatingPointShape::Accumulating
+                    | FloatingPointShape::Element { accumulating: true }
+                        if crate::planted::is(3042) =>
+                    {
                         let sign = 1 << (esize - 1);
                         lane(&[first ^ sign, second, addend ^ sign])
                     }
