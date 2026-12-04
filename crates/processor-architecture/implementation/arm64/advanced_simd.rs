@@ -4628,9 +4628,7 @@ fn simulate_floating_point_lanes<LevelSpecific>(
             Ok(())
         }
         FloatingPointShape::Across => {
-            if esize == u64::BITS || (esize == u32::BITS && !decoded.q) {
-                return undefined();
-            }
+            // FMAXV and its siblings fix Q and sz at four singles, or take four or eight halves: no other shape decodes.
             let elements = decoded.datasize() / esize;
             // Only the vector's own elements: eight halves, four singles.
             let mut values = [0; 8];
@@ -4642,8 +4640,9 @@ fn simulate_floating_point_lanes<LevelSpecific>(
             } else {
                 elements as usize
             };
-            // Reduce: the operation of the reductions of the lower and the upper half, down to one element.
-            while count > 1 {
+            // Reduce: the operation of the reductions of the lower and the upper half, down to one element, in as many
+            // rounds as halvings.
+            for _ in 0..count.trailing_zeros() {
                 count /= 2;
                 for index in 0..count {
                     values[index] = lane(&[values[2 * index], values[2 * index + 1]]);

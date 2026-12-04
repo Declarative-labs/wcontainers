@@ -2454,6 +2454,209 @@ fn floating_point_across_four_singles_reduces_the_four_lanes() {
     }
 }
 
+/// Two doubles in a vector register, the first in the lower half.
+fn to_doubles(values: [f64; 2]) -> u128 {
+    u128::from(values[0].to_bits()) | u128::from(values[1].to_bits()) << 64
+}
+
+/// Q<30>, sz<22>, and the H<11> and L<21> bits of a by-element index.
+const Q: Field = Field::new(30, 1);
+const SZ: Field = Field::new(22, 1);
+const ELEMENT_H: Field = Field::new(11, 1);
+const ELEMENT_L: Field = Field::new(21, 1);
+
+/// Runs the instruction with the fields on V0 (destination), V1 (first source) and V2 (second source) holding the
+/// values, and gives what it leaves in V0, or the exception it raises.
+fn run_vectors(
+    instruction: Instruction<Infallible>,
+    fields: &[(Field, u32)],
+    vectors: [u128; 3],
+) -> Result<u128, Option<Exception>> {
+    let mut all = vec![(RD, 0), (RN, 1)];
+    all.extend_from_slice(fields);
+    let word = encode(instruction, &all);
+    let mut before = to_state(word, READ_WRITE, READ_WRITE);
+    before.processor.vector_registers[..3].copy_from_slice(&vectors);
+    let processor = before.processor.clone();
+    let (after, _) = run(to_documented(instruction), before);
+    if after.exception.is_some() {
+        assert_eq!(
+            after.program_counter, processor.program_counter,
+            "{instruction:?}"
+        );
+        return Err(after.exception);
+    }
+    assert_completed(&processor, &after);
+    Ok(after.vector_registers[0])
+}
+
+/// The floating-point lane shapes, worked out by hand from Arm's pseudocode for each instruction:
+/// FADDP (scalar) adds the two lowest elements of Vn; FADDP (vector) adds the adjacent pairs of Vn then of Vm
+/// (`Vm:Vn`); FADD and FMLA work lane by lane, FMLA adding the product to Vd; FABS clears each sign; FMUL and FMLA by
+/// element take one element of Vm, at H:L for singles and H for doubles, where L set with doubles is reserved; a
+/// vector of one double (Q clear, sz set) is reserved for the vector forms. A result narrower than the register clears
+/// the rest of it.
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FADDP--scalar---Floating-point-add-pair-of-elements--scalar--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FADDP--vector---Floating-point-add-pairwise--vector--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FMUL--by-element---Floating-point-multiply--by-element--
+#[test]
+fn floating_point_lane_shapes_read_and_write_the_lanes_arm_gives() {
+    use Instruction as I;
+    let undefined = Err(Some(Exception::UndefinedInstruction));
+    let four = |values| to_singles(values);
+    let two = |values: [f32; 2]| to_singles([values[0], values[1], 0.0, 0.0]);
+    let n4 = four([1.0, 2.0, 3.0, 4.0]);
+    let m4 = four([10.0, 20.0, 30.0, 40.0]);
+    let quad = [(Q, 1)];
+    let cases: [(
+        I<Infallible>,
+        &[(Field, u32)],
+        [u128; 3],
+        Result<u128, Option<Exception>>,
+    ); 20] = [
+        // FADDP (scalar): singles, then doubles.
+        (
+            I::FaddpScalarRegisterP,
+            &[],
+            [u128::MAX, four([1.0, 2.0, 100.0, 200.0]), 0],
+            Ok(u128::from(3.0_f32.to_bits())),
+        ),
+        (
+            I::FaddpScalarRegisterP,
+            &[(SZ, 1)],
+            [u128::MAX, to_doubles([1.0, 2.0]), 0],
+            Ok(u128::from(3.0_f64.to_bits())),
+        ),
+        // FADDP (vector): 4S, 2S, 2D, and the reserved 1D.
+        (
+            I::FaddpVectorRegister,
+            &[(Q, 1), (RM, 2)],
+            [u128::MAX, n4, m4],
+            Ok(four([3.0, 7.0, 30.0, 70.0])),
+        ),
+        (
+            I::FaddpVectorRegister,
+            &[(RM, 2)],
+            [u128::MAX, n4, m4],
+            Ok(two([3.0, 30.0])),
+        ),
+        (
+            I::FaddpVectorRegister,
+            &[(Q, 1), (SZ, 1), (RM, 2)],
+            [u128::MAX, to_doubles([1.0, 2.0]), to_doubles([10.0, 20.0])],
+            Ok(to_doubles([3.0, 30.0])),
+        ),
+        (
+            I::FaddpVectorRegister,
+            &[(SZ, 1), (RM, 2)],
+            [0, 0, 0],
+            undefined,
+        ),
+        // FADD: 4S, 2S, 2D, and the reserved 1D.
+        (
+            I::FaddVectorRegister,
+            &[(Q, 1), (RM, 2)],
+            [u128::MAX, n4, m4],
+            Ok(four([11.0, 22.0, 33.0, 44.0])),
+        ),
+        (
+            I::FaddVectorRegister,
+            &[(RM, 2)],
+            [u128::MAX, n4, m4],
+            Ok(two([11.0, 22.0])),
+        ),
+        (
+            I::FaddVectorRegister,
+            &[(Q, 1), (SZ, 1), (RM, 2)],
+            [u128::MAX, to_doubles([1.0, 2.0]), to_doubles([10.0, 20.0])],
+            Ok(to_doubles([11.0, 22.0])),
+        ),
+        (
+            I::FaddVectorRegister,
+            &[(SZ, 1), (RM, 2)],
+            [0, 0, 0],
+            undefined,
+        ),
+        // FMLA (vector): Vd + Vn * Vm.
+        (
+            I::FmlaVectorRegister,
+            &[(Q, 1), (RM, 2)],
+            [four([1.0; 4]), n4, m4],
+            Ok(four([11.0, 41.0, 91.0, 161.0])),
+        ),
+        // FABS (vector).
+        (
+            I::FabsVectorRegister,
+            &quad,
+            [u128::MAX, four([-1.0, 2.0, -3.5, -0.0]), 0],
+            Ok(four([1.0, 2.0, 3.5, 0.0])),
+        ),
+        // FMUL by element: 4S at index 3, 1 and 2, 2S at index 1, 2D at index 1, scalar double at index 1, and 2D
+        // with L set.
+        (
+            I::FmulVectorRegisterElement,
+            &[(Q, 1), (RM, 2), (ELEMENT_H, 1), (ELEMENT_L, 1)],
+            [u128::MAX, n4, four([5.0, 6.0, 7.0, 8.0])],
+            Ok(four([8.0, 16.0, 24.0, 32.0])),
+        ),
+        (
+            I::FmulVectorRegisterElement,
+            &[(Q, 1), (RM, 2), (ELEMENT_L, 1)],
+            [u128::MAX, n4, four([5.0, 6.0, 7.0, 8.0])],
+            Ok(four([6.0, 12.0, 18.0, 24.0])),
+        ),
+        (
+            I::FmulVectorRegisterElement,
+            &[(RM, 2), (ELEMENT_L, 1)],
+            [u128::MAX, n4, four([5.0, 6.0, 7.0, 8.0])],
+            Ok(two([6.0, 12.0])),
+        ),
+        (
+            I::FmulVectorRegisterElement,
+            &[(Q, 1), (SZ, 1), (RM, 2), (ELEMENT_H, 1)],
+            [u128::MAX, to_doubles([1.0, 2.0]), to_doubles([5.0, 6.0])],
+            Ok(to_doubles([6.0, 12.0])),
+        ),
+        (
+            I::FmulScalarRegisterElement,
+            &[(SZ, 1), (RM, 2), (ELEMENT_H, 1)],
+            [u128::MAX, to_doubles([3.0, 100.0]), to_doubles([5.0, 6.0])],
+            Ok(u128::from(18.0_f64.to_bits())),
+        ),
+        (
+            I::FmulVectorRegisterElement,
+            &[(Q, 1), (SZ, 1), (RM, 2), (ELEMENT_L, 1)],
+            [0, 0, 0],
+            undefined,
+        ),
+        // FMLA by element: Vd + Vn * Vm[2].
+        (
+            I::FmlaVectorRegisterElement,
+            &[(Q, 1), (RM, 2), (ELEMENT_H, 1)],
+            [four([1.0; 4]), n4, four([5.0, 6.0, 7.0, 8.0])],
+            Ok(four([8.0, 15.0, 22.0, 29.0])),
+        ),
+        // FADD (vector) of 2S leaves no trace of the upper half of its sources.
+        (
+            I::FaddVectorRegister,
+            &[(RM, 2)],
+            [
+                u128::MAX,
+                four([1.0, 2.0, 50.0, 60.0]),
+                four([10.0, 20.0, 70.0, 80.0]),
+            ],
+            Ok(two([11.0, 22.0])),
+        ),
+    ];
+    for (instruction, fields, vectors, expected) in cases {
+        assert_eq!(
+            run_vectors(instruction, fields, vectors),
+            expected,
+            "{instruction:?} {fields:?}"
+        );
+    }
+}
+
 #[test]
 fn fcmla_by_180_degrees_subtracts_the_first_real_part_times_each_part_of_the_second() {
     // FCMLA with rot 180: Vd.re += Vn.re * -Vm.re and Vd.im += Vn.re * -Vm.im, pair by pair, from Arm's pseudocode:
