@@ -267,12 +267,13 @@ pub fn reached(place: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// How many elements of lists reached the implementation, by place (`Interface::Method`).
-static ELEMENTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+/// How many objects in lists reached the implementation, by place (`Interface::Method`).
+static OBJECTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
-/// Returns how many elements of the lists passed to `place` reached the implementation.
-pub fn elements_reached(place: &str) -> u64 {
-    ELEMENTS
+/// Returns how many objects the lists passed to `place` held when they reached the implementation: each object an element
+/// or a field of an element holds, none for an element or a field left out.
+pub fn objects_reached(place: &str) -> u64 {
+    OBJECTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get(place)
@@ -280,10 +281,24 @@ pub fn elements_reached(place: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// Notes that a list of `count` elements passed to `place` reached the implementation (each method of the implementation
-/// notes every list it takes).
-pub fn record_elements(place: &str, count: usize) {
-    *ELEMENTS
+/// An object's kind and identity as a list's text shows it: `#`, the kind, `@`, the identity.
+#[allow(
+    dead_code,
+    reason = "a hostile implementation whose methods take no list of objects names none"
+)]
+fn named(kind: &str, identity: u64) -> String {
+    let mut name = String::from('#');
+    name.push_str(kind);
+    name.push('@');
+    name.push_str(&identity.to_string());
+    name
+}
+
+/// Notes the objects of a list passed to `place` that reached the implementation, from `shown`, its text: each object
+/// named in it (`named`), or of another implementation (`foreign`); `none` (an object left out) counts none.
+pub fn record_objects(place: &str, shown: &str) {
+    let count = shown.matches('#').count() + shown.matches("foreign").count();
+    *OBJECTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .entry(place.to_string())
@@ -3414,7 +3429,6 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileBuffer<A> {
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
-        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -5739,10 +5753,6 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
             "ID3D11Device1::CreateDeviceContextState(flags={:?}, sdk_version={:?})",
             flags, sdk_version
         ));
-        record_elements(
-            "ID3D11Device1::CreateDeviceContextState",
-            feature_levels.len(),
-        );
         Ok((Default::default(), Some(HostileDeviceContextState::new())))
     }
     fn open_shared_resource1(
@@ -6133,7 +6143,6 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
             "ID3D11Device1::OpenSharedResourceByName(dw_desired_access={:?})",
             dw_desired_access
         ));
-        record_elements("ID3D11Device1::OpenSharedResourceByName", lp_name.len());
         Ok(
             if [
                 direct3d_11::constants::IID_ID3D11_AUTHENTICATED_CHANNEL,
@@ -6525,7 +6534,6 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
         let _ = &desc;
         let _ = &initial_data;
         record("ID3D11Device::CreateTexture1D()".to_string());
-        record_elements("ID3D11Device::CreateTexture1D", initial_data.len());
         Ok(HostileTexture1D::new())
     }
     fn create_texture_2d(
@@ -6539,7 +6547,6 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
         let _ = &desc;
         let _ = &initial_data;
         record("ID3D11Device::CreateTexture2D()".to_string());
-        record_elements("ID3D11Device::CreateTexture2D", initial_data.len());
         Ok(HostileTexture2D::new())
     }
     fn create_texture_3d(
@@ -6553,7 +6560,6 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
         let _ = &desc;
         let _ = &initial_data;
         record("ID3D11Device::CreateTexture3D()".to_string());
-        record_elements("ID3D11Device::CreateTexture3D", initial_data.len());
         Ok(HostileTexture3D::new())
     }
     fn create_shader_resource_view(
@@ -6619,11 +6625,6 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
         let _ = &input_element_descs;
         let _ = &shader_bytecode_with_input_signature;
         record("ID3D11Device::CreateInputLayout()".to_string());
-        record_elements("ID3D11Device::CreateInputLayout", input_element_descs.len());
-        record_elements(
-            "ID3D11Device::CreateInputLayout",
-            shader_bytecode_with_input_signature.len(),
-        );
         Ok(HostileInputLayout::new())
     }
     fn create_vertex_shader(
@@ -6637,7 +6638,6 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
         let _ = &shader_bytecode;
         let _ = &class_linkage;
         record("ID3D11Device::CreateVertexShader()".to_string());
-        record_elements("ID3D11Device::CreateVertexShader", shader_bytecode.len());
         Ok(HostileVertexShader::new())
     }
     fn create_geometry_shader(
@@ -6651,7 +6651,6 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
         let _ = &shader_bytecode;
         let _ = &class_linkage;
         record("ID3D11Device::CreateGeometryShader()".to_string());
-        record_elements("ID3D11Device::CreateGeometryShader", shader_bytecode.len());
         Ok(HostileGeometryShader::new())
     }
     fn create_geometry_shader_with_stream_output(
@@ -6674,18 +6673,6 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
             "ID3D11Device::CreateGeometryShaderWithStreamOutput(rasterized_stream={:?})",
             rasterized_stream
         ));
-        record_elements(
-            "ID3D11Device::CreateGeometryShaderWithStreamOutput",
-            shader_bytecode.len(),
-        );
-        record_elements(
-            "ID3D11Device::CreateGeometryShaderWithStreamOutput",
-            so_declaration.len(),
-        );
-        record_elements(
-            "ID3D11Device::CreateGeometryShaderWithStreamOutput",
-            buffer_strides.len(),
-        );
         Ok(HostileGeometryShader::new())
     }
     fn create_pixel_shader(
@@ -6699,7 +6686,6 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
         let _ = &shader_bytecode;
         let _ = &class_linkage;
         record("ID3D11Device::CreatePixelShader()".to_string());
-        record_elements("ID3D11Device::CreatePixelShader", shader_bytecode.len());
         Ok(HostilePixelShader::new())
     }
     fn create_hull_shader(
@@ -6713,7 +6699,6 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
         let _ = &shader_bytecode;
         let _ = &class_linkage;
         record("ID3D11Device::CreateHullShader()".to_string());
-        record_elements("ID3D11Device::CreateHullShader", shader_bytecode.len());
         Ok(HostileHullShader::new())
     }
     fn create_domain_shader(
@@ -6727,7 +6712,6 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
         let _ = &shader_bytecode;
         let _ = &class_linkage;
         record("ID3D11Device::CreateDomainShader()".to_string());
-        record_elements("ID3D11Device::CreateDomainShader", shader_bytecode.len());
         Ok(HostileDomainShader::new())
     }
     fn create_compute_shader(
@@ -6741,7 +6725,6 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
         let _ = &shader_bytecode;
         let _ = &class_linkage;
         record("ID3D11Device::CreateComputeShader()".to_string());
-        record_elements("ID3D11Device::CreateComputeShader", shader_bytecode.len());
         Ok(HostileComputeShader::new())
     }
     fn create_class_linkage(
@@ -7358,7 +7341,6 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
-        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -7591,7 +7573,71 @@ impl<A: Hostile> directx_graphics_infrastructure::Device for HostileDevice<A> {
     > {
         let _ = &resources;
         record("IDXGIDevice::QueryResourceResidency()".to_string());
-        record_elements("IDXGIDevice::QueryResourceResidency", resources.len());
+        record_objects(
+            "IDXGIDevice::QueryResourceResidency",
+            &format!(
+                "{:?}",
+                resources
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| match &object {
+                            directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
+                                named("directx_graphics_infrastructure::Adapter", x.identity()),
+                            directx_graphics_infrastructure::UnknownRef::Debug(x) =>
+                                named("directx_graphics_infrastructure::Debug", x.identity()),
+                            directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) =>
+                                named(
+                                    "directx_graphics_infrastructure::DecodeSwapChain",
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Device(x) =>
+                                named("directx_graphics_infrastructure::Device", x.identity()),
+                            directx_graphics_infrastructure::UnknownRef::DisplayControl(x) =>
+                                named(
+                                    "directx_graphics_infrastructure::DisplayControl",
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Factory(x) =>
+                                named("directx_graphics_infrastructure::Factory", x.identity()),
+                            directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                                "directx_graphics_infrastructure::FactoryMedia",
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
+                                named("directx_graphics_infrastructure::InfoQueue", x.identity()),
+                            directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
+                                named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
+                            directx_graphics_infrastructure::UnknownRef::Output(x) =>
+                                named("directx_graphics_infrastructure::Output", x.identity()),
+                            directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) =>
+                                named(
+                                    "directx_graphics_infrastructure::OutputDuplication",
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Resource(x) =>
+                                named("directx_graphics_infrastructure::Resource", x.identity()),
+                            directx_graphics_infrastructure::UnknownRef::Surface(x) =>
+                                named("directx_graphics_infrastructure::Surface", x.identity()),
+                            directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
+                                named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                            directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) =>
+                                named(
+                                    "directx_graphics_infrastructure::SwapChainMedia",
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) =>
+                                named(
+                                    "directx_graphics_infrastructure::GraphicsAnalysis",
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                                "foreign".to_string(),
+                        }
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
         Err(E_NOTIMPL)
     }
     fn set_gpu_thread_priority(
@@ -7643,7 +7689,22 @@ impl<A: Hostile> directx_graphics_infrastructure::Device2 for HostileDevice<A> {
             "IDXGIDevice2::OfferResources(priority={:?})",
             priority
         ));
-        record_elements("IDXGIDevice2::OfferResources", resources.len());
+        record_objects(
+            "IDXGIDevice2::OfferResources",
+            &format!(
+                "{:?}",
+                resources
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named(
+                            "directx_graphics_infrastructure::Resource",
+                            object.identity()
+                        )
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
         Ok(())
     }
     fn reclaim_resources(
@@ -7652,7 +7713,22 @@ impl<A: Hostile> directx_graphics_infrastructure::Device2 for HostileDevice<A> {
     ) -> Result<Vec<bool>, component_object_model::structures::HResult> {
         let _ = &resources;
         record("IDXGIDevice2::ReclaimResources()".to_string());
-        record_elements("IDXGIDevice2::ReclaimResources", resources.len());
+        record_objects(
+            "IDXGIDevice2::ReclaimResources",
+            &format!(
+                "{:?}",
+                resources
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named(
+                            "directx_graphics_infrastructure::Resource",
+                            object.identity()
+                        )
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
         Ok((0..2_u32).map(|_| Default::default()).collect())
     }
     fn enqueue_set_event(
@@ -7688,7 +7764,22 @@ impl<A: Hostile> directx_graphics_infrastructure::Device4 for HostileDevice<A> {
             "IDXGIDevice4::OfferResources1(priority={:?}, flags={:?})",
             priority, flags
         ));
-        record_elements("IDXGIDevice4::OfferResources1", resources.len());
+        record_objects(
+            "IDXGIDevice4::OfferResources1",
+            &format!(
+                "{:?}",
+                resources
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named(
+                            "directx_graphics_infrastructure::Resource",
+                            object.identity()
+                        )
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
         Ok(())
     }
     fn reclaim_resources1(
@@ -7700,7 +7791,22 @@ impl<A: Hostile> directx_graphics_infrastructure::Device4 for HostileDevice<A> {
     > {
         let _ = &resources;
         record("IDXGIDevice4::ReclaimResources1()".to_string());
-        record_elements("IDXGIDevice4::ReclaimResources1", resources.len());
+        record_objects(
+            "IDXGIDevice4::ReclaimResources1",
+            &format!(
+                "{:?}",
+                resources
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named(
+                            "directx_graphics_infrastructure::Resource",
+                            object.identity()
+                        )
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
         Ok((0..2_u32).map(|_| Default::default()).collect())
     }
 }
@@ -7824,26 +7930,6 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
             "ID3D11DeviceContext2::UpdateTileMappings(flags={:?})",
             flags
         ));
-        record_elements(
-            "ID3D11DeviceContext2::UpdateTileMappings",
-            tiled_resource_region_start_coordinates.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext2::UpdateTileMappings",
-            tiled_resource_region_sizes.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext2::UpdateTileMappings",
-            range_flags.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext2::UpdateTileMappings",
-            tile_pool_start_offsets.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext2::UpdateTileMappings",
-            range_tile_counts.len(),
-        );
         Ok(())
     }
     fn copy_tile_mappings(
@@ -7940,7 +8026,6 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
             "ID3D11DeviceContext2::SetMarkerInt(data={:?})",
             data
         ));
-        record_elements("ID3D11DeviceContext2::SetMarkerInt", label.len());
     }
     fn begin_event_int(&self, label: &[u16], data: i32) {
         let _ = &label;
@@ -7949,7 +8034,6 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
             "ID3D11DeviceContext2::BeginEventInt(data={:?})",
             data
         ));
-        record_elements("ID3D11DeviceContext2::BeginEventInt", label.len());
     }
     fn end_event(&self) {
         record("ID3D11DeviceContext2::EndEvent()".to_string());
@@ -8004,7 +8088,6 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
             "ID3D11DeviceContext1::UpdateSubresource1(dst_subresource={:?}, src_row_pitch={:?}, src_depth_pitch={:?}, copy_flags={:?})",
             dst_subresource, src_row_pitch, src_depth_pitch, copy_flags
         ));
-        record_elements("ID3D11DeviceContext1::UpdateSubresource1", src_data.len());
     }
     fn discard_resource(&self, resource: direct3d_11::ResourceRef<'_, Self::Api>) {
         let _ = &resource;
@@ -8029,17 +8112,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
             "ID3D11DeviceContext1::VSSetConstantBuffers1(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext1::VSSetConstantBuffers1",
-            constant_buffers.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext1::VSSetConstantBuffers1",
-            first_constant.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext1::VSSetConstantBuffers1",
-            num_constants.len(),
+            &format!(
+                "{:?}",
+                constant_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn hs_set_constant_buffers1(
@@ -8057,17 +8141,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
             "ID3D11DeviceContext1::HSSetConstantBuffers1(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext1::HSSetConstantBuffers1",
-            constant_buffers.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext1::HSSetConstantBuffers1",
-            first_constant.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext1::HSSetConstantBuffers1",
-            num_constants.len(),
+            &format!(
+                "{:?}",
+                constant_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn ds_set_constant_buffers1(
@@ -8085,17 +8170,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
             "ID3D11DeviceContext1::DSSetConstantBuffers1(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext1::DSSetConstantBuffers1",
-            constant_buffers.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext1::DSSetConstantBuffers1",
-            first_constant.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext1::DSSetConstantBuffers1",
-            num_constants.len(),
+            &format!(
+                "{:?}",
+                constant_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn gs_set_constant_buffers1(
@@ -8113,17 +8199,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
             "ID3D11DeviceContext1::GSSetConstantBuffers1(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext1::GSSetConstantBuffers1",
-            constant_buffers.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext1::GSSetConstantBuffers1",
-            first_constant.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext1::GSSetConstantBuffers1",
-            num_constants.len(),
+            &format!(
+                "{:?}",
+                constant_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn ps_set_constant_buffers1(
@@ -8141,17 +8228,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
             "ID3D11DeviceContext1::PSSetConstantBuffers1(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext1::PSSetConstantBuffers1",
-            constant_buffers.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext1::PSSetConstantBuffers1",
-            first_constant.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext1::PSSetConstantBuffers1",
-            num_constants.len(),
+            &format!(
+                "{:?}",
+                constant_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn cs_set_constant_buffers1(
@@ -8169,17 +8257,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
             "ID3D11DeviceContext1::CSSetConstantBuffers1(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext1::CSSetConstantBuffers1",
-            constant_buffers.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext1::CSSetConstantBuffers1",
-            first_constant.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext1::CSSetConstantBuffers1",
-            num_constants.len(),
+            &format!(
+                "{:?}",
+                constant_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn vs_get_constant_buffers1(
@@ -8362,8 +8451,6 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
         let _ = &color;
         let _ = &rect;
         record("ID3D11DeviceContext1::ClearView()".to_string());
-        record_elements("ID3D11DeviceContext1::ClearView", color.len());
-        record_elements("ID3D11DeviceContext1::ClearView", rect.len());
     }
     fn discard_view1(
         &self,
@@ -8373,7 +8460,6 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
         let _ = &resource_view;
         let _ = &rects;
         record("ID3D11DeviceContext1::DiscardView1()".to_string());
-        record_elements("ID3D11DeviceContext1::DiscardView1", rects.len());
     }
 }
 
@@ -8389,9 +8475,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::VSSetConstantBuffers(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::VSSetConstantBuffers",
-            constant_buffers.len(),
+            &format!(
+                "{:?}",
+                constant_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn ps_set_shader_resources(
@@ -8407,9 +8502,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::PSSetShaderResources(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::PSSetShaderResources",
-            shader_resource_views.len(),
+            &format!(
+                "{:?}",
+                shader_resource_views
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::ShaderResourceView", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn ps_set_shader(
@@ -8420,7 +8524,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
         let _ = &pixel_shader;
         let _ = &class_instances;
         record("ID3D11DeviceContext::PSSetShader()".to_string());
-        record_elements("ID3D11DeviceContext::PSSetShader", class_instances.len());
+        record_objects(
+            "ID3D11DeviceContext::PSSetShader",
+            &format!(
+                "{:?}",
+                class_instances
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::ClassInstance", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn ps_set_samplers(
         &self,
@@ -8433,7 +8549,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::PSSetSamplers(start_slot={:?})",
             start_slot
         ));
-        record_elements("ID3D11DeviceContext::PSSetSamplers", samplers.len());
+        record_objects(
+            "ID3D11DeviceContext::PSSetSamplers",
+            &format!(
+                "{:?}",
+                samplers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::SamplerState", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn vs_set_shader(
         &self,
@@ -8443,7 +8571,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
         let _ = &vertex_shader;
         let _ = &class_instances;
         record("ID3D11DeviceContext::VSSetShader()".to_string());
-        record_elements("ID3D11DeviceContext::VSSetShader", class_instances.len());
+        record_objects(
+            "ID3D11DeviceContext::VSSetShader",
+            &format!(
+                "{:?}",
+                class_instances
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::ClassInstance", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn draw_indexed(&self, index_count: u32, start_index_location: u32, base_vertex_location: i32) {
         let _ = &index_count;
@@ -8505,9 +8645,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::PSSetConstantBuffers(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::PSSetConstantBuffers",
-            constant_buffers.len(),
+            &format!(
+                "{:?}",
+                constant_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn ia_set_input_layout(
@@ -8532,12 +8681,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::IASetVertexBuffers(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::IASetVertexBuffers",
-            vertex_buffers.len(),
+            &format!(
+                "{:?}",
+                vertex_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
-        record_elements("ID3D11DeviceContext::IASetVertexBuffers", strides.len());
-        record_elements("ID3D11DeviceContext::IASetVertexBuffers", offsets.len());
     }
     fn ia_set_index_buffer(
         &self,
@@ -8605,9 +8761,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::GSSetConstantBuffers(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::GSSetConstantBuffers",
-            constant_buffers.len(),
+            &format!(
+                "{:?}",
+                constant_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn gs_set_shader(
@@ -8618,7 +8783,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
         let _ = &shader;
         let _ = &class_instances;
         record("ID3D11DeviceContext::GSSetShader()".to_string());
-        record_elements("ID3D11DeviceContext::GSSetShader", class_instances.len());
+        record_objects(
+            "ID3D11DeviceContext::GSSetShader",
+            &format!(
+                "{:?}",
+                class_instances
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::ClassInstance", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn ia_set_primitive_topology(
         &self,
@@ -8643,9 +8820,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::VSSetShaderResources(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::VSSetShaderResources",
-            shader_resource_views.len(),
+            &format!(
+                "{:?}",
+                shader_resource_views
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::ShaderResourceView", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn vs_set_samplers(
@@ -8659,7 +8845,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::VSSetSamplers(start_slot={:?})",
             start_slot
         ));
-        record_elements("ID3D11DeviceContext::VSSetSamplers", samplers.len());
+        record_objects(
+            "ID3D11DeviceContext::VSSetSamplers",
+            &format!(
+                "{:?}",
+                samplers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::SamplerState", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn begin(&self, async_: direct3d_11::AsynchronousRef<'_, Self::Api>) {
         let _ = &async_;
@@ -8712,9 +8910,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::GSSetShaderResources(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::GSSetShaderResources",
-            shader_resource_views.len(),
+            &format!(
+                "{:?}",
+                shader_resource_views
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::ShaderResourceView", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn gs_set_samplers(
@@ -8728,7 +8935,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::GSSetSamplers(start_slot={:?})",
             start_slot
         ));
-        record_elements("ID3D11DeviceContext::GSSetSamplers", samplers.len());
+        record_objects(
+            "ID3D11DeviceContext::GSSetSamplers",
+            &format!(
+                "{:?}",
+                samplers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::SamplerState", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn om_set_render_targets(
         &self,
@@ -8738,9 +8957,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
         let _ = &render_target_views;
         let _ = &depth_stencil_view;
         record("ID3D11DeviceContext::OMSetRenderTargets()".to_string());
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::OMSetRenderTargets",
-            render_target_views.len(),
+            &format!(
+                "{:?}",
+                render_target_views
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::RenderTargetView", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn om_set_render_targets_and_unordered_access_views(
@@ -8801,8 +9029,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
         let _ = &so_targets;
         let _ = &offsets;
         record("ID3D11DeviceContext::SOSetTargets()".to_string());
-        record_elements("ID3D11DeviceContext::SOSetTargets", so_targets.len());
-        record_elements("ID3D11DeviceContext::SOSetTargets", offsets.len());
+        record_objects(
+            "ID3D11DeviceContext::SOSetTargets",
+            &format!(
+                "{:?}",
+                so_targets
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn draw_auto(&self) {
         record("ID3D11DeviceContext::DrawAuto()".to_string());
@@ -8867,12 +9106,10 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
     fn rs_set_viewports(&self, viewports: &[direct3d_11::structures::Viewport]) {
         let _ = &viewports;
         record("ID3D11DeviceContext::RSSetViewports()".to_string());
-        record_elements("ID3D11DeviceContext::RSSetViewports", viewports.len());
     }
     fn rs_set_scissor_rects(&self, rects: &[component_object_model::structures::Rect]) {
         let _ = &rects;
         record("ID3D11DeviceContext::RSSetScissorRects()".to_string());
-        record_elements("ID3D11DeviceContext::RSSetScissorRects", rects.len());
     }
     fn copy_subresource_region(
         &self,
@@ -8926,7 +9163,6 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::UpdateSubresource(dst_subresource={:?}, src_row_pitch={:?}, src_depth_pitch={:?})",
             dst_subresource, src_row_pitch, src_depth_pitch
         ));
-        record_elements("ID3D11DeviceContext::UpdateSubresource", src_data.len());
     }
     fn copy_structure_count(
         &self,
@@ -8950,10 +9186,6 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
         let _ = &render_target_view;
         let _ = &color_rgba;
         record("ID3D11DeviceContext::ClearRenderTargetView()".to_string());
-        record_elements(
-            "ID3D11DeviceContext::ClearRenderTargetView",
-            color_rgba.len(),
-        );
     }
     fn clear_unordered_access_view_uint(
         &self,
@@ -8963,10 +9195,6 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
         let _ = &unordered_access_view;
         let _ = &values;
         record("ID3D11DeviceContext::ClearUnorderedAccessViewUint()".to_string());
-        record_elements(
-            "ID3D11DeviceContext::ClearUnorderedAccessViewUint",
-            values.len(),
-        );
     }
     fn clear_unordered_access_view_float(
         &self,
@@ -8976,10 +9204,6 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
         let _ = &unordered_access_view;
         let _ = &values;
         record("ID3D11DeviceContext::ClearUnorderedAccessViewFloat()".to_string());
-        record_elements(
-            "ID3D11DeviceContext::ClearUnorderedAccessViewFloat",
-            values.len(),
-        );
     }
     fn clear_depth_stencil_view(
         &self,
@@ -9064,9 +9288,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::HSSetShaderResources(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::HSSetShaderResources",
-            shader_resource_views.len(),
+            &format!(
+                "{:?}",
+                shader_resource_views
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::ShaderResourceView", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn hs_set_shader(
@@ -9077,7 +9310,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
         let _ = &hull_shader;
         let _ = &class_instances;
         record("ID3D11DeviceContext::HSSetShader()".to_string());
-        record_elements("ID3D11DeviceContext::HSSetShader", class_instances.len());
+        record_objects(
+            "ID3D11DeviceContext::HSSetShader",
+            &format!(
+                "{:?}",
+                class_instances
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::ClassInstance", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn hs_set_samplers(
         &self,
@@ -9090,7 +9335,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::HSSetSamplers(start_slot={:?})",
             start_slot
         ));
-        record_elements("ID3D11DeviceContext::HSSetSamplers", samplers.len());
+        record_objects(
+            "ID3D11DeviceContext::HSSetSamplers",
+            &format!(
+                "{:?}",
+                samplers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::SamplerState", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn hs_set_constant_buffers(
         &self,
@@ -9103,9 +9360,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::HSSetConstantBuffers(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::HSSetConstantBuffers",
-            constant_buffers.len(),
+            &format!(
+                "{:?}",
+                constant_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn ds_set_shader_resources(
@@ -9121,9 +9387,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::DSSetShaderResources(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::DSSetShaderResources",
-            shader_resource_views.len(),
+            &format!(
+                "{:?}",
+                shader_resource_views
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::ShaderResourceView", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn ds_set_shader(
@@ -9134,7 +9409,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
         let _ = &domain_shader;
         let _ = &class_instances;
         record("ID3D11DeviceContext::DSSetShader()".to_string());
-        record_elements("ID3D11DeviceContext::DSSetShader", class_instances.len());
+        record_objects(
+            "ID3D11DeviceContext::DSSetShader",
+            &format!(
+                "{:?}",
+                class_instances
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::ClassInstance", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn ds_set_samplers(
         &self,
@@ -9147,7 +9434,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::DSSetSamplers(start_slot={:?})",
             start_slot
         ));
-        record_elements("ID3D11DeviceContext::DSSetSamplers", samplers.len());
+        record_objects(
+            "ID3D11DeviceContext::DSSetSamplers",
+            &format!(
+                "{:?}",
+                samplers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::SamplerState", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn ds_set_constant_buffers(
         &self,
@@ -9160,9 +9459,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::DSSetConstantBuffers(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::DSSetConstantBuffers",
-            constant_buffers.len(),
+            &format!(
+                "{:?}",
+                constant_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn cs_set_shader_resources(
@@ -9178,9 +9486,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::CSSetShaderResources(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::CSSetShaderResources",
-            shader_resource_views.len(),
+            &format!(
+                "{:?}",
+                shader_resource_views
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::ShaderResourceView", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn cs_set_unordered_access_views(
@@ -9198,13 +9515,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::CSSetUnorderedAccessViews(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::CSSetUnorderedAccessViews",
-            unordered_access_views.len(),
-        );
-        record_elements(
-            "ID3D11DeviceContext::CSSetUnorderedAccessViews",
-            uav_initial_counts.len(),
+            &format!(
+                "{:?}",
+                unordered_access_views
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::UnorderedAccessView", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn cs_set_shader(
@@ -9215,7 +9537,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
         let _ = &compute_shader;
         let _ = &class_instances;
         record("ID3D11DeviceContext::CSSetShader()".to_string());
-        record_elements("ID3D11DeviceContext::CSSetShader", class_instances.len());
+        record_objects(
+            "ID3D11DeviceContext::CSSetShader",
+            &format!(
+                "{:?}",
+                class_instances
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::ClassInstance", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn cs_set_samplers(
         &self,
@@ -9228,7 +9562,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::CSSetSamplers(start_slot={:?})",
             start_slot
         ));
-        record_elements("ID3D11DeviceContext::CSSetSamplers", samplers.len());
+        record_objects(
+            "ID3D11DeviceContext::CSSetSamplers",
+            &format!(
+                "{:?}",
+                samplers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::SamplerState", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn cs_set_constant_buffers(
         &self,
@@ -9241,9 +9587,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
             "ID3D11DeviceContext::CSSetConstantBuffers(start_slot={:?})",
             start_slot
         ));
-        record_elements(
+        record_objects(
             "ID3D11DeviceContext::CSSetConstantBuffers",
-            constant_buffers.len(),
+            &format!(
+                "{:?}",
+                constant_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn vs_get_constant_buffers(
@@ -9850,7 +10205,6 @@ impl<A: Hostile> direct3d_11::UserDefinedAnnotation for HostileDeviceContext<A> 
     fn begin_event(&self, name: &[u16]) -> i32 {
         let _ = &name;
         record("ID3DUserDefinedAnnotation::BeginEvent()".to_string());
-        record_elements("ID3DUserDefinedAnnotation::BeginEvent", name.len());
         Default::default()
     }
     fn end_event(&self) -> i32 {
@@ -9860,7 +10214,6 @@ impl<A: Hostile> direct3d_11::UserDefinedAnnotation for HostileDeviceContext<A> 
     fn set_marker(&self, name: &[u16]) {
         let _ = &name;
         record("ID3DUserDefinedAnnotation::SetMarker()".to_string());
-        record_elements("ID3DUserDefinedAnnotation::SetMarker", name.len());
     }
     fn get_status(&self) -> bool {
         record("ID3DUserDefinedAnnotation::GetStatus()".to_string());
@@ -11601,7 +11954,6 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture1D<A>
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
-        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -12190,7 +12542,6 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture2D<A>
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
-        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -12999,7 +13350,6 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture3D<A>
         let _ = &name;
         let _ = &data;
         record("IDXGIObject::SetPrivateData()".to_string());
-        record_elements("IDXGIObject::SetPrivateData", data.len());
         Ok(())
     }
     fn set_private_data_interface(
@@ -13702,13 +14052,18 @@ impl<A: Hostile> direct3d_11::VideoContext3 for HostileVideoContext<A> {
         let _ = &histogram_offsets;
         let _ = &histogram_buffers;
         record("ID3D11VideoContext3::DecoderBeginFrame1()".to_string());
-        record_elements(
+        record_objects(
             "ID3D11VideoContext3::DecoderBeginFrame1",
-            histogram_offsets.len(),
-        );
-        record_elements(
-            "ID3D11VideoContext3::DecoderBeginFrame1",
-            histogram_buffers.len(),
+            &format!(
+                "{:?}",
+                histogram_buffers
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_11::Buffer", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
         Ok(())
     }
@@ -13720,10 +14075,6 @@ impl<A: Hostile> direct3d_11::VideoContext3 for HostileVideoContext<A> {
         let _ = &decoder;
         let _ = &buffer_desc;
         record("ID3D11VideoContext3::SubmitDecoderBuffers2()".to_string());
-        record_elements(
-            "ID3D11VideoContext3::SubmitDecoderBuffers2",
-            buffer_desc.len(),
-        );
         Err(E_NOTIMPL)
     }
 }
@@ -13801,10 +14152,6 @@ impl<A: Hostile> direct3d_11::VideoContext1 for HostileVideoContext<A> {
         let _ = &decoder;
         let _ = &buffer_desc;
         record("ID3D11VideoContext1::SubmitDecoderBuffers1()".to_string());
-        record_elements(
-            "ID3D11VideoContext1::SubmitDecoderBuffers1",
-            buffer_desc.len(),
-        );
         Err(E_NOTIMPL)
     }
     fn get_data_for_new_hardware_key(
@@ -13815,10 +14162,6 @@ impl<A: Hostile> direct3d_11::VideoContext1 for HostileVideoContext<A> {
         let _ = &crypto_session;
         let _ = &privat_input_data;
         record("ID3D11VideoContext1::GetDataForNewHardwareKey()".to_string());
-        record_elements(
-            "ID3D11VideoContext1::GetDataForNewHardwareKey",
-            privat_input_data.len(),
-        );
         Ok(Default::default())
     }
     fn check_crypto_session_status(
@@ -13974,10 +14317,6 @@ impl<A: Hostile> direct3d_11::VideoContext1 for HostileVideoContext<A> {
             "ID3D11VideoContext1::VideoProcessorGetBehaviorHints(output_width={:?}, output_height={:?}, output_format={:?})",
             output_width, output_height, output_format
         ));
-        record_elements(
-            "ID3D11VideoContext1::VideoProcessorGetBehaviorHints",
-            streams.len(),
-        );
         Ok(Default::default())
     }
 }
@@ -14037,10 +14376,6 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
         let _ = &decoder;
         let _ = &buffer_desc;
         record("ID3D11VideoContext::SubmitDecoderBuffers()".to_string());
-        record_elements(
-            "ID3D11VideoContext::SubmitDecoderBuffers",
-            buffer_desc.len(),
-        );
         Err(E_NOTIMPL)
     }
     fn decoder_extension(
@@ -14329,10 +14664,6 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
             "ID3D11VideoContext::VideoProcessorSetStreamPalette(stream_index={:?})",
             stream_index
         ));
-        record_elements(
-            "ID3D11VideoContext::VideoProcessorSetStreamPalette",
-            entries.len(),
-        );
     }
     fn video_processor_set_stream_pixel_aspect_ratio(
         &self,
@@ -14694,7 +15025,6 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
         let _ = &output_frame;
         let _ = &streams;
         record("ID3D11VideoContext::VideoProcessorBlt()".to_string());
-        record_elements("ID3D11VideoContext::VideoProcessorBlt", streams.len());
         Err(E_NOTIMPL)
     }
     fn negotiate_crypto_session_key_exchange(
@@ -14793,7 +15123,6 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
         let _ = &input;
         let _ = &output;
         record("ID3D11VideoContext::QueryAuthenticatedChannel()".to_string());
-        record_elements("ID3D11VideoContext::QueryAuthenticatedChannel", input.len());
         touch(output);
         Ok(())
     }
@@ -14808,10 +15137,6 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
         let _ = &channel;
         let _ = &input;
         record("ID3D11VideoContext::ConfigureAuthenticatedChannel()".to_string());
-        record_elements(
-            "ID3D11VideoContext::ConfigureAuthenticatedChannel",
-            input.len(),
-        );
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -15945,7 +16270,6 @@ impl<A: Hostile> direct3d_11::UserDefinedAnnotation for HostileUserDefinedAnnota
     fn begin_event(&self, name: &[u16]) -> i32 {
         let _ = &name;
         record("ID3DUserDefinedAnnotation::BeginEvent()".to_string());
-        record_elements("ID3DUserDefinedAnnotation::BeginEvent", name.len());
         Default::default()
     }
     fn end_event(&self) -> i32 {
@@ -15955,7 +16279,6 @@ impl<A: Hostile> direct3d_11::UserDefinedAnnotation for HostileUserDefinedAnnota
     fn set_marker(&self, name: &[u16]) {
         let _ = &name;
         record("ID3DUserDefinedAnnotation::SetMarker()".to_string());
-        record_elements("ID3DUserDefinedAnnotation::SetMarker", name.len());
     }
     fn get_status(&self) -> bool {
         record("ID3DUserDefinedAnnotation::GetStatus()".to_string());
@@ -16072,7 +16395,6 @@ impl direct3d_11::Direct3D11 for HostileLibrary {
             "D3D11CreateDevice(driver_type={:?}, software={:?}, flags={:?}, sdk_version={:?})",
             driver_type, software, flags, sdk_version
         ));
-        record_elements("D3D11CreateDevice", feature_levels.len());
         Ok((
             HostileDevice::new(),
             if feature_levels.is_empty() {
@@ -16130,7 +16452,6 @@ impl direct3d_11::Direct3D11 for HostileLibrary {
             "D3D11CreateDeviceAndSwapChain(driver_type={:?}, software={:?}, flags={:?}, sdk_version={:?})",
             driver_type, software, flags, sdk_version
         ));
-        record_elements("D3D11CreateDeviceAndSwapChain", feature_levels.len());
         Ok((
             directx_graphics_infrastructure_hostile::HostileSwapChain::new(),
             HostileDevice::new(),
@@ -50885,17 +51206,17 @@ fn fuzz_93(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -50920,17 +51241,17 @@ fn fuzz_94(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -50955,17 +51276,17 @@ fn fuzz_95(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -51259,17 +51580,17 @@ fn fuzz_113(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -51297,17 +51618,17 @@ fn fuzz_114(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -51332,17 +51653,17 @@ fn fuzz_115(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -51370,17 +51691,17 @@ fn fuzz_116(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52132,17 +52453,17 @@ fn fuzz_172(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52173,17 +52494,17 @@ fn fuzz_173(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52193,17 +52514,17 @@ fn fuzz_173(o: &Objects, r: &mut Rng) -> bool {
     };
     let v2 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52223,17 +52544,17 @@ fn fuzz_174(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52324,17 +52645,17 @@ fn fuzz_181(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52344,17 +52665,17 @@ fn fuzz_181(o: &Objects, r: &mut Rng) -> bool {
     };
     let v2 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52379,17 +52700,17 @@ fn fuzz_182(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52415,17 +52736,17 @@ fn fuzz_183(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52445,26 +52766,42 @@ fn fuzz_184(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k13.as_ref() {
-            choices.push(direct3d_11::ViewRef::DepthStencilView(x));
+        if let Some(x) = o.k13.as_ref().map(direct3d_11::ViewRef::DepthStencilView) {
+            choices.push(x);
         }
-        if let Some(x) = o.k29.as_ref() {
-            choices.push(direct3d_11::ViewRef::RenderTargetView(x));
+        if let Some(x) = o.k29.as_ref().map(direct3d_11::ViewRef::RenderTargetView) {
+            choices.push(x);
         }
-        if let Some(x) = o.k31.as_ref() {
-            choices.push(direct3d_11::ViewRef::ShaderResourceView(x));
+        if let Some(x) = o.k31.as_ref().map(direct3d_11::ViewRef::ShaderResourceView) {
+            choices.push(x);
         }
-        if let Some(x) = o.k39.as_ref() {
-            choices.push(direct3d_11::ViewRef::UnorderedAccessView(x));
+        if let Some(x) = o
+            .k39
+            .as_ref()
+            .map(direct3d_11::ViewRef::UnorderedAccessView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k43.as_ref() {
-            choices.push(direct3d_11::ViewRef::VideoDecoderOutputView(x));
+        if let Some(x) = o
+            .k43
+            .as_ref()
+            .map(direct3d_11::ViewRef::VideoDecoderOutputView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k47.as_ref() {
-            choices.push(direct3d_11::ViewRef::VideoProcessorInputView(x));
+        if let Some(x) = o
+            .k47
+            .as_ref()
+            .map(direct3d_11::ViewRef::VideoProcessorInputView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k48.as_ref() {
-            choices.push(direct3d_11::ViewRef::VideoProcessorOutputView(x));
+        if let Some(x) = o
+            .k48
+            .as_ref()
+            .map(direct3d_11::ViewRef::VideoProcessorOutputView)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52650,26 +52987,42 @@ fn fuzz_198(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k13.as_ref() {
-            choices.push(direct3d_11::ViewRef::DepthStencilView(x));
+        if let Some(x) = o.k13.as_ref().map(direct3d_11::ViewRef::DepthStencilView) {
+            choices.push(x);
         }
-        if let Some(x) = o.k29.as_ref() {
-            choices.push(direct3d_11::ViewRef::RenderTargetView(x));
+        if let Some(x) = o.k29.as_ref().map(direct3d_11::ViewRef::RenderTargetView) {
+            choices.push(x);
         }
-        if let Some(x) = o.k31.as_ref() {
-            choices.push(direct3d_11::ViewRef::ShaderResourceView(x));
+        if let Some(x) = o.k31.as_ref().map(direct3d_11::ViewRef::ShaderResourceView) {
+            choices.push(x);
         }
-        if let Some(x) = o.k39.as_ref() {
-            choices.push(direct3d_11::ViewRef::UnorderedAccessView(x));
+        if let Some(x) = o
+            .k39
+            .as_ref()
+            .map(direct3d_11::ViewRef::UnorderedAccessView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k43.as_ref() {
-            choices.push(direct3d_11::ViewRef::VideoDecoderOutputView(x));
+        if let Some(x) = o
+            .k43
+            .as_ref()
+            .map(direct3d_11::ViewRef::VideoDecoderOutputView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k47.as_ref() {
-            choices.push(direct3d_11::ViewRef::VideoProcessorInputView(x));
+        if let Some(x) = o
+            .k47
+            .as_ref()
+            .map(direct3d_11::ViewRef::VideoProcessorInputView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k48.as_ref() {
-            choices.push(direct3d_11::ViewRef::VideoProcessorOutputView(x));
+        if let Some(x) = o
+            .k48
+            .as_ref()
+            .map(direct3d_11::ViewRef::VideoProcessorOutputView)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52700,26 +53053,42 @@ fn fuzz_199(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k13.as_ref() {
-            choices.push(direct3d_11::ViewRef::DepthStencilView(x));
+        if let Some(x) = o.k13.as_ref().map(direct3d_11::ViewRef::DepthStencilView) {
+            choices.push(x);
         }
-        if let Some(x) = o.k29.as_ref() {
-            choices.push(direct3d_11::ViewRef::RenderTargetView(x));
+        if let Some(x) = o.k29.as_ref().map(direct3d_11::ViewRef::RenderTargetView) {
+            choices.push(x);
         }
-        if let Some(x) = o.k31.as_ref() {
-            choices.push(direct3d_11::ViewRef::ShaderResourceView(x));
+        if let Some(x) = o.k31.as_ref().map(direct3d_11::ViewRef::ShaderResourceView) {
+            choices.push(x);
         }
-        if let Some(x) = o.k39.as_ref() {
-            choices.push(direct3d_11::ViewRef::UnorderedAccessView(x));
+        if let Some(x) = o
+            .k39
+            .as_ref()
+            .map(direct3d_11::ViewRef::UnorderedAccessView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k43.as_ref() {
-            choices.push(direct3d_11::ViewRef::VideoDecoderOutputView(x));
+        if let Some(x) = o
+            .k43
+            .as_ref()
+            .map(direct3d_11::ViewRef::VideoDecoderOutputView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k47.as_ref() {
-            choices.push(direct3d_11::ViewRef::VideoProcessorInputView(x));
+        if let Some(x) = o
+            .k47
+            .as_ref()
+            .map(direct3d_11::ViewRef::VideoProcessorInputView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k48.as_ref() {
-            choices.push(direct3d_11::ViewRef::VideoProcessorOutputView(x));
+        if let Some(x) = o
+            .k48
+            .as_ref()
+            .map(direct3d_11::ViewRef::VideoProcessorOutputView)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52849,17 +53218,17 @@ fn fuzz_207(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -52885,17 +53254,17 @@ fn fuzz_208(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -53054,14 +53423,14 @@ fn fuzz_220(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k9.as_ref() {
-            choices.push(direct3d_11::AsynchronousRef::Counter(x));
+        if let Some(x) = o.k9.as_ref().map(direct3d_11::AsynchronousRef::Counter) {
+            choices.push(x);
         }
-        if let Some(x) = o.k24.as_ref() {
-            choices.push(direct3d_11::AsynchronousRef::Predicate(x));
+        if let Some(x) = o.k24.as_ref().map(direct3d_11::AsynchronousRef::Predicate) {
+            choices.push(x);
         }
-        if let Some(x) = o.k25.as_ref() {
-            choices.push(direct3d_11::AsynchronousRef::Query(x));
+        if let Some(x) = o.k25.as_ref().map(direct3d_11::AsynchronousRef::Query) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -53083,14 +53452,14 @@ fn fuzz_221(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k9.as_ref() {
-            choices.push(direct3d_11::AsynchronousRef::Counter(x));
+        if let Some(x) = o.k9.as_ref().map(direct3d_11::AsynchronousRef::Counter) {
+            choices.push(x);
         }
-        if let Some(x) = o.k24.as_ref() {
-            choices.push(direct3d_11::AsynchronousRef::Predicate(x));
+        if let Some(x) = o.k24.as_ref().map(direct3d_11::AsynchronousRef::Predicate) {
+            choices.push(x);
         }
-        if let Some(x) = o.k25.as_ref() {
-            choices.push(direct3d_11::AsynchronousRef::Query(x));
+        if let Some(x) = o.k25.as_ref().map(direct3d_11::AsynchronousRef::Query) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -53111,14 +53480,14 @@ fn fuzz_222(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k9.as_ref() {
-            choices.push(direct3d_11::AsynchronousRef::Counter(x));
+        if let Some(x) = o.k9.as_ref().map(direct3d_11::AsynchronousRef::Counter) {
+            choices.push(x);
         }
-        if let Some(x) = o.k24.as_ref() {
-            choices.push(direct3d_11::AsynchronousRef::Predicate(x));
+        if let Some(x) = o.k24.as_ref().map(direct3d_11::AsynchronousRef::Predicate) {
+            choices.push(x);
         }
-        if let Some(x) = o.k25.as_ref() {
-            choices.push(direct3d_11::AsynchronousRef::Query(x));
+        if let Some(x) = o.k25.as_ref().map(direct3d_11::AsynchronousRef::Query) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -53364,17 +53733,17 @@ fn fuzz_239(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -53384,17 +53753,17 @@ fn fuzz_239(o: &Objects, r: &mut Rng) -> bool {
     };
     let v2 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -53419,17 +53788,17 @@ fn fuzz_240(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -53439,17 +53808,17 @@ fn fuzz_240(o: &Objects, r: &mut Rng) -> bool {
     };
     let v2 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -53472,17 +53841,17 @@ fn fuzz_241(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -53592,17 +53961,17 @@ fn fuzz_248(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -53622,17 +53991,17 @@ fn fuzz_249(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -53652,17 +54021,17 @@ fn fuzz_250(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -53672,17 +54041,17 @@ fn fuzz_250(o: &Objects, r: &mut Rng) -> bool {
     };
     let v2 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -55662,152 +56031,211 @@ fn fuzz_424(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k2.as_ref() {
-            choices.push(direct3d_11::UnknownRef::AuthenticatedChannel(x));
+        if let Some(x) =
+            o.k2.as_ref()
+                .map(direct3d_11::UnknownRef::AuthenticatedChannel)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k3.as_ref() {
-            choices.push(direct3d_11::UnknownRef::BlendState(x));
+        if let Some(x) = o.k3.as_ref().map(direct3d_11::UnknownRef::BlendState) {
+            choices.push(x);
         }
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::UnknownRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k5.as_ref() {
-            choices.push(direct3d_11::UnknownRef::ClassInstance(x));
+        if let Some(x) = o.k5.as_ref().map(direct3d_11::UnknownRef::ClassInstance) {
+            choices.push(x);
         }
-        if let Some(x) = o.k6.as_ref() {
-            choices.push(direct3d_11::UnknownRef::ClassLinkage(x));
+        if let Some(x) = o.k6.as_ref().map(direct3d_11::UnknownRef::ClassLinkage) {
+            choices.push(x);
         }
-        if let Some(x) = o.k7.as_ref() {
-            choices.push(direct3d_11::UnknownRef::CommandList(x));
+        if let Some(x) = o.k7.as_ref().map(direct3d_11::UnknownRef::CommandList) {
+            choices.push(x);
         }
-        if let Some(x) = o.k8.as_ref() {
-            choices.push(direct3d_11::UnknownRef::ComputeShader(x));
+        if let Some(x) = o.k8.as_ref().map(direct3d_11::UnknownRef::ComputeShader) {
+            choices.push(x);
         }
-        if let Some(x) = o.k9.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Counter(x));
+        if let Some(x) = o.k9.as_ref().map(direct3d_11::UnknownRef::Counter) {
+            choices.push(x);
         }
-        if let Some(x) = o.k10.as_ref() {
-            choices.push(direct3d_11::UnknownRef::CryptoSession(x));
+        if let Some(x) = o.k10.as_ref().map(direct3d_11::UnknownRef::CryptoSession) {
+            choices.push(x);
         }
-        if let Some(x) = o.k11.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Debug(x));
+        if let Some(x) = o.k11.as_ref().map(direct3d_11::UnknownRef::Debug) {
+            choices.push(x);
         }
-        if let Some(x) = o.k12.as_ref() {
-            choices.push(direct3d_11::UnknownRef::DepthStencilState(x));
+        if let Some(x) = o
+            .k12
+            .as_ref()
+            .map(direct3d_11::UnknownRef::DepthStencilState)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k13.as_ref() {
-            choices.push(direct3d_11::UnknownRef::DepthStencilView(x));
+        if let Some(x) = o
+            .k13
+            .as_ref()
+            .map(direct3d_11::UnknownRef::DepthStencilView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k14.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Device(x));
+        if let Some(x) = o.k14.as_ref().map(direct3d_11::UnknownRef::Device) {
+            choices.push(x);
         }
-        if let Some(x) = o.k15.as_ref() {
-            choices.push(direct3d_11::UnknownRef::DeviceContext(x));
+        if let Some(x) = o.k15.as_ref().map(direct3d_11::UnknownRef::DeviceContext) {
+            choices.push(x);
         }
-        if let Some(x) = o.k16.as_ref() {
-            choices.push(direct3d_11::UnknownRef::DomainShader(x));
+        if let Some(x) = o.k16.as_ref().map(direct3d_11::UnknownRef::DomainShader) {
+            choices.push(x);
         }
-        if let Some(x) = o.k17.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Fence(x));
+        if let Some(x) = o.k17.as_ref().map(direct3d_11::UnknownRef::Fence) {
+            choices.push(x);
         }
-        if let Some(x) = o.k18.as_ref() {
-            choices.push(direct3d_11::UnknownRef::GeometryShader(x));
+        if let Some(x) = o.k18.as_ref().map(direct3d_11::UnknownRef::GeometryShader) {
+            choices.push(x);
         }
-        if let Some(x) = o.k19.as_ref() {
-            choices.push(direct3d_11::UnknownRef::HullShader(x));
+        if let Some(x) = o.k19.as_ref().map(direct3d_11::UnknownRef::HullShader) {
+            choices.push(x);
         }
-        if let Some(x) = o.k20.as_ref() {
-            choices.push(direct3d_11::UnknownRef::InfoQueue(x));
+        if let Some(x) = o.k20.as_ref().map(direct3d_11::UnknownRef::InfoQueue) {
+            choices.push(x);
         }
-        if let Some(x) = o.k21.as_ref() {
-            choices.push(direct3d_11::UnknownRef::InputLayout(x));
+        if let Some(x) = o.k21.as_ref().map(direct3d_11::UnknownRef::InputLayout) {
+            choices.push(x);
         }
-        if let Some(x) = o.k22.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Multithread(x));
+        if let Some(x) = o.k22.as_ref().map(direct3d_11::UnknownRef::Multithread) {
+            choices.push(x);
         }
-        if let Some(x) = o.k23.as_ref() {
-            choices.push(direct3d_11::UnknownRef::PixelShader(x));
+        if let Some(x) = o.k23.as_ref().map(direct3d_11::UnknownRef::PixelShader) {
+            choices.push(x);
         }
-        if let Some(x) = o.k24.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Predicate(x));
+        if let Some(x) = o.k24.as_ref().map(direct3d_11::UnknownRef::Predicate) {
+            choices.push(x);
         }
-        if let Some(x) = o.k25.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Query(x));
+        if let Some(x) = o.k25.as_ref().map(direct3d_11::UnknownRef::Query) {
+            choices.push(x);
         }
-        if let Some(x) = o.k26.as_ref() {
-            choices.push(direct3d_11::UnknownRef::RasterizerState(x));
+        if let Some(x) = o.k26.as_ref().map(direct3d_11::UnknownRef::RasterizerState) {
+            choices.push(x);
         }
-        if let Some(x) = o.k27.as_ref() {
-            choices.push(direct3d_11::UnknownRef::RefDefaultTrackingOptions(x));
+        if let Some(x) = o
+            .k27
+            .as_ref()
+            .map(direct3d_11::UnknownRef::RefDefaultTrackingOptions)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k28.as_ref() {
-            choices.push(direct3d_11::UnknownRef::RefTrackingOptions(x));
+        if let Some(x) = o
+            .k28
+            .as_ref()
+            .map(direct3d_11::UnknownRef::RefTrackingOptions)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k29.as_ref() {
-            choices.push(direct3d_11::UnknownRef::RenderTargetView(x));
+        if let Some(x) = o
+            .k29
+            .as_ref()
+            .map(direct3d_11::UnknownRef::RenderTargetView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k30.as_ref() {
-            choices.push(direct3d_11::UnknownRef::SamplerState(x));
+        if let Some(x) = o.k30.as_ref().map(direct3d_11::UnknownRef::SamplerState) {
+            choices.push(x);
         }
-        if let Some(x) = o.k31.as_ref() {
-            choices.push(direct3d_11::UnknownRef::ShaderResourceView(x));
+        if let Some(x) = o
+            .k31
+            .as_ref()
+            .map(direct3d_11::UnknownRef::ShaderResourceView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k32.as_ref() {
-            choices.push(direct3d_11::UnknownRef::ShaderTrace(x));
+        if let Some(x) = o.k32.as_ref().map(direct3d_11::UnknownRef::ShaderTrace) {
+            choices.push(x);
         }
-        if let Some(x) = o.k33.as_ref() {
-            choices.push(direct3d_11::UnknownRef::ShaderTraceFactory(x));
+        if let Some(x) = o
+            .k33
+            .as_ref()
+            .map(direct3d_11::UnknownRef::ShaderTraceFactory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k34.as_ref() {
-            choices.push(direct3d_11::UnknownRef::SwitchToRef(x));
+        if let Some(x) = o.k34.as_ref().map(direct3d_11::UnknownRef::SwitchToRef) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::UnknownRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::UnknownRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::UnknownRef::Texture3D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k38.as_ref() {
-            choices.push(direct3d_11::UnknownRef::TracingDevice(x));
+        if let Some(x) = o.k38.as_ref().map(direct3d_11::UnknownRef::TracingDevice) {
+            choices.push(x);
         }
-        if let Some(x) = o.k39.as_ref() {
-            choices.push(direct3d_11::UnknownRef::UnorderedAccessView(x));
+        if let Some(x) = o
+            .k39
+            .as_ref()
+            .map(direct3d_11::UnknownRef::UnorderedAccessView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k40.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VertexShader(x));
+        if let Some(x) = o.k40.as_ref().map(direct3d_11::UnknownRef::VertexShader) {
+            choices.push(x);
         }
-        if let Some(x) = o.k41.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoContext(x));
+        if let Some(x) = o.k41.as_ref().map(direct3d_11::UnknownRef::VideoContext) {
+            choices.push(x);
         }
-        if let Some(x) = o.k42.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoDecoder(x));
+        if let Some(x) = o.k42.as_ref().map(direct3d_11::UnknownRef::VideoDecoder) {
+            choices.push(x);
         }
-        if let Some(x) = o.k43.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoDecoderOutputView(x));
+        if let Some(x) = o
+            .k43
+            .as_ref()
+            .map(direct3d_11::UnknownRef::VideoDecoderOutputView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k44.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoDevice(x));
+        if let Some(x) = o.k44.as_ref().map(direct3d_11::UnknownRef::VideoDevice) {
+            choices.push(x);
         }
-        if let Some(x) = o.k45.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoProcessor(x));
+        if let Some(x) = o.k45.as_ref().map(direct3d_11::UnknownRef::VideoProcessor) {
+            choices.push(x);
         }
-        if let Some(x) = o.k46.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoProcessorEnumerator(x));
+        if let Some(x) = o
+            .k46
+            .as_ref()
+            .map(direct3d_11::UnknownRef::VideoProcessorEnumerator)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k47.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoProcessorInputView(x));
+        if let Some(x) = o
+            .k47
+            .as_ref()
+            .map(direct3d_11::UnknownRef::VideoProcessorInputView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k48.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoProcessorOutputView(x));
+        if let Some(x) = o
+            .k48
+            .as_ref()
+            .map(direct3d_11::UnknownRef::VideoProcessorOutputView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k49.as_ref() {
-            choices.push(direct3d_11::UnknownRef::DeviceContextState(x));
+        if let Some(x) = o
+            .k49
+            .as_ref()
+            .map(direct3d_11::UnknownRef::DeviceContextState)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k50.as_ref() {
-            choices.push(direct3d_11::UnknownRef::UserDefinedAnnotation(x));
+        if let Some(x) = o
+            .k50
+            .as_ref()
+            .map(direct3d_11::UnknownRef::UserDefinedAnnotation)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -56518,152 +56946,211 @@ fn fuzz_488(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k2.as_ref() {
-            choices.push(direct3d_11::UnknownRef::AuthenticatedChannel(x));
+        if let Some(x) =
+            o.k2.as_ref()
+                .map(direct3d_11::UnknownRef::AuthenticatedChannel)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k3.as_ref() {
-            choices.push(direct3d_11::UnknownRef::BlendState(x));
+        if let Some(x) = o.k3.as_ref().map(direct3d_11::UnknownRef::BlendState) {
+            choices.push(x);
         }
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::UnknownRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k5.as_ref() {
-            choices.push(direct3d_11::UnknownRef::ClassInstance(x));
+        if let Some(x) = o.k5.as_ref().map(direct3d_11::UnknownRef::ClassInstance) {
+            choices.push(x);
         }
-        if let Some(x) = o.k6.as_ref() {
-            choices.push(direct3d_11::UnknownRef::ClassLinkage(x));
+        if let Some(x) = o.k6.as_ref().map(direct3d_11::UnknownRef::ClassLinkage) {
+            choices.push(x);
         }
-        if let Some(x) = o.k7.as_ref() {
-            choices.push(direct3d_11::UnknownRef::CommandList(x));
+        if let Some(x) = o.k7.as_ref().map(direct3d_11::UnknownRef::CommandList) {
+            choices.push(x);
         }
-        if let Some(x) = o.k8.as_ref() {
-            choices.push(direct3d_11::UnknownRef::ComputeShader(x));
+        if let Some(x) = o.k8.as_ref().map(direct3d_11::UnknownRef::ComputeShader) {
+            choices.push(x);
         }
-        if let Some(x) = o.k9.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Counter(x));
+        if let Some(x) = o.k9.as_ref().map(direct3d_11::UnknownRef::Counter) {
+            choices.push(x);
         }
-        if let Some(x) = o.k10.as_ref() {
-            choices.push(direct3d_11::UnknownRef::CryptoSession(x));
+        if let Some(x) = o.k10.as_ref().map(direct3d_11::UnknownRef::CryptoSession) {
+            choices.push(x);
         }
-        if let Some(x) = o.k11.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Debug(x));
+        if let Some(x) = o.k11.as_ref().map(direct3d_11::UnknownRef::Debug) {
+            choices.push(x);
         }
-        if let Some(x) = o.k12.as_ref() {
-            choices.push(direct3d_11::UnknownRef::DepthStencilState(x));
+        if let Some(x) = o
+            .k12
+            .as_ref()
+            .map(direct3d_11::UnknownRef::DepthStencilState)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k13.as_ref() {
-            choices.push(direct3d_11::UnknownRef::DepthStencilView(x));
+        if let Some(x) = o
+            .k13
+            .as_ref()
+            .map(direct3d_11::UnknownRef::DepthStencilView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k14.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Device(x));
+        if let Some(x) = o.k14.as_ref().map(direct3d_11::UnknownRef::Device) {
+            choices.push(x);
         }
-        if let Some(x) = o.k15.as_ref() {
-            choices.push(direct3d_11::UnknownRef::DeviceContext(x));
+        if let Some(x) = o.k15.as_ref().map(direct3d_11::UnknownRef::DeviceContext) {
+            choices.push(x);
         }
-        if let Some(x) = o.k16.as_ref() {
-            choices.push(direct3d_11::UnknownRef::DomainShader(x));
+        if let Some(x) = o.k16.as_ref().map(direct3d_11::UnknownRef::DomainShader) {
+            choices.push(x);
         }
-        if let Some(x) = o.k17.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Fence(x));
+        if let Some(x) = o.k17.as_ref().map(direct3d_11::UnknownRef::Fence) {
+            choices.push(x);
         }
-        if let Some(x) = o.k18.as_ref() {
-            choices.push(direct3d_11::UnknownRef::GeometryShader(x));
+        if let Some(x) = o.k18.as_ref().map(direct3d_11::UnknownRef::GeometryShader) {
+            choices.push(x);
         }
-        if let Some(x) = o.k19.as_ref() {
-            choices.push(direct3d_11::UnknownRef::HullShader(x));
+        if let Some(x) = o.k19.as_ref().map(direct3d_11::UnknownRef::HullShader) {
+            choices.push(x);
         }
-        if let Some(x) = o.k20.as_ref() {
-            choices.push(direct3d_11::UnknownRef::InfoQueue(x));
+        if let Some(x) = o.k20.as_ref().map(direct3d_11::UnknownRef::InfoQueue) {
+            choices.push(x);
         }
-        if let Some(x) = o.k21.as_ref() {
-            choices.push(direct3d_11::UnknownRef::InputLayout(x));
+        if let Some(x) = o.k21.as_ref().map(direct3d_11::UnknownRef::InputLayout) {
+            choices.push(x);
         }
-        if let Some(x) = o.k22.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Multithread(x));
+        if let Some(x) = o.k22.as_ref().map(direct3d_11::UnknownRef::Multithread) {
+            choices.push(x);
         }
-        if let Some(x) = o.k23.as_ref() {
-            choices.push(direct3d_11::UnknownRef::PixelShader(x));
+        if let Some(x) = o.k23.as_ref().map(direct3d_11::UnknownRef::PixelShader) {
+            choices.push(x);
         }
-        if let Some(x) = o.k24.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Predicate(x));
+        if let Some(x) = o.k24.as_ref().map(direct3d_11::UnknownRef::Predicate) {
+            choices.push(x);
         }
-        if let Some(x) = o.k25.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Query(x));
+        if let Some(x) = o.k25.as_ref().map(direct3d_11::UnknownRef::Query) {
+            choices.push(x);
         }
-        if let Some(x) = o.k26.as_ref() {
-            choices.push(direct3d_11::UnknownRef::RasterizerState(x));
+        if let Some(x) = o.k26.as_ref().map(direct3d_11::UnknownRef::RasterizerState) {
+            choices.push(x);
         }
-        if let Some(x) = o.k27.as_ref() {
-            choices.push(direct3d_11::UnknownRef::RefDefaultTrackingOptions(x));
+        if let Some(x) = o
+            .k27
+            .as_ref()
+            .map(direct3d_11::UnknownRef::RefDefaultTrackingOptions)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k28.as_ref() {
-            choices.push(direct3d_11::UnknownRef::RefTrackingOptions(x));
+        if let Some(x) = o
+            .k28
+            .as_ref()
+            .map(direct3d_11::UnknownRef::RefTrackingOptions)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k29.as_ref() {
-            choices.push(direct3d_11::UnknownRef::RenderTargetView(x));
+        if let Some(x) = o
+            .k29
+            .as_ref()
+            .map(direct3d_11::UnknownRef::RenderTargetView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k30.as_ref() {
-            choices.push(direct3d_11::UnknownRef::SamplerState(x));
+        if let Some(x) = o.k30.as_ref().map(direct3d_11::UnknownRef::SamplerState) {
+            choices.push(x);
         }
-        if let Some(x) = o.k31.as_ref() {
-            choices.push(direct3d_11::UnknownRef::ShaderResourceView(x));
+        if let Some(x) = o
+            .k31
+            .as_ref()
+            .map(direct3d_11::UnknownRef::ShaderResourceView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k32.as_ref() {
-            choices.push(direct3d_11::UnknownRef::ShaderTrace(x));
+        if let Some(x) = o.k32.as_ref().map(direct3d_11::UnknownRef::ShaderTrace) {
+            choices.push(x);
         }
-        if let Some(x) = o.k33.as_ref() {
-            choices.push(direct3d_11::UnknownRef::ShaderTraceFactory(x));
+        if let Some(x) = o
+            .k33
+            .as_ref()
+            .map(direct3d_11::UnknownRef::ShaderTraceFactory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k34.as_ref() {
-            choices.push(direct3d_11::UnknownRef::SwitchToRef(x));
+        if let Some(x) = o.k34.as_ref().map(direct3d_11::UnknownRef::SwitchToRef) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::UnknownRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::UnknownRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::UnknownRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::UnknownRef::Texture3D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k38.as_ref() {
-            choices.push(direct3d_11::UnknownRef::TracingDevice(x));
+        if let Some(x) = o.k38.as_ref().map(direct3d_11::UnknownRef::TracingDevice) {
+            choices.push(x);
         }
-        if let Some(x) = o.k39.as_ref() {
-            choices.push(direct3d_11::UnknownRef::UnorderedAccessView(x));
+        if let Some(x) = o
+            .k39
+            .as_ref()
+            .map(direct3d_11::UnknownRef::UnorderedAccessView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k40.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VertexShader(x));
+        if let Some(x) = o.k40.as_ref().map(direct3d_11::UnknownRef::VertexShader) {
+            choices.push(x);
         }
-        if let Some(x) = o.k41.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoContext(x));
+        if let Some(x) = o.k41.as_ref().map(direct3d_11::UnknownRef::VideoContext) {
+            choices.push(x);
         }
-        if let Some(x) = o.k42.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoDecoder(x));
+        if let Some(x) = o.k42.as_ref().map(direct3d_11::UnknownRef::VideoDecoder) {
+            choices.push(x);
         }
-        if let Some(x) = o.k43.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoDecoderOutputView(x));
+        if let Some(x) = o
+            .k43
+            .as_ref()
+            .map(direct3d_11::UnknownRef::VideoDecoderOutputView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k44.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoDevice(x));
+        if let Some(x) = o.k44.as_ref().map(direct3d_11::UnknownRef::VideoDevice) {
+            choices.push(x);
         }
-        if let Some(x) = o.k45.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoProcessor(x));
+        if let Some(x) = o.k45.as_ref().map(direct3d_11::UnknownRef::VideoProcessor) {
+            choices.push(x);
         }
-        if let Some(x) = o.k46.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoProcessorEnumerator(x));
+        if let Some(x) = o
+            .k46
+            .as_ref()
+            .map(direct3d_11::UnknownRef::VideoProcessorEnumerator)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k47.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoProcessorInputView(x));
+        if let Some(x) = o
+            .k47
+            .as_ref()
+            .map(direct3d_11::UnknownRef::VideoProcessorInputView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k48.as_ref() {
-            choices.push(direct3d_11::UnknownRef::VideoProcessorOutputView(x));
+        if let Some(x) = o
+            .k48
+            .as_ref()
+            .map(direct3d_11::UnknownRef::VideoProcessorOutputView)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k49.as_ref() {
-            choices.push(direct3d_11::UnknownRef::DeviceContextState(x));
+        if let Some(x) = o
+            .k49
+            .as_ref()
+            .map(direct3d_11::UnknownRef::DeviceContextState)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k50.as_ref() {
-            choices.push(direct3d_11::UnknownRef::UserDefinedAnnotation(x));
+        if let Some(x) = o
+            .k50
+            .as_ref()
+            .map(direct3d_11::UnknownRef::UserDefinedAnnotation)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -58102,17 +58589,17 @@ fn fuzz_594(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -58132,17 +58619,17 @@ fn fuzz_595(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -58165,17 +58652,17 @@ fn fuzz_596(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k4.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Buffer(x));
+        if let Some(x) = o.k4.as_ref().map(direct3d_11::ResourceRef::Buffer) {
+            choices.push(x);
         }
-        if let Some(x) = o.k35.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture1D(x));
+        if let Some(x) = o.k35.as_ref().map(direct3d_11::ResourceRef::Texture1D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k36.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture2D(x));
+        if let Some(x) = o.k36.as_ref().map(direct3d_11::ResourceRef::Texture2D) {
+            choices.push(x);
         }
-        if let Some(x) = o.k37.as_ref() {
-            choices.push(direct3d_11::ResourceRef::Texture3D(x));
+        if let Some(x) = o.k37.as_ref().map(direct3d_11::ResourceRef::Texture3D) {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -59247,57 +59734,117 @@ fn fuzz_696(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k61.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Adapter(x));
+        if let Some(x) = o
+            .k61
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Adapter)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k62.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Debug(x));
+        if let Some(x) = o
+            .k62
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Debug)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k63.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x));
+        if let Some(x) = o
+            .k63
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k64.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Device(x));
+        if let Some(x) = o
+            .k64
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Device)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k65.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                x,
-            ));
+        if let Some(x) = o
+            .k65
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DisplayControl)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k66.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Factory(x));
+        if let Some(x) = o
+            .k66
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Factory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k67.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x));
+        if let Some(x) = o
+            .k67
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::FactoryMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k68.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::InfoQueue(x));
+        if let Some(x) = o
+            .k68
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::InfoQueue)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k69.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x));
+        if let Some(x) = o
+            .k69
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::KeyedMutex)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k70.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Output(x));
+        if let Some(x) = o
+            .k70
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Output)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k71.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x));
+        if let Some(x) = o
+            .k71
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::OutputDuplication)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k72.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Resource(x));
+        if let Some(x) = o
+            .k72
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Resource)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k73.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Surface(x));
+        if let Some(x) = o
+            .k73
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Surface)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k74.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChain(x));
+        if let Some(x) = o
+            .k74
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k75.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                x,
-            ));
+        if let Some(x) = o
+            .k75
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChainMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k76.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x));
+        if let Some(x) = o
+            .k76
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -59322,57 +59869,117 @@ fn fuzz_697(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k61.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Adapter(x));
+        if let Some(x) = o
+            .k61
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Adapter)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k62.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Debug(x));
+        if let Some(x) = o
+            .k62
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Debug)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k63.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x));
+        if let Some(x) = o
+            .k63
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k64.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Device(x));
+        if let Some(x) = o
+            .k64
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Device)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k65.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                x,
-            ));
+        if let Some(x) = o
+            .k65
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DisplayControl)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k66.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Factory(x));
+        if let Some(x) = o
+            .k66
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Factory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k67.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x));
+        if let Some(x) = o
+            .k67
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::FactoryMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k68.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::InfoQueue(x));
+        if let Some(x) = o
+            .k68
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::InfoQueue)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k69.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x));
+        if let Some(x) = o
+            .k69
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::KeyedMutex)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k70.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Output(x));
+        if let Some(x) = o
+            .k70
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Output)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k71.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x));
+        if let Some(x) = o
+            .k71
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::OutputDuplication)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k72.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Resource(x));
+        if let Some(x) = o
+            .k72
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Resource)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k73.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Surface(x));
+        if let Some(x) = o
+            .k73
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Surface)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k74.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChain(x));
+        if let Some(x) = o
+            .k74
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k75.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                x,
-            ));
+        if let Some(x) = o
+            .k75
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChainMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k76.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x));
+        if let Some(x) = o
+            .k76
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -59382,57 +59989,117 @@ fn fuzz_697(o: &Objects, r: &mut Rng) -> bool {
     };
     let v2 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k61.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Adapter(x));
+        if let Some(x) = o
+            .k61
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Adapter)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k62.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Debug(x));
+        if let Some(x) = o
+            .k62
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Debug)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k63.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x));
+        if let Some(x) = o
+            .k63
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k64.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Device(x));
+        if let Some(x) = o
+            .k64
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Device)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k65.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                x,
-            ));
+        if let Some(x) = o
+            .k65
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DisplayControl)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k66.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Factory(x));
+        if let Some(x) = o
+            .k66
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Factory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k67.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x));
+        if let Some(x) = o
+            .k67
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::FactoryMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k68.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::InfoQueue(x));
+        if let Some(x) = o
+            .k68
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::InfoQueue)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k69.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x));
+        if let Some(x) = o
+            .k69
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::KeyedMutex)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k70.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Output(x));
+        if let Some(x) = o
+            .k70
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Output)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k71.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x));
+        if let Some(x) = o
+            .k71
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::OutputDuplication)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k72.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Resource(x));
+        if let Some(x) = o
+            .k72
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Resource)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k73.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Surface(x));
+        if let Some(x) = o
+            .k73
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Surface)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k74.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChain(x));
+        if let Some(x) = o
+            .k74
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k75.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                x,
-            ));
+        if let Some(x) = o
+            .k75
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChainMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k76.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x));
+        if let Some(x) = o
+            .k76
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -59522,57 +60189,117 @@ fn fuzz_705(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k61.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Adapter(x));
+        if let Some(x) = o
+            .k61
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Adapter)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k62.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Debug(x));
+        if let Some(x) = o
+            .k62
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Debug)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k63.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x));
+        if let Some(x) = o
+            .k63
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k64.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Device(x));
+        if let Some(x) = o
+            .k64
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Device)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k65.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                x,
-            ));
+        if let Some(x) = o
+            .k65
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DisplayControl)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k66.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Factory(x));
+        if let Some(x) = o
+            .k66
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Factory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k67.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x));
+        if let Some(x) = o
+            .k67
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::FactoryMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k68.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::InfoQueue(x));
+        if let Some(x) = o
+            .k68
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::InfoQueue)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k69.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x));
+        if let Some(x) = o
+            .k69
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::KeyedMutex)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k70.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Output(x));
+        if let Some(x) = o
+            .k70
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Output)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k71.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x));
+        if let Some(x) = o
+            .k71
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::OutputDuplication)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k72.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Resource(x));
+        if let Some(x) = o
+            .k72
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Resource)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k73.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Surface(x));
+        if let Some(x) = o
+            .k73
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Surface)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k74.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChain(x));
+        if let Some(x) = o
+            .k74
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k75.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                x,
-            ));
+        if let Some(x) = o
+            .k75
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChainMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k76.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x));
+        if let Some(x) = o
+            .k76
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -59642,57 +60369,117 @@ fn fuzz_711(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k61.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Adapter(x));
+        if let Some(x) = o
+            .k61
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Adapter)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k62.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Debug(x));
+        if let Some(x) = o
+            .k62
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Debug)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k63.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x));
+        if let Some(x) = o
+            .k63
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k64.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Device(x));
+        if let Some(x) = o
+            .k64
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Device)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k65.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                x,
-            ));
+        if let Some(x) = o
+            .k65
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DisplayControl)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k66.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Factory(x));
+        if let Some(x) = o
+            .k66
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Factory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k67.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x));
+        if let Some(x) = o
+            .k67
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::FactoryMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k68.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::InfoQueue(x));
+        if let Some(x) = o
+            .k68
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::InfoQueue)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k69.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x));
+        if let Some(x) = o
+            .k69
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::KeyedMutex)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k70.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Output(x));
+        if let Some(x) = o
+            .k70
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Output)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k71.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x));
+        if let Some(x) = o
+            .k71
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::OutputDuplication)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k72.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Resource(x));
+        if let Some(x) = o
+            .k72
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Resource)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k73.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Surface(x));
+        if let Some(x) = o
+            .k73
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Surface)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k74.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChain(x));
+        if let Some(x) = o
+            .k74
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k75.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                x,
-            ));
+        if let Some(x) = o
+            .k75
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChainMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k76.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x));
+        if let Some(x) = o
+            .k76
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -59743,57 +60530,117 @@ fn fuzz_715(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k61.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Adapter(x));
+        if let Some(x) = o
+            .k61
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Adapter)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k62.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Debug(x));
+        if let Some(x) = o
+            .k62
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Debug)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k63.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x));
+        if let Some(x) = o
+            .k63
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k64.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Device(x));
+        if let Some(x) = o
+            .k64
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Device)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k65.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                x,
-            ));
+        if let Some(x) = o
+            .k65
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DisplayControl)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k66.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Factory(x));
+        if let Some(x) = o
+            .k66
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Factory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k67.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x));
+        if let Some(x) = o
+            .k67
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::FactoryMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k68.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::InfoQueue(x));
+        if let Some(x) = o
+            .k68
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::InfoQueue)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k69.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x));
+        if let Some(x) = o
+            .k69
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::KeyedMutex)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k70.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Output(x));
+        if let Some(x) = o
+            .k70
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Output)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k71.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x));
+        if let Some(x) = o
+            .k71
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::OutputDuplication)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k72.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Resource(x));
+        if let Some(x) = o
+            .k72
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Resource)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k73.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Surface(x));
+        if let Some(x) = o
+            .k73
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Surface)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k74.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChain(x));
+        if let Some(x) = o
+            .k74
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k75.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                x,
-            ));
+        if let Some(x) = o
+            .k75
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChainMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k76.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x));
+        if let Some(x) = o
+            .k76
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -59813,57 +60660,117 @@ fn fuzz_716(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k61.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Adapter(x));
+        if let Some(x) = o
+            .k61
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Adapter)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k62.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Debug(x));
+        if let Some(x) = o
+            .k62
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Debug)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k63.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x));
+        if let Some(x) = o
+            .k63
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k64.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Device(x));
+        if let Some(x) = o
+            .k64
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Device)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k65.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                x,
-            ));
+        if let Some(x) = o
+            .k65
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DisplayControl)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k66.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Factory(x));
+        if let Some(x) = o
+            .k66
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Factory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k67.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x));
+        if let Some(x) = o
+            .k67
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::FactoryMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k68.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::InfoQueue(x));
+        if let Some(x) = o
+            .k68
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::InfoQueue)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k69.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x));
+        if let Some(x) = o
+            .k69
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::KeyedMutex)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k70.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Output(x));
+        if let Some(x) = o
+            .k70
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Output)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k71.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x));
+        if let Some(x) = o
+            .k71
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::OutputDuplication)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k72.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Resource(x));
+        if let Some(x) = o
+            .k72
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Resource)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k73.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Surface(x));
+        if let Some(x) = o
+            .k73
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Surface)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k74.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChain(x));
+        if let Some(x) = o
+            .k74
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k75.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                x,
-            ));
+        if let Some(x) = o
+            .k75
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChainMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k76.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x));
+        if let Some(x) = o
+            .k76
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -60267,57 +61174,117 @@ fn fuzz_755(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k61.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Adapter(x));
+        if let Some(x) = o
+            .k61
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Adapter)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k62.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Debug(x));
+        if let Some(x) = o
+            .k62
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Debug)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k63.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x));
+        if let Some(x) = o
+            .k63
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k64.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Device(x));
+        if let Some(x) = o
+            .k64
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Device)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k65.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                x,
-            ));
+        if let Some(x) = o
+            .k65
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DisplayControl)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k66.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Factory(x));
+        if let Some(x) = o
+            .k66
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Factory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k67.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x));
+        if let Some(x) = o
+            .k67
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::FactoryMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k68.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::InfoQueue(x));
+        if let Some(x) = o
+            .k68
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::InfoQueue)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k69.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x));
+        if let Some(x) = o
+            .k69
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::KeyedMutex)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k70.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Output(x));
+        if let Some(x) = o
+            .k70
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Output)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k71.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x));
+        if let Some(x) = o
+            .k71
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::OutputDuplication)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k72.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Resource(x));
+        if let Some(x) = o
+            .k72
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Resource)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k73.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Surface(x));
+        if let Some(x) = o
+            .k73
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Surface)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k74.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChain(x));
+        if let Some(x) = o
+            .k74
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k75.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                x,
-            ));
+        if let Some(x) = o
+            .k75
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChainMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k76.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x));
+        if let Some(x) = o
+            .k76
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -60340,57 +61307,117 @@ fn fuzz_756(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k61.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Adapter(x));
+        if let Some(x) = o
+            .k61
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Adapter)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k62.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Debug(x));
+        if let Some(x) = o
+            .k62
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Debug)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k63.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x));
+        if let Some(x) = o
+            .k63
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k64.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Device(x));
+        if let Some(x) = o
+            .k64
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Device)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k65.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                x,
-            ));
+        if let Some(x) = o
+            .k65
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DisplayControl)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k66.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Factory(x));
+        if let Some(x) = o
+            .k66
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Factory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k67.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x));
+        if let Some(x) = o
+            .k67
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::FactoryMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k68.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::InfoQueue(x));
+        if let Some(x) = o
+            .k68
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::InfoQueue)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k69.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x));
+        if let Some(x) = o
+            .k69
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::KeyedMutex)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k70.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Output(x));
+        if let Some(x) = o
+            .k70
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Output)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k71.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x));
+        if let Some(x) = o
+            .k71
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::OutputDuplication)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k72.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Resource(x));
+        if let Some(x) = o
+            .k72
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Resource)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k73.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Surface(x));
+        if let Some(x) = o
+            .k73
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Surface)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k74.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChain(x));
+        if let Some(x) = o
+            .k74
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k75.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                x,
-            ));
+        if let Some(x) = o
+            .k75
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChainMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k76.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x));
+        if let Some(x) = o
+            .k76
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -60410,57 +61437,117 @@ fn fuzz_757(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k61.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Adapter(x));
+        if let Some(x) = o
+            .k61
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Adapter)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k62.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Debug(x));
+        if let Some(x) = o
+            .k62
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Debug)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k63.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x));
+        if let Some(x) = o
+            .k63
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k64.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Device(x));
+        if let Some(x) = o
+            .k64
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Device)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k65.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                x,
-            ));
+        if let Some(x) = o
+            .k65
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DisplayControl)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k66.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Factory(x));
+        if let Some(x) = o
+            .k66
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Factory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k67.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x));
+        if let Some(x) = o
+            .k67
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::FactoryMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k68.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::InfoQueue(x));
+        if let Some(x) = o
+            .k68
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::InfoQueue)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k69.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x));
+        if let Some(x) = o
+            .k69
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::KeyedMutex)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k70.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Output(x));
+        if let Some(x) = o
+            .k70
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Output)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k71.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x));
+        if let Some(x) = o
+            .k71
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::OutputDuplication)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k72.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Resource(x));
+        if let Some(x) = o
+            .k72
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Resource)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k73.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Surface(x));
+        if let Some(x) = o
+            .k73
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Surface)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k74.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChain(x));
+        if let Some(x) = o
+            .k74
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k75.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                x,
-            ));
+        if let Some(x) = o
+            .k75
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChainMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k76.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x));
+        if let Some(x) = o
+            .k76
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -60523,57 +61610,117 @@ fn fuzz_762(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k61.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Adapter(x));
+        if let Some(x) = o
+            .k61
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Adapter)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k62.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Debug(x));
+        if let Some(x) = o
+            .k62
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Debug)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k63.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x));
+        if let Some(x) = o
+            .k63
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k64.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Device(x));
+        if let Some(x) = o
+            .k64
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Device)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k65.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                x,
-            ));
+        if let Some(x) = o
+            .k65
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DisplayControl)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k66.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Factory(x));
+        if let Some(x) = o
+            .k66
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Factory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k67.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x));
+        if let Some(x) = o
+            .k67
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::FactoryMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k68.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::InfoQueue(x));
+        if let Some(x) = o
+            .k68
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::InfoQueue)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k69.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x));
+        if let Some(x) = o
+            .k69
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::KeyedMutex)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k70.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Output(x));
+        if let Some(x) = o
+            .k70
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Output)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k71.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x));
+        if let Some(x) = o
+            .k71
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::OutputDuplication)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k72.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Resource(x));
+        if let Some(x) = o
+            .k72
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Resource)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k73.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Surface(x));
+        if let Some(x) = o
+            .k73
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Surface)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k74.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChain(x));
+        if let Some(x) = o
+            .k74
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k75.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                x,
-            ));
+        if let Some(x) = o
+            .k75
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChainMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k76.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x));
+        if let Some(x) = o
+            .k76
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;
@@ -60633,57 +61780,117 @@ fn fuzz_767(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = {
         let mut choices = Vec::new();
-        if let Some(x) = o.k61.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Adapter(x));
+        if let Some(x) = o
+            .k61
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Adapter)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k62.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Debug(x));
+        if let Some(x) = o
+            .k62
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Debug)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k63.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x));
+        if let Some(x) = o
+            .k63
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k64.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Device(x));
+        if let Some(x) = o
+            .k64
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Device)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k65.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                x,
-            ));
+        if let Some(x) = o
+            .k65
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::DisplayControl)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k66.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Factory(x));
+        if let Some(x) = o
+            .k66
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Factory)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k67.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x));
+        if let Some(x) = o
+            .k67
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::FactoryMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k68.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::InfoQueue(x));
+        if let Some(x) = o
+            .k68
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::InfoQueue)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k69.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x));
+        if let Some(x) = o
+            .k69
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::KeyedMutex)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k70.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Output(x));
+        if let Some(x) = o
+            .k70
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Output)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k71.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x));
+        if let Some(x) = o
+            .k71
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::OutputDuplication)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k72.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Resource(x));
+        if let Some(x) = o
+            .k72
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Resource)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k73.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::Surface(x));
+        if let Some(x) = o
+            .k73
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::Surface)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k74.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChain(x));
+        if let Some(x) = o
+            .k74
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChain)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k75.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                x,
-            ));
+        if let Some(x) = o
+            .k75
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::SwapChainMedia)
+        {
+            choices.push(x);
         }
-        if let Some(x) = o.k76.as_ref() {
-            choices.push(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x));
+        if let Some(x) = o
+            .k76
+            .as_ref()
+            .map(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis)
+        {
+            choices.push(x);
         }
         if choices.is_empty() {
             return false;

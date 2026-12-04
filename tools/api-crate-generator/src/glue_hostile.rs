@@ -234,18 +234,30 @@ pub fn reached(place: &str) -> u64 {
     REACHED.lock().unwrap_or_else(PoisonError::into_inner).get(place).copied().unwrap_or(0)
 }
 
-/// How many elements of lists reached the implementation, by place (`Interface::Method`).
-static ELEMENTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+/// How many objects in lists reached the implementation, by place (`Interface::Method`).
+static OBJECTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
-/// Returns how many elements of the lists passed to `place` reached the implementation.
-pub fn elements_reached(place: &str) -> u64 {
-    ELEMENTS.lock().unwrap_or_else(PoisonError::into_inner).get(place).copied().unwrap_or(0)
+/// Returns how many objects the lists passed to `place` held when they reached the implementation: each object an element
+/// or a field of an element holds, none for an element or a field left out.
+pub fn objects_reached(place: &str) -> u64 {
+    OBJECTS.lock().unwrap_or_else(PoisonError::into_inner).get(place).copied().unwrap_or(0)
 }
 
-/// Notes that a list of `count` elements passed to `place` reached the implementation (each method of the implementation
-/// notes every list it takes).
-pub fn record_elements(place: &str, count: usize) {
-    *ELEMENTS.lock().unwrap_or_else(PoisonError::into_inner).entry(place.to_string()).or_default() += u64::try_from(count).unwrap_or(u64::MAX);
+/// An object's kind and identity as a list's text shows it: `#`, the kind, `@`, the identity.
+#[allow(dead_code, reason = "a hostile implementation whose methods take no list of objects names none")]
+fn named(kind: &str, identity: u64) -> String {
+    let mut name = String::from('#');
+    name.push_str(kind);
+    name.push('@');
+    name.push_str(&identity.to_string());
+    name
+}
+
+/// Notes the objects of a list passed to `place` that reached the implementation, from `shown`, its text: each object
+/// named in it (`named`), or of another implementation (`foreign`); `none` (an object left out) counts none.
+pub fn record_objects(place: &str, shown: &str) {
+    let count = shown.matches('#').count() + shown.matches("foreign").count();
+    *OBJECTS.lock().unwrap_or_else(PoisonError::into_inner).entry(place.to_string()).or_default() += u64::try_from(count).unwrap_or(u64::MAX);
 }
 
 /// The last call of each place that reached the implementation, with the values passed by value.
@@ -1058,10 +1070,10 @@ impl Writer<'_, '_> {
                 Shape::Object { kind, by_ref: true } => return Some(self.object_of(kind)),
                 // One of the objects a reference of several kinds may name: the first held, or none.
                 Shape::Ref { path, kinds } => {
+                    let Some(first) = first_held(&self.ref_arms(&path, &kinds)) else { return Some("None".to_string()) };
                     *counter += 1;
                     let var = format!("v{counter}");
-                    let arms = self.ref_arms(&path, &kinds);
-                    let _ = writeln!(prelude, "        let {var} = {} else {{ None }};", arms.join(" else "));
+                    let _ = writeln!(prelude, "        let {var} = {first};");
                     return Some(var);
                 }
                 _ => {}
@@ -1095,10 +1107,7 @@ impl Writer<'_, '_> {
                     Shape::Object { kind, by_ref: true } => return Some(format!("&[{}]", self.object_of(kind))),
                     // A reference of several kinds: the first object held of any of them, or none (an expression, so that the
                     // limit drive makes each element anew).
-                    Shape::Ref { path, kinds } if !kinds.is_empty() => {
-                        let arms = self.ref_arms(&path, &kinds);
-                        return Some(format!("&[{} else {{ None }}]", arms.join(" else ")));
-                    }
+                    Shape::Ref { path, kinds } => return Some(format!("&[{}]", first_held(&self.ref_arms(&path, &kinds)).unwrap_or_else(|| "None".to_string()))),
                     _ => return Some("&[None]".to_string()),
                 }
             }
@@ -1126,16 +1135,13 @@ impl Writer<'_, '_> {
                 return Some(if by_ref { var } else { format!("{var}.clone()") });
             }
             Shape::Ref { path, kinds } => {
-                if kinds.is_empty() {
-                    return None;
-                }
+                let first = first_held(&self.ref_arms(&path, &kinds))?;
                 *counter += 1;
                 let var = format!("v{counter}");
-                let arms = self.ref_arms(&path, &kinds);
                 if skip == "None" {
-                    let _ = writeln!(prelude, "        let {var} = ({} else {{ None }})?;", arms.join(" else "));
+                    let _ = writeln!(prelude, "        let {var} = ({first})?;");
                 } else {
-                    let _ = writeln!(prelude, "        let Some({var}) = ({} else {{ None }}) else {{ return {skip}; }};", arms.join(" else "));
+                    let _ = writeln!(prelude, "        let Some({var}) = ({first}) else {{ return {skip}; }};");
                 }
                 return Some(var);
             }
@@ -1252,9 +1258,10 @@ impl Writer<'_, '_> {
                 match self.shape(object.trim(), scope) {
                     Shape::Object { kind, by_ref: true } => format!("o.k{kind}.as_ref().filter(|_| r.coin())"),
                     // A reference of several kinds: an object held of one of them at random, or none.
-                    Shape::Ref { path, kinds } if !kinds.is_empty() => {
-                        let arms: Vec<String> = kinds.iter().enumerate().map(|(at, &k)| format!("{at} => o.k{k}.as_ref().map({path}::{})", self.g.kinds[k].name)).collect();
-                        format!("match r.below({}) {{ {}, _ => None }}", kinds.len() + 1, arms.join(", "))
+                    Shape::Ref { path, kinds } => {
+                        let held: Vec<String> = kinds.iter().map(|&k| format!("o.k{k}.as_ref().map({path}::{})", self.g.kinds[k].name)).collect();
+                        let Some(one) = random_held(&held) else { return Some("&[]".to_string()) };
+                        one
                     }
                     _ => return Some("&[]".to_string()),
                 }
@@ -1285,13 +1292,11 @@ impl Writer<'_, '_> {
                 return Some(if by_ref { var } else { format!("{var}.clone()") });
             }
             Shape::Ref { path, kinds } => {
-                if kinds.is_empty() {
-                    return None;
-                }
+                let held: Vec<String> = kinds.iter().map(|&k| format!("o.k{k}.as_ref().map({path}::{})", self.g.kinds[k].name)).collect();
+                let chosen = chosen_held(&held)?;
                 *counter += 1;
                 let var = format!("v{counter}");
-                let pushes: String = kinds.iter().map(|&k| format!(" if let Some(x) = o.k{k}.as_ref() {{ choices.push({path}::{}(x)); }}", self.g.kinds[k].name)).collect();
-                let _ = writeln!(prelude, "        let {var} = {{ let mut choices = Vec::new();{pushes} if choices.is_empty() {{ return false; }} let at = r.below(choices.len()); choices.swap_remove(at) }};");
+                let _ = writeln!(prelude, "        let {var} = {chosen};");
                 return Some(var);
             }
             Shape::Unknown { .. } | Shape::Unmakeable => return None,
@@ -1495,7 +1500,7 @@ impl Writer<'_, '_> {
         let inner = if result.starts_with("Result<") { result["Result<".len()..].rsplit_once(',').map_or(result, |(value, _)| value).trim() } else { result.trim() };
         let Shape::Unknown { kinds, .. } = self.shape(inner, scope) else { return None };
         let api = self.g.kinds[*kinds.first()?].api;
-        let of_device = receiver.is_some() && receiver == self.descriptor_kinds(api).map(|(device, _)| device);
+        let of_device = super::same_present(receiver, self.descriptor_kinds(api).map(|(device, _)| device));
         let judged = self.descriptor_device_kinds(api);
         let kind = *kinds.iter().find(|kind| of_device || !judged.contains(kind)).or(kinds.first())?;
         let iid = self.g.kinds[kind].newest.first().map(|newest| self.iid(newest))?;
@@ -2900,6 +2905,44 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
         }
     }
     shapes
+}
+
+/// The expression naming the first object held of `arms` (each `if let Some(x) = .. { Some(..) }`, one per kind of a
+/// reference of several kinds), or none; none when there is no arm (a reference to no kind the driver makes).
+fn first_held(arms: &[String]) -> Option<String> {
+    (!arms.is_empty()).then(|| format!("{} else {{ None }}", arms.join(" else ")))
+}
+
+/// The expression naming one of `held` (each an `Option` of one kind's object, as a reference of several kinds) at random,
+/// or none, each as likely; none when there is no kind.
+fn random_held(held: &[String]) -> Option<String> {
+    let arms: Vec<String> = held.iter().enumerate().map(|(at, one)| format!("{at} => {one}")).collect();
+    (!arms.is_empty()).then(|| format!("match r.below({}) {{ {}, _ => None }}", held.len() + 1, arms.join(", ")))
+}
+
+/// The block choosing one held of `held` (each an `Option` of one kind's object) at random, leaving the call (`false`)
+/// when none is held; none when there is no kind.
+fn chosen_held(held: &[String]) -> Option<String> {
+    let pushes: String = held.iter().map(|one| format!(" if let Some(x) = {one} {{ choices.push(x); }}")).collect();
+    (!held.is_empty()).then(|| format!("{{ let mut choices = Vec::new();{pushes} if choices.is_empty() {{ return false; }} let at = r.below(choices.len()); choices.swap_remove(at) }}"))
+}
+
+#[cfg(test)]
+mod held_tests {
+    use super::{chosen_held, first_held, random_held};
+
+    #[test]
+    fn a_reference_of_no_kind_names_nothing_and_of_kinds_each_in_order() {
+        assert_eq!(first_held(&[]), None);
+        assert_eq!(first_held(&["A".to_string(), "B".to_string()]).as_deref(), Some("A else B else { None }"));
+        assert_eq!(random_held(&[]), None);
+        assert_eq!(random_held(&["a".to_string(), "b".to_string()]).as_deref(), Some("match r.below(3) { 0 => a, 1 => b, _ => None }"));
+        assert_eq!(chosen_held(&[]), None);
+        assert_eq!(
+            chosen_held(&["a".to_string()]).as_deref(),
+            Some("{ let mut choices = Vec::new(); if let Some(x) = a { choices.push(x); } if choices.is_empty() { return false; } let at = r.below(choices.len()); choices.swap_remove(at) }")
+        );
+    }
 }
 
 #[cfg(test)]

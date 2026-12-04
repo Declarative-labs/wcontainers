@@ -55,7 +55,7 @@ impl BufferRecord {
 /// record or no device, of another device, or bytes past its width.
 pub(crate) fn system_buffer_address(record: Option<&BufferRecord>, buffer_device: Option<Raw>, device: Option<Raw>, offset: u64, need: u64) -> Option<u64> {
     let record = record?;
-    if buffer_device? != device? {
+    if !crate::heaps::same_owner(buffer_device, device) {
         return None;
     }
     system_address(record.start, record.width, offset, need)
@@ -142,8 +142,7 @@ pub(crate) fn served_buffer<R: Send + Sync + 'static>(address: u64, need: u64, d
     // The map holds a buffer only while it lives, by the range it holds: the object found is the one whose range this is.
     let counted = weak.upgrade()?;
     let found = object::<R>(crate::KEY, counted.address())?;
-    let buffer_device = related_of(&found, DEVICE_ROLE, 0)?;
-    (buffer_device.address() == device?.address()).then_some((found, offset))
+    crate::heaps::same_device(related_of(&found, DEVICE_ROLE, 0), device).then_some((found, offset))
 }
 
 #[cfg(test)]

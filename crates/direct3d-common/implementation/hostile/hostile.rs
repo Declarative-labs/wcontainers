@@ -260,12 +260,13 @@ pub fn reached(place: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// How many elements of lists reached the implementation, by place (`Interface::Method`).
-static ELEMENTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+/// How many objects in lists reached the implementation, by place (`Interface::Method`).
+static OBJECTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
-/// Returns how many elements of the lists passed to `place` reached the implementation.
-pub fn elements_reached(place: &str) -> u64 {
-    ELEMENTS
+/// Returns how many objects the lists passed to `place` held when they reached the implementation: each object an element
+/// or a field of an element holds, none for an element or a field left out.
+pub fn objects_reached(place: &str) -> u64 {
+    OBJECTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get(place)
@@ -273,10 +274,24 @@ pub fn elements_reached(place: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// Notes that a list of `count` elements passed to `place` reached the implementation (each method of the implementation
-/// notes every list it takes).
-pub fn record_elements(place: &str, count: usize) {
-    *ELEMENTS
+/// An object's kind and identity as a list's text shows it: `#`, the kind, `@`, the identity.
+#[allow(
+    dead_code,
+    reason = "a hostile implementation whose methods take no list of objects names none"
+)]
+fn named(kind: &str, identity: u64) -> String {
+    let mut name = String::from('#');
+    name.push_str(kind);
+    name.push('@');
+    name.push_str(&identity.to_string());
+    name
+}
+
+/// Notes the objects of a list passed to `place` that reached the implementation, from `shown`, its text: each object
+/// named in it (`named`), or of another implementation (`foreign`); `none` (an object left out) counts none.
+pub fn record_objects(place: &str, shown: &str) {
+    let count = shown.matches('#').count() + shown.matches("foreign").count();
+    *OBJECTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .entry(place.to_string())

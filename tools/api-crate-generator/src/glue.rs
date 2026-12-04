@@ -1607,7 +1607,7 @@ mod c_caller;
 pub(super) use c_caller::write_c_caller;
 pub(super) use hostile::{write_hostile, write_suite};
 pub(super) use record::write_recorder;
-pub(super) use write::write_direct;
+pub(super) use write::{serialized, write_direct};
 
 /// The refusals of the UINT64s and SIZE_Ts a Direct3D 12 method reaches, as (method or structure, field), by `judged`
 /// (src/api.rs `UINT64_JUDGED`): a number passes; an address, or one no line judges, refuses the method (default deny).
@@ -1648,6 +1648,44 @@ fn uint64s(records: &BTreeMap<Key, Record>, owner: &str, name: &str, ty: &Type, 
                 uint64s(records, &record.name, &field.name, &field.ty, seen, found);
             }
         }
+    }
+}
+
+/// Whether `one` and `other` name one kind: both present and equal (none on either side is no kind).
+fn same_present(one: Option<usize>, other: Option<usize>) -> bool {
+    one.is_some() && one == other
+}
+
+/// Whether an object argument of `kinds` is judged by its device: some kind, and every one of them in `judged` (an argument
+/// of no kind is judged by nothing).
+fn all_judged(kinds: &[usize], judged: &BTreeSet<usize>) -> bool {
+    !kinds.is_empty() && kinds.iter().all(|kind| judged.contains(kind))
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use std::collections::BTreeSet;
+
+    use super::{all_judged, same_present};
+
+    #[test]
+    fn two_kinds_are_one_only_when_both_are_present_and_equal() {
+        assert!(same_present(Some(3), Some(3)));
+        assert!(!same_present(Some(3), Some(4)));
+        assert!(!same_present(None, Some(3)));
+        assert!(!same_present(Some(3), None));
+        assert!(!same_present(None, None));
+    }
+
+    #[test]
+    fn an_argument_is_judged_only_when_it_has_kinds_and_each_is_judged() {
+        let judged = BTreeSet::from([1, 2]);
+        assert!(all_judged(&[1, 2], &judged));
+        assert!(all_judged(&[2], &judged));
+        assert!(!all_judged(&[1, 3], &judged));
+        assert!(!all_judged(&[3], &judged));
+        assert!(!all_judged(&[], &judged));
+        assert!(!all_judged(&[], &BTreeSet::new()));
     }
 }
 

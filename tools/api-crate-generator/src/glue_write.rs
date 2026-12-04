@@ -1327,8 +1327,7 @@ impl Writer<'_, '_> {
     /// kinds the line judges by their device, every one of them; none otherwise. The device is held for the comparison
     /// alone: the call holds no reference of it while the implementation runs.
     fn argument_owner(&self, kinds: &[usize], several: bool, place: &str, status: bool) -> Option<(String, &'static str)> {
-        let judged = self.descriptor_device_kinds(self.current.get());
-        if kinds.is_empty() || !kinds.iter().all(|kind| judged.contains(kind)) {
+        if !super::all_judged(kinds, &self.descriptor_device_kinds(self.current.get())) {
             return None;
         }
         let refused = if status { "return Err(E_INVALIDARG);" } else { "return None;" };
@@ -2093,7 +2092,7 @@ const SERIAL_LINE: &str = "    let _serial = serial();";
 
 /// The test file `text` with every test (a `#[test]` line, any attribute lines, then its `fn` line) opened by `SERIAL_LINE`,
 /// so that its tests run one at a time on any number of test threads.
-fn serialized(text: &str) -> String {
+pub(crate) fn serialized(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut in_test = false;
     for line in text.lines() {
@@ -2123,7 +2122,17 @@ mod serialized_tests {
 
     #[test]
     fn the_descriptor_tests_are_each_opened_by_the_guard_once() {
-        let template = include_str!("../templates/direct3d-12-direct/descriptors_c.rs");
+        opened_once(include_str!("../templates/direct3d-12-direct/descriptors_c.rs"));
+    }
+
+    #[test]
+    fn the_c_caller_and_whole_hostile_tests_are_each_opened_by_the_guard_once() {
+        opened_once(include_str!("../harness/c-caller/c_caller.rs"));
+        opened_once(include_str!("../harness/whole/hostile.rs"));
+    }
+
+    /// Every test of `template` (none opened by the template itself) is opened by the guard exactly once.
+    fn opened_once(template: &str) {
         let tests = template.matches("\n#[test]\n").count();
         assert!(tests > 0, "the template has tests");
         assert_eq!(template.matches("let _serial").count(), 0, "the template opens none itself");

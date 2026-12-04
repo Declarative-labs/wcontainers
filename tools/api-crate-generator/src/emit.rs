@@ -1994,6 +1994,8 @@ pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool)
                 let tests = out.join("crates").join(apis[position].folder).join("implementation").join("recorder").join("tests");
                 std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
                 for (name, text) in RECORDER_TESTS {
+                    // The hostile tests share the recorders' logs: each runs alone (src/glue_write.rs `serialized`).
+                    let text = if *name == "hostile.rs" { glue::serialized(text) } else { (*text).to_string() };
                     std::fs::write(tests.join(name), text).map_err(|error| format!("{name}: {error}"))?;
                 }
             }

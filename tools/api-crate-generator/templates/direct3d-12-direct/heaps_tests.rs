@@ -1,7 +1,7 @@
 //! The calling glue's judgment of a descriptor against the heap it recorded, and the serving glue's numbering, on chosen
 //! values, each stating the right answer.
 
-use super::{HeapRecord, number, served_heap_fits, shader_visible, system_descriptor, system_gpu_descriptor};
+use super::{HeapRecord, number, same_owner, served_heap_fits, shader_visible, system_descriptor, system_gpu_descriptor};
 use wcontainers_component_object_model_direct::Raw;
 use wcontainers_direct3d_12::enumerations::{DescriptorHeapFlags, DescriptorHeapType};
 use wcontainers_direct3d_12::structures::DescriptorHeapDesc;
@@ -118,4 +118,14 @@ fn a_heap_with_no_gpu_start_passes_no_gpu_descriptor_but_its_cpu_ones() {
     let record = HeapRecord::new(&desc(0, 3), 0x9000, 0, 64).expect("a start");
     assert_eq!(system_gpu_descriptor(Some(&record), Some(device), Some(device), 1), None);
     assert_eq!(system_descriptor(Some(&record), Some(device), Some(device), 0, 1), Some(0x9040));
+}
+
+#[test]
+fn an_object_passes_only_to_a_call_of_the_device_that_made_it_and_no_device_is_no_owner() {
+    let (device, other) = devices();
+    assert!(same_owner(Some(device), Some(device)), "the same device on both sides");
+    assert!(!same_owner(Some(other), Some(device)), "an object of another device");
+    assert!(!same_owner(None, Some(device)), "an object no device made (adopted with `from_owned`, or the export's)");
+    assert!(!same_owner(Some(device), None), "a call of an object no device made");
+    assert!(!same_owner(None, None), "no device on either side");
 }

@@ -996,7 +996,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     std::fs::write(folder.join("caller.c"), c).map_err(|error| error.to_string())?;
     std::fs::write(direct.join("build.rs"), include_str!("../harness/c-caller/build.rs")).map_err(|error| error.to_string())?;
-    let main = include_str!("../harness/c-caller/c_caller.rs").replace("use wcontainers_direct3d_11_direct_c_caller::", "mod caller;\n\nuse caller::");
+    let main = super::write::serialized(include_str!("../harness/c-caller/c_caller.rs")).replace("use wcontainers_direct3d_11_direct_c_caller::", "mod caller;\n\nuse caller::");
     std::fs::write(folder.join("main.rs"), main).map_err(|error| error.to_string())?;
     // The exactly sized C caller and stand-in system (tests/exact), for the whole API: they need every shape's rules and
     // the reference (lengths_reference.rs), which a slice does not have.

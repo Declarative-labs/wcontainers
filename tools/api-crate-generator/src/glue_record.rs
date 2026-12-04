@@ -627,11 +627,14 @@ impl Writer<'_, '_> {
         } else {
             let _ = writeln!(text, "        record(format!(\"{place}({})\", {}));", values.join(", "), value_names.join(", "));
         }
-        // The hostile implementation counts the elements of each list it receives, so that a fuzz can show lists reach it.
+        // The hostile implementation counts the objects present in each list it receives (an element left out, or an object
+        // field left out, counts none), so that a fuzz can show objects in lists reach it.
         if self.hostile.get() {
             for (name, ty) in inputs {
-                if ty.trim().starts_with("&[") {
-                    let _ = writeln!(text, "        record_elements(\"{place}\", {name}.len());");
+                if ty.trim().starts_with("&[")
+                    && let Some(shown) = self.identity_of(name, ty)
+                {
+                    let _ = writeln!(text, "        record_objects(\"{place}\", &format!(\"{{:?}}\", {shown}));");
                 }
             }
         }

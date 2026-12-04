@@ -3,8 +3,8 @@
 //! The system is the generated recorder, reached through both glues (`served`: the serving glue's own exports, called
 //! through the calling glue) as if it were d3d11.dll and dxgi.dll; every call that reaches it is logged with the values
 //! passed by value. Each probe tries, with safe code only, to make the system run code, read or write memory the caller
-//! did not lend, or outlive an object, and prints `PROBE <n> <name>: HELD` or `PROBE <n> <name>: THROUGH <what>`. Run
-//! with one test thread: the recorders' logs are the process's.
+//! did not lend, or outlive an object, and prints `PROBE <n> <name>: HELD` or `PROBE <n> <name>: THROUGH <what>`. The
+//! recorders' logs are the process's: each test holds `serial()` for its whole run.
 
 #![forbid(unsafe_code)]
 
@@ -38,6 +38,16 @@ use wcontainers_directx_graphics_infrastructure_recorder as dxgi_recorder;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 const LEVELS: [FeatureLevel; 1] = [FeatureLevel(0xb000)];
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// D3D11_SDK_VERSION.
 const SDK_VERSION: u32 = 7;
 /// D3D11_CREATE_DEVICE_SINGLETHREADED, D3D11_CREATE_DEVICE_DEBUG, and a bit d3d11.h declares for no flag.

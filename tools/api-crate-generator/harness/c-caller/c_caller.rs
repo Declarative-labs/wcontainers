@@ -2,6 +2,7 @@
 //! implementation: a short honest run, and the fuzzing run (ignored by default) of rounds of calls, each round under a
 //! lie the hostile implementation tells, picked at random (one round in three honest). Each run counts the calls of each
 //! case on its own object and fails when a case or export is never reached, but for the cases `UNREACHABLE` names.
+//! The hostile implementation's plan and counts are the process's: each test holds `serial()` for its whole run.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -12,6 +13,16 @@ use wcontainers_direct3d_11::enumerations::CreateDeviceFlag;
 use wcontainers_direct3d_11_direct_c_caller::{CALLED, CASES, CHECKED, CHECKED_BIT, COMPARED, COUNTED, EXPORT_NAMES, GLUED, LIMIT_TRIES, LIMITS, LIMITS_NOT_SWEPT, NULL_ANSWERED, OPTIONAL_OUTS, OUT_KINDS, UNREACHABLE, compare, hostile_exports, limits, recorder_exports, run, self_test};
 use wcontainers_direct3d_11_hostile::{self as hostile, Lie, Objects, Site, Way, When};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
+
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// The feature levels a re-entering lie asks for.
 const LEVELS: [FeatureLevel; 1] = [FeatureLevel(0xb000)];

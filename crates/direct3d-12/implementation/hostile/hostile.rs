@@ -265,12 +265,13 @@ pub fn reached(place: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// How many elements of lists reached the implementation, by place (`Interface::Method`).
-static ELEMENTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+/// How many objects in lists reached the implementation, by place (`Interface::Method`).
+static OBJECTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
-/// Returns how many elements of the lists passed to `place` reached the implementation.
-pub fn elements_reached(place: &str) -> u64 {
-    ELEMENTS
+/// Returns how many objects the lists passed to `place` held when they reached the implementation: each object an element
+/// or a field of an element holds, none for an element or a field left out.
+pub fn objects_reached(place: &str) -> u64 {
+    OBJECTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get(place)
@@ -278,10 +279,24 @@ pub fn elements_reached(place: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// Notes that a list of `count` elements passed to `place` reached the implementation (each method of the implementation
-/// notes every list it takes).
-pub fn record_elements(place: &str, count: usize) {
-    *ELEMENTS
+/// An object's kind and identity as a list's text shows it: `#`, the kind, `@`, the identity.
+#[allow(
+    dead_code,
+    reason = "a hostile implementation whose methods take no list of objects names none"
+)]
+fn named(kind: &str, identity: u64) -> String {
+    let mut name = String::from('#');
+    name.push_str(kind);
+    name.push('@');
+    name.push_str(&identity.to_string());
+    name
+}
+
+/// Notes the objects of a list passed to `place` that reached the implementation, from `shown`, its text: each object
+/// named in it (`named`), or of another implementation (`foreign`); `none` (an object left out) counts none.
+pub fn record_objects(place: &str, shown: &str) {
+    let count = shown.matches('#').count() + shown.matches("foreign").count();
+    *OBJECTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .entry(place.to_string())
@@ -1059,9 +1074,21 @@ impl<A: Hostile> direct3d_12::CommandQueue for HostileCommandQueue<A> {
     ) {
         let _ = &command_lists;
         record("ID3D12CommandQueue::ExecuteCommandLists()".to_string());
-        record_elements(
+        record_objects(
             "ID3D12CommandQueue::ExecuteCommandLists",
-            command_lists.len(),
+            &format!(
+                "{:?}",
+                command_lists
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| match &object {
+                            direct3d_12::CommandListRef::GraphicsCommandList(x) =>
+                                named("direct3d_12::GraphicsCommandList", x.identity()),
+                        }
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn signal(
@@ -1743,10 +1770,6 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             "ID3D12Device::CreateRootSignature(node_mask={:?})",
             node_mask
         ));
-        record_elements(
-            "ID3D12Device::CreateRootSignature",
-            blob_with_root_signature.len(),
-        );
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -2391,7 +2414,7 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
     ) {
         let _ = &barriers;
         record("ID3D12GraphicsCommandList::ResourceBarrier()".to_string());
-        record_elements("ID3D12GraphicsCommandList::ResourceBarrier", barriers.len());
+        record_objects("ID3D12GraphicsCommandList::ResourceBarrier", &format!("{:?}", barriers.iter().map(|object| format!("ResourceBarrier {{ flags: {:?}, anonymous: {} }}", object.flags, match &object.anonymous { direct3d_12::structures::ResourceBarrierAnonymous::Transition(member) => format!("Transition(ResourceTransitionBarrier {{ resource: {}, subresource: {:?}, state_before: {:?}, state_after: {:?} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named("direct3d_12::Resource", object.identity())), member.subresource, member.state_before, member.state_after), direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(member) => format!("Aliasing(ResourceAliasingBarrier {{ resource_before: {}, resource_after: {} }})", member.resource_before.as_ref().map_or_else(|| "none".to_string(), |object| named("direct3d_12::Resource", object.identity())), member.resource_after.as_ref().map_or_else(|| "none".to_string(), |object| named("direct3d_12::Resource", object.identity()))), direct3d_12::structures::ResourceBarrierAnonymous::Uav(member) => format!("Uav(ResourceUavBarrier {{ resource: {} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named("direct3d_12::Resource", object.identity()))) })).collect::<Vec<_>>()));
     }
     fn set_descriptor_heaps(
         &self,
@@ -2399,9 +2422,18 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
     ) {
         let _ = &descriptor_heaps;
         record("ID3D12GraphicsCommandList::SetDescriptorHeaps()".to_string());
-        record_elements(
+        record_objects(
             "ID3D12GraphicsCommandList::SetDescriptorHeaps",
-            descriptor_heaps.len(),
+            &format!(
+                "{:?}",
+                descriptor_heaps
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named("direct3d_12::DescriptorHeap", object.identity())
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn set_compute_root_signature(
@@ -2488,7 +2520,30 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
             "ID3D12GraphicsCommandList::IASetVertexBuffers(start_slot={:?})",
             start_slot
         ));
-        record_elements("ID3D12GraphicsCommandList::IASetVertexBuffers", views.len());
+        record_objects(
+            "ID3D12GraphicsCommandList::IASetVertexBuffers",
+            &format!(
+                "{:?}",
+                views
+                    .iter()
+                    .map(|value| format!(
+                        "{:?}",
+                        direct3d_12::structures::VertexBufferView {
+                            buffer_location: format!(
+                                "{} at byte {}",
+                                named(
+                                    "direct3d_12::Resource",
+                                    value.buffer_location.resource.identity()
+                                ),
+                                value.buffer_location.offset
+                            ),
+                            size_in_bytes: value.size_in_bytes,
+                            stride_in_bytes: value.stride_in_bytes
+                        }
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn so_set_targets(
         &self,
@@ -2503,7 +2558,34 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
             "ID3D12GraphicsCommandList::SOSetTargets(start_slot={:?})",
             start_slot
         ));
-        record_elements("ID3D12GraphicsCommandList::SOSetTargets", views.len());
+        record_objects(
+            "ID3D12GraphicsCommandList::SOSetTargets",
+            &format!(
+                "{:?}",
+                views
+                    .iter()
+                    .map(|value| format!(
+                        "{:?}",
+                        direct3d_12::structures::StreamOutputBufferView {
+                            buffer_location: value.buffer_location.as_ref().map(|address| format!(
+                                "{} at byte {}",
+                                named("direct3d_12::Resource", address.resource.identity()),
+                                address.offset
+                            )),
+                            size_in_bytes: value.size_in_bytes,
+                            buffer_filled_size_location: value
+                                .buffer_filled_size_location
+                                .as_ref()
+                                .map(|address| format!(
+                                    "{} at byte {}",
+                                    named("direct3d_12::Resource", address.resource.identity()),
+                                    address.offset
+                                ))
+                        }
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
     }
     fn om_set_render_targets(
         &self,
@@ -2513,9 +2595,19 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         let _ = &render_target_descriptors;
         let _ = &depth_stencil_descriptor;
         record("ID3D12GraphicsCommandList::OMSetRenderTargets()".to_string());
-        record_elements(
+        record_objects(
             "ID3D12GraphicsCommandList::OMSetRenderTargets",
-            render_target_descriptors.len(),
+            &format!(
+                "{:?}",
+                render_target_descriptors
+                    .iter()
+                    .map(|object| format!(
+                        "{} at {}",
+                        named("direct3d_12::DescriptorHeap", object.heap.identity()),
+                        object.index
+                    ))
+                    .collect::<Vec<_>>()
+            ),
         );
     }
     fn clear_render_target_view(
@@ -2528,14 +2620,6 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         let _ = &color_rgba;
         let _ = &rects;
         record("ID3D12GraphicsCommandList::ClearRenderTargetView()".to_string());
-        record_elements(
-            "ID3D12GraphicsCommandList::ClearRenderTargetView",
-            color_rgba.len(),
-        );
-        record_elements(
-            "ID3D12GraphicsCommandList::ClearRenderTargetView",
-            rects.len(),
-        );
     }
     fn begin_query(
         &self,

@@ -69,7 +69,7 @@ impl HeapRecord {
 /// type `heap_type`. None for a heap with no record or no device, of another device or type, or an index past its count.
 pub(crate) fn system_descriptor(record: Option<&HeapRecord>, heap_device: Option<Raw>, device: Option<Raw>, heap_type: i32, index: u32) -> Option<usize> {
     let record = record?;
-    if heap_device? != device? || record.heap_type != heap_type {
+    if !same_owner(heap_device, device) || record.heap_type != heap_type {
         return None;
     }
     system_address(record.start, record.increment, record.count, index)
@@ -81,7 +81,7 @@ pub(crate) fn system_descriptor(record: Option<&HeapRecord>, heap_device: Option
 /// system answered none).
 pub(crate) fn system_gpu_descriptor(record: Option<&HeapRecord>, heap_device: Option<Raw>, device: Option<Raw>, index: u32) -> Option<u64> {
     let record = record?;
-    if heap_device? != device? || record.gpu_start == 0 {
+    if !same_owner(heap_device, device) || record.gpu_start == 0 {
         return None;
     }
     system_gpu_address(record.gpu_start, record.increment, record.count, index)
@@ -204,8 +204,7 @@ fn judged<H: Send + Sync + 'static>(number: u32, index: u32, takes: impl Fn(&Des
     if !takes(desc) || index >= desc.num_descriptors {
         return None;
     }
-    let heap_device = related_of(&found, DEVICE_ROLE, 0)?;
-    (heap_device.address() == device?.address()).then_some((found, index))
+    same_device(related_of(&found, DEVICE_ROLE, 0), device).then_some((found, index))
 }
 
 /// The heaps and indices of a list of `count` descriptors the C side passed to a call of the device `device`.

@@ -4,7 +4,8 @@
 //! values, each stating the right answer.
 
 use super::{
-    HeapRecord, number, served_heap_fits, shader_visible, system_descriptor, system_gpu_descriptor,
+    HeapRecord, number, same_owner, served_heap_fits, shader_visible, system_descriptor,
+    system_gpu_descriptor,
 };
 use wcontainers_component_object_model_direct::Raw;
 use wcontainers_direct3d_12::enumerations::{DescriptorHeapFlags, DescriptorHeapType};
@@ -243,4 +244,26 @@ fn a_heap_with_no_gpu_start_passes_no_gpu_descriptor_but_its_cpu_ones() {
         system_descriptor(Some(&record), Some(device), Some(device), 0, 1),
         Some(0x9040)
     );
+}
+
+#[test]
+fn an_object_passes_only_to_a_call_of_the_device_that_made_it_and_no_device_is_no_owner() {
+    let (device, other) = devices();
+    assert!(
+        same_owner(Some(device), Some(device)),
+        "the same device on both sides"
+    );
+    assert!(
+        !same_owner(Some(other), Some(device)),
+        "an object of another device"
+    );
+    assert!(
+        !same_owner(None, Some(device)),
+        "an object no device made (adopted with `from_owned`, or the export's)"
+    );
+    assert!(
+        !same_owner(Some(device), None),
+        "a call of an object no device made"
+    );
+    assert!(!same_owner(None, None), "no device on either side");
 }

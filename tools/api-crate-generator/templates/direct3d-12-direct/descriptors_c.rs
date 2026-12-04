@@ -2765,3 +2765,92 @@ fn the_system_is_passed_every_other_object_argument_only_of_the_calls_device() {
     assert_eq!(objects_passed(|| device.create_render_target_view(Some(&my_buffer), None, d(&rtv, 0))), (1, vec![heap_start(&rtv)]), "CreateRenderTargetView");
     assert_eq!(objects_passed(|| device.create_render_target_view(Some(&their_buffer), None, d(&rtv, 0))), none, "CreateRenderTargetView, another device's resource");
 }
+
+/// An identity far past any the recorder gives by itself (`answer_next` names the next one).
+const FAR: u64 = 1 << 40;
+
+// ---- No device on either side (heaps.rs `same_owner` and `same_device`: "no device on either side ... is no owner"): an
+// object whose device is not known passes to no call whose device is not known either, in both glues.
+
+#[test]
+fn the_serving_glue_refuses_every_object_argument_of_a_gone_device_to_a_list_of_the_same_gone_device() {
+    let served = Served::new();
+    let gone = served.device();
+    // (Identities far past any the recorder numbers by itself, so that no earlier test's object is equal to one of these.)
+    let list = named_list(gone, FAR + 1);
+    let theirs = owned(gone, FAR + 10);
+    // (what, (slot, form), the objects, the status a refusal answers): each list method of the set taking objects.
+    let cases: [(&str, (i32, i32), [Raw; 2], i32); 7] = [
+        ("SetComputeRootSignature", (29, 0), [theirs.root, null_mut()], 0),
+        ("SetGraphicsRootSignature", (30, 0), [theirs.root, null_mut()], 0),
+        ("SetDescriptorHeaps", (28, 1), [theirs.heap, null_mut()], 0),
+        ("BeginQuery", (52, 2), [theirs.queries, null_mut()], 0),
+        ("EndQuery", (53, 2), [theirs.queries, null_mut()], 0),
+        ("ResolveQueryData", (54, 3), [theirs.queries, theirs.buffer], 0),
+        ("Reset", (10, 4), [theirs.allocator, theirs.state], E_INVALIDARG),
+    ];
+    for (what, call, [a, b], _) in cases {
+        assert_eq!(object_call(list, call, a, b, 0).1.len(), 1, "{what}: the gone device's own reach the implementation while it lives");
+    }
+    assert_eq!(release(gone), 0, "the device's last reference: its objects hold none");
+    for (what, call, [a, b], refused) in cases {
+        assert_eq!(object_call(list, call, a, b, 0), (refused, Vec::new()), "{what}: no device on either side, refused");
+    }
+    assert_eq!(set_pipeline_state(list, theirs.state), Vec::<String>::new(), "SetPipelineState: no device on either side");
+    assert_eq!(copy_buffer(list, theirs.buffer, theirs.buffer), Vec::<String>::new(), "CopyBufferRegion: no device on either side");
+    assert_eq!(object_call(list, (30, 0), null_mut(), null_mut(), 0).1.len(), 1, "a null object, for which no device is asked, still passes");
+}
+
+/// A stand-in object of the kind `kind` (descriptors.c's numbering) that the calling glue adopts with the public `from_owned`
+/// (`adopt`): no device method made it, so the glue knows no device of it.
+#[expect(unsafe_code, reason = "descriptors.c's stand-in, and the public adoption of its object")]
+fn adopted<T>(kind: i32, adopt: unsafe fn(Raw) -> Option<T>) -> T {
+    let mut raw: Raw = null_mut();
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe { standin_answer_next(kind) };
+    // SAFETY: the stand-in's D3D12CreateDevice; the id and the out-pointer are ours.
+    let status = unsafe { standin_create_device(null_mut(), 0xb000, iid(&ids::IID_ID3D12_DEVICE).as_ptr(), &raw mut raw) };
+    assert_eq!(status, 0, "a stand-in object");
+    // SAFETY: `raw` is a live stand-in object of the kind `adopt` takes (descriptors.c answers each kind's calls by its
+    // table), whose one reference the glue takes over.
+    unsafe { adopt(raw) }.expect("adopted")
+}
+
+#[test]
+fn the_calling_glue_refuses_every_object_adopted_with_no_device_to_a_call_of_an_object_adopted_with_none() {
+    use wcontainers_direct3d_12::{CommandListRef, CommandQueue as _, enumerations as kinds};
+    use wcontainers_direct3d_12_direct::{SystemCommandAllocator, SystemCommandQueue, SystemFence, SystemPipelineState, SystemQueryHeap, SystemRootSignature};
+    type S = SystemDirect3D12;
+    // descriptors.c's kinds: HEAP 1, LIST 2, ALLOCATOR 3, RESOURCE 4, ROOT 5, PIPELINE 6, QUEUE 7, FENCE 8, QUERY_HEAP 9.
+    let _api = system();
+    let list = adopted(STAND_IN_LIST, SystemGraphicsCommandList::<S>::from_owned);
+    let queue = adopted(7, SystemCommandQueue::<S>::from_owned);
+    let root = adopted(STAND_IN_ROOT, SystemRootSignature::<S>::from_owned);
+    let state = adopted(6, SystemPipelineState::<S>::from_owned);
+    let buffer = adopted(STAND_IN_RESOURCE, SystemResource::<S>::from_owned);
+    let heap = adopted(STAND_IN_HEAP, SystemDescriptorHeap::<S>::from_owned);
+    let allocator = adopted(3, SystemCommandAllocator::<S>::from_owned);
+    let fence = adopted(8, SystemFence::<S>::from_owned);
+    let queries = adopted(9, SystemQueryHeap::<S>::from_owned);
+    let none = (0, Vec::new());
+    let occlusion = kinds::QueryType(0);
+    let refused = Err(wcontainers_component_object_model::constants::E_INVALIDARG);
+    // A call of no object asks no device: it reaches the system, so each refusal below is the owner's.
+    assert_eq!(objects_passed(|| list.set_graphics_root_signature(None)), (1, vec![0]), "no root signature: passed");
+    assert_eq!(objects_passed(|| list.set_compute_root_signature(Some(&root))), none, "SetComputeRootSignature");
+    assert_eq!(objects_passed(|| list.set_graphics_root_signature(Some(&root))), none, "SetGraphicsRootSignature");
+    assert_eq!(objects_passed(|| list.set_pipeline_state(&state)), none, "SetPipelineState");
+    assert_eq!(objects_passed(|| list.copy_buffer_region(&buffer, 4, &buffer, 8, 16)), none, "CopyBufferRegion");
+    assert_eq!(objects_passed(|| list.set_descriptor_heaps(&[Some(&heap)])), none, "SetDescriptorHeaps");
+    assert_eq!(objects_passed(|| list.begin_query(&queries, occlusion, 1)), none, "BeginQuery");
+    assert_eq!(objects_passed(|| list.end_query(&queries, occlusion, 1)), none, "EndQuery");
+    assert_eq!(objects_passed(|| list.resolve_query_data(&queries, occlusion, 0, 1, &buffer, 8)), none, "ResolveQueryData");
+    assert_eq!(objects_passed(|| assert_eq!(list.reset(&allocator, Some(&state)), refused)), none, "Reset");
+    assert_eq!(objects_passed(|| assert_eq!(queue.signal(&fence, 9), refused)), none, "Signal");
+    assert_eq!(objects_passed(|| queue.execute_command_lists(&[Some(CommandListRef::GraphicsCommandList(&list))])), none, "ExecuteCommandLists");
+    let (pipeline_calls, _) = stand_in_pipeline();
+    list.resource_barrier(&[barrier('u', 0, Some(&buffer), None)]);
+    list.resource_barrier(&[barrier('a', 0, Some(&buffer), Some(&buffer))]);
+    list.copy_texture_region(&location(Some(&buffer), true), 1, 2, 0, &location(Some(&buffer), false), None);
+    assert_eq!(stand_in_pipeline().0, pipeline_calls, "ResourceBarrier and CopyTextureRegion: the system never called");
+}

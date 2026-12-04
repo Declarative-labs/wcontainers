@@ -3,8 +3,8 @@
 //! The system is the generated recorder, reached through both glues (`served`: the serving glue's own exports, called
 //! through the calling glue) as if it were d3d11.dll and dxgi.dll; every call that reaches it is logged with the values
 //! passed by value. Each probe tries, with safe code only, to make the system run code, read or write memory the caller
-//! did not lend, or outlive an object, and prints `PROBE <n> <name>: HELD` or `PROBE <n> <name>: THROUGH <what>`. Run
-//! with one test thread: the recorders' logs are the process's.
+//! did not lend, or outlive an object, and prints `PROBE <n> <name>: HELD` or `PROBE <n> <name>: THROUGH <what>`. The
+//! recorders' logs are the process's: each test holds `serial()` for its whole run.
 
 #![forbid(unsafe_code)]
 
@@ -49,6 +49,18 @@ use wcontainers_directx_graphics_infrastructure_recorder as dxgi_recorder;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 const LEVELS: [FeatureLevel; 1] = [FeatureLevel(0xb000)];
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// D3D11_SDK_VERSION.
 const SDK_VERSION: u32 = 7;
 /// D3D11_CREATE_DEVICE_SINGLETHREADED, D3D11_CREATE_DEVICE_DEBUG, and a bit d3d11.h declares for no flag.
@@ -278,6 +290,7 @@ impl VolatileBytesMut for Lying {
 
 #[test]
 fn protection_stays_on_through_the_context_and_the_multithread_object() {
+    let _serial = serial();
     let (device, context) = device();
     let protected = recorder::calls("ID3D11Multithread::SetMultithreadProtected");
     assert!(
@@ -304,6 +317,7 @@ fn protection_stays_on_through_the_context_and_the_multithread_object() {
 
 #[test]
 fn the_device_lock_is_never_taken_or_left() {
+    let _serial = serial();
     let (device, _context) = device();
     let Ok(UnknownObject::Multithread(multithread)) =
         d3d11::Device::open_shared_resource(&device, Handle(1), &IID_ID3D11_MULTITHREAD)
@@ -323,6 +337,7 @@ fn the_device_lock_is_never_taken_or_left() {
 
 #[test]
 fn deferred_contexts_are_never_made() {
+    let _serial = serial();
     let (device, _context) = device();
     assert!(device.create_deferred_context(0).is_err());
     assert!(device.create_deferred_context1(0).is_err());
@@ -339,6 +354,7 @@ fn deferred_contexts_are_never_made() {
 
 #[test]
 fn a_context_state_is_asked_free_threaded() {
+    let _serial = serial();
     let (device, _context) = device();
     let before = reached("ID3D11Device1::CreateDeviceContextState");
     let _ = device.create_device_context_state(
@@ -357,6 +373,7 @@ fn a_context_state_is_asked_free_threaded() {
 
 #[test]
 fn a_single_threaded_device_is_asked_free_threaded() {
+    let _serial = serial();
     let _ = api()
         .create_device(
             None,
@@ -392,6 +409,7 @@ fn a_single_threaded_device_is_asked_free_threaded() {
 
 #[test]
 fn the_debug_layer_is_refused() {
+    let _serial = serial();
     let before = (
         reached("D3D11CreateDevice"),
         reached("D3D11CreateDeviceAndSwapChain"),
@@ -448,6 +466,7 @@ fn the_debug_layer_is_refused() {
 
 #[test]
 fn a_module_is_never_handed_to_the_system() {
+    let _serial = serial();
     let before = (
         reached("D3D11CreateDevice"),
         reached("D3D11CreateDeviceAndSwapChain"),
@@ -490,6 +509,7 @@ fn a_module_is_never_handed_to_the_system() {
 
 #[test]
 fn exceptions_are_never_turned_on() {
+    let _serial = serial();
     let (device, _context) = device();
     assert!(device.set_exception_mode(1).is_err());
     assert!(device.set_exception_mode(u32::MAX).is_err());
@@ -503,6 +523,7 @@ fn exceptions_are_never_turned_on() {
 
 #[test]
 fn breaks_are_never_turned_on() {
+    let _serial = serial();
     let (device, _context) = device();
     let Ok(UnknownObject::InfoQueue(queue)) =
         d3d11::Device::open_shared_resource(&device, Handle(1), &IID_ID3D11_INFO_QUEUE)
@@ -571,6 +592,7 @@ fn breaks_are_never_turned_on() {
 
 #[test]
 fn a_discarding_copy_is_refused() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
@@ -623,6 +645,7 @@ fn a_discarding_copy_is_refused() {
 
 #[test]
 fn resources_are_never_discarded() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
@@ -633,6 +656,7 @@ fn resources_are_never_discarded() {
 
 #[test]
 fn offered_resources_are_never_offered() {
+    let _serial = serial();
     let (device, _context) = device();
     assert!(dxgi::Device2::offer_resources(&device, &[], OfferResourcePriority(1)).is_err());
     assert_eq!(
@@ -645,6 +669,7 @@ fn offered_resources_are_never_offered() {
 
 #[test]
 fn probe_01_a_module_through_a_software_adapter() {
+    let _serial = serial();
     let Ok(dxgi::UnknownObject::Factory(factory)) =
         dxgi_api().create_dxgi_factory(&IID_IDXGI_FACTORY)
     else {
@@ -667,6 +692,7 @@ fn probe_01_a_module_through_a_software_adapter() {
 
 #[test]
 fn probe_02_a_module_through_create_device() {
+    let _serial = serial();
     let before = reached("D3D11CreateDevice");
     let refused = api()
         .create_device(
@@ -685,6 +711,7 @@ fn probe_02_a_module_through_create_device() {
 
 #[test]
 fn probe_03_a_module_through_create_device_and_swap_chain() {
+    let _serial = serial();
     let before = reached("D3D11CreateDeviceAndSwapChain");
     let refused = api()
         .create_device_and_swap_chain(
@@ -708,6 +735,7 @@ fn probe_03_a_module_through_create_device_and_swap_chain() {
 
 #[test]
 fn probe_04_a_forged_iunknown() {
+    let _serial = serial();
     let (device, _context) = device();
     // A `Foreign` built by safe code around a number: no object of the system's, whose table the system would call.
     let forged = Foreign::new(code_address(), Arc::new(code_address()));
@@ -729,6 +757,7 @@ fn probe_04_a_forged_iunknown() {
 
 #[test]
 fn probe_05_exceptions_raised_through_our_frames() {
+    let _serial = serial();
     let (device, _context) = device();
     let refused =
         device.set_exception_mode(1).is_err() && device.set_exception_mode(0x8000_0000).is_err();
@@ -744,6 +773,7 @@ fn probe_05_exceptions_raised_through_our_frames() {
 
 #[test]
 fn probe_06_a_break_in_direct3d_11s_info_queue() {
+    let _serial = serial();
     let (device, _context) = device();
     let UnknownObject::InfoQueue(queue) = object(&device, &IID_ID3D11_INFO_QUEUE) else {
         panic!("an info queue")
@@ -763,6 +793,7 @@ fn probe_06_a_break_in_direct3d_11s_info_queue() {
 
 #[test]
 fn probe_07_a_break_in_dxgis_info_queue() {
+    let _serial = serial();
     let Ok(dxgi::UnknownObject::InfoQueue(queue)) =
         dxgi_api().dxgi_get_debug_interface1(0, &IID_IDXGI_INFO_QUEUE)
     else {
@@ -785,6 +816,7 @@ fn probe_07_a_break_in_dxgis_info_queue() {
 
 #[test]
 fn probe_08_the_debug_layer() {
+    let _serial = serial();
     let before = reached("D3D11CreateDevice");
     let refused = api()
         .create_device(None, DriverType(1), Hmodule(0), DEBUG, &LEVELS, SDK_VERSION)
@@ -800,6 +832,7 @@ fn probe_08_the_debug_layer() {
 
 #[test]
 fn probe_09_undeclared_device_flags() {
+    let _serial = serial();
     let before = reached("D3D11CreateDevice");
     let refused = [
         UNDECLARED,
@@ -830,6 +863,7 @@ fn probe_09_undeclared_device_flags() {
 
 #[test]
 fn probe_10_dxgis_debug_layer() {
+    let _serial = serial();
     let before = reached_dxgi("CreateDXGIFactory2");
     let refused = dxgi_api()
         .create_dxgi_factory2(CreateFactoryFlags(1), &IID_IDXGI_FACTORY)
@@ -845,6 +879,7 @@ fn probe_10_dxgis_debug_layer() {
 
 #[test]
 fn probe_11_protection_turned_off() {
+    let _serial = serial();
     let (_device, context) = device();
     let answered =
         context.set_multithread_protected(false) && context.set_multithread_protected(false);
@@ -860,6 +895,7 @@ fn probe_11_protection_turned_off() {
 
 #[test]
 fn probe_12_the_device_lock_left_unbalanced() {
+    let _serial = serial();
     let (device, _context) = device();
     let UnknownObject::Multithread(multithread) = object(&device, &IID_ID3D11_MULTITHREAD) else {
         panic!("a multithread object")
@@ -876,6 +912,7 @@ fn probe_12_the_device_lock_left_unbalanced() {
 
 #[test]
 fn probe_13_a_deferred_context() {
+    let _serial = serial();
     let (device, _context) = device();
     let refused = device.create_deferred_context(0).is_err();
     let reached = reached("ID3D11Device::CreateDeferredContext");
@@ -888,6 +925,7 @@ fn probe_13_a_deferred_context() {
 
 #[test]
 fn probe_14_the_reference_rasterizer_switched_in() {
+    let _serial = serial();
     let (device, _context) = device();
     let UnknownObject::SwitchToRef(switch) = object(&device, &IID_ID3D11_SWITCH_TO_REF) else {
         panic!("a switch")
@@ -903,6 +941,7 @@ fn probe_14_the_reference_rasterizer_switched_in() {
 
 #[test]
 fn probe_15_a_window_handle_of_anyones() {
+    let _serial = serial();
     // A window handle is a kind the kernel checks (src/api.rs HANDLES): it passes by rule, and this probe shows it does.
     let Ok(dxgi::UnknownObject::Factory(factory)) =
         dxgi_api().create_dxgi_factory(&IID_IDXGI_FACTORY)
@@ -928,6 +967,7 @@ fn probe_15_a_window_handle_of_anyones() {
 
 #[test]
 fn probe_16_a_shared_handle_of_anyones() {
+    let _serial = serial();
     // A HANDLE is a kind the kernel checks: it passes by rule, and this probe shows it does.
     let (device, _context) = device();
     let before = reached("ID3D11Device::OpenSharedResource");
@@ -948,6 +988,7 @@ fn probe_16_a_shared_handle_of_anyones() {
 
 #[test]
 fn probe_17_cpu_writes_through_a_raw_pointer() {
+    let _serial = serial();
     let (device, _context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
@@ -970,6 +1011,7 @@ fn probe_17_cpu_writes_through_a_raw_pointer() {
 
 #[test]
 fn probe_18_update_subresource_reads_a_box_of_bytes() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
@@ -1024,6 +1066,7 @@ fn probe_18_update_subresource_reads_a_box_of_bytes() {
 
 #[test]
 fn probe_31_create_query_hands_out_a_query_or_a_predicate() {
+    let _serial = serial();
     let (device, context) = device();
     // The recorder makes the least derived kind, a query, for any description; the calling glue asks the object which
     // kind it is (a query answers no ID3D11Predicate).
@@ -1053,6 +1096,7 @@ fn probe_31_create_query_hands_out_a_query_or_a_predicate() {
 
 #[test]
 fn probe_32_input_elements_carry_their_semantic_names() {
+    let _serial = serial();
     let (device, _context) = device();
     let element = |name: &[u8]| d3d11::structures::InputElementDesc {
         semantic_name: std::ffi::CString::new(name).expect("no zero byte"),
@@ -1086,6 +1130,7 @@ fn probe_32_input_elements_carry_their_semantic_names() {
 
 #[test]
 fn probe_19_get_data_into_bytes_that_lie() {
+    let _serial = serial();
     let (device, context) = device();
     // CreateQuery1 hands out a query of the newest interface.
     let query = device
@@ -1115,6 +1160,7 @@ fn probe_19_get_data_into_bytes_that_lie() {
 
 #[test]
 fn probe_20_vertex_buffers_of_mismatched_counts() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
@@ -1136,6 +1182,7 @@ fn probe_20_vertex_buffers_of_mismatched_counts() {
 
 #[test]
 fn probe_21_vertex_buffers_past_the_last_slot() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
@@ -1154,6 +1201,7 @@ fn probe_21_vertex_buffers_past_the_last_slot() {
 
 #[test]
 fn probe_22_unordered_access_views_wrapping_around() {
+    let _serial = serial();
     let (_device, context) = device();
     let before = reached("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews");
     context.om_set_render_targets_and_unordered_access_views(
@@ -1174,6 +1222,7 @@ fn probe_22_unordered_access_views_wrapping_around() {
 
 #[test]
 fn probe_23_initial_data_shorter_than_the_buffer() {
+    let _serial = serial();
     let (device, _context) = device();
     let before = reached("ID3D11Device::CreateBuffer");
     let short = SubresourceData {
@@ -1194,6 +1243,7 @@ fn probe_23_initial_data_shorter_than_the_buffer() {
 
 #[test]
 fn probe_24_a_buffer_past_the_largest_resource() {
+    let _serial = serial();
     let (device, _context) = device();
     let before = reached("ID3D11Device::CreateBuffer");
     let refused = device.create_buffer(&buffer_desc(u32::MAX), None).is_err();
@@ -1207,6 +1257,7 @@ fn probe_24_a_buffer_past_the_largest_resource() {
 
 #[test]
 fn probe_25_map_with_an_undeclared_kind() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
@@ -1228,6 +1279,7 @@ fn probe_25_map_with_an_undeclared_kind() {
 
 #[test]
 fn probe_26_one_subresource_mapped_twice() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
@@ -1246,6 +1298,7 @@ fn probe_26_one_subresource_mapped_twice() {
 
 #[test]
 fn probe_27_lent_memory_after_its_unmap() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
@@ -1285,6 +1338,7 @@ fn probe_27_lent_memory_after_its_unmap() {
 
 #[test]
 fn probe_28_lent_memory_outliving_every_object() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
@@ -1313,6 +1367,7 @@ fn probe_28_lent_memory_outliving_every_object() {
 
 #[test]
 fn probe_29_a_child_outliving_its_device() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
@@ -1332,6 +1387,7 @@ fn probe_29_a_child_outliving_its_device() {
 
 #[test]
 fn probe_30_objects_cloned_and_dropped_across_threads() {
+    let _serial = serial();
     let base = recorder::live();
     {
         let (device, context) = device();
@@ -1366,6 +1422,7 @@ fn probe_30_objects_cloned_and_dropped_across_threads() {
 
 #[test]
 fn probes_of_calls_never_made() {
+    let _serial = serial();
     // Never-called rows tried through the glue: a decoder buffer, a surface mapped through DXGI, the desktop's memory.
     let (device, _context) = device();
     let UnknownObject::VideoContext(video) = object(&device, &IID_ID3D11_VIDEO_CONTEXT) else {
@@ -1419,6 +1476,7 @@ fn probes_of_calls_never_made() {
 
 #[test]
 fn desktop_surfaces_are_never_mapped() {
+    let _serial = serial();
     let Ok(dxgi::UnknownObject::OutputDuplication(duplication)) =
         dxgi_api().dxgi_get_debug_interface1(0, &IID_IDXGI_OUTPUT_DUPLICATION)
     else {
@@ -1435,6 +1493,7 @@ fn desktop_surfaces_are_never_mapped() {
 
 #[test]
 fn surfaces_are_never_mapped_through_dxgi() {
+    let _serial = serial();
     let (device, _context) = device();
     let texture = device
         .create_texture_2d(
@@ -1469,6 +1528,7 @@ fn surfaces_are_never_mapped_through_dxgi() {
 
 #[test]
 fn decoder_buffers_are_never_lent() {
+    let _serial = serial();
     let (device, _context) = device();
     let UnknownObject::VideoContext(video) = object(&device, &IID_ID3D11_VIDEO_CONTEXT) else {
         panic!("a video context")
@@ -1499,6 +1559,7 @@ fn decoder_buffers_are_never_lent() {
 
 #[test]
 fn the_reference_rasterizer_is_never_switched_to() {
+    let _serial = serial();
     let (device, _context) = device();
     let UnknownObject::SwitchToRef(switch) = object(&device, &IID_ID3D11_SWITCH_TO_REF) else {
         panic!("a switch")
@@ -1512,6 +1573,7 @@ fn the_reference_rasterizer_is_never_switched_to() {
 /// only comparison of these answers: the glue's record against the creation's arguments).
 #[test]
 fn a_buffer_answers_its_kind_and_description_as_made() {
+    let _serial = serial();
     let (device, _) = device();
     let desc = BufferDesc {
         byte_width: 4,
@@ -1556,6 +1618,7 @@ fn texture_2d_desc(width: u32, height: u32, mip_levels: u32) -> Texture2DDesc {
 /// PIPELINE_STATISTICS eleven UINT64: 88). None of these reaches the recorder.
 #[test]
 fn every_recorded_answer_is_its_own_creations() {
+    let _serial = serial();
     let (device, _) = device();
     let buffers = [
         buffer_desc(64),
@@ -1742,6 +1805,7 @@ fn every_recorded_answer_is_its_own_creations() {
 /// their own.
 #[test]
 fn a_swap_chain_answers_its_own_description_and_buffers() {
+    let _serial = serial();
     let wide = SwapChainDesc {
         buffer_count: 2,
         ..swap_chain_desc()
@@ -1819,6 +1883,7 @@ fn a_swap_chain_answers_its_own_description_and_buffers() {
 /// answer, which the same call made on it directly gives).
 #[test]
 fn a_subresource_surface_answers_the_implementations_description() {
+    let _serial = serial();
     let (device, _) = device();
     let buffer = device
         .create_buffer(&buffer_desc(64), None)
@@ -1833,6 +1898,7 @@ fn a_subresource_surface_answers_the_implementations_description() {
 /// buffer at slot 31, and refuses one at slot 32 before the system sees it.
 #[test]
 fn a_vertex_buffer_past_the_last_slot_never_reaches_the_system() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(16), None)
@@ -1850,6 +1916,7 @@ fn a_vertex_buffer_past_the_last_slot_never_reaches_the_system() {
 /// both 0) reach the recorder as 1, for the system to judge.
 #[test]
 fn a_video_devices_feature_and_key_exchange_flags_reach_the_system_as_given() {
+    let _serial = serial();
     use wcontainers_direct3d_11::VideoDevice2 as _;
     use wcontainers_direct3d_11::constants::{IID_ID3D11_CRYPTO_SESSION, IID_ID3D11_VIDEO_DEVICE2};
     use wcontainers_direct3d_11::enumerations::{CryptoSessionKeyExchangeFlags, FeatureVideo};
@@ -1894,6 +1961,7 @@ fn a_video_devices_feature_and_key_exchange_flags_reach_the_system_as_given() {
 /// record, so that two GetImmediateContext after its last Release answer one object, as COM's identity asks.
 #[test]
 fn a_dead_relation_gives_way_to_the_next_object_handed_out() {
+    let _serial = serial();
     let (device, context) = device();
     let first = d3d11::Device::get_immediate_context(&device).expect("an immediate context");
     assert!(

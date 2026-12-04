@@ -9,7 +9,7 @@
 //! FUZZ_SEED and FUZZ_CALLS choose the long run, which the gate runs under AddressSanitizer.
 
 use wcontainers_direct3d_12_hostile::{
-    Objects, Rng, elements_reached, fuzz, live, make_all, reached,
+    Objects, Rng, fuzz, live, make_all, objects_reached, reached,
 };
 
 /// The methods that take descriptors (src/api.rs `DescriptorOf`), which the fuzz must reach with a descriptor both glues pass.
@@ -40,7 +40,8 @@ const TAKING_DESCRIPTIONS: [&str; 3] = [
 ];
 
 /// The methods that take a list of objects, or of descriptions holding objects (src/api.rs `Selected`), which the fuzz must
-/// reach with elements both glues pass: the calling glue's path for each element, not only for an empty list.
+/// reach with objects in them both glues pass: the calling glue's path for each object, not only for an empty list or a
+/// list whose every object is left out.
 const TAKING_OBJECT_LISTS: [&str; 3] = [
     "ID3D12CommandQueue::ExecuteCommandLists",
     "ID3D12GraphicsCommandList::ResourceBarrier",
@@ -103,14 +104,14 @@ fn run(seed: u64, calls: u64) {
         );
         let passed: Vec<(&str, u64)> = TAKING_OBJECT_LISTS
             .iter()
-            .map(|place| (*place, elements_reached(place)))
+            .map(|place| (*place, objects_reached(place)))
             .collect();
         println!(
-            "FUZZ direct3d-12 seed {seed}: elements of lists of objects or of descriptions holding them that reached the implementation {passed:?}"
+            "FUZZ direct3d-12 seed {seed}: objects (none left out) in lists of objects or of descriptions holding them that reached the implementation {passed:?}"
         );
         assert!(
             passed.iter().all(|(_, count)| *count > 0),
-            "a method taking a list of objects never received an element: {passed:?}"
+            "a method taking a list of objects never received an object in it: {passed:?}"
         );
         assert_eq!(
             wcontainers_direct3d_12_direct::refusals_reached(),

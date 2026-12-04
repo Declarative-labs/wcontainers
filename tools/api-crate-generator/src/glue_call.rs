@@ -54,8 +54,7 @@ impl Writer<'_, '_> {
     /// Whether an object argument of `kinds` passes only to a call of its own device: every one of them a kind the device
     /// line judges (none for no kinds).
     fn judged_argument(&self, kinds: &[usize]) -> bool {
-        let judged = self.descriptor_device_kinds(self.current.get());
-        !kinds.is_empty() && kinds.iter().all(|kind| judged.contains(kind))
+        super::all_judged(kinds, &self.descriptor_device_kinds(self.current.get()))
     }
 
     /// The device a call of the calling glue is of, as a `Raw` of an `Option` (the descriptor line): the object itself for a
@@ -63,7 +62,7 @@ impl Writer<'_, '_> {
     fn call_device(&self, place: &str) -> String {
         let interface = place.split("::").next().unwrap_or_default();
         let device_kind = self.descriptor_kinds(self.current.get()).map(|(device, _)| device);
-        let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)).copied() == device_kind && device_kind.is_some();
+        let of_device = super::same_present(self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)).copied(), device_kind);
         if of_device { "Some(self.object.raw())".to_string() } else { "self.device.as_ref().map(|device| device.raw())".to_string() }
     }
 

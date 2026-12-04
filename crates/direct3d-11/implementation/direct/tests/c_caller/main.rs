@@ -2,6 +2,7 @@
 //! implementation: a short honest run, and the fuzzing run (ignored by default) of rounds of calls, each round under a
 //! lie the hostile implementation tells, picked at random (one round in three honest). Each run counts the calls of each
 //! case on its own object and fails when a case or export is never reached, but for the cases `UNREACHABLE` names.
+//! The hostile implementation's plan and counts are the process's: each test holds `serial()` for its whole run.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -18,6 +19,18 @@ use caller::{
 };
 use wcontainers_direct3d_11_hostile::{self as hostile, Lie, Objects, Site, Way, When};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
+
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// The feature levels a re-entering lie asks for.
 const LEVELS: [FeatureLevel; 1] = [FeatureLevel(0xb000)];
@@ -164,6 +177,7 @@ const OPTIONAL_OUTS_BY_KIND: [(&str, usize); 4] = [
 
 #[test]
 fn every_optional_out_of_the_header_is_swept_whatever_its_kind() {
+    let _serial = serial();
     let counted: Vec<(&str, usize)> = OUT_KINDS
         .iter()
         .map(|kind| {
@@ -210,6 +224,7 @@ fn every_optional_out_of_the_header_is_swept_whatever_its_kind() {
 /// write the other out.
 #[test]
 fn the_sweeps_notice_an_entry_that_skips_fails_or_zeroes_on_a_null_out() {
+    let _serial = serial();
     // Answered: honest, skipping, failing; then (compared, dropped): honest, zeroing, odd, lone, late.
     assert_eq!(self_test(), Some([1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
 }
@@ -220,6 +235,7 @@ fn the_sweeps_notice_an_entry_that_skips_fails_or_zeroes_on_a_null_out() {
 /// first wrote. Every out-pointer `COMPARED` names, of a case some object the caller can hold answers, must be compared.
 #[test]
 fn a_null_optional_out_drops_only_its_own_answer() {
+    let _serial = serial();
     quiet();
     // Four sweeps of their own seeds, each on one thread after 20,000 calls at random (which make objects of the kinds the
     // sweep's own calls seldom make, a swap chain): what one sweep's random choices never reach, another's does.
@@ -281,6 +297,7 @@ fn a_null_optional_out_drops_only_its_own_answer() {
 
 #[test]
 fn an_honest_short_run_calls_every_kind_of_entry() {
+    let _serial = serial();
     quiet();
     hostile::plan(None);
     let exports = hostile_exports();
@@ -397,6 +414,7 @@ fn an_honest_short_run_calls_every_kind_of_entry() {
 #[test]
 #[ignore = "long: run by name with FUZZ_SEED and FUZZ_CALLS"]
 fn fuzz_every_table() {
+    let _serial = serial();
     quiet();
     let seed = number("FUZZ_SEED", 1);
     let calls = number("FUZZ_CALLS", 1_000_000);
@@ -509,6 +527,7 @@ fn fuzz_every_table() {
 /// `LIMITS_NOT_SWEPT` names with why (each still refused one past it; the suite's limit drive reaches each at it).
 #[test]
 fn every_limit_of_the_serving_glue_holds_exactly_at_its_value() {
+    let _serial = serial();
     quiet();
     let exports = recorder_exports();
     let results = limits(3, 20_000, &exports).expect("the C caller took its arguments");
