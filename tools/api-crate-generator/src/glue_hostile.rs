@@ -2465,12 +2465,20 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "    driven\n}}\n");
         // The limit drive: each call as the drive makes it, the count's arrays (or the count) at the glue's limit or one
         // past it.
-        let _ = writeln!(text, "/// The limit drive: every method both glues carry whose arrays a glue limits by a count (src/glue.rs `count_limit`), on\n/// the objects held, each such count's arrays (or the count itself, of arrays out) at the limit, or one past it (`past`);\n/// notes in `answers` what each call answered and what the implementation received.\nfn drive_limits<A: {top}>(o: &Objects<A>, answers: &Answers, past: bool, lists: fn(Option<u32>)) -> Driven {{\n    let mut driven = Driven::default();");
+        let _ = writeln!(text, "/// The limit drive: every method both glues carry whose arrays a glue limits by a count (src/glue.rs `count_limit`), on\n/// the objects held, each such count's arrays (or the count itself, of arrays out) at the limit, or one past it (`past`);\n/// notes in `answers` what each call answered and what the implementation received.\nfn drive_limits<A: {top}>(o: &Objects<A>, answers: &Answers, past: bool, lists: fn(Option<u32>)) -> Driven {{");
+        // (An API whose suite drives no limit answers that nothing was driven.)
+        if limit_calls.is_empty() {
+            let _ = writeln!(text, "    Driven::default()\n}}\n");
+        } else {
+            let _ = writeln!(text, "    let mut driven = Driven::default();");
+        }
         for (label, _, prelude, call, most, _, asked_first) in &limit_calls {
             let (set, reset) = if *asked_first { ("        lists(Some(at_u32));\n", "        lists(None);\n") } else { ("", "") };
             let _ = writeln!(text, "    // {label}\n    {{\n        let at: usize = ({most}) + usize::from(past);\n        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);\n{set}        let noted = answers.len();\n        answers.start();\n        driven.attempt(|| {{\n{prelude}        let _ = {call};\n        true\n        }});\n{reset}        answers.not_called_since(noted, \"{label}\");\n    }}");
         }
-        let _ = writeln!(text, "    driven\n}}\n");
+        if !limit_calls.is_empty() {
+            let _ = writeln!(text, "    driven\n}}\n");
+        }
         let rows: Vec<String> = limit_calls.iter().map(|(label, place, _, call, _, refused, asked_first)| {
             // A call of no result notes `nothing` only when it writes no caller's bytes (`compared`).
             let refused = if refused.as_deref() == Some("nothing") && !call.contains("-> nothing") { None } else { refused.clone() };

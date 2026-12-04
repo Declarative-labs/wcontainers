@@ -390,8 +390,7 @@ fn drive_limits<A: direct3d_common::Direct3DCommon>(
     past: bool,
     lists: fn(Option<u32>),
 ) -> Driven {
-    let mut driven = Driven::default();
-    driven
+    Driven::default()
 }
 
 /// The limit drive's calls, in its order: the label each notes what the implementation received under, the method, and
