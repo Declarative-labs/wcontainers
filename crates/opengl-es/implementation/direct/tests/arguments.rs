@@ -55,7 +55,7 @@ const HOLD_MAKE_CURRENT: &str = "hold-make-current";
 const INSIDE: &str = "inside";
 const RELEASE: &str = "release";
 /// The stand-in's mark that a hold of eglMakeCurrent ended at RELEASE, before its limit.
-const RELEASED: &str = "released";
+const HOLD_ENDED: &str = "hold-ended";
 /// How long a destroy beside a held eglMakeCurrent is given to reach the library before the hold is released.
 const DESTROY_GIVEN: std::time::Duration = std::time::Duration::from_millis(200);
 /// The extensions the stand-in names while MANY_EXTENSIONS is on (fake_egl.c's MANY_EXTENSIONS).
@@ -319,7 +319,7 @@ fn every_argument_reaches_the_library() {
     let Some(log) = std::env::var_os(LOG_VARIABLE).map(PathBuf::from) else {
         let folder = built();
         let log = folder.join("calls.log");
-        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, NEGATIVE_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, OTHER_CLIENT_EXTENSIONS, AMONG_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE, RELEASED] {
+        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, NEGATIVE_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, OTHER_CLIENT_EXTENSIONS, AMONG_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE, HOLD_ENDED] {
             let _ = std::fs::remove_file(folder.join(format!("calls.log.{way}")));
         }
         let binary = std::env::current_exe().expect("the test binary");
@@ -686,11 +686,11 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
         held
     });
     // (The hold took place and ended at the release, not at its limit.)
-    let released = PathBuf::from(format!("{}.{RELEASED}", calls.log.display())).exists();
+    let released = PathBuf::from(format!("{}.{HOLD_ENDED}", calls.log.display())).exists();
     if (held, released) != (true, true) {
         calls.failed(&format!("eglMakeCurrent held {held} and released before its limit {released}: both expected"));
     }
-    for way in [HOLD_MAKE_CURRENT, INSIDE, RELEASE, RELEASED] {
+    for way in [HOLD_MAKE_CURRENT, INSIDE, RELEASE, HOLD_ENDED] {
         calls.flag(way, false);
     }
     let lines: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().to_vec();

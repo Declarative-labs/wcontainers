@@ -130,8 +130,11 @@ const RECORD_CALL: &str = "self.log.record(";
 
 /// The folder beside the crates that holds the plant lists, and the name of the recording's.
 const PLANT_FOLDER: &str = "plants";
-/// The name of the recording's plant list (a `.txt` file in PLANT_FOLDER).
+/// The name of the recording's plant list (a file in PLANT_FOLDER, of the extension PLANT_LIST).
 const RECORDING_PLANTS: &str = "gallium-recording";
+
+/// The extension of a plant list's file.
+const PLANT_LIST: &str = "txt";
 
 /// The plants of the recording's own rules: each one's name, the line it changes (once in the recording) and the change.
 ///
@@ -149,7 +152,7 @@ const RULE_PLANTS: &[(&str, &str, &str)] = &[
 const RECORDING_FILE: &str = "crates/gallium/implementation/recording/implementation.rs";
 
 /// The head of the recording's plant list.
-const RECORDING_PLANTS_HEAD: &str = "# Gallium's recording, its plant list (written by tools/api-crate-generator, src/gallium_recording.rs `plants`): the\n# rules a test's claim rests on (`RULE_PLANTS`), and in each method the serving glue lends client bytes, the hook dropped\n# and the hook called after the method's record. Every plant must make tests/served.rs fail. Run from the\n# repository's root, with WCONTAINERS_MESA set, by the plant runner (kept with the evidence, outside the repository):\n# run-plants.py <this list>\ntest: cargo test -q --features hostile -p wcontainers-gallium-direct --test served\n";
+const RECORDING_PLANTS_HEAD: &str = "# Gallium's recording, its plant list (written by tools/api-crate-generator, src/gallium_recording.rs `plants`): the\n# rules a test's claim rests on (`RULE_PLANTS`), and in each method the serving glue lends client bytes, the hook dropped\n# and the hook called after the method's record. Every plant must make the direct crate's unit tests or\n# tests/served.rs fail. Run from the repository's root, with WCONTAINERS_MESA set, by the plant runner (kept with the\n# evidence, outside the repository): run-plants.py <this list>\ntest: cargo test -q --no-fail-fast --features hostile -p wcontainers-gallium-direct --lib --test served\n";
 
 /// One plant of the recording's list: its name, the exact text it changes (once in `source`) and the change.
 fn plant(source: &str, name: &str, old: &str, new: &str) -> Result<String, String> {
@@ -210,7 +213,7 @@ pub fn generate(methods: &[(bool, String, Vec<String>, String)], header: &crate:
     let planted = plants(&source, &lent_texts)?;
     let plant_folder = crate_folder.ancestors().nth(2).ok_or("the crate's folder is under <out>/crates")?.join(PLANT_FOLDER);
     std::fs::create_dir_all(&plant_folder).map_err(|error| error.to_string())?;
-    std::fs::write(plant_folder.join(format!("{RECORDING_PLANTS}.txt")), &planted).map_err(|error| error.to_string())?;
+    std::fs::write(plant_folder.join(RECORDING_PLANTS).with_extension(PLANT_LIST), &planted).map_err(|error| error.to_string())?;
     std::fs::write(folder.join("implementation.rs"), source).map_err(|error| error.to_string())?;
     std::fs::write(
         folder.join("Cargo.toml"),
@@ -222,7 +225,7 @@ pub fn generate(methods: &[(bool, String, Vec<String>, String)], header: &crate:
 
 #[cfg(test)]
 mod tests {
-    use super::{RECORDING_FILE, kept, method, plants, returned, split_params};
+    use super::{CLIENT_BYTES, RECORDING_FILE, kept, method, plants, returned, split_params};
 
     /// A method lent client bytes calls the log's `during` before anything else, and one not lent never does.
     ///
@@ -283,7 +286,7 @@ mod tests {
         assert_eq!(kept("a", "Option<&Arc<R>>").as_deref(), Some("if let Some(handle) = a {\n            self.log.keep(handle);\n        }"));
         assert_eq!(kept("a", "&[Option<&Arc<R>>]").as_deref(), Some("for handle in a.iter().flatten() {\n            self.log.keep(handle);\n        }"));
         assert_eq!(kept("a", "Option<&[Option<&Arc<R>>]>").as_deref(), Some("for handle in a.into_iter().flatten().flatten() {\n            self.log.keep(handle);\n        }"));
-        for given in ["&R", "Option<&R>", "&[u8]", "u32", "&FramebufferState<'_, R>", "Arc<R>"] {
+        for given in ["&R", "Option<&R>", CLIENT_BYTES, "u32", "&FramebufferState<'_, R>", "Arc<R>"] {
             assert_eq!(kept("a", given), None, "{given}");
         }
     }

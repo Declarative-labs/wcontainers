@@ -632,12 +632,12 @@ uint32_t eglMakeCurrent(void *display, void *draw_surface, void *read_surface, v
     fake_log("eglMakeCurrent %s %s %s %s", fake_handle_name(display), fake_handle_name(draw_surface), fake_handle_name(read_surface), fake_handle_name(context));
     if (fake.lies && fake_next() % 16 == 0) return 0;
     /* In the way "hold-make-current": says it is inside ("inside"), then waits for "release" (at most 2 s), and says
-     * it was released before then ("released"). */
+     * it was released before then ("hold-ended"). */
     if (fake_way("hold-make-current")) {
         fake_mark("inside");
         int waited = 0;
         for (; waited < 400 && !fake_way("release"); waited++) usleep(5000);
-        if (waited < 400) fake_mark("released");
+        if (waited < 400) fake_mark("hold-ended");
     }
     uint32_t answer = answered(1);
     if (answer) {
