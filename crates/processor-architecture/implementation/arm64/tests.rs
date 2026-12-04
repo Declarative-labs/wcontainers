@@ -2037,7 +2037,11 @@ fn the_documented_instructions_that_write_the_flags_are_the_manuals() {
         }
         let documented = crate::documented::to_documented_operation(instruction).is_some();
         let expected = documented && writes.contains(&record.mnemonic);
-        assert_eq!(writes_condition_flags(instruction), expected, "{instruction:?}");
+        assert_eq!(
+            writes_condition_flags(instruction),
+            expected,
+            "{instruction:?}"
+        );
         writing += usize::from(expected);
     }
     assert!(writing > 0);
