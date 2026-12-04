@@ -11,6 +11,49 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## XVII. Run of 2026-12-04 midday: his copy between views, and ResourceBarrier (logs d3d/evidence/run-1211/)
+
+His main 6f964f331 merged (744024c69, a normal merge; it adds `VolatileBytesMut::copy_from` and changes channel). His
+interface files and the files beside them: 106, differing 0 (MEASURED). Every job ran on ARM64; claims are at 436085929.
+
+### XVII.1 copy_from
+- His main does not compile alone: `RefCell<&mut [u8]>` (his ref_cell) and `PointerBytes` lack `copy_from` (MEASURED,
+  gacd701: E0046). This branch adds both, with no new unsafe: the pointer kind reads into a buffer of ours, then writes.
+  His reservation and shared-mapping kinds lack it too (READ); this track builds neither, so they are left to him.
+- Every bytes type the generator writes gets it: ForeignLent (reads, then writes, so no view's lock is held while another's
+  is taken; a clone shares the view), the recorder's and the suites' bytes (honest), the hostile bytes (copy nothing, answer
+  one more than asked). Each is tested against the count the trait documents and the bytes moved, over ten copies at the
+  edges (templates/copy_tests.rs, lent_tests.rs; the liar's and the front's in harness/stand-ins/tests/copy.rs).
+- tests/written.rs is now ignored unless asked for, and fails when asked without GAC_WINMD and GAC_TREE.
+
+### XVII.2 ResourceBarrier
+- Exception line `Selected` (src/api.rs): D3D12_RESOURCE_BARRIER's `Type` picks the union's member (0 Transition,
+  1 Aliasing, 2 UAV). The trait drops `Type`; the union is `ResourceBarrierAnonymous`, an enum of the three members. New
+  MAPPING.md row SelectedUnion.
+- Serving glue: the list is read once; each element decoded (a Type that picks no member refuses the call, judged once);
+  each resource of its member null, or one of the serving glue's resources of the list's device, both alive; then filled.
+- Calling glue: each element written with its variant's Type, each resource the system's of the list's device.
+- The C caller picks a member for each element (always, with no object, in the limit sweep; seven in eight otherwise).
+- MAPPING.md now states each row's uses in the set, so a change of what a row maps changes a file the written test reads.
+
+### XVII.3 Measured (at 436085929 unless named)
+- Plants: copy_from 39 of 39 caught (gacd703 at 05f7970b5); ResourceBarrier 55 of 55 caught (54 at f6d7552c8, gacd708;
+  the generated crates are equal at 436085929; serve_push at 436085929, gacd712).
+- cargo-mutants on the generator lines changed since 6a0e7b30c: 106 tested, 99 caught, 7 unviable, 0 missed (gacd711).
+  At f6d7552c8, 11 were missed: row counting (now in MAPPING.md) and guards no input reached (removed; output unchanged).
+  The pointer kind's copy_from: 2 of 2 caught (gacd703).
+- Bar (gacd711): generated twice IDENTICAL, SAME AS WRITTEN; check, clippy -D warnings, windows-gnu and -msvc, tests,
+  ASan tests 0 reports, C caller 753 of 755 cases and 9 of 9 exports, limit sweep 137 limits wrong 0, limit drives
+  D3D11 139 / DXGI 14 / D3D12 6 driven with 0 differing, descriptors 60 tests default and ASan 0 reports.
+- Fuzz under ASan, 10 million calls each: C caller seeds 61 to 63 (517, 300, 282 s), Direct3D 12 seeds 61 to 63 (100,
+  94, 94 s): status 0, 0 reports.
+- Linter: 35,288 findings, +74 (magic_literal +23, summary_too_long +19, summary_not_one_line +15,
+  constant_defined_twice +12, summary_starts_with_name +6, summary_not_one_sentence -1).
+
+### XVII.4 Next
+ExecuteCommandLists, ID3D12Resource Map and Unmap, the device check for the plain object arguments; the hostile driver
+making barrier elements, so that the fuzz reaches the calling glue's barrier path with elements.
+
 ## XVI. Run of 2026-12-04: every limit comparison, generated tests and plants (logs d3d/evidence/run-1210/)
 
 His main 850e27cfe was already merged (`git fetch` of his checkout: HEAD..FETCH_HEAD 0, MEASURED). No interface file of
