@@ -1833,6 +1833,50 @@ pub fn clear_rects_clear_each_rectangle_clipped_to_the_view<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Clears pairs of rectangles that differ in one field, and states each picture.
+pub fn clear_rects_clear_each_field_of_their_own_rectangle<B: Gpu>(mut b: B) {
+    // Each clear covers its own rectangle: for each two following rectangles of `ONE_FIELD_RECTS`
+    // (which differ in x, y, width or height alone), the 8 by 8 target is cleared whole to zero, then
+    // the first rectangle to red and the second to green. Green covers the second; red what of the
+    // first the second leaves.
+    let n: u32 = 8;
+    let (t, v) = rgba8_target(&mut b, n);
+    let rect = |r: [u32; 4]| ScissorRect {
+        x: r[0],
+        y: r[1],
+        width: r[2],
+        height: r[3],
+    };
+    let inside = |r: [u32; 4], x: u32, y: u32| {
+        (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y)
+    };
+    let (red, green) = ([1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0]);
+    for pair in ONE_FIELD_RECTS.windows(2) {
+        let (first, second) = (pair[0], pair[1]);
+        for (r, value) in [([0, 0, n, n], [0.0; 4]), (first, red), (second, green)] {
+            b.clear_rects(
+                &v,
+                Format::Rgba8Unorm,
+                ClearValue::Color(f32_bits(value)),
+                &[rect(r)],
+            )
+            .expect("clear_rects");
+        }
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        let want = picture(n, |x, y| {
+            if inside(second, x, y) {
+                [0, 255, 0, 255]
+            } else if inside(first, x, y) {
+                [255, 0, 0, 255]
+            } else {
+                [0; 4]
+            }
+        });
+        assert_close(&got, &want, 0, 4, n as usize);
+    }
+    ok(&mut b);
+}
+
 /// A copy between `depth24plus-stencil8` textures moves both aspects. The source holds depth 0.75
 /// and stencil 7 on its left half and depth 0.25 and stencil 0 on its right; the destination holds
 /// depth 1 and stencil 3 before the copy. Draws tested against the destination then find the
@@ -8286,9 +8330,9 @@ pub fn the_largest_16_bit_index_without_restart_is_a_vertex<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
-/// After a draw whose viewport's depth range is 0.25 to 0.75, the 24-bit words a device may sample
-/// alike still copy out as written, whatever depth range the guest's last draw left
-/// (`DEPTH24_UNORM` promises the stored word).
+/// After a draw whose viewport's depth range is narrower than 0 to 1 at its near end, its far end or
+/// both, the 24-bit words a device may sample alike still copy out as written, whatever depth range
+/// the guest's last draw left (`DEPTH24_UNORM` promises the stored word).
 pub fn a_24_bit_depth_copy_after_a_narrow_depth_range_copies_out_as_written<B: Gpu>(mut b: B) {
     const N: u32 = 4;
     let format = Format::Depth24Plus;
@@ -8303,46 +8347,48 @@ pub fn a_24_bit_depth_copy_after_a_narrow_depth_range_copies_out_as_written<B: G
     let ds = depth_test(&mut b, None, false);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions_and_values(&mut b);
-    let mut vp = viewport(N, N);
-    vp[0].min_depth = 0.25f32.to_bits();
-    vp[0].max_depth = 0.75f32.to_bits();
     let streams = [Some(VertexBinding {
         buffer: &vb,
         offset: 0,
     })];
     let (_t, v) = rgba8_target(&mut b, N);
-    b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
-    b.draw(&call(
-        &p,
-        &bl,
-        &ds,
-        &rs,
-        &vl,
-        &streams,
-        &vp,
-        Topology::TriangleList,
-        DrawRange::Vertices {
-            first: 0,
-            count: 3,
-            first_instance: 0,
-            instances: 1,
-        },
-    ));
-    b.end_pass();
-    let t = texture(
-        &mut b,
-        format,
-        (2, 2),
-        1,
-        1,
-        TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
-    );
     let words = [0xff_fffe, 0xff_ffff, 0x80_0000, 0xff_fffe];
-    let got: Vec<u32> = depth_words_out(&mut b, &t, 0, 2, &words, (0, 0), (2, 2))
-        .into_iter()
-        .map(|w| w & 0xff_ffff)
-        .collect();
-    assert_eq!(got, words);
+    for range in [[0.25f32, 0.75], [0.25, 1.0], [0.0, 0.75]] {
+        let mut vp = viewport(N, N);
+        vp[0].min_depth = range[0].to_bits();
+        vp[0].max_depth = range[1].to_bits();
+        b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
+        b.draw(&call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleList,
+            DrawRange::Vertices {
+                first: 0,
+                count: 3,
+                first_instance: 0,
+                instances: 1,
+            },
+        ));
+        b.end_pass();
+        let t = texture(
+            &mut b,
+            format,
+            (2, 2),
+            1,
+            1,
+            TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+        );
+        let got: Vec<u32> = depth_words_out(&mut b, &t, 0, 2, &words, (0, 0), (2, 2))
+            .into_iter()
+            .map(|w| w & 0xff_ffff)
+            .collect();
+        assert_eq!(got, words, "after the range {range:?}");
+    }
     ok(&mut b);
 }
 
@@ -9466,6 +9512,442 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
             }
         }
     }
+    ok(&mut b);
+}
+
+/// What WebGPU's blend leaves in an 8-bit unorm channel: `src` and `dst` weighed and combined, clamped.
+fn blended(c: &BlendComponent, src: f32, dst: f32, src_alpha: f32) -> f32 {
+    let weight = |f: BlendFactor| match f {
+        BlendFactor::Zero => 0.0,
+        BlendFactor::One => 1.0,
+        BlendFactor::SrcAlpha => src_alpha,
+        other => panic!("{other:?} is not modelled here"),
+    };
+    let (s, d) = (src * weight(c.src), dst * weight(c.dst));
+    let v = match c.op {
+        BlendOp::Add => s + d,
+        BlendOp::Subtract => s - d,
+        BlendOp::ReverseSubtract => d - s,
+        BlendOp::Min => src.min(dst),
+        BlendOp::Max => src.max(dst),
+    };
+    v.clamp(0.0, 1.0)
+}
+
+/// Draws with blend blocks that each change one field of a target's blend, and states each column.
+pub fn each_draw_takes_each_field_of_its_own_blend<B: Gpu>(mut b: B) {
+    // Thirteen draws of the source (0.2, 0.3, 0.1, 0.4), each over its own column of a target cleared to
+    // (0.6, 0.4, 0.8, 0.2), with blends that each change one field of the one before: the colour operation,
+    // the alpha operation, the colour source and destination factors, the alpha source and destination
+    // factors, one channel of the write mask at a time, blending itself off and on. Each column holds
+    // WebGPU's blend of its draw (`blended`). Where the back end blends each target its own way, again into
+    // two targets, the second taking each draw the blend of the next step.
+    const SOURCE: &str = "
+struct Out { @builtin(position) pos: vec4<f32> }
+@vertex fn vs(@location(0) p: vec2<f32>, @location(1) v: f32) -> Out {
+    return Out(vec4<f32>(p, 0.5, 1.0));
+}
+struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
+@fragment fn one() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.2, 0.3, 0.1, 0.4);
+}
+@fragment fn two() -> Two {
+    return Two(vec4<f32>(0.2, 0.3, 0.1, 0.4), vec4<f32>(0.2, 0.3, 0.1, 0.4));
+}
+";
+    let n: u32 = 13;
+    let src = [0.2f32, 0.3, 0.1, 0.4];
+    let cleared = [0.6f32, 0.4, 0.8, 0.2];
+    // The stored destination, as an 8-bit unorm holds it.
+    let dst = cleared.map(|c| f32::from(unorm8(c)) / 255.0);
+    use BlendFactor::{One, SrcAlpha, Zero};
+    use BlendOp::{Add, ReverseSubtract};
+    let component = |op, src, dst| BlendComponent { src, dst, op };
+    let mut c = component(Add, One, One);
+    let mut a = component(Add, One, One);
+    let mut writes = ColorWrites::all();
+    let mut on = true;
+    let mut steps = Vec::new();
+    let mut step = |c: BlendComponent, a: BlendComponent, writes, on: bool| {
+        steps.push(RenderTargetBlend {
+            blend: on.then_some((c, a)),
+            writes,
+        });
+    };
+    step(c, a, writes, on);
+    c.op = ReverseSubtract;
+    step(c, a, writes, on);
+    a.op = ReverseSubtract;
+    step(c, a, writes, on);
+    c.src = SrcAlpha;
+    step(c, a, writes, on);
+    c.dst = SrcAlpha;
+    step(c, a, writes, on);
+    a.src = Zero;
+    step(c, a, writes, on);
+    a.dst = SrcAlpha;
+    step(c, a, writes, on);
+    for channel in [
+        ColorWrites::R,
+        ColorWrites::G,
+        ColorWrites::B,
+        ColorWrites::A,
+    ] {
+        writes = ColorWrites::all() - channel;
+        step(c, a, writes, on);
+    }
+    writes = ColorWrites::all();
+    on = false;
+    step(c, a, writes, on);
+    on = true;
+    step(c, a, writes, on);
+    assert_eq!(steps.len(), n as usize);
+    let model = |t: &RenderTargetBlend| -> [u8; 4] {
+        let channels = [
+            ColorWrites::R,
+            ColorWrites::G,
+            ColorWrites::B,
+            ColorWrites::A,
+        ];
+        core::array::from_fn(|i| {
+            let v = if !t.writes.contains(channels[i]) {
+                dst[i]
+            } else if let Some((c, a)) = &t.blend {
+                blended(if i < 3 { c } else { a }, src[i], dst[i], src[3])
+            } else {
+                src[i]
+            };
+            unorm8(v)
+        })
+    };
+    let (t0, v0) = rgba8_target(&mut b, n);
+    let (t1, v1) = rgba8_target(&mut b, n);
+    let independent = b.caps().features.contains(Features::INDEPENDENT_BLEND);
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(n, n);
+    let quads: Vec<_> = (0..n).map(|i| (i, i + 1, 0.0, false)).collect();
+    let vb = vertex_buffer(&mut b, &column_quads(n, &quads));
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let clear = LoadOp::Clear(f32_bits(cleared));
+    for apart in [false, true] {
+        if apart && !independent {
+            continue;
+        }
+        let p = program(&mut b, SOURCE, "vs", if apart { "two" } else { "one" });
+        let second = |i: usize| steps[(i + 1) % steps.len()];
+        let blocks: Vec<_> = (0..steps.len())
+            .map(|i| {
+                let mut targets = [steps[i]; MAX_COLOR_TARGETS];
+                if apart {
+                    targets[1] = second(i);
+                    targets[2..].fill(RenderTargetBlend {
+                        blend: None,
+                        writes: ColorWrites::empty(),
+                    });
+                }
+                b.create_blend(&BlendDesc {
+                    targets,
+                    same_for_all: !apart,
+                    alpha_to_coverage: false,
+                    logic_op: None,
+                })
+                .expect("create_blend")
+            })
+            .collect();
+        let calls: Vec<_> = blocks
+            .iter()
+            .enumerate()
+            .map(|(i, bl)| {
+                call(
+                    &p,
+                    bl,
+                    &ds,
+                    &rs,
+                    &vl,
+                    &streams,
+                    &vp,
+                    Topology::TriangleStrip,
+                    vertices(4 * i as u32, 4),
+                )
+            })
+            .collect();
+        let mut pass = color_pass::<B>(&v0, clear);
+        if apart {
+            pass.colors[1] = Some(ColorAttachment {
+                view: &v1,
+                depth_slice: 0,
+                resolve: None,
+                load: clear,
+                store: StoreOp::Store,
+            });
+        }
+        pass_of(&mut b, &pass, &calls);
+        let got = read_texture(&mut b, region(&t0, 0, 0, 0, 0), extent(n, n, 1), 4);
+        let want = picture(n, |x, _| model(&steps[x as usize]));
+        assert_close(&got, &want, 1, 4, n as usize);
+        if apart {
+            let got = read_texture(&mut b, region(&t1, 0, 0, 0, 0), extent(n, n, 1), 4);
+            let want = picture(n, |x, _| model(&second(x as usize)));
+            assert_close(&got, &want, 1, 4, n as usize);
+        }
+    }
+    ok(&mut b);
+}
+
+/// Draws sloped quads with depth offsets that each change one of slope, constant and clamp, and states which land.
+pub fn each_draw_takes_each_field_of_its_own_depth_offset<B: Gpu>(mut b: B) {
+    // Each column holds a quad whose depth rises from 0.5 at its left edge to 0.51 at its right, a slope of
+    // 0.01 a pixel, so 0.505 at the pixel centre, against depth cleared to 0.5 with a test of less. Its
+    // offset (WebGPU: slope times the slope scale plus the constant in steps of the format, then clamped)
+    // changes one field a draw: slope scale -1 and constant 1 land (0.495); slope scale 1 does not (0.515);
+    // constant -1000000 lands (at least 0.03 lower on a 32-bit float format, whose step at 0.5 is 2^-24 to
+    // 2^-25); where the clamp is taken, a clamp of -0.001 does not land (0.514), then a clamp of 0 does.
+    let features = b.caps().features;
+    // (slope scale, constant, clamp, lands)
+    let mut steps = vec![
+        (-1.0f32, 1.0f32, 0.0f32, true),
+        (1.0, 1.0, 0.0, false),
+        (1.0, -1_000_000.0, 0.0, true),
+    ];
+    if features.contains(Features::DEPTH_BIAS_CLAMP) {
+        steps.push((1.0, -1_000_000.0, -0.001, false));
+        steps.push((1.0, -1_000_000.0, 0.0, true));
+    }
+    let n = steps.len() as u32;
+    let (t, v) = rgba8_target(&mut b, n);
+    let dv = depth_stencil_target(&mut b, Format::Depth32Float, n);
+    let p = program(&mut b, VALUED, "vs", "red");
+    let bl = blend(&mut b, opaque());
+    let less = depth_test(&mut b, Some(CompareFn::Less), false);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(n, n);
+    let x = |column: u32| column as f32 * 2.0 / n as f32 - 1.0;
+    let sloped: Vec<f32> = (0..n)
+        .flat_map(|c| {
+            let (l, r) = (x(c), x(c + 1));
+            [l, -1.0, 0.5, l, 1.0, 0.5, r, -1.0, 0.51, r, 1.0, 0.51]
+        })
+        .collect();
+    let vb = vertex_buffer(&mut b, &sloped);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let provoking = any_provoking(&b);
+    let rasters: Vec<_> = steps
+        .iter()
+        .map(|&(slope, constant, clamp, _)| {
+            b.create_raster(&RasterDesc {
+                depth_bias: constant.to_bits(),
+                depth_bias_slope: slope.to_bits(),
+                depth_bias_clamp: clamp.to_bits(),
+                ..raster_desc(provoking)
+            })
+            .expect("create_raster")
+        })
+        .collect();
+    let calls: Vec<_> = rasters
+        .iter()
+        .enumerate()
+        .map(|(i, rs)| {
+            call(
+                &p,
+                &bl,
+                &less,
+                rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(4 * i as u32, 4),
+            )
+        })
+        .collect();
+    let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+    pass.depth = Some(DepthAttachment {
+        view: &dv,
+        depth: Some(AspectOps {
+            load: LoadOp::Clear(0.5f32.to_bits()),
+            store: StoreOp::Discard,
+            read_only: false,
+        }),
+        stencil: None,
+    });
+    pass_of(&mut b, &pass, &calls);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    // The red of a quad that lands is the value of its provoking vertex, 0.5 or 0.51.
+    let want = picture(n, |x, _| {
+        if steps[x as usize].3 {
+            [unorm8(0.505), 0, 0, 255]
+        } else {
+            [0; 4]
+        }
+    });
+    assert_close(&got, &want, 2, 4, n as usize);
+    ok(&mut b);
+}
+
+/// Copies into regions that each differ from the one before in one field, and states every destination.
+pub fn copies_take_each_field_of_their_own_region<B: Gpu>(mut b: B) {
+    // Eight `rgba8uint` sources, source i holding i + 1 in every byte, each copied whole from its origin into
+    // its own `rgba8unorm` destination of 8 by 8 texels cleared to 0 (formats of one typeless group, whose
+    // copies keep the bits), at the rectangles of `ONE_FIELD_RECTS`, which differ from the one before in x,
+    // y, width or height alone. Destination i then holds i + 1 inside rectangle i and 0 elsewhere.
+    let n: u32 = 8;
+    let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::RENDER;
+    if !b.caps().formats.uses[Format::Rgba8Uint as usize].contains(FormatUse::COPY_OUT)
+        || !b.caps().formats.uses[Format::Rgba8Unorm as usize].contains(FormatUse::COPY_OUT)
+    {
+        return;
+    }
+    let mut copied = Vec::new();
+    for (i, r) in ONE_FIELD_RECTS.iter().enumerate() {
+        let value = i as u8 + 1;
+        let src = texture(&mut b, Format::Rgba8Uint, (r[2], r[3]), 1, 1, usage);
+        b.write_texture(
+            &region(&src, 0, 0, 0, 0),
+            extent(r[2], r[3], 1),
+            &vec![value; (4 * r[2] * r[3]) as usize],
+            4 * r[2],
+            r[3],
+            WriteMode::Ordered,
+        );
+        let dst = texture(&mut b, Format::Rgba8Unorm, (n, n), 1, 1, usage);
+        b.write_texture(
+            &region(&dst, 0, 0, 0, 0),
+            extent(n, n, 1),
+            &vec![0; (4 * n * n) as usize],
+            4 * n,
+            n,
+            WriteMode::Ordered,
+        );
+        copied.push((src, dst));
+    }
+    for ((src, dst), r) in copied.iter().zip(&ONE_FIELD_RECTS) {
+        b.copy_texture(
+            &region(src, 0, 0, 0, 0),
+            &region(dst, 0, 0, r[0], r[1]),
+            extent(r[2], r[3], 1),
+        );
+    }
+    for (i, ((_, dst), r)) in copied.iter().zip(&ONE_FIELD_RECTS).enumerate() {
+        let got = read_texture(&mut b, region(dst, 0, 0, 0, 0), extent(n, n, 1), 4);
+        let want = picture(n, |x, y| {
+            let inside = (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y);
+            [if inside { i as u8 + 1 } else { 0 }; 4]
+        });
+        assert_eq!(got, want, "destination {i}, rectangle {r:?}");
+    }
+    ok(&mut b);
+}
+
+/// Draws reading the sizes of texture arrays that each differ from the one before in one dimension.
+pub fn each_draw_reads_each_dimension_of_its_own_texture<B: Gpu>(mut b: B) {
+    // Four `rgba8unorm` 2D arrays of (width, height, layers) (3, 2, 2), (4, 2, 2), (4, 3, 2) and (4, 3, 3), each
+    // read by its own draw into its own column of an `rgba8uint` target: the draw writes the array's
+    // `textureDimensions` and `textureNumLayers` (WebGPU: the view's first level and its layers), so each
+    // column holds its array's three sizes and 1.
+    const SIZES: &str = "
+@group(0) @binding(0) var t: texture_2d_array<f32>;
+struct Out { @builtin(position) pos: vec4<f32> }
+@vertex fn vs(@location(0) p: vec2<f32>, @location(1) v: f32) -> Out {
+    return Out(vec4<f32>(p, 0.5, 1.0));
+}
+@fragment fn fs() -> @location(0) vec4<u32> {
+    return vec4<u32>(textureDimensions(t, 0), textureNumLayers(t), 1u);
+}
+";
+    let sizes: [[u32; 3]; 4] = [[3, 2, 2], [4, 2, 2], [4, 3, 2], [4, 3, 3]];
+    let n = sizes.len() as u32;
+    needs(
+        &b,
+        Format::Rgba8Uint,
+        FormatUse::RENDER | FormatUse::COPY_OUT,
+    );
+    let target = texture(
+        &mut b,
+        Format::Rgba8Uint,
+        (n, n),
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, Format::Rgba8Uint);
+    let sets: Vec<_> = sizes
+        .iter()
+        .map(|s| {
+            let t = texture(
+                &mut b,
+                Format::Rgba8Unorm,
+                (s[0], s[1]),
+                s[2],
+                1,
+                TextureUsage::SAMPLE,
+            );
+            let v = b
+                .create_view(
+                    &t,
+                    &TextureViewDesc {
+                        format: Format::Rgba8Unorm,
+                        dimension: ViewDimension::D2Array,
+                        base_mip: 0,
+                        mip_count: 1,
+                        base_layer: 0,
+                        layer_count: s[2],
+                        stencil: false,
+                    },
+                )
+                .expect("create_view");
+            b.create_binding_set(&[BindingEntry {
+                binding: 0,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&v),
+            }])
+            .expect("create_binding_set")
+        })
+        .collect();
+    let p = program(&mut b, SIZES, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(n, n);
+    let quads: Vec<_> = (0..n).map(|c| (c, c + 1, 0.0, false)).collect();
+    let vb = vertex_buffer(&mut b, &column_quads(n, &quads));
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let calls: Vec<_> = sets
+        .iter()
+        .enumerate()
+        .map(|(i, set)| DrawCall {
+            bindings: [Some(set), None, None, None],
+            ..call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(4 * i as u32, 4),
+            )
+        })
+        .collect();
+    pass_of(&mut b, &color_pass::<B>(&tv, LoadOp::Clear([0; 4])), &calls);
+    let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(n, n, 1), 4);
+    let want = picture(n, |x, _| {
+        let s = sizes[x as usize];
+        [s[0] as u8, s[1] as u8, s[2] as u8, 1]
+    });
+    assert_eq!(got, want);
     ok(&mut b);
 }
 
@@ -10892,6 +11374,11 @@ macro_rules! tests {
         }
 
         #[test]
+        fn clear_rects_clear_each_field_of_their_own_rectangle() {
+            $crate::clear_rects_clear_each_field_of_their_own_rectangle($value);
+        }
+
+        #[test]
         fn copies_between_depth_stencil_textures_move_both_aspects() {
             $crate::copies_between_depth_stencil_textures_move_both_aspects($value);
         }
@@ -11294,6 +11781,26 @@ macro_rules! tests {
         #[test]
         fn each_draw_takes_each_field_of_each_face_of_its_own_stencil_block() {
             $crate::each_draw_takes_each_field_of_each_face_of_its_own_stencil_block($value);
+        }
+
+        #[test]
+        fn each_draw_takes_each_field_of_its_own_blend() {
+            $crate::each_draw_takes_each_field_of_its_own_blend($value);
+        }
+
+        #[test]
+        fn each_draw_takes_each_field_of_its_own_depth_offset() {
+            $crate::each_draw_takes_each_field_of_its_own_depth_offset($value);
+        }
+
+        #[test]
+        fn copies_take_each_field_of_their_own_region() {
+            $crate::copies_take_each_field_of_their_own_region($value);
+        }
+
+        #[test]
+        fn each_draw_reads_each_dimension_of_its_own_texture() {
+            $crate::each_draw_reads_each_dimension_of_its_own_texture($value);
         }
 
         #[test]
