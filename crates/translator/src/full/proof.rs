@@ -269,7 +269,7 @@ pub(super) fn versioned<G: Guest>(shape: &LoopShape<'_, G>) -> Option<Versioned>
         let mut index_max = None;
         let index_moves = match index {
             Some((bit, domain, shift)) => {
-                match moves(bit, matches!(domain, Domain::U64 | Domain::S64)) {
+                match moves(bit, !matches!(domain, Domain::U32 | Domain::S32)) {
                     Some(m) => m,
                     None => {
                         let Some(max) = index_bound(shape, b, o, bit, domain) else {
@@ -494,7 +494,7 @@ fn index_bound<G: Guest>(
         return None;
     }
     // A 32 bit comparison bounds all 64 bits only when what set the register cleared the top half.
-    if c.bits == U32_BITS && matches!(domain, Domain::U64 | Domain::S64) {
+    if c.bits == U32_BITS && !matches!(domain, Domain::U32 | Domain::S32) {
         let def = before(p, c.at).find(sets)?;
         loaded(def)?;
     }
@@ -745,7 +745,7 @@ impl<G: Guest> FullEmitter<'_, G> {
                         .local_set(end);
                     within(&mut s, end, dmin, dmax, 0);
                 }
-                // The addresses of the first and last turns, then the lower and the higher of them.
+                // The addresses of the first and last turns, then the lower and (their sum less it) the higher.
                 let mut s = self.sink();
                 s.local_get(a0)
                     .i64_const(m.first)
@@ -767,18 +767,16 @@ impl<G: Guest> FullEmitter<'_, G> {
                     .local_set(high)
                     .local_get(low)
                     .local_get(high)
+                    .i64_add()
+                    .local_get(low)
+                    .local_get(high)
                     .local_get(low)
                     .local_get(high)
                     .i64_lt_s()
                     .select()
-                    .local_get(low)
-                    .local_get(high)
-                    .local_get(low)
-                    .local_get(high)
-                    .i64_gt_s()
-                    .select()
-                    .local_set(high)
-                    .local_set(low);
+                    .local_tee(low)
+                    .i64_sub()
+                    .local_set(high);
             }
         }
         // The bytes covered, from low + from up to high + from + len - 1 read unsigned (so a range that wrapped past 0
