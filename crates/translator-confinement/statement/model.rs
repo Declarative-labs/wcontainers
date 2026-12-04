@@ -334,7 +334,7 @@ pub open spec fn is_offset(op: Operand, low: u32, width: u32) -> bool {
     }
 }
 
-/// The register a compare and branch tests: Rt<4:0>, 31 the zero register (Arm ARM, CBZ and CBNZ).
+/// The register a compare or test and branch tests: Rt<4:0>, 31 the zero register (Arm ARM, CBZ, CBNZ, TBZ, TBNZ).
 pub open spec fn is_rt_read(op: Operand) -> bool {
     match op {
         Operand::GeneralPurposeRegister { number, thirty_one, access, .. } =>
@@ -436,7 +436,6 @@ pub proof fn lemma_label_branch_effect(p: Processor<Infallible>, word: u32, op: 
 pub proof fn lemma_compare_branch_effect(p: Processor<Infallible>, word: u32, rt: Operand, op: Operand, when: BranchWhen)
     requires
         is_rt_read(rt),
-        rt.fits(),
         is_offset(op, 5, 19),
     ensures
         ({
@@ -546,7 +545,6 @@ pub proof fn lemma_conditional_branch_effect(p: Processor<Infallible>, word: u32
 pub proof fn lemma_test_branch_effect(p: Processor<Infallible>, word: u32, rt: Operand, bit: Operand, op: Operand, when: BranchWhen)
     requires
         is_rt_read(rt),
-        rt.fits(),
         is_bit_number(bit),
         is_offset(op, 5, 14),
     ensures
@@ -649,7 +647,7 @@ pub open spec fn bound_compare_with(
     op: Operand,
     when: BranchWhen,
 ) -> bool {
-    &&& is_offset(op, 5, 19) && is_rt_read(rt) && rt.fits()
+    &&& is_offset(op, 5, 19) && is_rt_read(rt)
     &&& follows_branch(step, word, seq![rt, op])
     &&& decoded_branch(word_bits(word)) == Some(BranchOperation::CompareAndBranch(when)) && offset_in(word, 5, 19) == by
 }
@@ -671,7 +669,7 @@ pub open spec fn bound_test_with(
     op: Operand,
     when: BranchWhen,
 ) -> bool {
-    &&& is_offset(op, 5, 14) && is_rt_read(rt) && rt.fits() && is_bit_number(bit)
+    &&& is_offset(op, 5, 14) && is_rt_read(rt) && is_bit_number(bit)
     &&& follows_branch(step, word, seq![rt, bit, op])
     &&& decoded_branch(word_bits(word)) == Some(BranchOperation::TestBitAndBranch(when)) && offset_in(word, 5, 14) == by
 }
