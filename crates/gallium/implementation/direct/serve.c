@@ -111,6 +111,14 @@ uintptr_t wc_key_of_stream_output_target(const struct pipe_stream_output_target 
     return object ? ((const struct wc_stream_output_target *)object)->key : 0;
 }
 
+/* A fence as serve.c makes it: Mesa's pipe_fence_handle is the driver's own type, so this is it. Mesa's count of it (kept
+ * as fence_reference keeps it, atomically) and the key of the glue's handle of the implementation's fence. */
+struct wc_fence {
+    int32_t count;
+    uintptr_t key;
+    struct wc_link link;
+};
+
 /* Rust's table (serve.rs `Table`, the same order). */
 struct wc_table {
     uintptr_t (*context_create)(uintptr_t screen, uintptr_t context, uintptr_t priv, uint32_t flags);
@@ -185,6 +193,9 @@ struct wc_table {
     uint8_t (*end_query)(uintptr_t screen, uintptr_t context, uintptr_t query);
     uint8_t (*get_query_result)(uintptr_t screen, uintptr_t context, uintptr_t query, uint8_t wait, uint8_t *result, uintptr_t length);
     void (*render_condition)(uintptr_t screen, uintptr_t context, uintptr_t query, uint8_t condition, uint32_t mode);
+    uintptr_t (*flush)(uintptr_t screen, uintptr_t context, uint8_t wanted, uint32_t flags);
+    uint8_t (*fence_reference)(uintptr_t screen, uintptr_t context, uintptr_t fence);
+    uint8_t (*fence_finish)(uintptr_t screen, uintptr_t context, uintptr_t fence, uint64_t timeout);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -346,6 +357,9 @@ static bool wc_begin_query(struct pipe_context *pipe, struct pipe_query *q);
 static bool wc_end_query(struct pipe_context *pipe, struct pipe_query *q);
 static bool wc_get_query_result(struct pipe_context *pipe, struct pipe_query *q, bool wait, union pipe_query_result *result);
 static void wc_render_condition(struct pipe_context *pipe, struct pipe_query *query, bool condition, enum pipe_render_cond_flag mode);
+static void wc_flush(struct pipe_context *pipe, struct pipe_fence_handle **fence, unsigned flags);
+static void wc_fence_reference(struct pipe_screen *screen, struct pipe_fence_handle **ptr, struct pipe_fence_handle *fence);
+static bool wc_fence_finish(struct pipe_screen *screen, struct pipe_context *ctx, struct pipe_fence_handle *fence, uint64_t timeout);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
 static void wc_resource_reference(struct pipe_resource *object)
@@ -1092,6 +1106,48 @@ static void wc_render_condition(struct pipe_context *pipe, struct pipe_query *qu
     c->screen->table->render_condition(c->screen->key, c->key, (uintptr_t)query, condition, (uint32_t)mode);
 }
 
+static void wc_flush(struct pipe_context *pipe, struct pipe_fence_handle **fence, unsigned flags)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    struct wc_screen *s = c->screen;
+    struct wc_fence *made = fence ? wc_calloc(1, sizeof *made) : NULL;
+    const uintptr_t key = s->table->flush(s->key, c->key, made != NULL, (uint32_t)flags);
+    if (!fence)
+        return;
+    wc_fence_reference(&s->base, fence, NULL);
+    if (!key) {
+        free(made);
+        return;
+    }
+    made->count = 1;
+    made->key = key;
+    wc_hold(s, &made->link, made);
+    *fence = (struct pipe_fence_handle *)made;
+}
+
+static void wc_fence_reference(struct pipe_screen *screen, struct pipe_fence_handle **ptr, struct pipe_fence_handle *fence)
+{
+    struct wc_screen *s = (struct wc_screen *)screen;
+    if (!ptr)
+        return;
+    struct wc_fence *old = (struct wc_fence *)*ptr, *given = (struct wc_fence *)fence;
+    if (old != given) {
+        if (given)
+            __atomic_add_fetch(&given->count, 1, __ATOMIC_ACQ_REL);
+        if (old && __atomic_sub_fetch(&old->count, 1, __ATOMIC_ACQ_REL) == 0 && s->table->fence_reference(s->key, 0, old->key))
+            wc_let_go(s, &old->link);
+    }
+    *ptr = fence;
+}
+
+static bool wc_fence_finish(struct pipe_screen *screen, struct pipe_context *ctx, struct pipe_fence_handle *fence, uint64_t timeout)
+{
+    struct wc_screen *s = (struct wc_screen *)screen;
+    if (!fence)
+        return false;
+    return s->table->fence_finish(s->key, ctx ? ((struct wc_context *)ctx)->key : 0, ((struct wc_fence *)fence)->key, timeout) != 0;
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -1159,6 +1215,7 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->end_query = wc_end_query;
     pipe->get_query_result = wc_get_query_result;
     pipe->render_condition = wc_render_condition;
+    pipe->flush = wc_flush;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)
@@ -1180,6 +1237,8 @@ uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)
     screen->is_format_supported = wc_is_format_supported;
     screen->resource_create = wc_resource_create;
     screen->resource_destroy = wc_resource_destroy;
+    screen->fence_reference = wc_fence_reference;
+    screen->fence_finish = wc_fence_finish;
     for (int32_t stage = 0; stage < MESA_SHADER_MESH_STAGES; stage++) {
         const struct wc_flat_pipe_shader_caps flat = table->shader_caps(key, 0, stage);
         wc_flat_pipe_shader_caps_to(&flat, (struct pipe_shader_caps *)&screen->shader_caps[stage]);

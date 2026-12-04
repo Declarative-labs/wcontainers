@@ -74,8 +74,14 @@ fn method(name: &str, params: &[String], ret: &str) -> Result<String, String> {
     let value = returned(name, ret, &split).ok_or_else(|| format!("recording: no value for {name}'s return {ret}"))?;
     // (A program is shown as the bridge's received program shows itself: the shader it holds and its stage. It is given
     // back as the method ends.)
-    let shown: Vec<String> = split.iter().map(|(param, _)| format!("{param} {{{param}:?}}")).collect();
+    let shown: Vec<String> = split.iter().map(|(param, ty)| if ty == "Option<&Self::Context>" { format!("{param} {{{param}_shown:?}}") } else { format!("{param} {{{param}:?}}") }).collect();
     let mut body = String::new();
+    // (A context given is shown by its presence: its own Debug would show the whole log.)
+    for (param, ty) in &split {
+        if ty == "Option<&Self::Context>" {
+            let _ = writeln!(body, "        let {param}_shown = {param}.map(|_| \"context\");");
+        }
+    }
     if shown.is_empty() {
         let _ = writeln!(body, "        self.log.record(\"{name}\".to_string());");
     } else {

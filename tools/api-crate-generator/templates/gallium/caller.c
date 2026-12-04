@@ -44,6 +44,8 @@ int wc_caller_copy(uintptr_t first, uintptr_t second);
 int wc_caller_queries(uintptr_t first, uintptr_t second, int ready);
 uintptr_t wc_caller_query_result_size(void);
 void wc_caller_query_life(uintptr_t address);
+int wc_caller_fences(uintptr_t first, uintptr_t second);
+void wc_caller_fence_life(uintptr_t address);
 int wc_caller_mixed_view(uintptr_t address);
 uintptr_t wc_caller_context(uintptr_t address);
 void wc_caller_context_destroy(uintptr_t context);
@@ -1278,6 +1280,82 @@ void wc_caller_query_life(uintptr_t address)
         ctx->get_query_result(ctx, stamp, true, &result);
         ctx->render_condition(ctx, stamp, true, PIPE_RENDER_COND_WAIT);
         ctx->destroy_query(ctx, stamp);
+        ctx->destroy(ctx);
+    }
+    screen->destroy(screen);
+}
+
+/* Fences of the first screen as Mesa keeps them: a flush asking a fence; the fence referenced twice more, waited on
+ * through the context and through none, one reference let go and the fence waited on again (still held); a flush
+ * whose fence replaces the one Mesa held (that one let go of once, kept by the other reference); the other reference
+ * let go (the first fence's handle let go then, at its last); a flush asking no fence; the last fence let go. As Mesa
+ * never would: a wait on no fence, a wait through the second screen's context, a reference of no pointer, a fence set
+ * to itself. C's own fences are counted as it holds them (`wc_gallium_held`). 0 when each answer and count is as
+ * stated, 2 when an object was not made, 3 when an answer or a count is not; the contexts and both screens are
+ * destroyed. */
+int wc_caller_fences(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0), *other = two->context_create(two, NULL, 0);
+    struct pipe_fence_handle *fence = NULL, *copy = NULL, *second_copy = NULL;
+    const uint64_t timeout = ((uint64_t)WC_TOP_BIT_32 << 32) + WC_PAST_16_BITS + 1;
+    int status = 0;
+    if (ctx && other)
+        ctx->flush(ctx, &fence, PIPE_FLUSH_END_OF_FRAME);
+    if (!ctx || !other || !fence) {
+        status = 2;
+    } else {
+        int wrong = wc_gallium_held(first) != 2;
+        one->fence_reference(one, &copy, fence);
+        one->fence_reference(one, &second_copy, copy);
+        wrong |= copy != fence || second_copy != fence;
+        wrong |= !one->fence_finish(one, ctx, fence, timeout);
+        wrong |= one->fence_finish(one, NULL, NULL, 7);
+        wrong |= one->fence_finish(one, other, fence, 7);
+        one->fence_reference(one, &second_copy, NULL);
+        one->fence_reference(one, &copy, copy);
+        one->fence_reference(one, NULL, fence);
+        wrong |= second_copy != NULL || copy != fence;
+        wrong |= !one->fence_finish(one, NULL, copy, 8);
+        wrong |= wc_gallium_held(first) != 2;
+        ctx->flush(ctx, &fence, 0);
+        wrong |= !fence || fence == copy || wc_gallium_held(first) != 3;
+        one->fence_reference(one, &copy, NULL);
+        wrong |= copy != NULL || wc_gallium_held(first) != 2;
+        ctx->flush(ctx, NULL, PIPE_FLUSH_ASYNC);
+        wrong |= wc_gallium_held(first) != 2;
+        wrong |= !one->fence_finish(one, ctx, fence, 9);
+        one->fence_reference(one, &fence, NULL);
+        wrong |= fence != NULL || wc_gallium_held(first) != 1;
+        if (wrong)
+            status = 3;
+    }
+    if (other)
+        other->destroy(other);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
+    return status;
+}
+
+/* A fence's life as Mesa lives it, its answers unread: a flush asking a fence, the fence referenced once more, waited
+ * on, a flush replacing it, a flush asking none, every reference let go. For an implementation that panics at one of
+ * these calls. The context and the screen are destroyed. */
+void wc_caller_fence_life(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    if (ctx) {
+        struct pipe_fence_handle *fence = NULL, *copy = NULL;
+        ctx->flush(ctx, &fence, 0);
+        screen->fence_reference(screen, &copy, fence);
+        screen->fence_finish(screen, ctx, fence, 1);
+        ctx->flush(ctx, &fence, 0);
+        ctx->flush(ctx, NULL, 0);
+        screen->fence_finish(screen, NULL, fence, 2);
+        screen->fence_reference(screen, &copy, NULL);
+        screen->fence_reference(screen, &fence, NULL);
         ctx->destroy(ctx);
     }
     screen->destroy(screen);

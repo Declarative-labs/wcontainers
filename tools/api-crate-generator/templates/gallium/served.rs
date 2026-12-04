@@ -49,6 +49,8 @@ unsafe extern "C" {
     fn wc_caller_queries(first: usize, second: usize, ready: i32) -> i32;
     fn wc_caller_query_result_size() -> usize;
     fn wc_caller_query_life(address: usize);
+    fn wc_caller_fences(first: usize, second: usize) -> i32;
+    fn wc_caller_fence_life(address: usize);
     fn wc_caller_mixed_view(address: usize) -> i32;
     fn wc_caller_context(address: usize) -> usize;
     fn wc_caller_context_destroy(context: usize);
@@ -1056,6 +1058,77 @@ fn panicking_queries() -> Result<(), String> {
         #[expect(unsafe_code, reason = "caller.c: wc_caller_query_life takes the address serve returned (serve.c's live struct pipe_screen), lives queries' lives through a context of it and destroys it")]
         // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
         unsafe { wc_caller_query_life(address) };
+        same(log.calls().len() > panicking, true, &format!("the call panicking ({at}) reached"))?;
+        same(log.alive(), 0, &format!("values of the implementation alive (panicking at {at})"))?;
+    }
+    same(leaks_now(), false, "memory serve.c allocated is left")
+}
+
+/// Fences live as Mesa keeps them: made where a flush asks one, counted as Mesa counts them, waited on through a context
+/// or none, the glue's handle let go at the last reference.
+///
+/// A wait on no fence or through another screen's context, a reference of no pointer and a fence set to itself reach
+/// nothing; a fence no flush asked is the implementation's to drop. Each run a process of its own: then the
+/// implementation panicking at each fence call in turn.
+#[test]
+fn fences_counted_waited_on_and_let_go() {
+    panicking_runs(&["fences".to_string(), "panicking fences".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs a fence run in the process `one_panicking_run` makes for it; None for a run of another name.
+fn fence_run(run: &str) -> Option<Result<(), String>> {
+    match run {
+        "fences" => {}
+        "panicking fences" => return Some(panicking_fences()),
+        _ => return None,
+    }
+    Some((|| -> Result<(), String> {
+        use wcontainers_gallium::values::FlushFlags;
+        let (first, second) = (Recording::new(), Recording::new());
+        let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+        let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+        let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_fences takes the two addresses serve returned (serve.c's live struct pipe_screen), makes, counts, waits on and lets go of fences of the first and destroys both")]
+        // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+        let status = unsafe { wc_caller_fences(one, two) };
+        same(status, 0, "C's status (2: an object not made; 3: an answer or a count not as stated)")?;
+        let fence = |number| wcontainers_gallium_recording::Object::new("Fence", number);
+        let timeout = (u64::from(TOP_BIT_32) << u32::BITS) + u64::from(PAST_16_BITS) + 1;
+        let expected = vec![
+            PLAIN_CONTEXT.to_string(),
+            format!("flush flags {:?}", FlushFlags::PIPE_FLUSH_END_OF_FRAME),
+            format!("fence_finish ctx Some(\"context\") fence {:?} timeout {timeout}", fence(0)),
+            format!("fence_finish ctx None fence {:?} timeout 8", fence(0)),
+            format!("flush flags {:?}", FlushFlags(0)),
+            format!("flush flags {:?}", FlushFlags::PIPE_FLUSH_ASYNC),
+            format!("fence_finish ctx Some(\"context\") fence {:?} timeout 9", fence(1)),
+            "destroy".to_string(),
+            "destroy".to_string(),
+        ];
+        let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+        same(after(&first_log), Some(expected), "the first screen's implementation")?;
+        same(after(&second_log), Some(vec![PLAIN_CONTEXT.to_string(), "destroy".to_string(), "destroy".to_string()]), "the second screen's implementation")?;
+        // (The first fence dies at its last reference, before the fence no flush asked, which dies as it is made.)
+        let fences: Vec<&str> = first_log.deaths().into_iter().filter(|what| *what == "Fence").collect();
+        same(fences.len(), 3, "the fences that died")?;
+        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
+}
+
+/// `wc_caller_fence_life` on an implementation panicking at its first fence call, then its second, and so on to its
+/// last: each call is recorded where it panics, every value dies, and nothing is left.
+fn panicking_fences() -> Result<(), String> {
+    // (The calls of the life after the context: three flushes and two waits.)
+    let calls = 5;
+    for at in 0..calls {
+        let panicking = SCREEN_MADE.len() + 1 + at;
+        let recording = Recording::panicking(panicking, panicking + 1, Drops::Quiet);
+        let log = Arc::clone(&recording.log);
+        let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_fence_life takes the address serve returned (serve.c's live struct pipe_screen), lives a fence's life through a context of it and destroys it")]
+        // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+        unsafe { wc_caller_fence_life(address) };
         same(log.calls().len() > panicking, true, &format!("the call panicking ({at}) reached"))?;
         same(log.alive(), 0, &format!("values of the implementation alive (panicking at {at})"))?;
     }
@@ -2228,7 +2301,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| query_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {

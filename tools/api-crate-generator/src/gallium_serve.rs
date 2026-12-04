@@ -104,6 +104,8 @@ enum Served {
     Reads(&'static [Arg]),
     /// A call on a query (`QueryCall`), held by the glue as the kind it is now (serve.rs's `HeldQuery`), by one key for its life.
     Query(QueryCall),
+    /// A call making, counting or waiting on a fence (`FenceCall`): C's `struct wc_fence` is Mesa's pipe_fence_handle.
+    Fence(FenceCall),
     /// `pipe_context.draw_vbo`: a draw, its indirect draw if given, its list of draws and its user indices.
     ///
     /// The list and the indices are client memory of any length. C copies each input once before it reads it and
@@ -133,6 +135,24 @@ enum QueryCall {
     /// render_condition: a query or none.
     Condition,
 }
+
+/// The calls on a fence.
+///
+/// Mesa's `pipe_fence_handle` is the driver's own (opaque to Mesa), so C's `struct wc_fence` is it: Mesa's count, kept
+/// by C as fence_reference keeps it, and the key of the glue's handle of the implementation's fence. The glue's handle
+/// is let go where Mesa's count reaches zero; C frees its fence where Rust answers it was held.
+#[derive(Clone, Copy)]
+enum FenceCall {
+    /// pipe_context.flush: a fence made where Mesa asks one (its old fence let go first), else the implementation's dropped.
+    Flush,
+    /// pipe_screen.fence_reference: C's count one more of the fence given and one less of the old; at zero let go.
+    Reference,
+    /// pipe_screen.fence_finish: waits on the fence, through a context or none.
+    Finish,
+}
+
+/// serve.c's fence: Mesa's `pipe_fence_handle`.
+const FENCE_C: &str = "/* A fence as serve.c makes it: Mesa's pipe_fence_handle is the driver's own type, so this is it. Mesa's count of it (kept\n * as fence_reference keeps it, atomically) and the key of the glue's handle of the implementation's fence. */\nstruct wc_fence {\n    int32_t count;\n    uintptr_t key;\n    struct wc_link link;\n};\n\n";
 
 /// The kinds a query is held as, each a bound of `Servable` (the glue keeps them across Mesa's threads).
 const QUERY_KINDS: [&str; 3] = ["Query", "ActiveQuery", "EndOnlyQuery"];
@@ -256,6 +276,9 @@ const SLICE: &[(&str, &str, Served)] = &[
     ("pipe_context", "end_query", Served::Query(QueryCall::End)),
     ("pipe_context", "get_query_result", Served::Query(QueryCall::Result)),
     ("pipe_context", "render_condition", Served::Query(QueryCall::Condition)),
+    ("pipe_context", "flush", Served::Fence(FenceCall::Flush)),
+    ("pipe_screen", "fence_reference", Served::Fence(FenceCall::Reference)),
+    ("pipe_screen", "fence_finish", Served::Fence(FenceCall::Finish)),
 ];
 
 /// held.rs's `ObjectKind`, in its order: the kinds plain data names by key.
@@ -286,7 +309,8 @@ pub fn served_structures() -> Vec<&'static str> {
             | Served::ContextMakeRange(..)
             | Served::BindTargets(..)
             | Served::Reads(_)
-            | Served::Query(_) => &[],
+            | Served::Query(_)
+            | Served::Fence(_) => &[],
         })
         .copied()
         // (A call's structures, after the others.)
@@ -429,6 +453,12 @@ fn entry_types(how: Served) -> Option<(String, String, String, &'static str)> {
             QueryCall::Result => ("uint8_t".into(), "uintptr_t query, uint8_t wait, uint8_t *result, uintptr_t length".into(), "query: usize, wait: u8, result: *mut u8, length: usize".into(), "u8"),
             QueryCall::Condition => ("void".into(), "uintptr_t query, uint8_t condition, uint32_t mode".into(), "query: usize, condition: u8, mode: u32".into(), ""),
         },
+        // (A fence crosses as its key; whether Mesa asks one, as a byte.)
+        Served::Fence(call) => match call {
+            FenceCall::Flush => ("uintptr_t".into(), "uint8_t wanted, uint32_t flags".into(), "wanted: u8, flags: u32".into(), "usize"),
+            FenceCall::Reference => ("uint8_t".into(), "uintptr_t fence".into(), "fence: usize".into(), "u8"),
+            FenceCall::Finish => ("uint8_t".into(), "uintptr_t fence, uint64_t timeout".into(), "fence: usize, timeout: u64".into(), "u8"),
+        },
         Served::Reads(args) => {
             let c: Vec<String> = args.iter().map(|arg| match arg {
                 Arg::Object(name, _) => format!("uintptr_t {name}"),
@@ -524,7 +554,9 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
     let (_, _, params, ret) = entry_types(how)?;
     let params = if params.is_empty() { String::new() } else { format!(", {params}") };
     let (key_params, find_context) = match how {
-        Served::ContextCreate | Served::ScreenDestroy | Served::ScreenBytes | Served::FormatSupported | Served::ScreenMake(..) | Served::Release(..) => ("screen: usize, _context: usize", ""),
+        Served::ContextCreate | Served::ScreenDestroy | Served::ScreenBytes | Served::FormatSupported | Served::ScreenMake(..) | Served::Release(..) | Served::Fence(FenceCall::Reference) => ("screen: usize, _context: usize", ""),
+        // (A wait through a context names it, or none: found by the entry itself.)
+        Served::Fence(FenceCall::Finish) => ("screen: usize, context: usize", ""),
         Served::ContextDestroy
         | Served::Make(..)
         | Served::MakeList(..)
@@ -544,6 +576,7 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
         | Served::MakeProgram(..)
         | Served::Reads(_)
         | Served::Query(_)
+        | Served::Fence(FenceCall::Flush)
         | Served::Draw => ("screen: usize, context: usize", "    let Some(context) = served.contexts.get(context) else { return 0 };\n"),
     };
     let find_screen = "    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };\n";
@@ -636,6 +669,15 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
         Served::Draw => draw_body(&format!("{find_screen}{find_context}"), pointer, refusing),
         Served::Reads(args) => reads_body(&format!("{find_screen}{find_context}"), pointer, args, refusing, naming),
         Served::Query(call) => format!("{find_screen}{find_context}{}", query_body(call)),
+        // (The fence made is held by the glue's one handle; one Mesa did not ask for is dropped.)
+        Served::Fence(FenceCall::Flush) => format!(
+            "{find_screen}{find_context}    let Some(wanted) = flag(wanted) else {{ return 0 }};\n    let made = context.{pointer}(values::FlushFlags(flags));\n    match made {{\n        Some(fence) if wanted => served.fences.insert(Arc::new(fence)),\n        _ => 0,\n    }}\n"
+        ),
+        // (As a counted object's release: the glue's handle let go whoever else holds one.)
+        Served::Fence(FenceCall::Reference) => format!("{find_screen}    u8::from(served.fences.remove(fence).is_some())\n"),
+        Served::Fence(FenceCall::Finish) => format!(
+            "{find_screen}    let context = if context == 0 {{\n        None\n    }} else {{\n        let Some(context) = served.contexts.get(context) else {{ return 0 }};\n        Some(context)\n    }};\n    let Some(fence) = served.fences.get(fence) else {{ return 0 }};\n    u8::from(served.screen.{pointer}(context.as_deref().map(Shield::get), fence.get(), timeout))\n"
+        ),
     };
     // (A structure taken that names objects: each held for the call by the glue's handle; its owned value is refused
     // where one is not held.)
@@ -652,7 +694,7 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
     // that takes a key out guards the implementation's call alone, since it answers that it took the key whatever the
     // call does; nothing else in it can panic: the values it ends are each dropped under a guard of their own.)
     let body = match how {
-        Served::ScreenDestroy | Served::ContextDestroy | Served::Release(..) => body,
+        Served::ScreenDestroy | Served::ContextDestroy | Served::Release(..) | Served::Fence(FenceCall::Reference) => body,
         _ => format!("    registry::guarded({failed}, || {{\n{}    }})\n", body.lines().map(|line| format!("    {line}\n")).collect::<String>()),
     };
     Some(format!("/// Mesa's `{structure}.{pointer}`, from its trampoline in serve.c.\nextern \"C\" fn {name}<G: Servable>({key_params}{params}){} {{\n{body}}}\n", returning(ret)))
@@ -933,6 +975,19 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
         Served::SetSlots(structure, bound) => format!(
             "static void wc_{name}(struct pipe_context *pipe, unsigned start_slot, unsigned count, const struct {structure} *states)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (count > {bound} || start_slot > {bound} - count || (count && !states))\n        return;\n    struct {flat} copied[{bound}];\n    for (unsigned i = 0; i < count; i++)\n        {flat}_from(&states[i], &copied[i]);\n    c->screen->table->{name}(c->screen->key, c->key, start_slot, copied, count);\n}}\n",
             flat = c_flat(structure)
+        ),
+        // (C's fence first: once the implementation made one, nothing can fail before C holds it. Mesa's old fence is let
+        // go of before the new one is given, p_context.h:832.)
+        Served::Fence(FenceCall::Flush) => format!(
+            "static void wc_{name}(struct pipe_context *pipe, struct pipe_fence_handle **fence, unsigned flags)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    struct wc_screen *s = c->screen;\n    struct wc_fence *made = fence ? wc_calloc(1, sizeof *made) : NULL;\n    const uintptr_t key = s->table->{name}(s->key, c->key, made != NULL, (uint32_t)flags);\n    if (!fence)\n        return;\n    wc_fence_reference(&s->base, fence, NULL);\n    if (!key) {{\n        free(made);\n        return;\n    }}\n    made->count = 1;\n    made->key = key;\n    wc_hold(s, &made->link, made);\n    *fence = (struct pipe_fence_handle *)made;\n}}\n"
+        ),
+        // (`*ptr` set to `fence`, as a driver's fence_reference sets it: the fence given one more, the old one less, at
+        // zero its handle let go and C's fence freed where Rust held it.)
+        Served::Fence(FenceCall::Reference) => format!(
+            "static void wc_{name}(struct pipe_screen *screen, struct pipe_fence_handle **ptr, struct pipe_fence_handle *fence)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    if (!ptr)\n        return;\n    struct wc_fence *old = (struct wc_fence *)*ptr, *given = (struct wc_fence *)fence;\n    if (old != given) {{\n        if (given)\n            __atomic_add_fetch(&given->count, 1, __ATOMIC_ACQ_REL);\n        if (old && __atomic_sub_fetch(&old->count, 1, __ATOMIC_ACQ_REL) == 0 && s->table->{name}(s->key, 0, old->key))\n            wc_let_go(s, &old->link);\n    }}\n    *ptr = fence;\n}}\n"
+        ),
+        Served::Fence(FenceCall::Finish) => format!(
+            "static bool wc_{name}(struct pipe_screen *screen, struct pipe_context *ctx, struct pipe_fence_handle *fence, uint64_t timeout)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    if (!fence)\n        return false;\n    return s->table->{name}(s->key, ctx ? ((struct wc_context *)ctx)->key : 0, ((struct wc_fence *)fence)->key, timeout) != 0;\n}}\n"
         ),
         // (A query's address is its key. A result is read only into serve.c's own union, copied to Mesa's where ready.)
         Served::Query(call) => match call {
@@ -1327,6 +1382,48 @@ const QUERY_TESTS: &str = r#"
     }
 "#;
 
+/// The unit test of serve.rs for the fences' entries, called directly.
+const FENCE_TESTS: &str = r#"
+    /// The fences' entries refuse a screen not served, a context not held, a fence not held and a flag other than 0 or
+    /// 1; a fence no flush asked is not kept; one let go of is let go once.
+    #[test]
+    fn fences_refuse_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        assert!(context != 0, "a context made");
+        let fence = super::flush::<Recording>(key, context, 1, 0x8001_0001);
+        assert!(fence != 0, "a fence made");
+        let made = log.calls().len();
+        assert_eq!(super::flush::<Recording>(NEVER_HANDED_OUT, context, 1, 0), 0, "a flush of a screen not served");
+        assert_eq!(super::flush::<Recording>(key, NEVER_HANDED_OUT, 1, 0), 0, "a flush of a context not held");
+        assert_eq!(super::flush::<Recording>(key, context, 2, 0), 0, "a flag of 2");
+        for (screen, context, held) in [(NEVER_HANDED_OUT, 0, fence), (key, NEVER_HANDED_OUT, fence), (key, 0, NEVER_HANDED_OUT)] {
+            assert_eq!(super::fence_finish::<Recording>(screen, context, held, 1), 0, "a wait refused");
+        }
+        assert_eq!(super::fence_reference::<Recording>(NEVER_HANDED_OUT, 0, fence), 0, "a fence of a screen not served");
+        assert_eq!(super::fence_reference::<Recording>(key, 0, NEVER_HANDED_OUT), 0, "a fence not held");
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        assert_eq!(super::flush::<Recording>(key, context, 0, 3), 0, "a fence no flush asked is not kept");
+        assert_eq!(super::fence_finish::<Recording>(key, 0, fence, 0x8001_0002), 1, "a wait through no context");
+        assert_eq!(super::fence_finish::<Recording>(key, context, fence, 4), 1, "a wait through the context");
+        assert_eq!(super::fence_reference::<Recording>(key, 0, fence), 1, "the fence let go");
+        assert_eq!(super::fence_reference::<Recording>(key, 0, fence), 0, "the fence let go again");
+        assert_eq!(super::fence_finish::<Recording>(key, 0, fence, 5), 0, "a wait on a fence let go");
+        let first = wcontainers_gallium_recording::Object::new("Fence", 0);
+        let expected = [
+            format!("flush flags {:?}", wcontainers_gallium::values::FlushFlags(3)),
+            format!("fence_finish ctx None fence {first:?} timeout 2147549186"),
+            format!("fence_finish ctx Some(\"context\") fence {first:?} timeout 4"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+"#;
+
 /// The unit tests of each state's deleter (one each, in serve.rs's tests): given a key not held (a screen not served, a
 /// context not held, a state not held, none) or a state another call holds at this moment, it is refused, reaching no
 /// implementation, ending nothing and leaving the state held; with every key held, the implementation receives the very
@@ -1369,11 +1466,11 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
     table.push_str(CAPS_TABLE_RUST);
     filled.push_str("            shader_caps: shader_caps::<G>,\n            caps: caps::<G>,\n            compute_caps: compute_caps::<G>,\n");
     rust.push_str(CAPS_RUST);
-    let kinds_bound: Vec<String> = HELD.iter().map(|(kind, _)| *kind).chain(COUNTED_HELD.iter().map(|counted| counted.kind)).chain(QUERY_KINDS).map(|kind| format!("{kind}: Send + Sync")).collect();
+    let kinds_bound: Vec<String> = HELD.iter().map(|(kind, _)| *kind).chain(COUNTED_HELD.iter().map(|counted| counted.kind)).chain(QUERY_KINDS).chain(["Fence"]).map(|kind| format!("{kind}: Send + Sync")).collect();
     // (A context's counted objects end before the contexts, the screen's after them.)
     let counted_maps = |by_context: bool| -> String { COUNTED_HELD.iter().filter(|counted| counted.by_context == by_context).map(|counted| format!("    /// The glue's handle of each {} Mesa holds (one for all of Mesa's references), by key.\n    pub {}: Map<Arc<G::{}>>,\n", counted.kind, counted.field, counted.kind)).collect() };
     let new_counted = |by_context: bool| -> String { COUNTED_HELD.iter().filter(|counted| counted.by_context == by_context).map(|counted| format!("            {}: Map::default(),\n", counted.field)).collect() };
-    let (context_counted, screen_counted) = (counted_maps(true), counted_maps(false));
+    let (context_counted, screen_counted) = (counted_maps(true), counted_maps(false) + "    /// The glue's handle of each fence Mesa holds (one for all of Mesa's references), by key.\n    pub fences: Map<Arc<G::Fence>>,\n");
     // (Each kind the glue holds a map of, by its handle there; any other refuses.)
     let mut held_arms: String = COUNTED_HELD
         .iter()
@@ -1383,7 +1480,7 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
     if !others.is_empty() {
         let _ = writeln!(held_arms, "                {} => {{}}", others.join(" | "));
     }
-    let (new_context_counted, new_screen_counted) = (new_counted(true), new_counted(false));
+    let (new_context_counted, new_screen_counted) = (new_counted(true), new_counted(false) + "            fences: Map::default(),\n");
     let maps: String = HELD.iter().skip(1).map(|(kind, field)| format!("    /// Each {kind} Mesa holds, by key.\n    pub {field}: Map<G::{kind}>,\n")).collect::<String>() + "    /// Each query Mesa holds, by its key for its life, as the kind it is now.\n    pub queries: Map<HeldQuery<G>>,\n";
     let new_maps: String = HELD.iter().skip(1).map(|(_, field)| format!("            {field}: Map::default(),\n")).collect::<String>() + "            queries: Map::default(),\n";
     let header_rust = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
@@ -1391,7 +1488,7 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
         "{header_rust}//! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the\n//! screen's names, the readers of plain answers, the resources, sampler views and stream output targets made, bound and let go, the framebuffer, the programs of each stage, the draws and the blits. Each entry of\n//! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,\n//! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.\n//! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the\n//! implementation's call alone), and every value of the implementation is dropped under a guard: a panic of the\n//! implementation is answered as a refusal and never reaches C.\n\nuse std::sync::Arc;\n\nuse wcontainers_gallium::{{Gallium, GalliumContext, values}};\n\nuse crate::flat::*;\nuse crate::held::{{Held, Keys, ObjectKind, flag}};\nuse crate::registry::{{self, Map, Shield}};\n\n/// An implementation the glue can serve: its objects may be used from Mesa's threads.\n///\n/// Its programs are the Mesa compiler bridge's: Mesa gives a driver its own `nir_shader`, which only the bridge's received\n/// program holds.\npub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, {}> + Send + Sync + 'static {{}}\n\nimpl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, {}> + Send + Sync + 'static> Servable for G {{}}\n\n/// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES).\n///\n/// Mesa's own drivers keep their names in buffers of fixed size too.\npub const BYTES: usize = 256;\n\n/// The bytes the implementation gives Mesa (a name), as serve.c's `struct wc_bytes`.\n///\n/// C keeps all BYTES and reads them as text, which ends at the first zero byte.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct Bytes {{\n    /// The bytes, zero after those given.\n    pub bytes: [u8; BYTES],\n}}\n\nimpl Bytes {{\n    /// The first BYTES of `given`, zero after them.\n    pub fn of(given: &[u8]) -> Bytes {{\n        let mut bytes = [0; BYTES];\n        for (to, from) in bytes.iter_mut().zip(given) {{\n            *to = *from;\n        }}\n        Bytes {{ bytes }}\n    }}\n}}\n\n/// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).\n#[repr(C)]\npub struct Table {{\n{table}}}\n\n/// A screen being served.\n///\n/// The objects Mesa holds by key, the implementation, and the table its trampolines call. Its fields drop as declared:\n/// the states, the contexts' counted objects (Mesa ends each while its context lives), the contexts, the screen's\n/// counted objects they may use, the screen.\npub struct Served<G: Servable> {{\n{maps}{context_counted}    /// Each context Mesa holds, by key.\n    pub contexts: Map<G::Context>,\n{screen_counted}    /// The implementation (dropped under a guard).\n    pub screen: Shield<G>,\n    /// The table serve.c's trampolines call; it lives as long as the screen is served.\n    pub table: Table,\n}}\n\nimpl<G: Servable> Served<G> {{\n    /// A screen of the implementation, with nothing held yet.\n    pub fn new(screen: G) -> Served<G> {{\n        Served {{\n{new_maps}{new_context_counted}            contexts: Map::default(),\n{new_screen_counted}            screen: Shield::new(screen),\n            table: Table {{\n{filled}            }},\n        }}\n    }}\n\n    /// The objects a call's plain data names (`keys`) that the glue holds, each by its handle.\n    ///\n    /// An object not held here, or of a kind no map lends (a context), is not: the owned value naming one is refused.\n    /// Client memory is held apart, by the entry that copied it.\n    pub fn held(&self, keys: &Keys) -> Held<G> {{\n        let mut held = Held::new();\n        for &(kind, key) in &keys.objects {{\n            match kind {{\n{held_arms}            }}\n        }}\n        held\n    }}\n}}\n\n#[cfg(mesa)]\n#[expect(unsafe_code, reason = \"serve.c defines wc_screen_create as declared here\")]\nunsafe extern \"C\" {{\n    fn wc_screen_create(key: usize, table: *const Table) -> usize;\n}}\n\n/// Serves an implementation: the address of the `struct pipe_screen` Mesa calls (a number Rust never follows), or None\n/// where C could not allocate it.\n#[cfg(mesa)]\npub fn serve<G: Servable>(screen: G) -> Option<usize> {{\n    let served = Arc::new(Served::new(screen));\n    let key = registry::keep_screen(Arc::clone(&served));\n    #[expect(unsafe_code, reason = \"serve.c: wc_screen_create takes the screen's key and a pointer to its table, which lives as long as the screen is served (the Arc kept in the registry until the screen's destroy), reads only the table's address and allocates the C screen\")]\n    // SAFETY: our own C function, given a number and a pointer to our own table, kept alive by the registry.\n    let address = unsafe {{ wc_screen_create(key, &raw const served.table) }};\n    if address == 0 {{\n        let _ = registry::take_screen::<Served<G>>(key);\n        return None;\n    }}\n    Some(address)\n}}\n\n{rust}",
         kinds_bound.join(", "),
         kinds_bound.join(", "),
-    ) + UNIT_TESTS.strip_suffix("}\n").unwrap_or(UNIT_TESTS) + &deleting_tests() + DRAW_TESTS + TARGET_TESTS + BLIT_TESTS + READS_TESTS + QUERY_TESTS + "}\n";
+    ) + UNIT_TESTS.strip_suffix("}\n").unwrap_or(UNIT_TESTS) + &deleting_tests() + DRAW_TESTS + TARGET_TESTS + BLIT_TESTS + READS_TESTS + QUERY_TESTS + FENCE_TESTS + "}\n";
     // C.
     let mut c = String::new();
     let _ = writeln!(c, "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n/* The serving glue's first slice: one trampoline per pointer, flattening what Mesa passes and calling Rust's table\n * by value; C frees what it allocated only when Rust answers that it was live. */\n#include <stdatomic.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\n#include \"pipe/p_context.h\"\n#include \"pipe/p_defines.h\"\n#include \"pipe/p_screen.h\"\n#include \"pipe/p_state.h\"\n#include \"compiler/nir/nir.h\"\n#include \"util/ralloc.h\"\n\n#include \"flat.h\"\n");
@@ -1413,6 +1510,7 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
         })
         .collect();
     c.push_str(&counted);
+    c.push_str(FENCE_C);
     // The names the screen keeps, one array of them, each with room for its end (the screen is zeroed by calloc, so the
     // byte after a name copied is already its end), and their copies while serve.c makes the screen.
     let names: Vec<String> = SLICE.iter().filter(|(_, _, how)| matches!(how, Served::ScreenBytes)).map(|(structure, pointer, _)| entry_name(structure, pointer)).collect();

@@ -19,9 +19,9 @@ use crate::registry::{self, Map, Shield};
 ///
 /// Its programs are the Mesa compiler bridge's: Mesa gives a driver its own `nir_shader`, which only the bridge's received
 /// program holds.
-pub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync, Query: Send + Sync, ActiveQuery: Send + Sync, EndOnlyQuery: Send + Sync> + Send + Sync + 'static {}
+pub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync, Query: Send + Sync, ActiveQuery: Send + Sync, EndOnlyQuery: Send + Sync, Fence: Send + Sync> + Send + Sync + 'static {}
 
-impl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync, Query: Send + Sync, ActiveQuery: Send + Sync, EndOnlyQuery: Send + Sync> + Send + Sync + 'static> Servable for G {}
+impl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync, Query: Send + Sync, ActiveQuery: Send + Sync, EndOnlyQuery: Send + Sync, Fence: Send + Sync> + Send + Sync + 'static> Servable for G {}
 
 /// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES).
 ///
@@ -196,6 +196,12 @@ pub struct Table {
     get_query_result: extern "C" fn(usize, usize, usize, u8, *mut u8, usize) -> u8,
     /// `pipe_context.render_condition`.
     render_condition: extern "C" fn(usize, usize, usize, u8, u32),
+    /// `pipe_context.flush`.
+    flush: extern "C" fn(usize, usize, u8, u32) -> usize,
+    /// `pipe_screen.fence_reference`.
+    fence_reference: extern "C" fn(usize, usize, usize) -> u8,
+    /// `pipe_screen.fence_finish`.
+    fence_finish: extern "C" fn(usize, usize, usize, u64) -> u8,
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -242,6 +248,8 @@ pub struct Served<G: Servable> {
     pub contexts: Map<G::Context>,
     /// The glue's handle of each Resource Mesa holds (one for all of Mesa's references), by key.
     pub resources: Map<Arc<G::Resource>>,
+    /// The glue's handle of each fence Mesa holds (one for all of Mesa's references), by key.
+    pub fences: Map<Arc<G::Fence>>,
     /// The implementation (dropped under a guard).
     pub screen: Shield<G>,
     /// The table serve.c's trampolines call; it lives as long as the screen is served.
@@ -268,6 +276,7 @@ impl<G: Servable> Served<G> {
             stream_output_targets: Map::default(),
             contexts: Map::default(),
             resources: Map::default(),
+            fences: Map::default(),
             screen: Shield::new(screen),
             table: Table {
             context_create: context_create::<G>,
@@ -342,6 +351,9 @@ impl<G: Servable> Served<G> {
             end_query: end_query::<G>,
             get_query_result: get_query_result::<G>,
             render_condition: render_condition::<G>,
+            flush: flush::<G>,
+            fence_reference: fence_reference::<G>,
+            fence_finish: fence_finish::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -1287,6 +1299,41 @@ extern "C" fn render_condition<G: Servable>(screen: usize, context: usize, query
             HeldQuery::EndOnly(read) => context.render_condition_end_only_query(read, condition, mode),
             HeldQuery::Active(_) => {}
         }
+    })
+}
+
+/// Mesa's `pipe_context.flush`, from its trampoline in serve.c.
+extern "C" fn flush<G: Servable>(screen: usize, context: usize, wanted: u8, flags: u32) -> usize {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let Some(wanted) = flag(wanted) else { return 0 };
+        let made = context.flush(values::FlushFlags(flags));
+        match made {
+            Some(fence) if wanted => served.fences.insert(Arc::new(fence)),
+            _ => 0,
+        }
+    })
+}
+
+/// Mesa's `pipe_screen.fence_reference`, from its trampoline in serve.c.
+extern "C" fn fence_reference<G: Servable>(screen: usize, _context: usize, fence: usize) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    u8::from(served.fences.remove(fence).is_some())
+}
+
+/// Mesa's `pipe_screen.fence_finish`, from its trampoline in serve.c.
+extern "C" fn fence_finish<G: Servable>(screen: usize, context: usize, fence: usize, timeout: u64) -> u8 {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let context = if context == 0 {
+            None
+        } else {
+            let Some(context) = served.contexts.get(context) else { return 0 };
+            Some(context)
+        };
+        let Some(fence) = served.fences.get(fence) else { return 0 };
+        u8::from(served.screen.fence_finish(context.as_deref().map(Shield::get), fence.get(), timeout))
     })
 }
 
@@ -2322,6 +2369,45 @@ mod tests {
             format!("get_query_result q {query:?} wait false result {:?}", [0_u8; 20]),
             format!("render_condition query None condition true mode {:?}", wcontainers_gallium::values::RenderCondFlag(0x8001_0001)),
             format!("destroy_query q {query:?}"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// The fences' entries refuse a screen not served, a context not held, a fence not held and a flag other than 0 or
+    /// 1; a fence no flush asked is not kept; one let go of is let go once.
+    #[test]
+    fn fences_refuse_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        assert!(context != 0, "a context made");
+        let fence = super::flush::<Recording>(key, context, 1, 0x8001_0001);
+        assert!(fence != 0, "a fence made");
+        let made = log.calls().len();
+        assert_eq!(super::flush::<Recording>(NEVER_HANDED_OUT, context, 1, 0), 0, "a flush of a screen not served");
+        assert_eq!(super::flush::<Recording>(key, NEVER_HANDED_OUT, 1, 0), 0, "a flush of a context not held");
+        assert_eq!(super::flush::<Recording>(key, context, 2, 0), 0, "a flag of 2");
+        for (screen, context, held) in [(NEVER_HANDED_OUT, 0, fence), (key, NEVER_HANDED_OUT, fence), (key, 0, NEVER_HANDED_OUT)] {
+            assert_eq!(super::fence_finish::<Recording>(screen, context, held, 1), 0, "a wait refused");
+        }
+        assert_eq!(super::fence_reference::<Recording>(NEVER_HANDED_OUT, 0, fence), 0, "a fence of a screen not served");
+        assert_eq!(super::fence_reference::<Recording>(key, 0, NEVER_HANDED_OUT), 0, "a fence not held");
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        assert_eq!(super::flush::<Recording>(key, context, 0, 3), 0, "a fence no flush asked is not kept");
+        assert_eq!(super::fence_finish::<Recording>(key, 0, fence, 0x8001_0002), 1, "a wait through no context");
+        assert_eq!(super::fence_finish::<Recording>(key, context, fence, 4), 1, "a wait through the context");
+        assert_eq!(super::fence_reference::<Recording>(key, 0, fence), 1, "the fence let go");
+        assert_eq!(super::fence_reference::<Recording>(key, 0, fence), 0, "the fence let go again");
+        assert_eq!(super::fence_finish::<Recording>(key, 0, fence, 5), 0, "a wait on a fence let go");
+        let first = wcontainers_gallium_recording::Object::new("Fence", 0);
+        let expected = [
+            format!("flush flags {:?}", wcontainers_gallium::values::FlushFlags(3)),
+            format!("fence_finish ctx None fence {first:?} timeout 2147549186"),
+            format!("fence_finish ctx Some(\"context\") fence {first:?} timeout 4"),
         ];
         assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");

@@ -322,13 +322,15 @@ impl Gallium for Recording {
     }
 
     fn fence_finish(&self, ctx: Option<&Self::Context>, fence: &Arc<Self::Fence>, timeout: u64) -> bool {
-        self.log.record(format!("fence_finish ctx {ctx:?} fence {fence:?} timeout {timeout:?}"));
+        let ctx_shown = ctx.map(|_| "context");
+        self.log.record(format!("fence_finish ctx {ctx_shown:?} fence {fence:?} timeout {timeout:?}"));
         self.log.keep(fence);
         self.log.truth()
     }
 
     fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: Option<&PipeBox>) {
-        self.log.record(format!("flush_frontbuffer ctx {ctx:?} resource {resource:?} level {level:?} layer {layer:?} winsys_drawable_handle {winsys_drawable_handle:?} subbox {subbox:?}"));
+        let ctx_shown = ctx.map(|_| "context");
+        self.log.record(format!("flush_frontbuffer ctx {ctx_shown:?} resource {resource:?} level {level:?} layer {layer:?} winsys_drawable_handle {winsys_drawable_handle:?} subbox {subbox:?}"));
         self.log.keep(resource);
     }
 
