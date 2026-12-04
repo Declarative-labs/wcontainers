@@ -1,9 +1,8 @@
 //! What the back end derives from what wgpu reports, stated for reports handed to it.
 //!
-//! What the back end derives from what wgpu reports, stated for reports handed to it: the uses each
-//! format is declared to take from its usages and feature flags (WebGPU's "Texture Format
-//! Capabilities", https://www.w3.org/TR/webgpu/, section 26.1, and the back end's resolve by a draw),
-//! and which adapters it takes.
+//! The uses each format is declared to take from its usages and feature flags (WebGPU's "Texture Format
+//! Capabilities", https://www.w3.org/TR/webgpu/, section 26.1, and the back end's resolve by a draw), and which
+//! adapters it takes.
 
 use crate::{LAVAPIPE_DRIVER, WebGpuConfig, adapter_refusal, format_uses};
 use wcontainers_gpu::{caps::FormatUse, format::Format};

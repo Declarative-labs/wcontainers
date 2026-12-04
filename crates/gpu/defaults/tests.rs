@@ -1248,12 +1248,10 @@ fn generate_mips_of_an_integer_cube_reads_a_2d_array() {
     );
 }
 
-/// The occlusion counter sums on the GPU only with every ability it needs.
+/// Summing occlusion counts on the GPU takes every ability its program needs.
 ///
-/// The occlusion counter sums on the GPU only with every ability its program needs: compute, 8
-/// bytes of workgroup memory, 256 invocations in a workgroup of at least 16 by 16, and reading
-/// samples for multisampled targets; and only for counts whose primitives times samples stay below
-/// the format's bound.
+/// Compute, 8 bytes of workgroup memory, 256 invocations in a workgroup of at least 16 by 16, and reading samples
+/// for multisampled targets; and only for counts whose primitives times samples stay below the format's bound.
 #[test]
 fn the_occlusion_counter_sums_on_the_gpu_only_with_every_ability_it_needs() {
     let mut all = Recorder::new().caps.unwrap();

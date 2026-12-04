@@ -1,8 +1,7 @@
 //! What the recording back end's program evaluator gives, stated by WGSL's rules.
 //!
-//! What the recording back end's program evaluator gives, stated by WGSL's rules: matrix arithmetic,
-//! loops left by `break if`, and texel loads outside a view, which the recording back end answers with
-//! zero in every component.
+//! Matrix arithmetic, loops left by `break if`, and texel loads outside a view, which the recording back end
+//! answers with zero in every component.
 
 use crate::recorder::full;
 use crate::{Id, Recorder};
@@ -230,8 +229,7 @@ fn matrices_multiply_add_and_scale_by_columns() {
 
 /// `break if` leaves the loop after the continuing block that finds it true.
 ///
-/// `break if` leaves the loop after the continuing block that finds it true: a limit of 3 runs the
-/// body 3 times; a limit of 1 runs it once.
+/// A limit of 3 runs the body 3 times; a limit of 1 runs it once.
 #[test]
 fn loops_leave_where_break_if_holds() {
     assert_eq!(run("loops", &[3.0], 2), [3, 3]);
@@ -239,9 +237,6 @@ fn loops_leave_where_break_if_holds() {
 }
 
 /// A load outside its view reads zero.
-///
-/// Loads inside the views read white (100 a component); a load with any coordinate, layer, slice or
-/// level outside its view reads zero.
 #[test]
 fn loads_outside_a_view_read_zero() {
     // x, y, z, layer, level.

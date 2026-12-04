@@ -694,10 +694,8 @@ fn lavapipe_named() -> bool {
 
 /// Why the adapter `info` is not taken for `config`, if it is not.
 ///
-/// Why the adapter `info` is not taken for `config`, if it is not: a software adapter is taken
-/// only where `config` asks for one, or for lavapipe where `config` allows it, the adapter is
-/// Vulkan's lavapipe, and the Vulkan loader is told to load it alone (`lavapipe_named`); where
-/// `config` asks for a software adapter, only one is taken.
+/// A software adapter is taken only where `config` asks for one, or where it allows lavapipe and the
+/// adapter is Vulkan's lavapipe that the loader is told to load alone (`lavapipe_named`).
 fn adapter_refusal(
     config: &WebGpuConfig,
     info: &wgpu::AdapterInfo,

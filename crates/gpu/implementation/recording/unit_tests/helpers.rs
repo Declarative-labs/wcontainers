@@ -856,9 +856,8 @@ fn split_with(depth: Option<Format>, ops: PassOps) -> (Result<Option<ScissorRect
 
 /// A split is refused exactly where the pass discards an attachment it has.
 ///
-/// A split is refused exactly where the pass discards an aspect or a colour target it has: a colour
-/// target's discard counts, a discard named for a colour slot with no target or for an aspect the
-/// depth format lacks does not, and a stencil aspect stored is no discard.
+/// A colour target's discard counts, a discard named for a colour slot with no target or for an aspect the depth
+/// format lacks does not, and a stencil aspect stored is no discard.
 #[test]
 fn a_split_is_refused_only_where_an_attachment_the_pass_has_is_discarded() {
     let refused = |r: &(Result<Option<ScissorRect>, GpuError>, u64)| {
@@ -944,10 +943,6 @@ fn a_storage_write_after_a_read_splits_the_pass() {
 type DepthOps = (Option<AspectOps<u32>>, Option<AspectOps<u8>>);
 
 /// How many passes closing the tracker makes after `clear`, and their depth-stencil operations.
-///
-/// How many passes closing the tracker makes, with targets of a 2 by 2 colour target and a depth
-/// target of `depth` (if any), after `clear` names what to clear, and each pass's depth-stencil
-/// operations.
 fn passes_for_clears(
     depth: Option<Format>,
     clear: impl FnOnce(&mut PassTracker<Recorder>, &mut Recorder),
@@ -974,8 +969,7 @@ fn passes_for_clears(
 
 /// A clear no draw follows makes a pass only where it clears an attachment the targets have.
 ///
-/// A clear no draw follows makes a pass of its own only where it clears an attachment the targets
-/// have: a colour slot with no target, an aspect the depth format lacks, or no clear at all makes none.
+/// A colour slot with no target, an aspect the depth format lacks, or no clear at all makes none.
 #[test]
 fn a_pass_is_made_for_clears_only_of_attachments_the_targets_have() {
     let none = |_: &mut PassTracker<Recorder>, _: &mut Recorder| {};
@@ -1014,8 +1008,7 @@ fn a_pass_is_made_for_clears_only_of_attachments_the_targets_have() {
 
 /// Temporaries are pooled by size, format and samples.
 ///
-/// Temporaries are pooled by size, format and samples: two colour targets fitted in one pass each get
-/// their own, and a later pass of another size makes a new one.
+/// Two colour targets fitted in one pass each get their own, and a later pass of another size makes a new one.
 #[test]
 fn fitted_targets_each_get_a_temporary_of_their_own_size() {
     let mut k = Kit::new();
@@ -1050,9 +1043,7 @@ fn fitted_targets_each_get_a_temporary_of_their_own_size() {
 
 /// A fitted multisampled colour target is copied into its temporary only where loaded.
 ///
-/// A multisampled colour target fitted into a larger pass is copied into its temporary only where the
-/// pass loads it: cleared, no copy pass runs; and a resolve target of the pass's own size is used as
-/// it is, with no temporary.
+/// Cleared, no copy pass runs; and a resolve target of the pass's own size is used as it is, with no temporary.
 #[test]
 fn a_fitted_multisampled_target_is_copied_in_only_where_loaded() {
     let mut k = Kit::new();
@@ -1098,8 +1089,8 @@ fn a_fitted_multisampled_target_is_copied_in_only_where_loaded() {
 
 /// A query past its set's room ends only the interface query that was begun.
 ///
-/// A query that runs into more passes than its set has room for: the pass past the room is refused
-/// its segment, and ending the query ends only the interface query that was begun.
+/// The pass past the room is refused its segment, and ending the query ends only the interface query that was
+/// begun.
 #[test]
 fn a_query_past_its_sets_room_ends_only_what_was_begun() {
     let mut k = Kit::new();
@@ -2122,8 +2113,7 @@ fn the_occlusion_counter_counts_the_samples_of_multisampled_targets() {
 
 /// A query's depth is copied once, at its first draw that writes depth.
 ///
-/// A query's depth is copied once, at its first draw that writes depth: a second such draw is
-/// counted against what the first left, not copied again.
+/// A second such draw is counted against what the first left, not copied again.
 #[test]
 fn the_occlusion_counter_copies_the_depth_once_a_query() {
     let mut k = Kit::new();
@@ -2159,10 +2149,9 @@ fn the_occlusion_counter_copies_the_depth_once_a_query() {
 
 /// Past the counting format's bound a query is counted in halves whatever its depth.
 ///
-/// Past the counting format's bound (2048 in `r16float`), a query is counted in halves whatever its
-/// depth: with a depth target its draws do not write, and with a draw said to write depth and no depth
-/// target. A multisampled target is counted again with no new texture. A strip with restart cannot be
-/// split, and is refused.
+/// With a depth target its draws do not write, and with a draw said to write depth and no depth target. A
+/// multisampled target is counted again with no new texture. A strip with restart cannot be split, and is
+/// refused.
 #[test]
 fn the_occlusion_counter_halves_with_or_without_a_depth_target() {
     let caps = || {
