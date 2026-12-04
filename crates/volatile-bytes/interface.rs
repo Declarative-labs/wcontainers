@@ -36,6 +36,7 @@ pub trait VolatileBytes {
     ;
 
     /// Copies bytes from the offset into the buffer, as many as the shorter of the two holds, and returns how many; none from past the end.
+    #[allow(clippy::needless_range_loop, reason = "the loop invariants are stated over the index")]
     fn read_at(&self, offset: u64, into: &mut [u8]) -> (count: usize)
         ensures
             reads(self.spec_view_target().length, offset, old(into)@, final(into)@, count),
@@ -78,6 +79,7 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
     ;
 
     /// Copies bytes from the buffer to the offset, as many as the shorter of the two holds, and returns how many; none to past the end.
+    #[allow(clippy::needless_range_loop, reason = "the loop invariants are stated over the index")]
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> (count: usize)
         ensures
             views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
