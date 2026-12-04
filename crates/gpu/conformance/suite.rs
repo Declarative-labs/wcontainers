@@ -4552,6 +4552,78 @@ pub fn a_copy_within_one_3d_or_compressed_subresource_moves_the_region<B: Gpu>(m
     }
 }
 
+/// Reads and writes stencil regions that each differ from the whole level in one field, and states every texel.
+pub fn stencil_copies_take_each_field_of_their_own_region<B: Gpu>(mut b: B) {
+    // A 4 by 4 stencil of `stencil8`, and the stencil of `depth24plus-stencil8`, holds 16 distinct values;
+    // each region (3 by 4 from x 0, 4 by 3 from y 0, 3 by 4 from x 1, 4 by 3 from y 1) reads back as its own
+    // texels, then a buffer of other values copied into it changes those texels alone.
+    const N: u32 = 4;
+    let regions = [(0, 0, 3, 4), (0, 0, 4, 3), (1, 0, 3, 4), (0, 1, 4, 3)];
+    let held: Vec<u8> = (0..N * N).map(|i| (i * 7 + 3) as u8).collect();
+    for format in [Format::Stencil8, Format::Depth24PlusStencil8] {
+        if !b.caps().formats.uses[format as usize].contains(FormatUse::COPY_OUT) {
+            continue;
+        }
+        let t = texture(
+            &mut b,
+            format,
+            (N, N),
+            1,
+            1,
+            TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+        );
+        let at = |x, y| TextureRegion {
+            stencil: true,
+            ..region(&t, 0, 0, x, y)
+        };
+        for &(x, y, w, h) in &regions {
+            b.write_texture(&at(0, 0), extent(N, N, 1), &held, N, N, WriteMode::Ordered);
+            let got = read_texture(&mut b, at(x, y), extent(w, h, 1), 1);
+            let want: Vec<u8> = (y..y + h)
+                .flat_map(|row| (x..x + w).map(move |column| (row, column)))
+                .map(|(row, column)| held[(row * N + column) as usize])
+                .collect();
+            assert_eq!(
+                got, want,
+                "{format:?} stencil read from ({x}, {y}), {w} by {h}"
+            );
+            let written: Vec<u8> = (0..w * h).map(|i| 200 + i as u8).collect();
+            let src = buffer(
+                &mut b,
+                u64::from(w * h),
+                BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+            );
+            b.write_buffer(&src, 0, &written, WriteMode::Ordered);
+            b.copy_buffer_to_texture(
+                &CopyBufferTexture {
+                    buffer: &src,
+                    offset: 0,
+                    row_pitch: w,
+                    rows_per_layer: h,
+                },
+                &at(x, y),
+                extent(w, h, 1),
+            );
+            let got = read_texture(&mut b, at(0, 0), extent(N, N, 1), 1);
+            let want: Vec<u8> = (0..N * N)
+                .map(|i| {
+                    let (row, column) = (i / N, i % N);
+                    if (x..x + w).contains(&column) && (y..y + h).contains(&row) {
+                        written[((row - y) * w + column - x) as usize]
+                    } else {
+                        held[i as usize]
+                    }
+                })
+                .collect();
+            assert_eq!(
+                got, want,
+                "{format:?} stencil written to ({x}, {y}), {w} by {h}"
+            );
+        }
+    }
+    ok(&mut b);
+}
+
 /// The same for the depth and stencil formats a back end copies out, each written with values a
 /// draw writes exactly (float depth in eighths, 16-bit depth and stencil any), 24-bit depth and the
 /// formats with both, each aspect read back: a back end whose API copies these only between
@@ -12366,6 +12438,11 @@ macro_rules! tests {
         #[test]
         fn programs_combine_and_convert_booleans_known_at_run_time() {
             $crate::programs_combine_and_convert_booleans_known_at_run_time($value);
+        }
+
+        #[test]
+        fn stencil_copies_take_each_field_of_their_own_region() {
+            $crate::stencil_copies_take_each_field_of_their_own_region($value);
         }
 
         #[test]
