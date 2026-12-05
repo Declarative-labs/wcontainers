@@ -1778,15 +1778,13 @@ fn a_chip_that_lacks_an_encoding_runs_a_hint_as_nop_and_any_other_as_undefined()
         },
     ];
     assert_eq!(
-        step(&near, I::AddShiftedRegister64, add).1.general_purpose_registers[0],
+        step(&near, I::AddShiftedRegister64, add)
+            .1
+            .general_purpose_registers[0],
         12
     );
     // The guest step from memory takes the lacking encodings too.
-    let mut state = to_state(
-        encode(I::AddShiftedRegister64, add),
-        READ_WRITE,
-        READ_WRITE,
-    );
+    let mut state = to_state(encode(I::AddShiftedRegister64, add), READ_WRITE, READ_WRITE);
     state.processor = before.clone();
     assert!(crate::step::step_reference(
         &[add_bits],
@@ -1803,7 +1801,10 @@ fn a_chip_that_lacks_an_encoding_runs_a_hint_as_nop_and_any_other_as_undefined()
     ));
     assert!(crate::step::runs_as_hint_without_feature(I::Nop, nop));
     // LD64B, whose step the relation does not state on a chip that has it, is undefined on one that lacks it.
-    assert_eq!(step(&[fixed(I::Ld64b)], I::Ld64b, &[]), (true, undefined.clone()));
+    assert_eq!(
+        step(&[fixed(I::Ld64b)], I::Ld64b, &[]),
+        (true, undefined.clone())
+    );
     assert_eq!(step(&[], I::Ld64b, &[]), (false, before.clone()));
     for instruction in LISTED_INSTRUCTIONS {
         let record = instruction.to_record().expect("listed");
