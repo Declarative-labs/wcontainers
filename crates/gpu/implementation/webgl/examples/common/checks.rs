@@ -2244,6 +2244,13 @@ pub fn signed_normalised_minimum_judged_by_whole_components() {
     let got = kit::read(&mut b, &t, 1, 0, [2, 2, 1], 4, false);
     assert_eq!(got, [0x80; 16], "level 1 holding the minimum");
     assert_eq!(b.status(), DeviceStatus::Ok);
+    // Level 1 cleared whole by a pass holds the minimum no longer: it reads back as cleared.
+    let v1 = kit::target(&mut b, &t, f, 1, 0);
+    b.begin_pass(&kit::pass(&v1, clear, None));
+    b.end_pass();
+    let got = kit::read(&mut b, &t, 1, 0, [2, 2, 1], 4, false);
+    assert_eq!(b.status(), DeviceStatus::Ok, "level 1 cleared");
+    assert_eq!(got, [0x7f, 0x81, 0, 0x7f].repeat(4), "level 1 cleared");
     // Layers are judged as their level: in a 2D array of two layers, layer 1 holds the minimum
     // and a pass clears layer 0, which replaces no level. Layer 1's texels drawn since its write
     // cannot be told from the value above, so copying its bits loses the device as not built.

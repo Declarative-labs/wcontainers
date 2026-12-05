@@ -5323,8 +5323,8 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         gl.generate_mipmap(texture.target);
         self.mipmaps_generated += 1;
         written(&texture);
-        // Every layer of each generated level is replaced.
-        let generated = levels.fold(0, |bits, mip| bits | 1 << mip);
+        // Every layer of each generated level is replaced: the bits of levels start to end - 1.
+        let generated = (1u32 << levels.end) - (1 << levels.start);
         changed_on_gpu(&texture, generated, generated);
         Ok(())
     }
