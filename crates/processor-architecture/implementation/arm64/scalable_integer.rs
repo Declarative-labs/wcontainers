@@ -715,3 +715,7 @@ pub fn simulate_integer_form<LevelSpecific>(
     processor.vector_registers[ZD.read(word) as usize] = result;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "scalable_integer_tests.rs"]
+mod tests;

@@ -5,7 +5,9 @@
 use std::borrow::Cow;
 use std::convert::Infallible;
 
-use wcontainers_processor_architecture::{ExecutionState, MemoryDelta, Simulator};
+use wcontainers_processor_architecture::{
+    ExecutionState, MemoryDelta, ProcessorArchitecture, Simulator,
+};
 use wcontainers_processor_architecture_arm64::advanced_simd::ADVANCED_SIMD_PLANTED_BUGS;
 use wcontainers_processor_architecture_arm64::encoding::{Field, RD, RM, RN};
 use wcontainers_processor_architecture_arm64::memory_tagging::{
@@ -715,6 +717,7 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
     each_planted_lane_bug_does_what_it_says();
     each_planted_case_bug_does_what_it_says(include_str!("sve_predicate_cases.txt"), 15);
     each_planted_case_bug_does_what_it_says(include_str!("sve_count_cases.txt"), 6);
+    each_planted_case_bug_does_what_it_says(include_str!("scalable_integer_cases.txt"), 4);
     each_planted_lacked_encoding_bug_does_what_it_says();
     each_planted_memory_tagging_bug_does_what_it_says();
 }
@@ -1134,17 +1137,13 @@ fn assign(processor: &mut Processor<()>, token: &str) {
     }
 }
 
-/// Runs the word of a case on its state; gives the processor after.
+/// Runs the word of a case on its state, by its SVE behavior, or else by the one behavior the instruction is listed
+/// with on a chip that has it; gives the processor after.
 fn run_case(
     instruction: Instruction<Infallible>,
     word: u32,
     before: &Processor<()>,
 ) -> Processor<()> {
-    let Some(scalable) =
-        wcontainers_processor_architecture_arm64::sve::to_scalable_instruction(instruction)
-    else {
-        panic!("{instruction:?} is an SVE instruction")
-    };
     let state: ExecutionState<'static, Arm64<User>> = ExecutionState {
         processor: before.clone(),
         memory_mutations: vec![
@@ -1161,17 +1160,32 @@ fn run_case(
             },
         ],
     };
-    let behavior = PreciseInstruction::Scalable {
-        instruction,
-        operation: scalable.operation,
-        trapped: None,
-    };
+    let behavior =
+        match wcontainers_processor_architecture_arm64::sve::to_scalable_instruction(instruction) {
+            Some(scalable) => PreciseInstruction::Scalable {
+                instruction,
+                operation: scalable.operation,
+                trapped: None,
+            },
+            None => {
+                let behaviors: Vec<PreciseInstruction<Infallible>> =
+                    <Arm64<User> as ProcessorArchitecture>::list_known_behaviors(instruction)
+                        .filter(|behavior| {
+                            !matches!(behavior, PreciseInstruction::Unimplemented(_))
+                        })
+                        .collect();
+                let [behavior] = &behaviors[..] else {
+                    panic!("{instruction:?} has {} behaviors", behaviors.len())
+                };
+                *behavior
+            }
+        };
     let Ok(after) = behavior.simulate_state(state);
     after.processor.processor
 }
 
 /// Each planted bug of a case file (`sve_predicate_cases.txt`: 1001, 1003 to 1015 and 1039; `sve_count_cases.txt`: 1040
-/// to 1045) on the case it gives it: with no bug planted, the state of the case before it, worked out from Arm's
+/// to 1045; `scalable_integer_cases.txt`: 2047, 2048, 2050 and 2051) on the case it gives it: with no bug planted, the state of the case before it, worked out from Arm's
 /// pseudocode; with the bug, the state the bug's description gives, worked out by the same transcription with the bug
 /// written in. Called by the one test, since a plant holds for the whole process.
 fn each_planted_case_bug_does_what_it_says(cases: &str, planted_cases: usize) {
