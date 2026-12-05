@@ -4418,6 +4418,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-direct3d-11-served"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-component-object-model",
+ "wcontainers-component-object-model-direct",
+ "wcontainers-direct3d-11",
+ "wcontainers-direct3d-11-direct",
+ "wcontainers-direct3d-12",
+ "wcontainers-direct3d-12-direct",
+ "wcontainers-direct3d-common",
+ "wcontainers-direct3d-common-direct",
+ "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-direct3d-11-translated"
 version = "0.1.0"
 dependencies = [
@@ -4425,9 +4442,16 @@ dependencies = [
  "naga",
  "serde",
  "wcontainers-abi",
+ "wcontainers-component-object-model",
+ "wcontainers-direct3d-11",
+ "wcontainers-direct3d-11-conformance",
+ "wcontainers-direct3d-11-served",
+ "wcontainers-direct3d-common",
+ "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-translated",
  "wcontainers-gpu",
  "wcontainers-shaders",
+ "wcontainers-volatile-bytes",
  "zerocopy",
 ]
 
@@ -4502,6 +4526,18 @@ dependencies = [
  "wcontainers-direct3d-common-recorder",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-direct3d-12-served"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-component-object-model",
+ "wcontainers-direct3d-11",
+ "wcontainers-direct3d-12",
+ "wcontainers-direct3d-common",
+ "wcontainers-directx-graphics-infrastructure",
  "wcontainers-volatile-bytes",
 ]
 
@@ -4591,6 +4627,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-direct3d-common-served"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-component-object-model",
+ "wcontainers-direct3d-11",
+ "wcontainers-direct3d-12",
+ "wcontainers-direct3d-common",
+ "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-directx"
 version = "0.1.0"
 dependencies = [
@@ -4600,7 +4648,10 @@ dependencies = [
  "pollster",
  "rand 0.9.5",
  "rand_chacha",
+ "wcontainers-component-object-model",
+ "wcontainers-direct3d-11",
  "wcontainers-direct3d-11-translated",
+ "wcontainers-direct3d-common",
  "wcontainers-directx-graphics-infrastructure-translated",
  "wcontainers-gpu",
  "wcontainers-gpu-webgl",
@@ -4671,6 +4722,18 @@ dependencies = [
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-conformance",
  "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-directx-graphics-infrastructure-served"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-component-object-model",
+ "wcontainers-direct3d-11",
+ "wcontainers-direct3d-12",
+ "wcontainers-direct3d-common",
+ "wcontainers-directx-graphics-infrastructure",
  "wcontainers-volatile-bytes",
 ]
 

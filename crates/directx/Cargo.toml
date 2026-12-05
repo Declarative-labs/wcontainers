@@ -19,6 +19,10 @@ webgl = ["dep:wcontainers-gpu-webgl"]
 wcontainers-direct3d-11 = { path = "../direct3d-11/implementation/translated", package = "wcontainers-direct3d-11-translated" }
 wcontainers-directx-graphics-infrastructure = { path = "../directx-graphics-infrastructure/implementation/translated", package = "wcontainers-directx-graphics-infrastructure-translated" }
 wcontainers-gpu = { path = "../gpu" }
+# The generated types the front's argument checks take (its served module).
+wcontainers-component-object-model = { path = "../component-object-model" }
+wcontainers-direct3d-common = { path = "../direct3d-common" }
+wcontainers-direct3d-11-interface = { path = "../direct3d-11", package = "wcontainers-direct3d-11" }
 wcontainers-gpu-webgpu = { path = "../gpu/implementation/webgpu" }
 wcontainers-gpu-webgl = { path = "../gpu/implementation/webgl", optional = true }
 wcontainers-shaders = { path = "../shaders" }

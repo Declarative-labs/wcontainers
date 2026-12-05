@@ -321,31 +321,15 @@ impl Context {
             None => {
                 let mut front = self.front.borrow_mut();
                 let r = call(&mut front);
-                settle(&mut front, what, r)
+                front.end_call(what, r)
             }
             Some(recorded) => {
                 recorded.borrow_mut().push(Box::new(move |front| {
                     let r = call(front);
-                    settle(front, what, r);
+                    front.end_call(what, r);
                 }));
                 true
             }
-        }
-    }
-}
-
-/// The end of a front call that has no result: an invalid one is dropped, as Direct3D drops it
-/// (its debug layer reports it); one the front cannot serve removes the device. True if it ran.
-fn settle(front: &mut Front, what: &'static str, r: wcontainers_direct3d_11::Result<()>) -> bool {
-    match r {
-        Ok(()) => true,
-        Err(wcontainers_direct3d_11::Error::InvalidArg(why)) => {
-            eprintln!("wcontainers direct3d 11: {what} dropped: {why}");
-            false
-        }
-        Err(e) => {
-            front.lose(e);
-            false
         }
     }
 }
@@ -1663,7 +1647,7 @@ impl Context {
         } else {
             let mut front = self.front.borrow_mut();
             let r = front.update_subresource(&d, sub, b.as_ref(), bytes, row_pitch, depth_pitch);
-            settle(&mut front, "UpdateSubresource", r);
+            front.end_call("UpdateSubresource", r);
         }
     }
 

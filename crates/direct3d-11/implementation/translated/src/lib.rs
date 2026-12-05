@@ -15,6 +15,7 @@ mod present;
 pub mod query;
 pub use wcontainers_directx_graphics_infrastructure::required;
 pub mod runtime;
+pub mod served;
 pub mod shader;
 pub mod stream;
 

@@ -32,11 +32,14 @@ use windows::Win32::Foundation::{E_INVALIDARG, E_NOTIMPL, HMODULE};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL;
 use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_MORE_DATA, DXGI_ERROR_NOT_FOUND,
-    DXGI_ERROR_SDK_COMPONENT_MISSING, DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAS_STILL_DRAWING,
+    DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_MORE_DATA, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_UNSUPPORTED,
     DXGI_SWAP_CHAIN_DESC, IDXGIDevice, IDXGIFactory, IDXGISwapChain,
 };
 use windows::core::{Error, GUID, HRESULT, IUnknown, Interface, OutRef, Ref, Result};
+
+use wcontainers_component_object_model::structures::Hmodule;
+use wcontainers_direct3d_11_interface::enumerations::CreateDeviceFlag;
+use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 
 pub use context::Context;
 pub use device::{Device, create_device};
@@ -216,22 +219,9 @@ pub fn removal(r: Option<wcontainers_direct3d_11::Removal>) -> Result<()> {
     }
 }
 
-/// The HRESULT of a front error.
+/// The HRESULT of a front error, as the front answers it.
 pub fn hresult(e: wcontainers_direct3d_11::Error) -> Error {
-    use wcontainers_direct3d_11::Error as F;
-    match e {
-        // Reported as Direct3D's debug layer reports an invalid call.
-        F::InvalidArg(why) => {
-            eprintln!("wcontainers direct3d 11: invalid: {why}");
-            E_INVALIDARG.into()
-        }
-        F::NotImplemented(_) => E_NOTIMPL.into(),
-        F::Unsupported => DXGI_ERROR_UNSUPPORTED.into(),
-        F::StillDrawing => DXGI_ERROR_WAS_STILL_DRAWING.into(),
-        F::OutOfMemory => windows::Win32::Foundation::E_OUTOFMEMORY.into(),
-        F::DeviceRemoved => DXGI_ERROR_DEVICE_REMOVED.into(),
-        F::InvalidCall(_) => windows::Win32::Graphics::Dxgi::DXGI_ERROR_INVALID_CALL.into(),
-    }
+    HRESULT(e.hresult().0).into()
 }
 
 /// One stored private datum: bytes, or an interface held with a reference (or none).
@@ -486,30 +476,6 @@ pub unsafe extern "system" fn D3D11CreateDevice(
     }
 }
 
-/// The feature levels Direct3D 11 knows, which a program's list may name.
-const KNOWN_LEVELS: [windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL; 11] = {
-    use windows::Win32::Graphics::Direct3D::*;
-    [
-        D3D_FEATURE_LEVEL_1_0_CORE,
-        D3D_FEATURE_LEVEL_9_1,
-        D3D_FEATURE_LEVEL_9_2,
-        D3D_FEATURE_LEVEL_9_3,
-        D3D_FEATURE_LEVEL_10_0,
-        D3D_FEATURE_LEVEL_10_1,
-        D3D_FEATURE_LEVEL_11_0,
-        D3D_FEATURE_LEVEL_11_1,
-        D3D_FEATURE_LEVEL_12_0,
-        D3D_FEATURE_LEVEL_12_1,
-        D3D_FEATURE_LEVEL_12_2,
-    ]
-};
-
-/// Warned when a device is asked of a driver other than the hardware one.
-const NOT_HARDWARE: &str = "Direct3D 11 devices of a software, reference, WARP or null driver";
-
-/// Warned when a device is asked to have a video device, which is not served.
-const NO_VIDEO: &str = "Direct3D 11 devices with video support";
-
 /// `D3D11CreateDevice` for the program.
 ///
 /// # Safety
@@ -539,48 +505,24 @@ unsafe fn create_for_program(
             *context = std::ptr::null_mut();
         }
     }
-    // With an adapter the driver type is unknown; without one it is named. A software rasteriser's
-    // module goes with the software driver alone.
-    use windows::Win32::Graphics::Direct3D::{
-        D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_SOFTWARE, D3D_DRIVER_TYPE_UNKNOWN,
-    };
-    if adapter.is_null() == (driver_type == D3D_DRIVER_TYPE_UNKNOWN.0)
-        || software.is_invalid() == (driver_type == D3D_DRIVER_TYPE_SOFTWARE.0)
-        || sdk_version != windows::Win32::Graphics::Direct3D11::D3D11_SDK_VERSION
-    {
-        return E_INVALIDARG;
-    }
-    if adapter.is_null() && driver_type != D3D_DRIVER_TYPE_HARDWARE.0 {
-        warn_once(NOT_HARDWARE);
-        return DXGI_ERROR_UNSUPPORTED;
-    }
-    if flags & windows::Win32::Graphics::Direct3D11::D3D11_CREATE_DEVICE_DEBUG.0 != 0 {
-        return DXGI_ERROR_SDK_COMPONENT_MISSING;
-    }
-    // No video device is served, so a device that must have one is refused as Direct3D refuses it
-    // on an adapter without video.
-    if flags & windows::Win32::Graphics::Direct3D11::D3D11_CREATE_DEVICE_VIDEO_SUPPORT.0 != 0 {
-        warn_once(NO_VIDEO);
-        return DXGI_ERROR_UNSUPPORTED;
-    }
-    // No list is Direct3D's default list; an empty one names no level to make.
-    let asked: Vec<u32> = if levels.is_null() {
-        Vec::new()
-    } else {
+    // The front's checks of the arguments (its served module), before anything is made.
+    let listed: Option<Vec<FeatureLevel>> = (!levels.is_null()).then(|| {
         unsafe { std::slice::from_raw_parts(levels, level_count as usize) }
             .iter()
-            .map(|l| l.0 as u32)
+            .map(|l| FeatureLevel(l.0))
             .collect()
+    });
+    let asked = match wcontainers_direct3d_11::served::device_arguments(
+        !adapter.is_null(),
+        DriverType(driver_type),
+        Hmodule(software.0 as usize),
+        CreateDeviceFlag(flags),
+        listed.as_deref(),
+        sdk_version,
+    ) {
+        Ok(asked) => asked,
+        Err(refused) => return HRESULT(refused.0),
     };
-    if asked
-        .iter()
-        .any(|&l| !KNOWN_LEVELS.iter().any(|k| k.0 as u32 == l))
-    {
-        return E_INVALIDARG;
-    }
-    if !levels.is_null() && asked.is_empty() {
-        return DXGI_ERROR_UNSUPPORTED;
-    }
     let (d, c, l) = match create_device(&asked, flags, false) {
         Ok(made) => made,
         Err(e) => return e.code(),
