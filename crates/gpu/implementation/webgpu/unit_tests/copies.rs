@@ -955,12 +955,13 @@ fn sixteen_bit_group_copies_into_depth_keep_the_bits() {
             eprintln!("{source:?} is absent on this device: not copied");
             continue;
         }
+        // Not made to be sampled: the copy's draw reads it all the same.
         let (s, _) = draw::texture_2d(
             b,
             source,
             W,
             H,
-            TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
         )
         .unwrap();
         b.write_texture(
@@ -1107,6 +1108,48 @@ fn a_surface_never_made_is_refused_by_configure_and_present() {
             wcontainers_gpu::error::GpuError::GONE
         ))
     );
+}
+
+/// A 24-bit depth read compares against the level only for the words that sample alike: where none
+/// do (this device's list emptied, as on a device sampling each word as its own float), a read
+/// makes its read pipeline alone and no comparison pass, and gives the stored words.
+#[test]
+fn no_comparison_pass_where_no_word_samples_alike() {
+    let mut b = device();
+    b.depth24_colliding = Vec::new();
+    let (t, _) = depth_texture(&mut b, Format::Depth24Plus);
+    let words: Vec<u32> = (0..W * H).map(|i| i * 0x0003_1111 + 5).collect();
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    b.write_texture(
+        &region(&t, 0, 0),
+        extent(W, H),
+        &bytes,
+        W * 4,
+        H,
+        WriteMode::Ordered,
+    );
+    b.submit();
+    let before = b.counters().pipelines;
+    assert_eq!(read(&mut b, &t, 4), bytes);
+    assert_eq!(b.counters().pipelines, before + 1, "the read alone");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A 24-bit depth texture made only to be sampled and copied from is never drawn into, so its read
+/// takes no comparison pass (which draws with the level attached): it reads back its zeros.
+#[test]
+fn depth24_never_drawn_into_reads_back_without_a_comparison_pass() {
+    let mut b = device();
+    let (t, _) = draw::texture_2d(
+        &mut b,
+        Format::Depth24Plus,
+        W,
+        H,
+        TextureUsage::SAMPLE | TextureUsage::COPY_SRC,
+    )
+    .unwrap();
+    assert_eq!(read(&mut b, &t, 4), vec![0; (W * H * 4) as usize]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
 /// On a device sampling some 24-bit words alike, the comparison pass's pipeline is made once for each

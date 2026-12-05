@@ -202,6 +202,13 @@ fn held<H: Clone>(table: &HashMap<u64, H>, number: u64) -> Option<H> {
     table.get(&number).cloned()
 }
 
+/// Timestamps resolve in nanoseconds only where the device has timestamp queries and its clock
+/// ticks in nanoseconds or wgpu converts them (an instance made with
+/// `AUTOMATIC_TIMESTAMP_NORMALIZATION`; always in browsers): a period of exactly 1.
+fn timestamps_in_nanoseconds(features: wgpu::Features, period: f32) -> bool {
+    features.contains(wgpu::Features::TIMESTAMP_QUERY) && period == 1.0
+}
+
 fn buffer_of(gpu: &WebGpu, b: &Buffer) -> Option<Rc<BufferObj>> {
     held(&gpu.objects.buffers, b.0).map(|h| h.0)
 }
@@ -835,11 +842,7 @@ impl WebGpu {
         if let Depth24::Unorm(_) = depth24 {
             caps.features.insert(Features::DEPTH24_UNORM);
         }
-        // Timestamps resolve in nanoseconds only where the clock ticks in them or wgpu converts
-        // them (an instance made with `AUTOMATIC_TIMESTAMP_NORMALIZATION`; always in browsers).
-        if device.features().contains(wgpu::Features::TIMESTAMP_QUERY)
-            && queue.get_timestamp_period() == 1.0
-        {
+        if timestamps_in_nanoseconds(device.features(), queue.get_timestamp_period()) {
             caps.features.insert(Features::TIMESTAMPS);
         }
         // wgpu's Direct3D 12 clears colour targets through 32-bit floats.
@@ -1163,7 +1166,7 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
         let Some(raw) = convert::texture_format(decoded.unwrap_or(format)) else {
             continue;
         };
-        if !raw.required_features().is_empty() && !f.contains(raw.required_features()) {
+        if !f.contains(raw.required_features()) {
             continue;
         }
         let guaranteed = raw.guaranteed_format_features(f);

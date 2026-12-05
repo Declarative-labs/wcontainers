@@ -21,7 +21,8 @@ use wcontainers_gpu::{
     Gpu, Object, error::DeviceStatus, format::Format, resource::BufferDesc, resource::BufferUsage,
     resource::Extent, resource::MapIntent, resource::Origin, resource::ReadSource,
     resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
-    resource::TextureUsage, resource::WriteMode,
+    resource::TextureUsage, resource::TextureViewDesc, resource::ViewDimension,
+    resource::WriteMode,
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
@@ -323,6 +324,74 @@ fn a_pattern_clear_stages_one_block() {
 /// A destroyed texture's spares still in use are destroyed once their work completes.
 ///
 /// The texture is renamed twice and destroyed while the frame using its old storage runs: the
+/// A view keeps the API views it was made with while its texture keeps its storage: asked again,
+/// it gives the same view. Once a `Discard` write over recorded work renames the texture, it gives
+/// a view of the new storage.
+#[test]
+fn views_are_made_again_only_after_their_texture_is_renamed() {
+    let mut b = device();
+    let texture = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba8Unorm,
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        })
+        .unwrap();
+    let view = b
+        .create_view(
+            &texture,
+            &TextureViewDesc {
+                format: Format::Rgba8Unorm,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .unwrap();
+    let held = crate::view_of(&b, &view).expect("held");
+    let first = held.raw();
+    assert_eq!(held.raw(), first, "asked again");
+    let region = TextureRegion {
+        texture: &texture,
+        mip: 0,
+        layer: 0,
+        origin: Origin::default(),
+        stencil: false,
+    };
+    let extent = Extent {
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+    };
+    b.write_texture(&region, extent, &[1; 64], 16, 4, WriteMode::Discard);
+    let _read = b
+        .read_back(&ReadSource::Texture {
+            region: TextureRegion {
+                texture: &texture,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            extent,
+        })
+        .unwrap();
+    b.write_texture(&region, extent, &[2; 64], 16, 4, WriteMode::Discard);
+    assert_eq!(b.counters().texture_renames, 1);
+    let storage = crate::texture_of(&b, &texture).expect("held").raw();
+    assert_eq!(held.raw().texture(), &storage, "after the rename");
+}
+
 /// pool owes back the two, and destroys them once that frame completes, counted as dropped.
 #[test]
 fn a_destroyed_textures_spares_are_destroyed_when_its_work_completes() {

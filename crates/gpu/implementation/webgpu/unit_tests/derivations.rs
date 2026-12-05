@@ -4,7 +4,9 @@
 //! Capabilities", https://www.w3.org/TR/webgpu/, section 26.1, and the back end's resolve by a draw), and which
 //! adapters it takes.
 
-use crate::{LAVAPIPE_DRIVER, WebGpuConfig, adapter_refusal, format_uses};
+use crate::{
+    LAVAPIPE_DRIVER, WebGpuConfig, adapter_refusal, format_uses, timestamps_in_nanoseconds,
+};
 use wcontainers_gpu::{caps::FormatUse, format::Format};
 use wgpu::{TextureFormat as T, TextureFormatFeatureFlags as F, TextureUsages as U};
 
@@ -173,4 +175,24 @@ fn adapters_are_taken_by_kind_and_config() {
         &info("SwiftShader", Cpu, Vulkan),
         true
     ));
+}
+
+/// TIMESTAMPS is declared only where timestamps resolve in nanoseconds: the device has timestamp
+/// queries and its period is exactly one nanosecond a tick.
+#[test]
+fn timestamps_are_declared_only_in_nanoseconds() {
+    let q = wgpu::Features::TIMESTAMP_QUERY;
+    for (features, period, declared) in [
+        (q, 1.0, true),
+        (q, 0.5, false),
+        (q, 83.333, false),
+        (wgpu::Features::empty(), 1.0, false),
+        (wgpu::Features::TEXTURE_COMPRESSION_BC, 1.0, false),
+    ] {
+        assert_eq!(
+            timestamps_in_nanoseconds(features, period),
+            declared,
+            "{features:?} {period}"
+        );
+    }
 }

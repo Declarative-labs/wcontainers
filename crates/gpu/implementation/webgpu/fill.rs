@@ -67,16 +67,15 @@ pub(crate) enum DepthSource {
 
 impl DepthSource {
     /// How a copy into the depth of `dst` reads a source of `src`, a format of its typeless group.
+    /// A combined format is copied only from itself (`copy_texture_impl` refuses the rest).
     pub(crate) fn of(src: Format, dst: Format) -> Option<DepthSource> {
         use Format::*;
         match (dst, src) {
-            (
-                Depth32Float | Depth32FloatStencil8,
-                R32Float | Depth32Float | Depth32FloatStencil8,
-            ) => Some(DepthSource::Float),
-            (Depth32Float | Depth32FloatStencil8, R32Uint) => Some(DepthSource::FloatBits),
-            (Depth32Float | Depth32FloatStencil8, R32Sint) => Some(DepthSource::FloatBitsSigned),
-            (Depth24Plus | Depth24PlusStencil8, Depth24Plus | Depth24PlusStencil8) => {
+            (Depth32Float, R32Float | Depth32Float)
+            | (Depth32FloatStencil8, Depth32FloatStencil8) => Some(DepthSource::Float),
+            (Depth32Float, R32Uint) => Some(DepthSource::FloatBits),
+            (Depth32Float, R32Sint) => Some(DepthSource::FloatBitsSigned),
+            (Depth24Plus, Depth24Plus) | (Depth24PlusStencil8, Depth24PlusStencil8) => {
                 Some(DepthSource::Depth24)
             }
             (Depth16Unorm, Depth16Unorm | R16Unorm) => Some(DepthSource::Float),
@@ -85,7 +84,8 @@ impl DepthSource {
         }
     }
 
-    /// Whether a texture of `format` may be the source of a depth draw, so it is made bindable.
+    /// Whether a texture of the colour `format` may be the source of a depth draw, so it is made
+    /// bindable (depth and stencil formats always are, for the reads of their own aspects).
     pub(crate) fn readable(format: Format) -> bool {
         matches!(
             format,
@@ -94,9 +94,6 @@ impl DepthSource {
                 | Format::R32Sint
                 | Format::R16Unorm
                 | Format::R16Uint
-        ) || matches!(
-            FORMAT_FACTS[format as usize].kind,
-            FormatKind::Depth | FormatKind::DepthStencil
         )
     }
 }
@@ -158,7 +155,8 @@ pub(crate) struct Fills {
     equals: HashMap<wgpu::TextureFormat, DepthProgram>,
     presents: HashMap<wgpu::TextureFormat, DepthProgram>,
     resolves: HashMap<wgpu::TextureFormat, DepthProgram>,
-    /// Keyed by the converted format, whether it widens into the texture, and whether that is 3D.
+    /// Keyed by the converted format, whether it widens into the texture, and whether that is 3D
+    /// (a widening program reads the same either way; the two are kept apart all the same).
     converts: HashMap<(Format, bool, bool), DepthProgram>,
     /// Keyed by the packed format and the sample count.
     quantises: HashMap<(Format, u32), DepthProgram>,
@@ -606,7 +604,7 @@ pub(crate) fn convert_by_draw(
 ) {
     let (texture, mip, first, [x, y]) = held;
     let three_d = texture.dimension() == wgpu::TextureDimension::D3;
-    let key = (format, into, three_d && !into);
+    let key = (format, into, three_d);
     // Held texels are moved as their bytes: an sRGB texture through its linear twin.
     let linear = texture.format().remove_srgb_suffix();
     if !gpu.fills.converts.contains_key(&key) {
@@ -1357,8 +1355,10 @@ pub(crate) fn colliding(by_product: bool) -> Vec<u32> {
                 let e = ((f32::from_bits(bits) * Format::UNORM24_MAX as f32).round() as u32)
                     .min(Format::UNORM24_MAX);
                 // Only word 0 reads as 0, and it samples as its own float, so `e - 1` is never
-                // reached at 0.
-                if sampled(e) != bits && sampled(e - 1) == bits {
+                // reached at 0. A word that does not sample to `bits` is one above the word that
+                // does (the product rounds up), so no further check is needed: the list is the same
+                // (unit_tests/fills.rs states it).
+                if sampled(e) != bits {
                     e - 1
                 } else {
                     e

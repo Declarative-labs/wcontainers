@@ -975,6 +975,17 @@ fn programs_are_validated_with_webgpus_core_language() {
         ShaderStage::Fragment,
     );
     assert!(matches!(b.create_shader(&wide), Err(GpuError::Invalid(_))));
+    // An entry point is named with its stage: a vertex entry point asked for as a fragment one is
+    // not in the module.
+    let vertex = module(
+        "@vertex fn vs() -> @builtin(position) vec4f { return vec4f(0.0); }",
+        "vs",
+        ShaderStage::Fragment,
+    );
+    assert_eq!(
+        b.create_shader(&vertex).err(),
+        Some(GpuError::Invalid("the module has no such entry point"))
+    );
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 

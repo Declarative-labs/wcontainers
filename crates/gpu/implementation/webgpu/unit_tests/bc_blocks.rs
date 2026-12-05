@@ -170,6 +170,31 @@ fn bc4_and_bc5_blocks_hold_their_values_over_255() {
     assert_eq!(decode(Format::Bc5RgUnorm, &two), want);
 }
 
+/// BC4 and BC5 signed: endpoints are signed bytes, a value is the byte over 127 (Direct3D's and
+/// Vulkan's format pages). With the first endpoint greater, eight values (70 and -56: sevenths of
+/// 126 are whole); otherwise six and the two ends, -1 and 1 (-50 and 50: fifths of 100).
+#[test]
+fn signed_bc4_and_bc5_blocks_hold_their_values_over_127() {
+    let eight: [i8; 8] = [70, -56, 52, 34, 16, -2, -20, -38];
+    let six: [i8; 8] = [-50, 50, -30, -10, 10, 30, -127, 127];
+    let half = |v: i8| half::f16::from_f32(f32::from(v) / 127.0).to_le_bytes();
+    let byte = |v: i8| v.to_le_bytes()[0];
+    let red = channel_block(byte(70), byte(-56), EIGHT);
+    let want: Vec<u8> = EIGHT
+        .iter()
+        .flat_map(|&k| half(eight[k as usize]))
+        .collect();
+    assert_eq!(decode(Format::Bc4RSnorm, &red), want);
+    let mut two = red.to_vec();
+    two.extend(channel_block(byte(-50), byte(50), EIGHT));
+    let want: Vec<u8> = EIGHT
+        .iter()
+        .flat_map(|&k| [half(eight[k as usize]), half(six[k as usize])])
+        .flatten()
+        .collect();
+    assert_eq!(decode(Format::Bc5RgSnorm, &two), want);
+}
+
 /// Fields packed lowest bit first into a 128-bit block, as BC6H and BC7 lay theirs out.
 #[derive(Default)]
 struct Bits {
@@ -243,6 +268,49 @@ fn bc6h_mode_11_blocks_decode_each_texel_by_its_weight() {
         &(((0xffffu32 * 31) >> 6) as u16).to_le_bytes()
     );
     assert_eq!(decode(Format::Bc6hRgbUfloat, &block), want);
+}
+
+/// A signed BC6H block of mode 11 decodes each texel from its own weight between two endpoints.
+///
+/// Mode 11 as above, its 10-bit endpoints two's complement. Signed (the BC6H format page): 0
+/// stays 0, a magnitude of 511 or more becomes 0x7fff, any other x becomes `((x << 15) + 0x4000)
+/// >> 9`, each keeping its sign; the interpolated value's magnitude scaled by 31/32 is a half's
+/// bits, the sign in its top bit, alpha 1.
+#[test]
+fn signed_bc6h_mode_11_blocks_decode_each_texel_by_its_weight() {
+    let (e0, e1) = ([0i32, 200, 511], [-300i32, 200, -512]);
+    let mut bits = Bits::default();
+    bits.put(0b00011, 5);
+    for &v in e0.iter().chain(&e1) {
+        bits.put((v & 0x3ff) as u32, 10);
+    }
+    let block = bits.indices(EACH_ITS_OWN);
+    let unquantize = |x: i32| {
+        let m = match x.abs() {
+            0 => 0,
+            m if m >= 511 => 0x7fff,
+            m => ((m << 15) + 0x4000) >> 9,
+        };
+        if x < 0 { -m } else { m }
+    };
+    let finish = |c: i32| {
+        let m = (c.abs() * 31) >> 5;
+        (if c < 0 { 0x8000 } else { 0 } | m) as u16
+    };
+    let one = half::f16::ONE.to_bits();
+    let want: Vec<u8> = WEIGHTS4
+        .iter()
+        .flat_map(|&w| {
+            let w = w as i32;
+            let c =
+                |k: usize| finish((unquantize(e0[k]) * (64 - w) + unquantize(e1[k]) * w + 32) >> 6);
+            [c(0), c(1), c(2), one]
+        })
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    // Texel 0 worked through: red 0, green 200's 12832 scaled to 12431, blue 0x7fff's 31743.
+    assert_eq!(&want[..6], &[0, 0, 0x8f, 0x30, 0xff, 0x7b]);
+    assert_eq!(decode(Format::Bc6hRgbFloat, &block), want);
 }
 
 /// A BC7 block of mode 6 decodes each texel from its own weight between two RGBA endpoints.

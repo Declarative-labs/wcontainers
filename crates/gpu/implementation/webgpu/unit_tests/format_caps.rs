@@ -336,13 +336,15 @@ fn textures_are_made_with_the_usages_their_uses_need() {
     use wgpu::TextureUsages as W;
     let mut b = guaranteed();
     let copies = W::COPY_SRC | W::COPY_DST;
-    let rows: [(Format, u32, T, W); 9] = [
+    let rows: [(Format, u32, T, W); 10] = [
         (
             Format::Rgba8Unorm,
             1,
             T::SAMPLE,
             W::TEXTURE_BINDING | copies,
         ),
+        // Copies into a colour texture are copies, never draws.
+        (Format::Rgba8Unorm, 1, T::COPY_DST, copies),
         (
             Format::Rgba8Unorm,
             4,

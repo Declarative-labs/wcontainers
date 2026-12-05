@@ -10,12 +10,12 @@ use crate::fill::{self, PackedTarget};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use wcontainers_gpu::{
-    Gpu, draw::ColorAttachment, draw::LoadOp, draw::PassDesc, draw::StoreOp, error::DeviceStatus,
-    format::Format, resource::BufferDesc, resource::BufferUsage, resource::CopyBufferTexture,
-    resource::Extent, resource::MapIntent, resource::Origin, resource::ReadSource,
-    resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
-    resource::TextureUsage, resource::TextureViewDesc, resource::ViewDimension,
-    resource::WriteMode, slow::SlowPath,
+    Gpu, caps::FormatUse, draw::ColorAttachment, draw::LoadOp, draw::PassDesc, draw::StoreOp,
+    error::DeviceStatus, format::Format, resource::BufferDesc, resource::BufferUsage,
+    resource::CopyBufferTexture, resource::Extent, resource::MapIntent, resource::Origin,
+    resource::ReadSource, resource::TextureDesc, resource::TextureDimension,
+    resource::TextureRegion, resource::TextureUsage, resource::TextureViewDesc,
+    resource::ViewDimension, resource::WriteMode, slow::SlowPath,
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
@@ -1430,20 +1430,169 @@ fn clears_by_draws_write_the_exact_value_and_count_their_kind() {
     assert_eq!(gpu.status(), DeviceStatus::Ok);
 }
 
-/// A texture copied from is made bindable for a copy by a draw only where a depth copy reads its
-/// format (`fill::DepthSource::readable`): an `r32uint` texture is, an `rgba8unorm` one is not.
+/// A texture copied from is made bindable for a copy by a draw only where that copy reads it: the
+/// colour formats a copy into depth reads by a draw (Direct3D's `R32_TYPELESS` group, and
+/// `r16unorm` and `r16uint` of `R16_TYPELESS`; its other formats are copied first into
+/// `r16uint`), and every depth or stencil format, whose aspects reads draw from. Never a texture
+/// not copied from, nor another colour format.
 #[test]
 fn only_formats_a_depth_copy_reads_are_made_bindable_for_copies() {
+    use Format::*;
     let mut gpu = device();
-    for (format, bindable) in [(Format::R32Uint, true), (Format::Rgba8Unorm, false)] {
-        let t = texture(&mut gpu, format, 1, 1, TextureUsage::COPY_SRC);
+    let read = [
+        R32Float,
+        R32Uint,
+        R32Sint,
+        R16Unorm,
+        R16Uint,
+        Depth16Unorm,
+        Depth24Plus,
+        Depth24PlusStencil8,
+        Depth32Float,
+        Depth32FloatStencil8,
+        Stencil8,
+    ];
+    let not_read = [Rgba8Unorm, R16Float, R16Sint, R16Snorm, Rg16Uint, R8Uint];
+    let cases = read
+        .iter()
+        .map(|&f| (f, TextureUsage::COPY_SRC, true))
+        .chain(not_read.iter().map(|&f| (f, TextureUsage::COPY_SRC, false)))
+        .chain(read.iter().map(|&f| (f, TextureUsage::RENDER, false)));
+    for (format, usage, bindable) in cases {
+        if !gpu.caps().formats.uses[format as usize].contains(FormatUse::SAMPLE)
+            || (usage == TextureUsage::RENDER
+                && !gpu.caps().formats.uses[format as usize]
+                    .intersects(FormatUse::RENDER | FormatUse::DEPTH_STENCIL))
+        {
+            eprintln!("{format:?} {usage:?} is absent on this device: not made");
+            continue;
+        }
+        let t = texture(&mut gpu, format, 1, 1, usage);
         let raw = crate::texture_of(&gpu, &t).expect("held").raw();
         assert_eq!(
             raw.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING),
             bindable,
-            "{format:?}"
+            "{format:?} {usage:?}"
         );
     }
+}
+
+/// The 24-bit words that sample as another word's float, where a device samples by the product
+/// with 1 / (2^24 - 1) rounded up (`fill::PRODUCT_RECIPROCAL`): 0xfffffe alone, which samples to
+/// 1.0 as 0xffffff does (MEASURED on lavapipe, docs/status-graphics-webgpu.md); none where it
+/// samples each word as its nearest float.
+#[test]
+fn only_0xfffffe_collides_where_words_sample_by_the_product() {
+    assert_eq!(fill::colliding(true), vec![0xff_fffe]);
+    assert_eq!(fill::colliding(false), Vec::<u32>::new());
+}
+
+/// A converted format's texture made with more than one sample is never copied to or from a
+/// buffer, so it is not made bindable or drawn into for such copies: only what was asked.
+#[test]
+fn multisampled_converted_textures_take_only_the_usage_asked() {
+    let mut gpu = device();
+    let mut made = 0;
+    for format in [Format::Bgrx8Unorm, Format::B5g6r5Unorm, Format::Bgra4Unorm] {
+        let uses = gpu.caps().formats.uses[format as usize];
+        if gpu.caps().formats.samples[format as usize] & 0b100 == 0
+            || !uses.contains(FormatUse::RENDER)
+        {
+            eprintln!("{format:?} has no four-sample targets on this device: not made");
+            continue;
+        }
+        let t = gpu
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format,
+                width: N,
+                height: N,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples: 4,
+                usage: TextureUsage::RENDER,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        let raw = crate::texture_of(&gpu, &t).expect("held").raw();
+        assert!(
+            !raw.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING),
+            "{format:?}: {:?}",
+            raw.usage()
+        );
+        made += 1;
+    }
+    // `bgrx8unorm` is held as `bgra8unorm`, which every WebGPU device draws into with four samples.
+    assert!(made >= 1, "no four-sample converted texture was made");
+    assert_eq!(gpu.status(), DeviceStatus::Ok);
+}
+
+/// A converted format's 2D and 3D textures, each written whole, read back as written.
+#[test]
+fn writes_into_2d_and_3d_converted_textures_read_back_as_written() {
+    let mut gpu = device();
+    let format = Format::Bgrx8Unorm;
+    let make = |gpu: &mut WebGpu, dimension| {
+        gpu.create_texture(&TextureDesc {
+            dimension,
+            format,
+            width: N,
+            height: N,
+            depth_or_layers: 2,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture")
+    };
+    let bytes: Vec<u8> = (0..N * N * 2 * 4).map(|i| (i * 7 + 1) as u8).collect();
+    let flat = make(&mut gpu, TextureDimension::D2);
+    let volume = make(&mut gpu, TextureDimension::D3);
+    let extent = Extent {
+        width: N,
+        height: N,
+        depth_or_layers: 2,
+    };
+    gpu.write_texture(
+        &at(&flat, 0, 0, false),
+        extent,
+        &bytes,
+        N * 4,
+        N,
+        WriteMode::Ordered,
+    );
+    gpu.submit();
+    gpu.write_texture(
+        &at(&volume, 0, 0, false),
+        extent,
+        &bytes,
+        N * 4,
+        N,
+        WriteMode::Ordered,
+    );
+    gpu.submit();
+    // Bgrx reads its fourth byte as 255.
+    let want: Vec<u8> = bytes
+        .chunks(4)
+        .flat_map(|t| [t[0], t[1], t[2], 255])
+        .collect();
+    for (t, what) in [(&flat, "2D"), (&volume, "3D")] {
+        let rb = gpu
+            .read_back(&ReadSource::Texture {
+                region: at(t, 0, 0, false),
+                extent,
+            })
+            .unwrap();
+        gpu.submit();
+        gpu.wait_read(&rb);
+        let mut got = vec![0; want.len()];
+        gpu.finish_read(rb, &mut got);
+        assert_eq!(got, want, "{what}");
+    }
+    assert_eq!(gpu.status(), DeviceStatus::Ok);
 }
 
 /// A 2D view of level 0, layer 0 of `t` in `format`.
