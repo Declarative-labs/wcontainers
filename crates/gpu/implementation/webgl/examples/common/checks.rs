@@ -5894,7 +5894,8 @@ const LOAD_CORNER_FLOAT: &str = "
 /// The signed normalised formats follow EXT_render_snorm: with it they render and blend, and a
 /// clear to -1, 0, 1 and 64 steps loads back as those values. With or without it they sample and
 /// filter; without it they copy out from their host copy, with it not (`readPixels` returns -128
-/// as -127, and draws write texels the host copy lacks).
+/// as -127, and draws write texels the host copy lacks). They take one sample and never resolve
+/// (WebGL refuses their sample counts), so no resolve writes a texture kept on the host.
 pub fn signed_normalised_formats_follow_their_extension() {
     use crate::kit::{self, Kit};
     use Format as F;
@@ -5927,6 +5928,8 @@ pub fn signed_normalised_formats_follow_their_extension() {
                 && uses.contains(FormatUse::COPY_OUT) != has,
             "{format:?}: {uses:?}"
         );
+        assert_eq!(b.caps().formats.samples[format as usize], 1, "{format:?}");
+        assert!(!uses.contains(FormatUse::RESOLVE), "{format:?}: {uses:?}");
         if !has {
             let held = FormatUse::SAMPLE | FormatUse::FILTER | FormatUse::COPY_OUT;
             assert_eq!(uses, held, "{format:?}");
@@ -6094,8 +6097,12 @@ pub fn sixteen_bit_normalised_formats_follow_their_extension() {
 
 /// `generate_mips` of a texture whose every texel is one value gives that value in every level, also
 /// where `generateMipmap` cannot fill them: an integer texture holding a normalised format's values
-/// (`NormAsInteger`), and a format kept on the host (`rgba8snorm`, whose host copy the levels must
-/// reach). Each in a 2D texture of 4 by 4, levels 1 and 2 generated.
+/// (`NormAsInteger`, by draws), and a format kept on the host (`rgba8snorm`, by `generateMipmap`
+/// with EXT_render_snorm, whose host copy the levels must reach). Each in a 2D texture of 4 by 4,
+/// levels 1 and 2 generated. The `rgba8snorm` texture is
+/// read through its host copy, which answers where `COPY_OUT` is not offered (with
+/// EXT_render_snorm, whose draws lose -128), and level 1 holds -128 in every component before:
+/// generated levels replace it, and GL gives them no -128 (GL ES 3.0 section 2.1.6.2).
 pub fn mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve() {
     use crate::kit;
     let mut b = host::make();
@@ -6106,21 +6113,21 @@ pub fn mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve() {
     // Signed: 64, -64, 32 and 127, none the minimum a draw reads as the value above it.
     // (texture's format, the values it holds, a texel): `rgba8sint` holding `rgba8snorm` values
     // (a front's integer twin, which GL cannot filter), `rgba8snorm` holding its own.
-    for (format, values, texel) in [
+    for (format, values, texel, need) in [
         (
             Format::Rgba8Sint,
             Format::Rgba8Snorm,
             [0x40u8, 0xc0, 0x20, 0x7f],
+            FormatUse::RENDER | FormatUse::SAMPLE | FormatUse::COPY_OUT,
         ),
         (
             Format::Rgba8Snorm,
             Format::Rgba8Snorm,
             [0x40, 0xc0, 0x20, 0x7f],
+            FormatUse::RENDER | FormatUse::SAMPLE,
         ),
     ] {
-        if !b.caps().formats.uses[format as usize]
-            .contains(FormatUse::RENDER | FormatUse::SAMPLE | FormatUse::COPY_OUT)
-        {
+        if !b.caps().formats.uses[format as usize].contains(need) {
             not_run_because(format!("{format:?} neither drawn into nor read back here"));
             continue;
         }
@@ -6151,6 +6158,24 @@ pub fn mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve() {
             4,
             WriteMode::Ordered,
         );
+        b.write_texture(
+            &TextureRegion {
+                texture: &t,
+                mip: 1,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            Extent {
+                width: 2,
+                height: 2,
+                depth_or_layers: 1,
+            },
+            &[0x80; 16],
+            8,
+            2,
+            WriteMode::Ordered,
+        );
         let desc = TextureDesc {
             dimension: TextureDimension::D2,
             format,
@@ -6163,8 +6188,15 @@ pub fn mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve() {
             cube: false,
             reinterpret: false,
         };
+        let calls = b.generate_mipmap_calls();
         b.generate_mips(&t, &desc, values, 1..3, 0..1)
             .expect("generate_mips");
+        // generateMipmap serves only a texture holding its own format's values.
+        assert_eq!(
+            b.generate_mipmap_calls() - calls,
+            u64::from(values == format),
+            "{format:?}: generateMipmap calls"
+        );
         for level in [1u32, 2] {
             let side = 4 >> level;
             let got = kit::read(&mut b, &t, level, 0, [side, side, 1], 4, false);
@@ -6238,6 +6270,7 @@ pub fn mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program() {
         reinterpret: false,
     };
     let before = b.slow_paths().counts[SlowPath::FilterInShader as usize];
+    let calls = b.generate_mipmap_calls();
     b.generate_mips(&t, &desc, format, 1..3, 0..1)
         .expect("generate_mips");
     assert_eq!(
@@ -6245,6 +6278,7 @@ pub fn mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program() {
         2,
         "draws filtered in the program"
     );
+    assert_eq!(b.generate_mipmap_calls(), calls, "no generateMipmap");
     for level in [1u32, 2] {
         let side = 4 >> level;
         let got = kit::read(&mut b, &t, level, 0, [side, side, 1], 4, false);
@@ -6259,8 +6293,10 @@ pub fn mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program() {
 /// requires no particular filter ("a box filter is recommended"), and SwiftShader rounds a box average of 160.5 to 160 where
 /// the draws give 161. For 2D textures and 2D arrays of even and odd sizes, cube and 3D textures,
 /// every level and only the last two (the levels above written with texels of their own, which
-/// stay exactly), in every such format that reads back. Where they differ by more, the first such
-/// texel is given with the box average of the four it comes from (sides of even length).
+/// stay exactly), in every such format that reads back, and in the signed normalised formats kept
+/// on the host, whose host copy of each generated level must equal the draws. Where they differ by
+/// more, the first such texel is given with the box average of the four it comes from (sides of
+/// even length).
 pub fn generate_mipmap_equals_the_draws() {
     use crate::kit;
     use Format as F;
@@ -6280,15 +6316,21 @@ pub fn generate_mipmap_equals_the_draws() {
     ];
     let mut tested = 0;
     let mut failures = Vec::new();
-    for format in [
-        F::Rgba8Unorm,
-        F::Rgba8UnormSrgb,
-        F::Bgra8Unorm,
-        F::R32Float,
-        F::Rgba16Unorm,
-        F::R16Unorm,
+    // The signed normalised formats (with EXT_render_snorm) are read through their host copy,
+    // which answers where `COPY_OUT` is not offered: each generated level must equal the draws.
+    let read = FormatUse::RENDER | FormatUse::FILTER | FormatUse::COPY_OUT;
+    let kept = FormatUse::RENDER | FormatUse::FILTER;
+    for (format, need) in [
+        (F::Rgba8Unorm, read),
+        (F::Rgba8UnormSrgb, read),
+        (F::Bgra8Unorm, read),
+        (F::R32Float, read),
+        (F::Rgba16Unorm, read),
+        (F::R16Unorm, read),
+        (F::Rgba8Snorm, kept),
+        (F::Rg8Snorm, kept),
+        (F::R8Snorm, kept),
     ] {
-        let need = FormatUse::RENDER | FormatUse::FILTER | FormatUse::COPY_OUT;
         if !b.caps().formats.uses[format as usize].contains(need) {
             continue;
         }
@@ -6303,6 +6345,10 @@ pub fn generate_mipmap_equals_the_draws() {
             F::Rgba16Unorm | F::R16Unorm => a.chunks(2).zip(b.chunks(2)).all(|(x, y)| {
                 u16::from_le_bytes([x[0], x[1]]).abs_diff(u16::from_le_bytes([y[0], y[1]])) <= 1
             }),
+            F::Rgba8Snorm | F::Rg8Snorm | F::R8Snorm => a
+                .iter()
+                .zip(b)
+                .all(|(x, y)| (*x as i8).abs_diff(*y as i8) <= 1),
             _ => a.iter().zip(b).all(|(x, y)| x.abs_diff(*y) <= 1),
         };
         for (seed, &(dimension, size, cube)) in shapes.iter().enumerate() {
@@ -6381,8 +6427,17 @@ pub fn generate_mipmap_equals_the_draws() {
                     reinterpret: false,
                 };
                 let before = b.slow_paths().counts[SlowPath::FilterInShader as usize];
+                let calls = b.generate_mipmap_calls();
                 b.generate_mips(&native, &desc, format, first..levels, 0..layers)
                     .expect("generate_mips");
+                // generateMipmap fills every layer, so a 3D texture's one layer of slices takes
+                // the draws.
+                let every_layer = layers >= desc.depth_or_layers;
+                assert_eq!(
+                    b.generate_mipmap_calls() - calls,
+                    u64::from(every_layer),
+                    "{format:?} {dimension:?}: generateMipmap calls"
+                );
                 Helpers::generate_mips_by_draws(
                     &mut b,
                     &drawn,

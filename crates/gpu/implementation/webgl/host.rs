@@ -10,7 +10,8 @@ use wcontainers_gpu::{
 
 /// Whether textures of `format` keep a host copy: GL cannot read them back, and GPU writes never
 /// reach them (they are not renderable) or, for signed normalised formats with EXT_render_snorm,
-/// are read back into the host copy by draws before it is read.
+/// mark the levels they change (a pass, `generateMipmap`), which are read back into the host copy
+/// by draws before it is read.
 pub(crate) fn kept(format: Format) -> bool {
     use Format as F;
     matches!(

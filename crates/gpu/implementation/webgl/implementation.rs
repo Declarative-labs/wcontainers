@@ -109,8 +109,8 @@ struct TextureObj {
     stencil_mode: Cell<bool>,
     /// Its bytes on the host, for formats GL cannot read back.
     host: Option<host::HostCopy>,
-    /// The levels, by bit, draws wrote texels of that its host copy lacks (signed normalised
-    /// formats with EXT_render_snorm).
+    /// The levels, by bit, the GPU changed that its host copy lacks ([`changed_on_gpu`]; signed
+    /// normalised formats with EXT_render_snorm), read only where it keeps one.
     drawn: Cell<u32>,
     /// The levels, by bit, whose host copy may hold a signed normalised minimum, which a draw reads
     /// as the value above.
@@ -724,6 +724,8 @@ pub struct Gl<O: OpenGlEs> {
     point_sampler: Option<u32>,
     /// Whether blits between textures of one float format keep every bit (the probe at creation).
     float_blits: bool,
+    /// How many times `generate_mips` called `generateMipmap`.
+    mipmaps_generated: u64,
     /// How the device samples 24-bit depth, for [`depth::UNORM24`]: 0 for the nearest float, else the
     /// float it multiplies the stored value by (the probe at creation).
     depth24_reciprocal: f32,
@@ -850,6 +852,7 @@ impl<O: OpenGlEs> Gl<O> {
             copy_programs: HashMap::new(),
             point_sampler: None,
             float_blits: false,
+            mipmaps_generated: 0,
             depth24_reciprocal: 0.0,
             depth24_colliding: Vec::new(),
             equal_pass: None,
@@ -898,6 +901,11 @@ impl<O: OpenGlEs> Gl<O> {
     /// copies within one float format are blits; else they take the counted routes.
     pub fn exact_float_blits(&self) -> bool {
         self.float_blits
+    }
+
+    /// How many times `generate_mips` filled levels by `generateMipmap` rather than by draws.
+    pub fn generate_mipmap_calls(&self) -> u64 {
+        self.mipmaps_generated
     }
 
     /// The renderer GL reports, which names the GPU.
@@ -2844,6 +2852,18 @@ fn host_current<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef, levels: u32) -> Re
     Ok(())
 }
 
+/// After the GPU changed the levels of `levels` (by bit) of `t` other than through its host copy,
+/// by a pass or by `generateMipmap`, replacing every texel of the levels of `replaced`: where `t`
+/// keeps a host copy (signed normalised formats with EXT_render_snorm, the one kind kept that
+/// renders), its copy of those levels is stale until [`host_current`] reads them back by draws,
+/// and the replaced levels hold no smallest value, which no GPU write gives (GL ES 3.0 section
+/// 2.1.6.2: a float becomes round(f * 127), at least -127). Both marks are read only where `t`
+/// keeps a host copy.
+fn changed_on_gpu(t: &TextureRef, levels: u32, replaced: u32) {
+    t.minimum.set(t.minimum.get() & !replaced);
+    t.drawn.set(t.drawn.get() | levels);
+}
+
 /// Uploads a region of a block-compressed texture from its host copy: as blocks natively, else
 /// decoded ([`SlowPath::BlockDecoded`]).
 fn upload_blocks<O: OpenGlEs>(gpu: &mut Gl<O>, region: &Region, extent: Extent) {
@@ -4411,20 +4431,15 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         }
         for (i, v) in views.iter().enumerate() {
             let Some(v) = v else { continue };
-            if v.texture.host.is_none() {
-                continue;
-            }
-            // A pass replacing every texel of a level of one slice leaves no minimum there.
+            // A pass replacing every texel of a level of one slice replaces the level.
             let (t, mip) = (&v.texture, v.desc.base_mip);
             let replaced = pass
                 .colors
                 .get(i)
                 .and_then(Option::as_ref)
-                .is_some_and(|c| !matches!(c.load, LoadOp::Load));
-            if replaced && host::slices(&t.desc, mip) == 1 {
-                t.minimum.set(t.minimum.get() & !(1 << mip));
-            }
-            t.drawn.set(t.drawn.get() | 1 << mip);
+                .is_some_and(|c| !matches!(c.load, LoadOp::Load))
+                && host::slices(&t.desc, mip) == 1;
+            changed_on_gpu(t, 1 << mip, if replaced { 1 << mip } else { 0 });
         }
         // The channels draws leave in each target; slots without a target follow the first.
         let colors = &views[..MAX_COLOR_TARGETS];
@@ -5277,7 +5292,8 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         let native = FormatUse::RENDER | FormatUse::FILTER;
         let raw = texture.tex();
         // A format kept on the host that renders (signed normalised, with EXT_render_snorm) takes
-        // generateMipmap too: its host copy is read back from the GPU by draws before it is read.
+        // generateMipmap too: the generated levels are marked changed on the GPU, so its host copy
+        // of them is read back by draws before it is read ([`changed_on_gpu`]).
         let Some(raw) = raw.filter(|_| {
             values == desc.format
                 && every_layer
@@ -5305,7 +5321,11 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             texture.levels.set(range);
         }
         gl.generate_mipmap(texture.target);
+        self.mipmaps_generated += 1;
         written(&texture);
+        // Every layer of each generated level is replaced.
+        let generated = levels.fold(0, |bits, mip| bits | 1 << mip);
+        changed_on_gpu(&texture, generated, generated);
         Ok(())
     }
 
