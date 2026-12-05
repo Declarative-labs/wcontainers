@@ -20,7 +20,7 @@ md-5 = { version = "0.11", default-features = false }
 zerocopy.workspace = true
 # The C++ converters, linked in (src/converters.rs).
 wcontainers-shader-converters = { path = "../shader-converters" }
-wcontainers-shader-converters-linked = { path = "../shader-converters/implementation/linked" }
+wcontainers-shader-converters-direct = { path = "../shader-converters/implementation/direct" }
 
 # The converters' module, run under wasmtime natively with `contained-converters` (src/converters.rs).
 [target.'cfg(not(target_os = "wasi"))'.dependencies]

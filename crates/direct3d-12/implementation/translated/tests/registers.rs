@@ -7,23 +7,23 @@
 
 use std::sync::Arc;
 
-use wcontainers_direct3d_12::features::has_abilities_of_11_0;
-use wcontainers_direct3d_12::list::{
+use wcontainers_direct3d_12_translated::features::has_abilities_of_11_0;
+use wcontainers_direct3d_12_translated::list::{
     Command, CommandList, CopyLocation, Descriptor, TargetView, VertexBufferView, ViewportF,
 };
-use wcontainers_direct3d_12::resource::{
+use wcontainers_direct3d_12_translated::resource::{
     DIMENSION_BUFFER, DIMENSION_TEXTURE2D, FLAG_RENDER_TARGET, HeapType, LAYOUT_ROW_MAJOR,
     ResourceDesc,
 };
-use wcontainers_direct3d_12::root::RootSignature;
-use wcontainers_direct3d_12::root::{
+use wcontainers_direct3d_12_translated::root::RootSignature;
+use wcontainers_direct3d_12_translated::root::{
     FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT, RootSignatureDesc, VERSION_1_0, serialize,
 };
-use wcontainers_direct3d_12::state::{
+use wcontainers_direct3d_12_translated::state::{
     Blend, CULL_MODE_NONE, FILL_MODE_SOLID, InputElement, Raster, TOPOLOGY_TRIANGLELIST,
     TOPOLOGY_TYPE_PATCH, TOPOLOGY_TYPE_TRIANGLE,
 };
-use wcontainers_direct3d_12::{Device, GraphicsPipelineDesc, PipelineId};
+use wcontainers_direct3d_12_translated::{Device, GraphicsPipelineDesc, PipelineId};
 use wcontainers_directx_graphics_infrastructure::dxgi;
 use wcontainers_directx_graphics_infrastructure::stage_registers::INPUT_SLOTS;
 use wcontainers_gpu::{ColorWrites, DeviceStatus, Gpu, SlowPath};

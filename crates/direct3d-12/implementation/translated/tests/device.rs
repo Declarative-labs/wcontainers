@@ -413,8 +413,8 @@ const BESIDE_LINKED: [&[u8]; 5] = [
 /// The pipeline of `programs` (vertex, hull, domain, geometry and pixel shaders) on a recorder with
 /// `locations` inter-stage locations.
 fn staged_pipeline(programs: [&[u8]; 5], locations: u32) -> Result<PipelineId, Error> {
-    use wcontainers_direct3d_12::GraphicsPipelineDesc;
-    use wcontainers_direct3d_12::root::{RootSignatureDesc, VERSION_1_0, serialize};
+    use wcontainers_direct3d_12_translated::GraphicsPipelineDesc;
+    use wcontainers_direct3d_12_translated::root::{RootSignatureDesc, VERSION_1_0, serialize};
     let mut device = Device::new(Recorder::with_caps(|c| {
         c.limits.inter_stage_slots = locations
     }));

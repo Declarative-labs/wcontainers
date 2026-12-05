@@ -139,7 +139,7 @@ if ($flexOutputs) {
 # The driver links route B through wcontainers-nir, which builds the shader converters' C++ from
 # their submodules (and dxil-spirv's SPIR-V headers).
 $repository = Join-Path $Here '..\..\..'
-$shaders = 'crates/shader-converters/implementation/linked'
+$shaders = 'crates/shader-converters/implementation/direct'
 & git -C $repository submodule update -q --init "$shaders/dxbc-spirv" "$shaders/dxil-spirv"; Run 'git submodule update'
 & git -C (Join-Path $repository "$shaders/dxil-spirv") submodule update -q --init third_party/spirv-headers
 Run 'git submodule update (dxil-spirv)'

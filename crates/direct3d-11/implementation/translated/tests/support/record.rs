@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use wcontainers_direct3d_11::format::row_bytes;
-use wcontainers_direct3d_11::required::SAMPLE_COUNTS;
+use wcontainers_direct3d_11_translated::format::row_bytes;
+use wcontainers_direct3d_11_translated::required::SAMPLE_COUNTS;
 use wcontainers_gpu::*;
 
 /// The recording back end's handles: a number per object.

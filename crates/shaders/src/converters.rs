@@ -8,7 +8,7 @@
 use wcontainers_shader_converters_contained::ContainedShaderConverters as Route;
 
 #[cfg(not(all(feature = "contained-converters", not(target_os = "wasi"))))]
-use wcontainers_shader_converters_linked::LinkedShaderConverters as Route;
+use wcontainers_shader_converters_direct::LinkedShaderConverters as Route;
 
 use alloc::vec::Vec;
 use wcontainers_shader_converters::{

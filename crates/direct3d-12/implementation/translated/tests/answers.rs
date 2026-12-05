@@ -15,30 +15,30 @@
 
 use std::sync::Arc;
 
-use wcontainers_direct3d_12::features::{
+use wcontainers_direct3d_12_translated::features::{
     TIER_1_CONSTANT_BUFFERS, TIER_1_SAMPLERS, TIER_1_SHADER_RESOURCES,
     TIER_1_UNORDERED_ACCESS_AT_11_0, format_support, options, quality_levels,
 };
-use wcontainers_direct3d_12::list::{
+use wcontainers_direct3d_12_translated::list::{
     Command, CommandList, CopyLocation, Descriptor, IndexBufferView, ResourceView, RootArgument,
     SRV_DIMENSION_BUFFER, SRV_DIMENSION_TEXTURE2D, SRV_DIMENSION_TEXTURE2DMS, SamplerView,
     TargetView, UAV_DIMENSION_BUFFER, UAV_DIMENSION_TEXTURE2D, VertexBufferView, ViewportF,
 };
-use wcontainers_direct3d_12::resource::{
+use wcontainers_direct3d_12_translated::resource::{
     CONSTANT_BUFFER_ALIGNMENT, DIMENSION_BUFFER, DIMENSION_TEXTURE1D, DIMENSION_TEXTURE2D,
     DIMENSION_TEXTURE3D, FLAG_DEPTH_STENCIL, FLAG_RENDER_TARGET, FLAG_UNORDERED_ACCESS,
     FootprintInfo, HeapType, LAYOUT_ROW_MAJOR, ResourceDesc,
 };
-use wcontainers_direct3d_12::root::{
+use wcontainers_direct3d_12_translated::root::{
     DescriptorRange, FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT, RANGE_CBV, RANGE_SAMPLER, RANGE_SRV,
     RANGE_UAV, RootParameter, RootParameterKind, RootSignature, RootSignatureDesc, StaticSampler,
     VERSION_1_0, serialize,
 };
-use wcontainers_direct3d_12::state::{
+use wcontainers_direct3d_12_translated::state::{
     Blend, COMPARISON_ALWAYS, COMPARISON_LESS_EQUAL, CULL_MODE_NONE, DepthStencil, FILL_MODE_SOLID,
     InputElement, Raster, TOPOLOGY_TRIANGLELIST, TOPOLOGY_TYPE_TRIANGLE,
 };
-use wcontainers_direct3d_12::{Device, Error, GraphicsPipelineDesc, PipelineId, ResourceId};
+use wcontainers_direct3d_12_translated::{Device, Error, GraphicsPipelineDesc, PipelineId, ResourceId};
 use wcontainers_directx_graphics_infrastructure::d3d::{
     DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT, TEXTURE_DATA_PLACEMENT_ALIGNMENT,
 };
@@ -504,7 +504,7 @@ fn uploaded(device: &mut Device<WebGpu>, bytes: &[u8]) -> ResourceId {
 struct Programs {
     compute: RootSignature,
     graphics: RootSignature,
-    heap: wcontainers_direct3d_12::HeapId,
+    heap: wcontainers_direct3d_12_translated::HeapId,
     table: u64,
 }
 

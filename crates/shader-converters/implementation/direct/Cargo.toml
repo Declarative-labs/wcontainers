@@ -1,5 +1,5 @@
 [package]
-name = "wcontainers-shader-converters-linked"
+name = "wcontainers-shader-converters-direct"
 version = "0.1.0"
 edition = "2024"
 # The build script gives the hash of the converters' sources to the crates that depend on this one.
@@ -26,5 +26,8 @@ wcontainers-shader-converters = { path = "../.." }
 [dev-dependencies]
 wcontainers-shader-converters-conformance = { path = "../../conformance" }
 
-[lints]
-workspace = true
+# The converters' C ABI (dxbc-spirv and dxil-spirv, built from their sources): every use of unsafe is marked with its
+# reason on the smallest item, behind the safe `ShaderConverters` trait.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
