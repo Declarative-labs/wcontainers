@@ -8,7 +8,23 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-05: every guard of the direct crate tested (newest)
+## X2, 2026-12-05 later: a host guard shorter than its length (newest)
+
+The check of run 62 found one weak test: with `new_memory` comparing the engine guard with the host memory's length
+instead of its guard (its M04), every suite passed, since every test's host memory had a guard as long as its length.
+
+- The conformance case now uses a host memory of two WebAssembly pages with a guard of one: an engine reserving two
+  pages with a guard of two gets no memory, and the same engine with a guard of one does.
+- Siblings, generated from the code (`swap_plants.py` in the run's evidence): every comparison operand that is a field
+  is swapped for each other field of its type reachable from its path, and every parameter for each other parameter of
+  its type: 10 plants. The three comparisons of locals are swapped by hand: 3 plants. The unit tests' host memories
+  now differ in length and guard, and one table states each bound of `new_memory` alone, with the minimum, maximum,
+  reservation and guard each told apart.
+- The rest of the check: an own memory's inaccessible part is read from `/proc/self/maps` and must be the rest of its
+  reservation, then exactly the engine's guard (its M32 and M33); a store memory's capacity is its host memory's
+  length, not the length with the guard (its M26).
+
+## X2, 2026-12-05: every guard of the direct crate tested
 
 The check of run 61 found three guards with no test: `new_memory` refusing an engine reservation (C20) or guard (C21)
 larger than the host memory's, which the `MemoryCreator` SAFETY note relies on, and `map_file` refusing a part-page
