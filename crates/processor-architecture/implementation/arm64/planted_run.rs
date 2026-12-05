@@ -10,7 +10,7 @@ use wcontainers_processor_architecture_arm64::advanced_simd::ADVANCED_SIMD_PLANT
 use wcontainers_processor_architecture_arm64::encoding::{Field, RD, RM, RN};
 use wcontainers_processor_architecture_arm64::planted::{self, PlantedBug};
 use wcontainers_processor_architecture_arm64::{
-    Arm64, DataAccess, DocumentedInstruction, Instruction, InstructionFetch, PagePermission,
+    Arm64, DataAccess, DocumentedInstruction, Instruction, InstructionFetch, Nzcv, PagePermission,
     PreciseInstruction, Processor, User, ZERO_PROCESSOR,
 };
 
@@ -708,6 +708,7 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
     assert_eq!(checked, 56);
     each_planted_vector_bug_does_what_it_says();
     each_planted_lane_bug_does_what_it_says();
+    each_planted_predicate_bug_does_what_it_says();
 }
 
 /// Each planted bug of `simd` (458 to 474), on vectors where it changes the result: Arm's value with no bug planted, the
@@ -1030,4 +1031,141 @@ fn each_planted_lane_bug_does_what_it_says() {
         checked += 1;
     }
     assert_eq!(checked, 12);
+}
+
+/// Sets the register a `name=value` token of `sve_predicate_cases.txt` names.
+fn assign(processor: &mut Processor<()>, token: &str) {
+    let (name, value) = token.split_once('=').expect("name=value");
+    let number = |text: &str| u128::from_str_radix(text, 16).expect("hexadecimal");
+    let index = |text: &str| text.parse::<usize>().expect("a register number");
+    match name {
+        "p" => {
+            for (register, value) in value.split(',').enumerate() {
+                processor.predicate_registers[register] = number(value) as u16;
+            }
+        }
+        "ffr" => processor.first_fault_register = number(value) as u16,
+        "nzcv" => {
+            let flags = number(value);
+            processor.condition_flags = Nzcv {
+                negative: flags & 8 != 0,
+                zero: flags & 4 != 0,
+                carry: flags & 2 != 0,
+                overflow: flags & 1 != 0,
+            };
+        }
+        _ => match name.split_at(1) {
+            ("p", register) => {
+                processor.predicate_registers[index(register)] = number(value) as u16
+            }
+            ("x", register) => {
+                processor.general_purpose_registers[index(register)] = number(value) as u64;
+            }
+            ("z", register) => processor.vector_registers[index(register)] = number(value),
+            _ => panic!("no register {name}"),
+        },
+    }
+}
+
+/// Runs the word of a predicate case on its state; gives the processor after.
+fn run_predicate(
+    instruction: Instruction<Infallible>,
+    word: u32,
+    before: &Processor<()>,
+) -> Processor<()> {
+    let Some(scalable) =
+        wcontainers_processor_architecture_arm64::sve::to_scalable_instruction(instruction)
+    else {
+        panic!("{instruction:?} is an SVE instruction")
+    };
+    let state: ExecutionState<'static, Arm64<User>> = ExecutionState {
+        processor: before.clone(),
+        memory_mutations: vec![
+            MemoryDelta::PermissionAssignment {
+                addresses: CODE..CODE + (1 << 12),
+                permission: PagePermission::Mapped {
+                    data_access: DataAccess::ReadOnly,
+                    instruction_fetch: InstructionFetch::Allowed,
+                },
+            },
+            MemoryDelta::ValueAssignment {
+                start: CODE,
+                bytes: Cow::Owned(word.to_le_bytes().to_vec()),
+            },
+        ],
+    };
+    let behavior = PreciseInstruction::Scalable {
+        instruction,
+        operation: scalable.operation,
+        trapped: None,
+    };
+    let Ok(after) = behavior.simulate_state(state);
+    after.processor.processor
+}
+
+/// Each planted bug of `sve_predicate` (1001, 1003 to 1015 and 1039) on the case `sve_predicate_cases.txt` gives it:
+/// with no bug planted, the state of the case before it, worked out from Arm's pseudocode; with the bug, the state the
+/// bug's description gives, worked out by the same transcription with the bug written in. Called by the one test,
+/// since a plant holds for the whole process.
+fn each_planted_predicate_bug_does_what_it_says() {
+    let lines: Vec<&str> = include_str!("sve_predicate_cases.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect();
+    let mut checked = 0;
+    for (index, line) in lines.iter().enumerate() {
+        let [head, before, after] = line.split(" | ").collect::<Vec<_>>()[..] else {
+            panic!("a case of three parts: {line}")
+        };
+        let [name, word, number] = head.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("instruction, word and bug: {line}")
+        };
+        let number: u32 = number.parse().expect("a bug number");
+        if number == planted::NONE {
+            continue;
+        }
+        let Some(bug) = planted::PLANTED_BUGS
+            .iter()
+            .find(|bug| bug.number == number)
+        else {
+            panic!("no planted bug {number}")
+        };
+        assert_eq!(format!("{:?}", bug.instruction), name, "{number}");
+        let [unplanted_head, unplanted_before, right] =
+            lines[index - 1].split(" | ").collect::<Vec<_>>()[..]
+        else {
+            panic!("the unplanted case before {line}")
+        };
+        assert_eq!(
+            (unplanted_head, unplanted_before),
+            (format!("{name} {word} 0").as_str(), before),
+            "{number}: the case before is the same state unplanted"
+        );
+        let word = u32::from_str_radix(word, 16).expect("hexadecimal");
+        let mut processor = Processor {
+            program_counter: CODE,
+            ..ZERO_PROCESSOR
+        };
+        before
+            .split(' ')
+            .for_each(|token| assign(&mut processor, token));
+        let expected = |changes: &str| {
+            let mut expected = processor.clone();
+            expected.program_counter = CODE + 4;
+            changes
+                .split(' ')
+                .filter(|token| *token != "none")
+                .for_each(|token| assign(&mut expected, token));
+            expected
+        };
+        planted::plant(planted::NONE);
+        let unplanted = run_predicate(bug.instruction, word, &processor);
+        planted::plant(number);
+        let value = run_predicate(bug.instruction, word, &processor);
+        planted::plant(planted::NONE);
+        assert_eq!(unplanted, expected(right), "{number} unplanted");
+        assert_eq!(value, expected(after), "{number}: {}", bug.what);
+        checked += 1;
+    }
+    assert_eq!(checked, 15);
 }

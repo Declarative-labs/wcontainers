@@ -789,9 +789,8 @@ pub(crate) fn simulate_predicate<LevelSpecific>(
             let mask = read_predicate(processor, PG3, word);
             let first = processor.vector_registers[RN5.read(word) as usize];
             let second = processor.vector_registers[RM5.read(word) as usize];
-            if with == CompareWith::Wide && bits == u64::BITS {
-                return Err(Exception::UndefinedInstruction);
-            }
+            // A wide compare of doublewords never runs here: the list marks its size 11 unallocated, and the step
+            // raises that before any model runs.
             let signedness = match comparison {
                 Comparison::Equal | Comparison::NotEqual => Signedness::Signed,
                 Comparison::GreaterOrEqual(signedness)
@@ -1023,6 +1022,10 @@ fn permute_predicate(permutation: PredicatePermutation, first: u16, second: u16,
     }
     result
 }
+
+#[cfg(test)]
+#[path = "sve_predicate_tests.rs"]
+mod tests;
 
 /// [WHILELT](https://developer.arm.com/documentation/ddi0602/latest/SVE-Instructions/WHILELT--While-incrementing-signed-scalar-less-than-scalar-) and its kin: the counter is the first register, stepped once an element
 /// and wrapping at the register's width; each element is true while the test has held for it and every one before
