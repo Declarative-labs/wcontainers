@@ -48,14 +48,12 @@ const MEMORY_INDEX: u32 = u32::MIN;
 const NOT_CONFIGURED: &str = "the engine was not configured with this value's host memories";
 /// Why a host memory did not grow: past its length.
 const GROWN_PAST_LENGTH: &str = "a host memory grows only inside its length";
-/// Why a memory of its own did not grow: past its reservation.
-const GROWN_PAST_RESERVATION: &str = "a memory grows only inside its reservation";
 
 /// A host memory: its reservation, shared by every store's memory over it and every view of its bytes.
 #[derive(Clone)]
 pub struct DirectHostMemory(Arc<Reservation>);
 
-/// Addresses this process reserved: `length` bytes, then `guard` bytes that allow nothing.
+/// Addresses this process reserved: `length` bytes, then `guard` bytes that allow nothing, private and reserving no swap.
 ///
 /// A host memory's length is all mapped from files; another memory's is readable and writable as far as it has grown.
 struct Reservation {
@@ -123,8 +121,9 @@ impl Wasmtime for DirectWasmtime {
         length: usize,
         guard: usize,
     ) -> Result<DirectHostMemory, Errno> {
+        // A length of no bytes is refused by mmap(2) with `EINVAL` when the file is mapped over it.
         let page = rustix::param::page_size();
-        if length == 0 || !length.is_multiple_of(page) || !guard.is_multiple_of(page) {
+        if !length.is_multiple_of(page) || !guard.is_multiple_of(page) {
             return Err(Errno::INVAL);
         }
         check_file(file, u64::MIN, length)?;
@@ -140,20 +139,15 @@ impl Wasmtime for DirectWasmtime {
         file: BorrowedFd<'_>,
         offset: u64,
     ) -> Result<(), Errno> {
-        let page = rustix::param::page_size() as u64;
-        let fits = addresses.end <= memory.0.length as u64
-            && addresses.start.is_multiple_of(page)
-            && addresses.end.is_multiple_of(page)
-            && offset.is_multiple_of(page);
-        if !fits {
+        // A start or an offset that is not whole pages, or no bytes, is refused by mmap(2) with `EINVAL`; the end is
+        // checked here since mmap(2) would round it up to a page.
+        if !addresses
+            .end
+            .is_multiple_of(rustix::param::page_size() as u64)
+        {
             return Err(Errno::INVAL);
         }
-        let start = usize::try_from(addresses.start).map_err(|_| Errno::INVAL)?;
-        let length = addresses
-            .end
-            .checked_sub(addresses.start)
-            .and_then(|length| usize::try_from(length).ok())
-            .ok_or(Errno::INVAL)?;
+        let (start, length) = memory.0.range(addresses).ok_or(Errno::INVAL)?;
         check_file(file, offset, length)?;
         memory.0.map_over(start, length, file, offset)
     }
@@ -275,7 +269,7 @@ fn check_file(file: BorrowedFd<'_>, offset: u64, length: usize) -> Result<(), Er
 }
 
 impl Reservation {
-    /// Reserves `length` and `guard` bytes anywhere, all inaccessible.
+    /// Reserves `length` and `guard` bytes anywhere, all inaccessible; `EINVAL` when together they pass the address space.
     fn new(length: usize, guard: usize) -> Result<Reservation, Errno> {
         let reserved = length.checked_add(guard).ok_or(Errno::INVAL)?;
         #[expect(
@@ -334,17 +328,17 @@ impl Reservation {
         Ok(())
     }
 
-    /// Lets the first `length` bytes be read and written.
+    /// Lets the first `length` bytes be read and written; `EINVAL` for more than the reservation's length.
     fn open(&self, length: usize) -> Result<(), Errno> {
-        if length == 0 {
-            return Ok(());
+        if length > self.length {
+            return Err(Errno::INVAL);
         }
         #[expect(
             unsafe_code,
             reason = "opens the start of the reservation, which rustix takes as a raw pointer"
         )]
-        // SAFETY: the start of this value's own private anonymous reservation, which holds at least `length` bytes and
-        // which no host memory's bytes are lent from.
+        // SAFETY: the start of this value's own private anonymous reservation, which holds the `length` bytes, as checked
+        // above, and which no host memory's bytes are lent from.
         unsafe {
             rustix::mm::mprotect(
                 self.base().cast::<c_void>(),
@@ -354,24 +348,27 @@ impl Reservation {
         }
     }
 
-    /// Returns the bytes of a host memory at the offsets, which another party may change; none past its length.
-    fn bytes(&self, offsets: Range<u64>) -> Option<PointerBytes> {
+    /// Returns the start and the length of the offsets; none for offsets past the length or that end before they start.
+    fn range(&self, offsets: Range<u64>) -> Option<(usize, usize)> {
         let start = usize::try_from(offsets.start).ok()?;
         let end = usize::try_from(offsets.end).ok()?;
         if start > end || end > self.length {
             return None;
         }
+        Some((start, end - start))
+    }
+
+    /// Returns the bytes of a host memory at the offsets, which another party may change; none past its length.
+    fn bytes(&self, offsets: Range<u64>) -> Option<PointerBytes> {
+        let (start, length) = self.range(offsets)?;
         #[expect(
             unsafe_code,
             reason = "the one promise about a host memory's bytes, on which every copy of them relies"
         )]
-        // SAFETY: only host memories lend bytes, and only the offsets checked above, inside the length. A file that cannot shrink is mapped over every page of a host memory's
-        // length before it is handed out, and every later mapping over it is another such file, put in place in one step,
-        // so the bytes are readable and writable from any thread and never trap while the reservation lives; every
-        // `DirectBytes` keeps it alive; this crate forms no reference or slice over them, and wasmtime reaches them only
-        // from compiled code.
-        let pointer =
-            unsafe { PointerAndLength::new(self.base().wrapping_add(start), end - start) };
+        // SAFETY: only host memories lend bytes, only inside the length (`range`). Each page of it shows a file that cannot
+        // shrink, each put in place in one step, so the bytes stay readable and writable from any thread and never trap
+        // while the reservation lives, which every `DirectBytes` keeps; no reference or slice is formed over them.
+        let pointer = unsafe { PointerAndLength::new(self.base().wrapping_add(start), length) };
         Some(PointerBytes::new(pointer))
     }
 }
@@ -417,7 +414,7 @@ unsafe impl LinearMemory for StoreMemory {
     reason = "wasmtime's trait for a memory the embedder made is unsafe"
 )]
 // SAFETY: the base never moves; `byte_size` bytes from it are readable and writable, opened as the memory grows, and the
-// rest of the capacity and the guard after it allow nothing until then; the size never passes the capacity.
+// rest of the capacity and the guard after it allow nothing until then; `open` refuses a size past the capacity.
 unsafe impl LinearMemory for OwnMemory {
     fn byte_size(&self) -> usize {
         self.size
@@ -428,7 +425,6 @@ unsafe impl LinearMemory for OwnMemory {
     }
 
     fn grow_to(&mut self, new_size: usize) -> wasmtime::Result<()> {
-        wasmtime::ensure!(new_size <= self.reservation.length, GROWN_PAST_RESERVATION);
         self.reservation
             .open(new_size)
             .map_err(|error| wasmtime::Error::msg(format!("opening a memory: {error}")))?;
@@ -463,9 +459,7 @@ unsafe impl MemoryCreator for HostMemories {
             if asked { next.take() } else { None }
         });
         let Some((reservation, _)) = next else {
-            let capacity = reserved_size_in_bytes
-                .unwrap_or(maximum.unwrap_or(minimum))
-                .max(minimum);
+            let capacity = reserved_size_in_bytes.unwrap_or_default().max(minimum);
             let reservation = Reservation::new(capacity, guard_size_in_bytes)
                 .map_err(|error| format!("reserving a memory: {error}"))?;
             reservation
@@ -476,8 +470,8 @@ unsafe impl MemoryCreator for HostMemories {
                 size: minimum,
             }));
         };
-        let fits = maximum.is_some_and(|maximum| maximum <= reservation.length)
-            && reserved_size_in_bytes.is_none_or(|reserved| reserved <= reservation.length)
+        let fits = maximum.unwrap_or(usize::MAX) <= reservation.length
+            && reserved_size_in_bytes.unwrap_or_default() <= reservation.length
             && guard_size_in_bytes <= reservation.guard;
         if !fits {
             return Err(format!(
@@ -526,5 +520,153 @@ impl VolatileBytesMut for DirectBytes {
     ) -> usize {
         self.bytes
             .copy_from(offset, &source.bytes, source_offset, length)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::fd::{AsFd, OwnedFd};
+    use std::sync::Arc;
+
+    use rustix::fs::{MemfdFlags, SealFlags};
+    use wasmtime::{LinearMemory, MemoryCreator, MemoryType};
+    use wcontainers_wasmtime::Wasmtime;
+
+    use super::{
+        DEFAULT_PAGE_SIZE_LOG2, DirectWasmtime, HostMemories, NEXT_HOST_MEMORY, Reservation,
+        StoreMemory,
+    };
+
+    /// The name of the tests' memory files, which only debugging shows.
+    const FILE_NAME: &str = "a host memory of a unit test";
+
+    /// The bytes of a WebAssembly page.
+    fn wasm_page() -> usize {
+        1 << DEFAULT_PAGE_SIZE_LOG2
+    }
+
+    /// Returns a memory file of the length that cannot shrink.
+    fn sealed_file(length: usize) -> OwnedFd {
+        let file =
+            rustix::fs::memfd_create(FILE_NAME, MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)
+                .expect("a memory file");
+        rustix::fs::ftruncate(&file, length as u64).expect("the file's length");
+        rustix::fs::fcntl_add_seals(&file, SealFlags::SHRINK).expect("the file's seal");
+        file
+    }
+
+    /// Returns the reservation of a host memory of one WebAssembly page and a guard of one.
+    fn host_reservation() -> Arc<Reservation> {
+        let file = sealed_file(wasm_page());
+        DirectWasmtime::default()
+            .new_host_memory(file.as_fd(), wasm_page(), wasm_page())
+            .expect("a host memory")
+            .0
+    }
+
+    /// Puts the host memory in the slot that `new_memory` fills, for a memory of the type.
+    fn ask(reservation: &Arc<Reservation>, ty: &MemoryType) {
+        NEXT_HOST_MEMORY.with(|next| *next.borrow_mut() = Some((reservation.clone(), ty.clone())));
+    }
+
+    /// Whether the slot that `new_memory` fills still holds a host memory.
+    fn still_asked() -> bool {
+        NEXT_HOST_MEMORY.with(|next| next.borrow().is_some())
+    }
+
+    /// A type of one WebAssembly page, and another of one to two.
+    fn one_page() -> MemoryType {
+        MemoryType::new64(1, Some(1))
+    }
+
+    fn one_to_two_pages() -> MemoryType {
+        MemoryType::new64(1, Some(2))
+    }
+
+    #[test]
+    fn store_memory_grows_only_inside_its_host_memory() {
+        let reservation = host_reservation();
+        let mut memory = StoreMemory {
+            reservation,
+            size: usize::MIN,
+        };
+        assert!(
+            memory.grow_to(wasm_page()).is_ok(),
+            "a growth to the length"
+        );
+        assert_eq!(memory.byte_size(), wasm_page());
+        assert!(
+            memory.grow_to(2 * wasm_page()).is_err(),
+            "a growth past the length"
+        );
+        assert_eq!(
+            memory.byte_size(),
+            wasm_page(),
+            "the size after a refused growth"
+        );
+    }
+
+    #[test]
+    fn memory_of_another_type_leaves_the_host_memory_to_the_one_asked_for() {
+        let reservation = host_reservation();
+        let page = wasm_page();
+        ask(&reservation, &one_page());
+        let other = HostMemories::default()
+            .new_memory(
+                one_to_two_pages(),
+                page,
+                Some(2 * page),
+                Some(2 * page),
+                page,
+            )
+            .expect("a memory of its own");
+        assert!(
+            still_asked(),
+            "a memory of another type took the host memory"
+        );
+        assert_eq!(
+            other.byte_capacity(),
+            2 * page,
+            "the other memory's own reservation"
+        );
+        let asked = HostMemories::default()
+            .new_memory(one_page(), page, Some(page), Some(page), page)
+            .expect("the host memory");
+        assert!(!still_asked(), "the memory asked for left the host memory");
+        assert_eq!(asked.as_ptr(), reservation.base(), "the memory asked for");
+    }
+
+    #[test]
+    fn host_memory_of_no_maximum_is_refused() {
+        let reservation = host_reservation();
+        let page = wasm_page();
+        ask(&reservation, &one_page());
+        assert!(
+            HostMemories::default()
+                .new_memory(one_page(), page, None, Some(page), page)
+                .is_err(),
+            "a memory with no maximum was made over a host memory"
+        );
+    }
+
+    #[test]
+    fn host_memory_with_no_reservation_asked_fits() {
+        let reservation = host_reservation();
+        let page = wasm_page();
+        ask(&reservation, &one_page());
+        let made = HostMemories::default()
+            .new_memory(one_page(), page, Some(page), None, page)
+            .expect("the host memory");
+        assert_eq!(made.as_ptr(), reservation.base(), "the host memory");
+    }
+
+    #[test]
+    fn own_memory_with_no_reservation_asked_holds_its_minimum() {
+        let page = wasm_page();
+        let made = HostMemories::default()
+            .new_memory(one_to_two_pages(), page, Some(2 * page), None, page)
+            .expect("a memory of its own");
+        assert_eq!(made.byte_capacity(), page, "its capacity");
+        assert_eq!(made.byte_size(), page, "its size");
     }
 }
