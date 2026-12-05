@@ -666,16 +666,20 @@ pub fn convert_to_brain_float(bits: u64, fpcr: u64, flags: &mut u64) -> u64 {
 }
 
 /// FPRoundBase of a nonzero single's value to a single's exponent range and BFloat16's fraction, the result as a
-/// single's bits. The single's fraction always loses its lowest 16 bits; FPCR.FZ has already made any subnormal single
-/// zero, so nothing here flushes; and a rounding past the largest single is always toward infinity, since only the
-/// modes that round toward that sign's infinity round a magnitude up.
+/// single's bits. FPCR.FZ has already made any subnormal single zero, so nothing here flushes; and a rounding past the
+/// largest single is always toward infinity, since only the modes that round toward that sign's infinity round a
+/// magnitude up.
 fn round_to_fraction_bits(value: Real, rounding: Rounding, context: &mut Context) -> u64 {
     let precision = Precision::Single;
     let dropped = precision.to_fraction_bits() - BRAIN_FLOAT_FRACTION_BITS;
     let top = (u128::BITS - 1 - value.significand.leading_zeros()) as i32 + value.exponent;
-    let biased = (top - precision.to_minimum_exponent() + 1).max(0);
+    let minimum = precision.to_minimum_exponent();
+    let biased = (top - minimum + 1).max(0);
+    let scale = if biased == 0 { minimum } else { top };
+    // Positive for every single, whose value, normalized, keeps more bits than BFloat16's eight.
+    let shift = scale - BRAIN_FLOAT_FRACTION_BITS as i32 - value.exponent;
     let (mut mantissa, discarded, inexact) =
-        super::shift_right_rounding(value.significand, dropped, value.sticky);
+        super::shift_right_rounding(value.significand, shift as u32, value.sticky);
     if biased == 0 && inexact {
         context.raise(UNDERFLOW);
     }
