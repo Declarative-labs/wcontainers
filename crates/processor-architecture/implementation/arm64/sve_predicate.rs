@@ -178,6 +178,33 @@ pub enum PredicateOperation {
 
 } // verus!
 
+impl PredicateOperation {
+    /// Whether the operation writes NZCV, as its Execute pseudocode assigns PSTATE.[N,Z,C,V] or, for CTERMEQ and CTERMNE,
+    /// PSTATE.N and PSTATE.V: the forms that set flags, PTEST, PFIRST, PNEXT, the WHILE forms, the compares, MATCH and
+    /// NMATCH.
+    pub const fn writes_condition_flags(self) -> bool {
+        match self {
+            Self::True { sets_flags }
+            | Self::Logic { sets_flags, .. }
+            | Self::Break { sets_flags, .. }
+            | Self::ReadFirstFault { sets_flags, .. } => sets_flags,
+            Self::Test
+            | Self::First
+            | Self::Next
+            | Self::While(_)
+            | Self::WhileFree { .. }
+            | Self::Terminate { .. }
+            | Self::Compare { .. }
+            | Self::Match { .. } => true,
+            Self::False
+            | Self::Permute(_)
+            | Self::WriteFirstFault
+            | Self::SetFirstFault
+            | Self::Count => false,
+        }
+    }
+}
+
 const fn predicate(field: Field, values: PredicateValues) -> ScalableOperand {
     ScalableOperand::Predicate { field, values }
 }

@@ -509,11 +509,18 @@ pub const fn to_implicit_inputs(instruction: Instruction<Infallible>) -> Implici
     }
 }
 
-/// Whether the instruction may write NZCV, whatever it reads; false for an instruction that is not documented.
-pub const fn writes_condition_flags(instruction: Instruction<Infallible>) -> bool {
+/// Whether the instruction may write NZCV, whatever it reads: a documented instruction by its operation, an SVE
+/// instruction of `sve` by its predicate operation; false for every other instruction.
+pub fn writes_condition_flags(instruction: Instruction<Infallible>) -> bool {
     use crate::floating_point::FloatingPointOperation as F;
     use crate::integer::FlagSetting::Sets;
     use IntegerOperation as I;
+    if let Some(scalable) = crate::sve::to_scalable_instruction(instruction) {
+        return matches!(
+            scalable.operation,
+            crate::sve::ScalableOperation::Predicate(operation) if operation.writes_condition_flags()
+        );
+    }
     matches!(
         to_documented_operation(instruction),
         Some(DocumentedOperation::Integer(

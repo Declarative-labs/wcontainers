@@ -706,4 +706,172 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
         checked += 1;
     }
     assert_eq!(checked, 56);
+    each_planted_vector_bug_does_what_it_says();
+}
+
+/// Each planted bug of `simd` (458 to 474), on vectors where it changes the result: Arm's value with no bug planted, the
+/// bug's described value with it. Lanes are bytes unless the case says otherwise. Called by the one test, since a plant
+/// holds for the whole process.
+fn each_planted_vector_bug_does_what_it_says() {
+    let bytes = |values: &[i128]| to_lanes(values, 8);
+    let counting = |from: i128| bytes(&(from..from + 16).collect::<Vec<_>>());
+    let lanes_of = |value: fn(i128) -> i128| bytes(&(0..16).map(value).collect::<Vec<_>>());
+    let quad: &[(Field, u32)] = &[(Q, 1), (RM, 2)];
+    let cases: Vec<(u32, &[(Field, u32)], [u128; 3], u128, u128)> = vec![
+        // ADD of ones and ones: 2 in every lane; the last lane left out stays 0.
+        (
+            458,
+            quad,
+            [0, bytes(&[1; 16]), bytes(&[1; 16])],
+            bytes(&[2; 16]),
+            lanes_of(|lane| if lane == 15 { 0 } else { 2 }),
+        ),
+        // SUB of 0 to 15 from 10: 10 - i; with the second's lane one on, 10 - (i + 1), and 10 in the last.
+        (
+            459,
+            quad,
+            [0, bytes(&[10; 16]), counting(0)],
+            lanes_of(|lane| 10 - lane),
+            lanes_of(|lane| 10 - (lane + 1) % 16),
+        ),
+        // CMGT of -128 with 1: false; unsigned, 128 > 1.
+        (
+            460,
+            quad,
+            [0, bytes(&[-0x80]), bytes(&[1])],
+            0,
+            bytes(&[-1]),
+        ),
+        // UZP2 of 0 to 15 and 16 to 31: the odd elements 1, 3, ..., 31; the other way round 17, ..., 31, 1, ..., 15.
+        (
+            461,
+            quad,
+            [0, counting(0), counting(16)],
+            lanes_of(|lane| 2 * lane + 1),
+            lanes_of(|lane| (2 * lane + 17) % 32),
+        ),
+        // EOR of 64 bits: the upper half cleared; kept, it is V0's ones.
+        (
+            462,
+            &[(RM, 2)],
+            [u128::MAX, bytes(&[0x0F; 16]), bytes(&[0xF0; 16])],
+            u128::from(u64::MAX),
+            u128::MAX,
+        ),
+        // SSHL right by 2, 2 and 1 of 6, 5 and 3: 1, 1, 1; rounded, 2, 1, 2.
+        (
+            463,
+            quad,
+            [0, bytes(&[6, 5, 3]), bytes(&[-2, -2, -1])],
+            bytes(&[1, 1, 1]),
+            bytes(&[2, 1, 2]),
+        ),
+        // USHL right by 1 and 4 of 0x80 and 0xF0: 0x40 and 0x0F; arithmetic, 0xC0 and 0xFF.
+        (
+            464,
+            quad,
+            [0, bytes(&[0x80, 0xF0]), bytes(&[-1, -4])],
+            bytes(&[0x40, 0x0F]),
+            bytes(&[0xC0, 0xFF]),
+        ),
+        // ADDP of ones above twos: 2 in the low eight lanes, 4 in the high; from the first only, 2 in all.
+        (
+            465,
+            quad,
+            [0, bytes(&[1; 16]), bytes(&[2; 16])],
+            lanes_of(|lane| if lane < 8 { 2 } else { 4 }),
+            bytes(&[2; 16]),
+        ),
+        // SMAXP of -128 and 1: 1; unsigned, 128.
+        (
+            466,
+            quad,
+            [0, bytes(&[-0x80, 1]), 0],
+            bytes(&[1]),
+            bytes(&[0x80]),
+        ),
+        // TRN1 of 0 to 15 and 16 to 31: 0, 16, 2, 18, ...; the second's lane one on, 0, 17, 2, 19, ....
+        (
+            467,
+            quad,
+            [0, counting(0), counting(16)],
+            lanes_of(|lane| if lane % 2 == 0 { lane } else { 15 + lane }),
+            lanes_of(|lane| if lane % 2 == 0 { lane } else { 16 + lane }),
+        ),
+        // PMUL of 1 by 0x80: 0x80; with 7 bits of the second, 0.
+        (
+            468,
+            quad,
+            [0, bytes(&[1]), bytes(&[0x80])],
+            bytes(&[0x80]),
+            0,
+        ),
+        // MUL of halfwords 0x0102 by 3: 0x0306; as bytes, 2 by 3.
+        (
+            469,
+            &[(Q, 1), (SIZE, 1), (RM, 2)],
+            [0, to_lanes(&[0x0102], 16), to_lanes(&[3], 16)],
+            to_lanes(&[0x0306], 16),
+            to_lanes(&[6], 16),
+        ),
+        // URHADD of 1 and 2: (1 + 2 + 1) >> 1 is 2; without rounding, 1.
+        (
+            470,
+            quad,
+            [0, bytes(&[1]), bytes(&[2])],
+            bytes(&[2]),
+            bytes(&[1]),
+        ),
+        // SABD of -128 and 1: 129; unsigned, 128 - 1.
+        (
+            471,
+            quad,
+            [0, bytes(&[-0x80]), bytes(&[1])],
+            bytes(&[0x81]),
+            bytes(&[0x7F]),
+        ),
+        // CMTST of 1 with 1 and 1 with 2: ones, then zeros everywhere; inverted, zeros, then ones everywhere.
+        (
+            472,
+            quad,
+            [0, bytes(&[1, 1]), bytes(&[1, 2])],
+            bytes(&[-1]),
+            lanes_of(|lane| if lane == 0 { 0 } else { -1 }),
+        ),
+        // BIC of 0b1100 and 0b1010: 0b0100; the first inverted, 0b0010.
+        (
+            473,
+            quad,
+            [0, bytes(&[0b1100]), bytes(&[0b1010])],
+            bytes(&[0b0100]),
+            bytes(&[0b0010]),
+        ),
+        // ZIP2 of 0 to 15 and 16 to 31: 8, 24, 9, 25, ...; a lane low, 7, 23, 8, 24, ....
+        (
+            474,
+            quad,
+            [0, counting(0), counting(16)],
+            lanes_of(|lane| lane / 2 + if lane % 2 == 0 { 8 } else { 24 }),
+            lanes_of(|lane| lane / 2 + if lane % 2 == 0 { 7 } else { 23 }),
+        ),
+    ];
+    let mut checked = 0;
+    for (number, fields, vectors, right, planted_value) in cases {
+        let Some(bug) = planted::PLANTED_BUGS
+            .iter()
+            .find(|bug| bug.number == number)
+        else {
+            panic!("no planted bug {number}")
+        };
+        let registers: Vec<_> = vectors.into_iter().enumerate().collect();
+        planted::plant(planted::NONE);
+        let unplanted = run(bug.instruction, fields, &registers);
+        planted::plant(number);
+        let value = run(bug.instruction, fields, &registers);
+        planted::plant(planted::NONE);
+        assert_eq!(unplanted, (right, 0), "{number} unplanted");
+        assert_eq!(value, (planted_value, 0), "{number}: {}", bug.what);
+        checked += 1;
+    }
+    assert_eq!(checked, 17);
 }

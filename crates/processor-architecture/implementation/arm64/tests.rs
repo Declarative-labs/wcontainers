@@ -2018,33 +2018,292 @@ fn integer_instructions_read_the_flags_and_their_register_as_the_manual_says() {
     }
 }
 
-/// The documented instructions outside SVE and SME that write PSTATE.NZCV, by the manual: the flag-setting adds,
-/// subtracts and logical forms, the conditional compares, RMIF, SETF8, SETF16, CFINV, AXFLAG and XAFLAG, the
-/// floating-point compares, FJCVTZS and SUBPS; no other documented instruction there writes them.
+/// The mnemonics of every A64 encoding whose Execute pseudocode in Arm's ISA XML (2026-09) writes PSTATE.N, Z, C or V,
+/// where an assignment under `if setflags then` counts only for an encoding whose Decode sets setflags TRUE. No mnemonic
+/// has encodings on both sides.
+/// https://developer.arm.com/documentation/ddi0602/latest/SVE-Instructions/CTERMEQ--CTERMNE--Compare-and-terminate-loop-
 /// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/RMIF--Rotate--mask-insert-flags-
-/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FJCVTZS--Floating-point-JavaScript-convert-to-signed-fixed-point--rounding-toward-zero-
+const WRITES_CONDITION_FLAGS: &[&str] = &[
+    "adcs",
+    "adds",
+    "ands",
+    "axflag",
+    "bics",
+    "brkas",
+    "brkbs",
+    "brkns",
+    "brkpas",
+    "brkpbs",
+    "ccmn",
+    "ccmp",
+    "cfinv",
+    "cmpeq",
+    "cmpge",
+    "cmpgt",
+    "cmphi",
+    "cmphs",
+    "cmple",
+    "cmplo",
+    "cmpls",
+    "cmplt",
+    "cmpne",
+    "cpye",
+    "cpyen",
+    "cpyern",
+    "cpyert",
+    "cpyertn",
+    "cpyertrn",
+    "cpyertwn",
+    "cpyet",
+    "cpyetn",
+    "cpyetrn",
+    "cpyetwn",
+    "cpyewn",
+    "cpyewt",
+    "cpyewtn",
+    "cpyewtrn",
+    "cpyewtwn",
+    "cpyfe",
+    "cpyfen",
+    "cpyfern",
+    "cpyfert",
+    "cpyfertn",
+    "cpyfertrn",
+    "cpyfertwn",
+    "cpyfet",
+    "cpyfetn",
+    "cpyfetrn",
+    "cpyfetwn",
+    "cpyfewn",
+    "cpyfewt",
+    "cpyfewtn",
+    "cpyfewtrn",
+    "cpyfewtwn",
+    "cpyfm",
+    "cpyfmn",
+    "cpyfmrn",
+    "cpyfmrt",
+    "cpyfmrtn",
+    "cpyfmrtrn",
+    "cpyfmrtwn",
+    "cpyfmt",
+    "cpyfmtn",
+    "cpyfmtrn",
+    "cpyfmtwn",
+    "cpyfmwn",
+    "cpyfmwt",
+    "cpyfmwtn",
+    "cpyfmwtrn",
+    "cpyfmwtwn",
+    "cpyfp",
+    "cpyfpn",
+    "cpyfprn",
+    "cpyfprt",
+    "cpyfprtn",
+    "cpyfprtrn",
+    "cpyfprtwn",
+    "cpyfpt",
+    "cpyfptn",
+    "cpyfptrn",
+    "cpyfptwn",
+    "cpyfpwn",
+    "cpyfpwt",
+    "cpyfpwtn",
+    "cpyfpwtrn",
+    "cpyfpwtwn",
+    "cpym",
+    "cpymn",
+    "cpymrn",
+    "cpymrt",
+    "cpymrtn",
+    "cpymrtrn",
+    "cpymrtwn",
+    "cpymt",
+    "cpymtn",
+    "cpymtrn",
+    "cpymtwn",
+    "cpymwn",
+    "cpymwt",
+    "cpymwtn",
+    "cpymwtrn",
+    "cpymwtwn",
+    "cpyp",
+    "cpypn",
+    "cpyprn",
+    "cpyprt",
+    "cpyprtn",
+    "cpyprtrn",
+    "cpyprtwn",
+    "cpypt",
+    "cpyptn",
+    "cpyptrn",
+    "cpyptwn",
+    "cpypwn",
+    "cpypwt",
+    "cpypwtn",
+    "cpypwtrn",
+    "cpypwtwn",
+    "ctermeq",
+    "ctermne",
+    "eors",
+    "fccmp",
+    "fccmpe",
+    "fcmp",
+    "fcmpe",
+    "fjcvtzs",
+    "match",
+    "nands",
+    "nmatch",
+    "nors",
+    "orns",
+    "orrs",
+    "pfirst",
+    "pnext",
+    "ptest",
+    "ptrues",
+    "rcwcas",
+    "rcwcasa",
+    "rcwcasal",
+    "rcwcasl",
+    "rcwcasp",
+    "rcwcaspa",
+    "rcwcaspal",
+    "rcwcaspl",
+    "rcwclr",
+    "rcwclra",
+    "rcwclral",
+    "rcwclrl",
+    "rcwclrp",
+    "rcwclrpa",
+    "rcwclrpal",
+    "rcwclrpl",
+    "rcwscas",
+    "rcwscasa",
+    "rcwscasal",
+    "rcwscasl",
+    "rcwscasp",
+    "rcwscaspa",
+    "rcwscaspal",
+    "rcwscaspl",
+    "rcwsclr",
+    "rcwsclra",
+    "rcwsclral",
+    "rcwsclrl",
+    "rcwsclrp",
+    "rcwsclrpa",
+    "rcwsclrpal",
+    "rcwsclrpl",
+    "rcwset",
+    "rcwseta",
+    "rcwsetal",
+    "rcwsetl",
+    "rcwsetp",
+    "rcwsetpa",
+    "rcwsetpal",
+    "rcwsetpl",
+    "rcwsset",
+    "rcwsseta",
+    "rcwssetal",
+    "rcwssetl",
+    "rcwssetp",
+    "rcwssetpa",
+    "rcwssetpal",
+    "rcwssetpl",
+    "rcwsswp",
+    "rcwsswpa",
+    "rcwsswpal",
+    "rcwsswpl",
+    "rcwsswpp",
+    "rcwsswppa",
+    "rcwsswppal",
+    "rcwsswppl",
+    "rcwswp",
+    "rcwswpa",
+    "rcwswpal",
+    "rcwswpl",
+    "rcwswpp",
+    "rcwswppa",
+    "rcwswppal",
+    "rcwswppl",
+    "rdffrs",
+    "rmif",
+    "sbcs",
+    "sete",
+    "seten",
+    "setet",
+    "setetn",
+    "setf16",
+    "setf8",
+    "setge",
+    "setgen",
+    "setget",
+    "setgetn",
+    "setgm",
+    "setgmn",
+    "setgmt",
+    "setgmtn",
+    "setgp",
+    "setgpn",
+    "setgpt",
+    "setgptn",
+    "setm",
+    "setmn",
+    "setmt",
+    "setmtn",
+    "setp",
+    "setpn",
+    "setpt",
+    "setptn",
+    "subps",
+    "subs",
+    "whilege",
+    "whilegt",
+    "whilehi",
+    "whilehs",
+    "whilele",
+    "whilelo",
+    "whilels",
+    "whilelt",
+    "whilerw",
+    "whilewr",
+    "xaflag",
+];
+
+/// The modeled instructions, documented ones and SVE ones of `sve`, write NZCV exactly where Arm's pseudocode does; an SVE
+/// one's operands hold the flags it writes, read only by CTERMEQ and CTERMNE, which keep C and Z.
 #[test]
-fn the_documented_instructions_that_write_the_flags_are_the_manuals() {
-    let writes = [
-        "adds", "subs", "adcs", "sbcs", "ands", "bics", "ccmn", "ccmp", "rmif", "setf8", "setf16",
-        "cfinv", "axflag", "xaflag", "fcmp", "fcmpe", "fccmp", "fccmpe", "fjcvtzs", "subps",
-    ];
-    let mut writing = 0;
+fn the_modeled_instructions_that_write_the_flags_are_arms() {
+    use crate::sve::{ScalableOperand, to_scalable_instruction};
+    let (mut documented_writing, mut scalable_writing) = (0, 0);
     for instruction in LISTED_INSTRUCTIONS {
-        let record = instruction.to_record().expect("listed");
-        if matches!(record.class, InstructionClass::Sve | InstructionClass::Sme) {
-            continue;
-        }
+        let mnemonic = instruction.to_record().expect("listed").mnemonic;
+        let arm = WRITES_CONDITION_FLAGS.contains(&mnemonic);
+        let scalable = to_scalable_instruction(instruction);
         let documented = crate::documented::to_documented_operation(instruction).is_some();
-        let expected = documented && writes.contains(&record.mnemonic);
         assert_eq!(
             writes_condition_flags(instruction),
-            expected,
+            arm && (documented || scalable.is_some()),
             "{instruction:?}"
         );
-        writing += usize::from(expected);
+        if let Some(scalable) = scalable {
+            let has = |operand: ScalableOperand| scalable.operands.contains(&operand);
+            let reads = mnemonic.starts_with("cterm");
+            assert_eq!(
+                has(ScalableOperand::ConditionFlags),
+                reads,
+                "{instruction:?}"
+            );
+            assert_eq!(
+                has(ScalableOperand::WrittenConditionFlags),
+                arm && !reads,
+                "{instruction:?}"
+            );
+            scalable_writing += usize::from(arm);
+        } else if documented {
+            documented_writing += usize::from(arm);
+        }
     }
-    assert!(writing > 0);
+    assert!(documented_writing > 0 && scalable_writing > 0);
 }
 
 #[test]
@@ -3281,6 +3540,36 @@ fn sha256_instructions_hash_abc_to_its_fips_180_digest() {
     );
 }
 
+/// SHA512H2 reads only the low half of Vn (X), and SHA1H only the low word of Vn, writing zeros above it; the values are
+/// Arm's Execute pseudocode run by a separate script on registers whose every half and word is nonzero.
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SHA512H2--SHA512-hash-update-part-2-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SHA1H--SHA1-fixed-rotate-
+#[test]
+fn sha512h2_and_sha1h_read_only_the_low_part_of_vn() {
+    use Instruction as I;
+    let d = 0x0f1e_2d3c_4b5a_6978_8796_a5b4_c3d2_e1f0;
+    let m = 0xfedc_ba98_7654_3210_1357_9bdf_0246_8ace;
+    for n in [
+        0x0000_0000_0000_0000_0123_4567_89ab_cdef,
+        0x5555_aaaa_3333_cccc_0123_4567_89ab_cdef,
+    ] {
+        assert_eq!(
+            run_sha(I::Sha512h2, d, n, Some(m)),
+            0x7d73_4c62_7b2b_e876_ef70_6b39_daac_7fed,
+            "{n:#x}"
+        );
+    }
+    assert_eq!(
+        run_sha(
+            I::Sha1h,
+            u128::MAX,
+            0x89ab_cdef_7654_3210_fedc_ba98_8000_0001,
+            None
+        ),
+        0x6000_0000
+    );
+}
+
 /// SHA512SU0 then SHA512SU1 make each two doublewords of the schedule (Vn of SU0 W[t-14], Vn of SU1 W[t-2] and Vm
 /// W[t-7]). Two rounds at a time: SHA512H takes W = (g + K[t+1] + W[t+1], h + K[t] + W[t]), X = (f, g) and Y = (d, e)
 /// and gives each round's T1 (the second in the low half); SHA512H2 takes W = those, X = (c, -) and Y = (a, b) and
@@ -3720,6 +4009,217 @@ fn shifts_by_register_shift_each_element_by_a_signed_byte() {
             "{instruction:?} {n:?} {m:?}"
         );
     }
+}
+
+/// One element of an Advanced SIMD integer instruction of `simd`, by Arm's pseudocode, written from Arm's pages apart from
+/// the model: the elements as integers (`SInt` or `UInt`), the result's low `esize` bits. A shift is the signed low byte
+/// of the second element, left where it is not negative; SRSHL and URSHL add `1 << (-shift - 1)` first. The compares
+/// with zero and ABS and NEG have no second register, so `second` is zero.
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SSHL--Signed-shift-left--register--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SRSHL--Signed-rounding-shift-left--register--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/PMUL--Polynomial-multiply-
+fn arm_vector_element(mnemonic: &str, first: u128, second: u128, esize: u32, unary: bool) -> i128 {
+    let signed = |value: u128| {
+        if value >> (esize - 1) == 1 {
+            value as i128 - (1_i128 << esize)
+        } else {
+            value as i128
+        }
+    };
+    let (a, b) = (signed(first), signed(second));
+    let (x, y) = (first as i128, second as i128);
+    let ones = |holds: bool| if holds { -1 } else { 0 };
+    let shift = i32::from((second & 0xFF) as u8 as i8);
+    let shifted = |value: i128, rounding: bool| {
+        if shift >= 0 {
+            if shift >= 64 { 0 } else { value << shift }
+        } else {
+            let right = shift.unsigned_abs();
+            if !rounding {
+                value >> right.min(127)
+            } else if right > 66 {
+                0
+            } else {
+                (value + (1_i128 << (right - 1))) >> right
+            }
+        }
+    };
+    match mnemonic {
+        "add" => x + y,
+        "sub" => x - y,
+        "mul" => x.wrapping_mul(y),
+        "pmul" => (0..8)
+            .filter(|bit| (second >> bit) & 1 == 1)
+            .fold(0, |product, bit| product ^ (x << bit)),
+        "and" => x & y,
+        "bic" => x & !y,
+        "orr" => x | y,
+        "orn" => x | !y,
+        "eor" => x ^ y,
+        "cmeq" => ones(x == y),
+        "cmgt" => ones(a > b),
+        "cmhi" => ones(x > y),
+        "cmge" => ones(a >= b),
+        "cmhs" => ones(x >= y),
+        "cmlt" => ones(a < 0),
+        "cmle" => ones(a <= 0),
+        "cmtst" => ones(x & y != 0),
+        "abs" => a.abs(),
+        "neg" => -a,
+        "smax" => a.max(b),
+        "umax" => x.max(y),
+        "smin" => a.min(b),
+        "umin" => x.min(y),
+        "sabd" => (a - b).abs(),
+        "uabd" => (x - y).abs(),
+        "shadd" => (a + b) >> 1,
+        "uhadd" => (x + y) >> 1,
+        "shsub" => (a - b) >> 1,
+        "uhsub" => (x - y) >> 1,
+        "srhadd" => (a + b + 1) >> 1,
+        "urhadd" => (x + y + 1) >> 1,
+        "sshl" => shifted(a, false),
+        "ushl" => shifted(x, false),
+        "srshl" => shifted(a, true),
+        "urshl" => shifted(x, true),
+        _ => panic!("{mnemonic} {unary}"),
+    }
+}
+
+/// The result of an Advanced SIMD instruction of `simd` by Arm's pseudocode: the pairwise forms over the concatenation
+/// of the second operand above the first; UZP1 and UZP2 its even or odd elements; TRN1 and TRN2 the even or odd elements
+/// of each operand, interleaved; ZIP1 and ZIP2 the lower or upper halves interleaved; the rest element by element.
+/// Elements past `datasize` are zero.
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/ADDP--vector---Add-pairwise--vector--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/UZP1--Unzip-vectors--primary--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/TRN1--Transpose-vectors--primary--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/ZIP1--Zip-vectors--primary--
+fn arm_vector(mnemonic: &str, n: u128, m: u128, esize: u32, datasize: u32, unary: bool) -> u128 {
+    let count = datasize / esize;
+    let lane = |vector: u128, index: u32| (vector >> (index * esize)) & ((1 << esize) - 1);
+    let joined = |index: u32| {
+        if index < count {
+            lane(n, index)
+        } else {
+            lane(m, index - count)
+        }
+    };
+    let pair = |operation: &str, index: u32| {
+        arm_vector_element(
+            operation,
+            joined(2 * index),
+            joined(2 * index + 1),
+            esize,
+            false,
+        )
+    };
+    let second = if unary { 0 } else { m };
+    (0..count).fold(0, |result, index| {
+        let (half, odd) = (index / 2, index % 2 == 1);
+        let value = match mnemonic {
+            "addp" => pair("add", index),
+            "smaxp" => pair("smax", index),
+            "umaxp" => pair("umax", index),
+            "sminp" => pair("smin", index),
+            "uminp" => pair("umin", index),
+            "uzp1" => joined(2 * index) as i128,
+            "uzp2" => joined(2 * index + 1) as i128,
+            "trn1" => lane(if odd { m } else { n }, 2 * half) as i128,
+            "trn2" => lane(if odd { m } else { n }, 2 * half + 1) as i128,
+            "zip1" => lane(if odd { m } else { n }, half) as i128,
+            "zip2" => lane(if odd { m } else { n }, count / 2 + half) as i128,
+            _ => arm_vector_element(mnemonic, lane(n, index), lane(second, index), esize, unary),
+        };
+        result | ((value as u128) & ((1 << esize) - 1)) << (index * esize)
+    })
+}
+
+/// Every instruction of `simd`, at each Q and size its encoding leaves free and allows, gives Arm's result on vectors of
+/// mixed lanes (zeros, ones, the signed ends, small values and shifts, and random ones), writing all of V0: zeros above a
+/// 64-bit result. The scalar forms take one doubleword of the low 64 bits; the logical forms and PMUL take bytes.
+#[test]
+fn every_vector_instruction_gives_arms_result_at_each_size() {
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut random = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let mut checked = 0;
+    let mut runs = 0;
+    for instruction in LISTED_INSTRUCTIONS {
+        if crate::simd::to_vector_operation(instruction).is_none() {
+            continue;
+        }
+        let record = instruction.to_record().expect("listed");
+        let fixed = record.fixed_bits;
+        let free = |field: Field| fixed.mask & field.to_mask() == 0;
+        let scalar = fixed.value >> 28 & 1 == 1;
+        let unary = !free(RM);
+        let bitwise = ["and", "bic", "orr", "orn", "eor", "pmul"].contains(&record.mnemonic);
+        for q in if free(Q) { 0..2 } else { 1..2 } {
+            for size in if free(ELEMENT_SIZE) { 0..4 } else { 3..4 } {
+                let mut fields = vec![(Q, q), (ELEMENT_SIZE, size), (RM, 2)];
+                fields.retain(|(field, _)| free(*field));
+                let word = encode(instruction, &fields);
+                if record
+                    .reserved
+                    .iter()
+                    .any(|reserved| word & reserved.mask == reserved.value)
+                {
+                    continue;
+                }
+                let esize = if bitwise {
+                    8
+                } else if scalar {
+                    64
+                } else {
+                    8 << size
+                };
+                let datasize = if q == 1 && !scalar { 128 } else { 64 };
+                for _ in 0..24 {
+                    let mut vector = || {
+                        (0..128 / esize).fold(0_u128, |vector, index| {
+                            let wide = u128::from(random()) << 64 | u128::from(random());
+                            let lane = match random() % 8 {
+                                0 => 0,
+                                1 => u128::MAX,
+                                2 => 1 << (esize - 1),
+                                3 => (1 << (esize - 1)) - 1,
+                                4 => u128::from(random() % 5),
+                                // A shift byte of -esize - 2 to esize + 2.
+                                5 => {
+                                    (u128::from(random()) % u128::from(2 * esize + 5))
+                                        .wrapping_sub(u128::from(esize + 2))
+                                        & 0xFF
+                                }
+                                _ => wide,
+                            };
+                            vector | (lane & (u128::MAX >> (128 - esize))) << (index * esize)
+                        })
+                    };
+                    let (n, m, before) = (vector(), vector(), vector());
+                    let expected = arm_vector(
+                        record.mnemonic,
+                        n & (u128::MAX >> (128 - datasize)),
+                        m & (u128::MAX >> (128 - datasize)),
+                        esize,
+                        datasize,
+                        unary,
+                    );
+                    assert_eq!(
+                        run_saturating(instruction, &fields, [before, n, m]),
+                        (expected, 0),
+                        "{instruction:?} Q {q} size {size}: {n:#x} {m:#x}"
+                    );
+                    runs += 1;
+                }
+            }
+        }
+        checked += 1;
+    }
+    assert_eq!((checked, runs), (68, 7560));
 }
 
 /// An unsigned rounding right shift of a doubleword by 64 adds the rounding constant 2^63 before it shifts
