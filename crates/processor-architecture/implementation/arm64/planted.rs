@@ -1977,7 +1977,7 @@ pub const PLANTED_BUGS: [PlantedBug; 502] = [
     },
     PlantedBug {
         number: 446,
-        instruction: Instruction::LdrImmediateUnsignedOffset32,
+        instruction: Instruction::Br,
         planted_by: PlantedBy::FourthCheck,
         what: "TBI1 assumed: an upper-half tag ignored",
     },
