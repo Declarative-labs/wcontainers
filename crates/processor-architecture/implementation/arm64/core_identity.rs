@@ -52,3 +52,7 @@ fn to_hexadecimal_literal(register: u64) -> databake::TokenStream {
         Err(_) => unreachable!("a hexadecimal integer with its suffix is one literal"),
     }
 }
+
+#[cfg(test)]
+#[path = "core_identity_tests.rs"]
+mod tests;

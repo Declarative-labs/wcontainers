@@ -158,3 +158,7 @@ impl Condition {
         self.holds_in(Nzcv::from(flags))
     }
 }
+
+#[cfg(test)]
+#[path = "condition_flags_tests.rs"]
+mod tests;
