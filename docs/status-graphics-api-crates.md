@@ -2402,3 +2402,34 @@ Open: the slice's honest C caller run reaches 182 of the 185 reachable cases on 
 GetDesc and CheckInterfaceSupport not in its 40,000 calls) and fails, in the default build too; its 3 fuzz runs reach
 all 185 with 0 reports. The cause is not found (INFERRED: the order of the run's objects). The whole set's honest run
 passes (633 of 635).
+
+## Run 38 (2026-12-05): lent bytes stated, the C caller on ARM64, flush_frontbuffer served
+
+Code tip 12a8069f0 (pushed; his main 158bf240f merged). All MEASURED on ARM64 from fresh clones; logs in
+wcontainers-scratch/graphics-api-crates/r38/logs/.
+
+- **Lent bytes.** `Shadow::fill_from` and `empty_into` take their buffer from Rust's allocator (as the revoke does), so
+  no branch is left that nothing reaches; `fill` and `contents` moved into the tests. New tests state the bytes: a
+  short read (honest and lying) shows zeros past it, never an earlier lending's; a clear of 12,388 bytes zeroes every
+  byte lent and none past; a block is lent only for its size class; a thread's spares go to the pool at its end;
+  abandoned blocks go back oldest first past 64 MiB; a revoke of the only handle lets go of what it keeps; empty_into
+  writes every byte. The round trip states the same through both glues (short read, long discarding Map, a Mapped
+  shorter than its description refused with its Unmap, a failed GetData leaving the caller's bytes, no bytes given
+  as none, a half-written GetData giving zeros after).
+- **The C caller on ARM64.** Bisected (ebf0983e9, where its reach check began, 335ab3758, 70be6250f, a10034f83,
+  bce500bbd fail the same way; 81fef73c6 and e9b41259f do not build): it never passed on ARM64. The cause, measured: the
+  slice's only way to a swap chain is the export D3D11CreateDeviceAndSwapChain, and the start phase stopped at the
+  first object held, so seed 1 swept without a swap chain. The start phase now runs until an object is held as every
+  interface an export hands out. Slice 185 of 192 three times, whole set 633 of 635.
+- **The hostile drive** now also runs with every method given caller's bytes out failing after it wrote them, and
+  states that the caller is given none (Y13 caught).
+- **run-harness.sh** exits 1 when any run fails or a step runs none; the stand-ins keep each global's sanitizer
+  record (`-fno-sanitize-address-globals-dead-stripping`), which fixes the instrumented link: 25 of 25 under
+  AddressSanitizer.
+- **AC8 step 2: flush_frontbuffer served** (78 of 100 pointers): `Served::Reads` on a screen pointer, with three
+  argument kinds (a context or none, the frontend's handle as a u64, a counted list of structures C copies). R01 and R02
+  caught.
+
+Open: Y12 and Y15 (the whole set's Map length bound, GetData's null for no bytes) survive in the whole set: its honest
+drive reaches no lending (a Mapped's length is asked 0 times, measured) and never passes no bytes; the slice's round
+trip catches both (X12, X15).
