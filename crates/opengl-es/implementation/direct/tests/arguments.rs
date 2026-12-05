@@ -54,8 +54,9 @@ const AMONG_CLIENT_EXTENSIONS: &str = "among-client-extensions";
 const HOLD_MAKE_CURRENT: &str = "hold-make-current";
 const INSIDE: &str = "inside";
 const RELEASE: &str = "release";
-/// What the test writes in RELEASE: the stand-in logs it after its hold (`  held until` and it), which only a hold the
-/// release ended can.
+/// What the test writes in RELEASE, which the stand-in logs after its hold (`  held until` and it).
+///
+/// Only a hold the release ended can log it.
 const RELEASE_TEXT: &str = "released by the test";
 /// How long a destroy beside a held eglMakeCurrent is given to reach the library before the hold is released.
 const DESTROY_GIVEN: std::time::Duration = std::time::Duration::from_millis(200);
@@ -303,8 +304,9 @@ impl Calls {
         self.flag(REFUSE, refuse);
     }
 
-    /// Releases the stand-in's hold: RELEASE made, holding RELEASE_TEXT and a zero byte, all at once (written beside
-    /// it, then renamed), so the stand-in never finds it without its text.
+    /// Releases the stand-in's hold: RELEASE made at once, holding RELEASE_TEXT and a zero byte.
+    ///
+    /// It is written beside RELEASE, then renamed, so the stand-in never finds it without its text.
     fn release(&self) {
         let file = PathBuf::from(format!("{}.{RELEASE}", self.log.display()));
         let written = PathBuf::from(format!("{}.{RELEASE}.written", self.log.display()));
