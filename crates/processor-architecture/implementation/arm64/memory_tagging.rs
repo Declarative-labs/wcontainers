@@ -709,3 +709,7 @@ pub(crate) fn list_tag_access_behaviors(
     }
     behaviors
 }
+
+#[cfg(test)]
+#[path = "memory_tagging_tests.rs"]
+mod tests;
