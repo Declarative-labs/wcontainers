@@ -9,7 +9,7 @@ use std::os::fd::BorrowedFd;
 pub use rustix::io::Errno;
 use wasmtime::{AsContextMut, Config, Memory, MemoryType};
 use wcontainers_executor::TrapHandler;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 /// One method for each use of wasmtime that needs `unsafe`, named as wasmtime names what it stands for.
 #[allow(
@@ -20,7 +20,7 @@ pub trait Wasmtime {
     /// Host addresses reserved for one linear memory and a guard after it, every byte of the memory mapped from a file.
     type HostMemory: Clone + Send + Sync;
     /// Bytes of a host memory, which a guest may change while they are held; they keep the memory mapped.
-    type Bytes: VolatileBytes + Send + Sync;
+    type Bytes: VolatileBytesMut + Send + Sync;
 
     /// Makes the engines of the configuration take every linear memory from [`Wasmtime::new_memory`], as
     /// [`Config::with_host_memory`] does.
@@ -53,8 +53,11 @@ pub trait Wasmtime {
         offsets: Range<u64>,
     ) -> Option<Self::Bytes>;
 
-    /// Returns a memory of the store, of the type, over the host memory; an error for a type larger than the host memory
-    /// or an engine whose configuration did not take [`Wasmtime::with_host_memory`] of this value.
+    /// Returns a memory of the store, of the type, over the host memory.
+    ///
+    /// An error for a type larger than the host memory, an engine whose reservation is larger than the host memory or
+    /// whose guard is larger than its guard, or an engine whose configuration did not take
+    /// [`Wasmtime::with_host_memory`] of this value.
     fn new_memory(
         &self,
         store: impl AsContextMut,
