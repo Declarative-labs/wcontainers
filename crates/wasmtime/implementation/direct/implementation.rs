@@ -727,10 +727,6 @@ mod tests {
         assert_eq!(made.as_ptr(), reservation.base(), "the host memory");
     }
 
-    /// The engines of the module cache test, and the memories each asks for: two, so that a module is asked for again.
-    const ENGINES: usize = 2;
-    const ASKS: usize = 2;
-
     #[test]
     fn module_of_one_memory_is_compiled_once_for_each_engine() {
         let wasmtime = DirectWasmtime::default();
@@ -742,16 +738,15 @@ mod tests {
             .memory_reservation(page)
             .memory_guard_size(page);
         wasmtime.with_host_memory(&mut config);
-        for _ in 0..ENGINES {
-            let engine = Engine::new(&config).expect("an engine");
-            for _ in 0..ASKS {
-                let mut store = Store::new(&engine, ());
+        let engines = [
+            Engine::new(&config).expect("an engine"),
+            Engine::new(&config).expect("another engine"),
+        ];
+        for engine in &engines {
+            for ty in [one_page(), one_page()] {
+                let mut store = Store::new(engine, ());
                 wasmtime
-                    .new_memory(
-                        &mut store,
-                        one_page(),
-                        &DirectHostMemory(host_reservation()),
-                    )
+                    .new_memory(&mut store, ty, &DirectHostMemory(host_reservation()))
                     .expect("a store memory");
             }
         }
@@ -762,7 +757,7 @@ mod tests {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .len(),
-            ENGINES,
+            engines.len(),
             "the modules kept: one for each engine"
         );
     }

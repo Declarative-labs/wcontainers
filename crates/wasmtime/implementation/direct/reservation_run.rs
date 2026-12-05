@@ -13,22 +13,20 @@ use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_wasmtime::{Errno, Wasmtime};
 use wcontainers_wasmtime_direct::DirectWasmtime;
 
+mod process_map;
+
+use process_map::{MAPS, PRIVATE_NOTHING, addresses, permissions};
+
 /// The name of the unmapping test's memory file, which the process's map shows beside each mapping of it.
 const FILE_NAME: &str = "a host memory unmapped when dropped";
 /// The name of the flags test's memory file, which no other test's map line holds.
 const FLAGS_FILE_NAME: &str = "a host memory whose guard is read";
-/// The process's map of its own addresses, one line for each mapping.
-///
-/// <https://man7.org/linux/man-pages/man5/proc_pid_maps.5.html>
-const MAPS: &str = "/proc/self/maps";
 /// The process's map with each mapping's details, among them its flags.
 ///
 /// <https://man7.org/linux/man-pages/man5/proc_pid_smaps.5.html>
 const SMAPS: &str = "/proc/self/smaps";
 /// The start of the line of a mapping's flags in [`SMAPS`].
 const FLAGS_KEY: &str = "VmFlags:";
-/// A mapping's permissions in [`MAPS`] when it allows nothing and is private, copied on write.
-const PRIVATE_NOTHING: &str = "---p";
 /// A mapping's permissions in [`MAPS`] when it is readable and writable and private.
 const PRIVATE_READ_WRITE: &str = "rw-p";
 /// A mapping's permissions in [`MAPS`] when it is readable and writable and shared.
@@ -72,17 +70,6 @@ fn mappings_of_the_file() -> usize {
         .lines()
         .filter(|line| line.contains(FILE_NAME))
         .count()
-}
-
-/// Returns the start and end of a line of the process's map.
-fn addresses(line: &str) -> (u64, u64) {
-    let range = line
-        .split_whitespace()
-        .next()
-        .expect("a mapping's addresses");
-    let (start, end) = range.split_once('-').expect("a start and an end");
-    let parse = |address| u64::from_str_radix(address, 16).expect("a hexadecimal address");
-    (parse(start), parse(end))
 }
 
 #[test]
@@ -139,7 +126,7 @@ fn guard_is_private_and_reserves_no_swap() {
         .expect("a mapping right after the memory");
     let guard_line = lines[guard_at];
     assert_eq!(
-        guard_line.split_whitespace().nth(1),
+        permissions(guard_line),
         Some(PRIVATE_NOTHING),
         "the guard's permissions: {guard_line}"
     );
@@ -175,7 +162,7 @@ fn host_memory_is_readable_writable_and_shared() {
     let permissions: Vec<&str> = maps
         .lines()
         .filter(|line| line.contains(PERMISSIONS_FILE_NAME))
-        .filter_map(|line| line.split_whitespace().nth(1))
+        .filter_map(permissions)
         .collect();
     assert_eq!(
         permissions,
@@ -304,7 +291,7 @@ fn own_memory_guard_is_the_engine_guard_after_its_reservation() {
         .find(|line| addresses(line).1 == opened_end)
         .expect("a mapping ending after the opened page");
     assert_eq!(
-        opened.split_whitespace().nth(1),
+        permissions(opened),
         Some(PRIVATE_READ_WRITE),
         "the opened page's permissions: {opened}"
     );
@@ -313,7 +300,7 @@ fn own_memory_guard_is_the_engine_guard_after_its_reservation() {
         .find(|line| addresses(line).0 == opened_end)
         .expect("a mapping right after the opened page");
     assert_eq!(
-        closed.split_whitespace().nth(1),
+        permissions(closed),
         Some(PRIVATE_NOTHING),
         "the closed part's permissions: {closed}"
     );

@@ -67,8 +67,6 @@ const GROW: &str = "grow";
 const SIZE: &str = "size";
 const GROW_TYPE: u32 = u32::MIN;
 const SIZE_TYPE: u32 = GROW_TYPE + 1;
-/// The engines of the test of one memory type on several engines: two, so that one asks after another.
-const ENGINES: usize = 2;
 /// The log2 of the smallest page size a memory may declare: one byte.
 ///
 /// <https://github.com/WebAssembly/custom-page-sizes/blob/main/proposals/custom-page-sizes/Overview.md>
@@ -310,15 +308,16 @@ pub fn store_memory_is_made_for_each_engine<W: Wasmtime>(wasmtime: W) {
     let length = usize::try_from(STORE_RESERVATION_BYTES).expect("a length fits");
     let ty = MemoryType::new64(WASM_PAGES as u64, Some(WASM_PAGES as u64));
     let at = page();
-    for engine in 0..ENGINES {
+    let engines = [
+        Engine::new(&store_config(&wasmtime)).expect("an engine"),
+        Engine::new(&store_config(&wasmtime)).expect("another engine"),
+    ];
+    for (engine, configured) in engines.iter().enumerate() {
         let file = sealed_file(length);
         let memory = wasmtime
             .new_host_memory(file.as_fd(), length, STORE_GUARD_BYTES as usize)
             .expect("a host memory");
-        let mut store = Store::new(
-            &Engine::new(&store_config(&wasmtime)).expect("an engine"),
-            (),
-        );
+        let mut store = Store::new(configured, ());
         let store_memory = wasmtime
             .new_memory(&mut store, ty.clone(), &memory)
             .unwrap_or_else(|error| panic!("engine {engine}'s store memory: {error}"));
@@ -601,9 +600,12 @@ pub fn trap_handler_of_an_outer_call_is_lent_again_after_an_inner_call<W: Wasmti
         "a handler was lent inside the inner call and after it"
     );
     assert_eq!(
-        (outer.interrupts, inner.interrupts),
-        (1, 1),
-        "the interrupts the outer and the inner handler were given"
+        outer.interrupts, 1,
+        "the interrupts the outer handler was given"
+    );
+    assert_eq!(
+        inner.interrupts, 1,
+        "the interrupts the inner handler was given"
     );
     assert!(
         wasmtime.with_trap_handler(|_| ()).is_none(),
