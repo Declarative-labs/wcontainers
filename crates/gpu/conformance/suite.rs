@@ -4530,7 +4530,7 @@ fn capture_case<B: Gpu>(
     b.write_buffer(&vb, 0, &floats(&QUAD), WriteMode::Discard);
     let usage = BufferUsage::CAPTURE | BufferUsage::COPY_SRC;
     let made: Vec<B::Buffer> = (0..targets.max(1)).map(|_| buffer(b, 64, usage)).collect();
-    let ranges: Vec<BufferRange<'_, B>> = made[..targets as usize]
+    let ranges: Vec<BufferRange<&B::Buffer>> = made[..targets as usize]
         .iter()
         .map(|buffer| BufferRange {
             buffer,
