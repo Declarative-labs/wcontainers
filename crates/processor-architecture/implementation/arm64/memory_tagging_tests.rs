@@ -19,8 +19,8 @@ use crate::{
     ZERO_PROCESSOR,
 };
 
-/// A `pages` line, then one case per line: the instruction, its word and the choices of the behavior it holds for (`-`
-/// for an instruction with none); the registers before, every other register zero; and what Arm's pseudocode changes,
+/// A `pages` line, then one case per line: the instruction, its word, the choices of the behavior it holds for (`-`
+/// for an instruction with none) and the planted bug (0 for none, the planted test's); the registers before, every other register zero; and what Arm's pseudocode changes,
 /// `w=<address>:<bytes>` for the bytes it writes, and the exception it raises. All values hexadecimal.
 const CASES: &str = include_str!("memory_tagging_cases.txt");
 /// The page the word runs from.
@@ -158,9 +158,12 @@ fn each_memory_tagging_instruction_gives_arms_state() {
         let [head, before, after] = line.split(" | ").collect::<Vec<_>>()[..] else {
             panic!("a case of three parts: {line}")
         };
-        let [name, word, choices] = head.split(' ').collect::<Vec<_>>()[..] else {
-            panic!("instruction, word and choices: {line}")
+        let [name, word, choices, bug] = head.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("instruction, word, choices and bug: {line}")
         };
+        if bug != "0" {
+            continue;
+        }
         let instruction = *LISTED_INSTRUCTIONS
             .iter()
             .find(|instruction| format!("{instruction:?}") == name)
@@ -255,7 +258,7 @@ fn each_memory_tagging_instruction_gives_arms_state() {
         failures.len(),
         failures[..failures.len().min(12)].join("\n")
     );
-    assert_eq!((checked, raised, wrote), (5836, 3822, 636));
+    assert_eq!((checked, raised, wrote), (5840, 3824, 636));
     for instruction in LISTED_INSTRUCTIONS {
         if TagAccessInstruction::new(instruction).is_some()
             || to_tag_operation(instruction).is_some()
@@ -348,7 +351,7 @@ fn each_tag_access_has_arms_layout_and_its_choices() {
         .lines()
         .filter(|line| !line.starts_with('#') && !line.starts_with("pages "))
     {
-        let [name, _, choices] = line
+        let [name, _, choices, _] = line
             .split(" | ")
             .next()
             .expect("a head")

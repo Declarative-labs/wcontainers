@@ -8,11 +8,15 @@ use std::convert::Infallible;
 use wcontainers_processor_architecture::{ExecutionState, MemoryDelta, Simulator};
 use wcontainers_processor_architecture_arm64::advanced_simd::ADVANCED_SIMD_PLANTED_BUGS;
 use wcontainers_processor_architecture_arm64::encoding::{Field, RD, RM, RN};
+use wcontainers_processor_architecture_arm64::memory_tagging::{
+    TagAccessChoices, TagAccessInstruction,
+};
 use wcontainers_processor_architecture_arm64::planted::{self, PlantedBug};
 use wcontainers_processor_architecture_arm64::step::step_word;
 use wcontainers_processor_architecture_arm64::{
-    Arm64, DataAccess, DocumentedInstruction, Exception, INSTRUCTION_SIZE, Instruction,
-    InstructionFetch, Nzcv, PagePermission, PreciseInstruction, Processor, User, ZERO_PROCESSOR,
+    AccessDirection, Arm64, DataAccess, DocumentedInstruction, Exception, FaultAddressTag,
+    FaultStatus, INSTRUCTION_SIZE, Instruction, InstructionFetch, MisalignedStackPointer, Nzcv,
+    PagePermission, PreciseInstruction, Processor, User, ZERO_PROCESSOR,
 };
 
 const CODE: u64 = 1 << 12;
@@ -712,6 +716,7 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
     each_planted_case_bug_does_what_it_says(include_str!("sve_predicate_cases.txt"), 15);
     each_planted_case_bug_does_what_it_says(include_str!("sve_count_cases.txt"), 6);
     each_planted_lacked_encoding_bug_does_what_it_says();
+    each_planted_memory_tagging_bug_does_what_it_says();
 }
 
 /// Planted bugs 508 and 512 of a chip that lacks an encoding, on its fixed bits: with no bug planted, a hint the chip
@@ -1230,4 +1235,166 @@ fn each_planted_case_bug_does_what_it_says(cases: &str, planted_cases: usize) {
         checked += 1;
     }
     assert_eq!(checked, planted_cases);
+}
+
+/// Each planted bug of `memory_tagging_cases.txt` (719 to 722) on the case it gives it, run against the data pages of
+/// its `pages` line: with no bug planted, the state of the case before it, worked out from Arm's pseudocode; with the
+/// bug, the state the bug's description gives, worked out by the same transcription with the bug written in. Called by
+/// the one test, since a plant holds for the whole process.
+fn each_planted_memory_tagging_bug_does_what_it_says() {
+    let mut lines = include_str!("memory_tagging_cases.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#'));
+    let pages: Vec<(u64, DataAccess)> = lines
+        .next()
+        .and_then(|line| line.strip_prefix("pages "))
+        .expect("a pages line")
+        .split(' ')
+        .map(|page| {
+            let (address, access) = page.split_once(':').expect("address:access");
+            let access = match access {
+                "rw" => DataAccess::ReadWrite,
+                "r" => DataAccess::ReadOnly,
+                "x" => DataAccess::Forbidden,
+                _ => panic!("no access {access}"),
+            };
+            (u64::from_str_radix(address, 16).expect("hexadecimal"), access)
+        })
+        .collect();
+    let lines: Vec<&str> = lines.collect();
+    let mut checked = 0;
+    for (index, line) in lines.iter().enumerate() {
+        let [head, before, after] = line.split(" | ").collect::<Vec<_>>()[..] else {
+            panic!("a case of three parts: {line}")
+        };
+        let [name, word, choices, number] = head.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("instruction, word, choices and bug: {line}")
+        };
+        let number: u32 = number.parse().expect("a bug number");
+        if number == planted::NONE {
+            continue;
+        }
+        let Some(bug) = planted::PLANTED_BUGS
+            .iter()
+            .find(|bug| bug.number == number)
+        else {
+            panic!("no planted bug {number}")
+        };
+        assert_eq!(format!("{:?}", bug.instruction), name, "{number}");
+        let [unplanted_head, unplanted_before, right] =
+            lines[index - 1].split(" | ").collect::<Vec<_>>()[..]
+        else {
+            panic!("the unplanted case before {line}")
+        };
+        assert_eq!(
+            (unplanted_head, unplanted_before),
+            (format!("{name} {word} {choices} 0").as_str(), before),
+            "{number}: the case before is the same state unplanted"
+        );
+        let behavior = match choices {
+            "-" => PreciseInstruction::Documented(
+                DocumentedInstruction::new(bug.instruction).expect("documented"),
+            ),
+            _ => {
+                let [stack_pointer, fault_address, across] = choices.split(',').collect::<Vec<_>>()[..] else {
+                    panic!("three choices: {choices}")
+                };
+                assert_eq!(across, "across=-", "{number}");
+                PreciseInstruction::TagAccess {
+                    instruction: TagAccessInstruction::new(bug.instruction).expect("a tag access"),
+                    choices: TagAccessChoices {
+                        misaligned_stack_pointer: match stack_pointer {
+                            "sp=F" => MisalignedStackPointer::Faults,
+                            "sp=A" => MisalignedStackPointer::Accesses,
+                            _ => panic!("no choice {stack_pointer}"),
+                        },
+                        across_fault: None,
+                        fault_address_tag: match fault_address {
+                            "far=K" => FaultAddressTag::KeepsTopByte,
+                            "far=C" => FaultAddressTag::ClearsTopNibble,
+                            _ => panic!("no choice {fault_address}"),
+                        },
+                    },
+                }
+            }
+        };
+        let word = u32::from_str_radix(word, 16).expect("hexadecimal");
+        let mut processor = Processor {
+            program_counter: CODE,
+            ..ZERO_PROCESSOR
+        };
+        before
+            .split(' ')
+            .for_each(|token| assign(&mut processor, token));
+        let expected = |changes: &str| {
+            let mut expected = processor.clone();
+            expected.program_counter = CODE + INSTRUCTION_SIZE;
+            for token in changes.split(' ').filter(|token| *token != "none") {
+                match token.strip_prefix("abort=") {
+                    Some(abort) => {
+                        let [status, access, address] = abort.split(',').collect::<Vec<_>>()[..] else {
+                            panic!("status, access and address: {token}")
+                        };
+                        expected.program_counter = CODE;
+                        expected.exception = Some(Exception::DataAbort {
+                            status: match status {
+                                "tl3" => FaultStatus::TranslationFaultLevel3,
+                                "align" => FaultStatus::AlignmentFault,
+                                _ => panic!("no status {status} in a planted case"),
+                            },
+                            access: match access {
+                                "r" => AccessDirection::Read,
+                                "w" => AccessDirection::Write,
+                                _ => panic!("no access {access}"),
+                            },
+                            address: u64::from_str_radix(address, 16).expect("hexadecimal"),
+                        });
+                    }
+                    None => assign(&mut expected, token),
+                }
+            }
+            expected
+        };
+        let run = || {
+            let mut memory = vec![
+                MemoryDelta::PermissionAssignment {
+                    addresses: CODE..CODE + (1 << 12),
+                    permission: PagePermission::Mapped {
+                        data_access: DataAccess::ReadOnly,
+                        instruction_fetch: InstructionFetch::Allowed,
+                    },
+                },
+                MemoryDelta::ValueAssignment {
+                    start: CODE,
+                    bytes: Cow::Owned(word.to_le_bytes().to_vec()),
+                },
+            ];
+            for &(page, data_access) in &pages {
+                memory.push(MemoryDelta::PermissionAssignment {
+                    addresses: page..page + (1 << 12),
+                    permission: PagePermission::Mapped {
+                        data_access,
+                        instruction_fetch: InstructionFetch::Forbidden,
+                    },
+                });
+            }
+            let written = memory.len();
+            let state: ExecutionState<'static, Arm64<User>> = ExecutionState {
+                processor: processor.clone(),
+                memory_mutations: memory,
+            };
+            let Ok(after) = behavior.simulate_state(state);
+            assert_eq!(after.memory_mutations.len(), written, "{number}: no planted case writes");
+            after.processor.processor
+        };
+        planted::plant(planted::NONE);
+        let unplanted = run();
+        planted::plant(number);
+        let value = run();
+        planted::plant(planted::NONE);
+        assert_eq!(unplanted, expected(right), "{number} unplanted");
+        assert_eq!(value, expected(after), "{number}: {}", bug.what);
+        checked += 1;
+    }
+    assert_eq!(checked, 4);
 }
