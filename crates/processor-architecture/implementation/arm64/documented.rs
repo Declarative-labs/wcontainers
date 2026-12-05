@@ -518,7 +518,7 @@ pub fn writes_condition_flags(instruction: Instruction<Infallible>) -> bool {
     if let Some(scalable) = crate::sve::to_scalable_instruction(instruction) {
         return matches!(
             scalable.operation,
-            crate::sve::ScalableOperation::Predicate(operation) if operation.writes_condition_flags()
+            crate::sve::ScalableOperation::Predicate(operation) if predicate_writes_condition_flags(operation)
         );
     }
     matches!(
@@ -542,6 +542,28 @@ pub fn writes_condition_flags(instruction: Instruction<Infallible>) -> bool {
             TagOperation::SubtractPointer { sets_flags: true }
         ))
     )
+}
+
+/// Whether an SVE predicate operation writes NZCV, as its Execute pseudocode assigns PSTATE.[N,Z,C,V] or, for CTERMEQ
+/// and CTERMNE, PSTATE.N and PSTATE.V: the forms that set flags, PTEST, PFIRST, PNEXT, the WHILE forms, the compares,
+/// MATCH and NMATCH.
+const fn predicate_writes_condition_flags(operation: crate::sve::PredicateOperation) -> bool {
+    use crate::sve::PredicateOperation as P;
+    match operation {
+        P::True { sets_flags }
+        | P::Logic { sets_flags, .. }
+        | P::Break { sets_flags, .. }
+        | P::ReadFirstFault { sets_flags, .. } => sets_flags,
+        P::Test
+        | P::First
+        | P::Next
+        | P::While(_)
+        | P::WhileFree { .. }
+        | P::Terminate { .. }
+        | P::Compare { .. }
+        | P::Match { .. } => true,
+        P::False | P::Permute(_) | P::WriteFirstFault | P::SetFirstFault | P::Count => false,
+    }
 }
 
 impl DocumentedInstruction {

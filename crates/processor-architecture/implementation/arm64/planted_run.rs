@@ -751,37 +751,42 @@ fn each_planted_vector_bug_does_what_it_says() {
             lanes_of(|lane| 2 * lane + 1),
             lanes_of(|lane| (2 * lane + 17) % 32),
         ),
-        // EOR of 64 bits: the upper half cleared; kept, it is V0's ones.
+        // EOR of 64 bits: the upper half cleared; kept, it is V0's upper half.
         (
             462,
             &[(RM, 2)],
-            [u128::MAX, bytes(&[0x0F; 16]), bytes(&[0xF0; 16])],
+            [
+                0x0123_4567_89AB_CDEF_FEDC_BA98_7654_3210,
+                bytes(&[0x0F; 16]),
+                bytes(&[0xF0; 16]),
+            ],
             u128::from(u64::MAX),
-            u128::MAX,
+            0x0123_4567_89AB_CDEF_FFFF_FFFF_FFFF_FFFF,
         ),
-        // SSHL right by 2, 2 and 1 of 6, 5 and 3: 1, 1, 1; rounded, 2, 1, 2.
+        // SSHL right by 2, 2, 1 and 128 of 6, 5, 3 and 6: 1, 1, 1, 0; rounded, 2, 1, 2, 0.
         (
             463,
             quad,
-            [0, bytes(&[6, 5, 3]), bytes(&[-2, -2, -1])],
-            bytes(&[1, 1, 1]),
-            bytes(&[2, 1, 2]),
+            [0, bytes(&[6, 5, 3, 6]), bytes(&[-2, -2, -1, -0x80])],
+            bytes(&[1, 1, 1, 0]),
+            bytes(&[2, 1, 2, 0]),
         ),
-        // USHL right by 1 and 4 of 0x80 and 0xF0: 0x40 and 0x0F; arithmetic, 0xC0 and 0xFF.
+        // USHL right by 1, 4 and 128 of 0x80, 0xF0 and 0x80: 0x40, 0x0F and 0; arithmetic, 0xC0, 0xFF and 0xFF.
         (
             464,
             quad,
-            [0, bytes(&[0x80, 0xF0]), bytes(&[-1, -4])],
-            bytes(&[0x40, 0x0F]),
-            bytes(&[0xC0, 0xFF]),
+            [0, bytes(&[0x80, 0xF0, 0x80]), bytes(&[-1, -4, -0x80])],
+            bytes(&[0x40, 0x0F, 0]),
+            bytes(&[0xC0, 0xFF, 0xFF]),
         ),
-        // ADDP of ones above twos: 2 in the low eight lanes, 4 in the high; from the first only, 2 in all.
+        // ADDP of 0 to 15 above 16 to 31: lane i is the sum of elements 2i and 2i + 1 of the concatenation, 4i + 1; from
+        // the first only, elements 2i and 2i + 1 modulo 16, 4i - 31 from lane 8 on.
         (
             465,
             quad,
-            [0, bytes(&[1; 16]), bytes(&[2; 16])],
-            lanes_of(|lane| if lane < 8 { 2 } else { 4 }),
-            bytes(&[2; 16]),
+            [0, counting(0), counting(16)],
+            lanes_of(|lane| 4 * lane + 1),
+            lanes_of(|lane| if lane < 8 { 4 * lane + 1 } else { 4 * lane - 31 }),
         ),
         // SMAXP of -128 and 1: 1; unsigned, 128.
         (
@@ -815,13 +820,13 @@ fn each_planted_vector_bug_does_what_it_says() {
             to_lanes(&[0x0306], 16),
             to_lanes(&[6], 16),
         ),
-        // URHADD of 1 and 2: (1 + 2 + 1) >> 1 is 2; without rounding, 1.
+        // URHADD of 3 and 4: (3 + 4 + 1) >> 1 is 4; without rounding, 3.
         (
             470,
             quad,
-            [0, bytes(&[1]), bytes(&[2])],
-            bytes(&[2]),
-            bytes(&[1]),
+            [0, bytes(&[3]), bytes(&[4])],
+            bytes(&[4]),
+            bytes(&[3]),
         ),
         // SABD of -128 and 1: 129; unsigned, 128 - 1.
         (

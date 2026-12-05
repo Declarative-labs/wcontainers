@@ -696,7 +696,7 @@ pub fn simulate_vector<LevelSpecific>(
         }
         O::Zip(part) => {
             let base = if part == Part::Second { half } else { 0 };
-            let base = if crate::planted::is(474) && base > 0 {
+            let base = if crate::planted::is(474) && part == Part::Second {
                 base - 1
             } else {
                 base
@@ -732,11 +732,11 @@ pub fn simulate_vector<LevelSpecific>(
     }
     if let Some(number) = destination {
         let kept = if crate::planted::is(462) && datasize == HALF_VECTOR_BITS {
-            processor.vector_registers[number as usize] & !(u128::MAX >> HALF_VECTOR_BITS)
+            processor.vector_registers[number as usize] >> HALF_VECTOR_BITS << HALF_VECTOR_BITS
         } else {
             0
         };
-        processor.vector_registers[number as usize] = result | kept;
+        processor.vector_registers[number as usize] = result + kept;
     }
     Ok(())
 }
