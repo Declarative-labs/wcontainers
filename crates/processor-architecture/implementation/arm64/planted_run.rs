@@ -709,7 +709,8 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
     assert_eq!(checked, 56);
     each_planted_vector_bug_does_what_it_says();
     each_planted_lane_bug_does_what_it_says();
-    each_planted_predicate_bug_does_what_it_says();
+    each_planted_case_bug_does_what_it_says(include_str!("sve_predicate_cases.txt"), 15);
+    each_planted_case_bug_does_what_it_says(include_str!("sve_count_cases.txt"), 6);
     each_planted_lacked_encoding_bug_does_what_it_says();
 }
 
@@ -1093,7 +1094,7 @@ fn each_planted_lane_bug_does_what_it_says() {
     assert_eq!(checked, 12);
 }
 
-/// Sets the register a `name=value` token of `sve_predicate_cases.txt` names.
+/// Sets the register a `name=value` token of a case file names.
 fn assign(processor: &mut Processor<()>, token: &str) {
     let (name, value) = token.split_once('=').expect("name=value");
     let number = |text: &str| u128::from_str_radix(text, 16).expect("hexadecimal");
@@ -1105,6 +1106,7 @@ fn assign(processor: &mut Processor<()>, token: &str) {
             }
         }
         "ffr" => processor.first_fault_register = number(value) as u16,
+        "sp" => processor.stack_pointer = number(value) as u64,
         "nzcv" => {
             let flags = number(value);
             processor.condition_flags = Nzcv {
@@ -1127,8 +1129,8 @@ fn assign(processor: &mut Processor<()>, token: &str) {
     }
 }
 
-/// Runs the word of a predicate case on its state; gives the processor after.
-fn run_predicate(
+/// Runs the word of a case on its state; gives the processor after.
+fn run_case(
     instruction: Instruction<Infallible>,
     word: u32,
     before: &Processor<()>,
@@ -1163,12 +1165,12 @@ fn run_predicate(
     after.processor.processor
 }
 
-/// Each planted bug of `sve_predicate` (1001, 1003 to 1015 and 1039) on the case `sve_predicate_cases.txt` gives it:
-/// with no bug planted, the state of the case before it, worked out from Arm's pseudocode; with the bug, the state the
-/// bug's description gives, worked out by the same transcription with the bug written in. Called by the one test,
-/// since a plant holds for the whole process.
-fn each_planted_predicate_bug_does_what_it_says() {
-    let lines: Vec<&str> = include_str!("sve_predicate_cases.txt")
+/// Each planted bug of a case file (`sve_predicate_cases.txt`: 1001, 1003 to 1015 and 1039; `sve_count_cases.txt`: 1040
+/// to 1045) on the case it gives it: with no bug planted, the state of the case before it, worked out from Arm's
+/// pseudocode; with the bug, the state the bug's description gives, worked out by the same transcription with the bug
+/// written in. Called by the one test, since a plant holds for the whole process.
+fn each_planted_case_bug_does_what_it_says(cases: &str, planted_cases: usize) {
+    let lines: Vec<&str> = cases
         .lines()
         .filter(|line| !line.starts_with('#'))
         .collect();
@@ -1219,13 +1221,13 @@ fn each_planted_predicate_bug_does_what_it_says() {
             expected
         };
         planted::plant(planted::NONE);
-        let unplanted = run_predicate(bug.instruction, word, &processor);
+        let unplanted = run_case(bug.instruction, word, &processor);
         planted::plant(number);
-        let value = run_predicate(bug.instruction, word, &processor);
+        let value = run_case(bug.instruction, word, &processor);
         planted::plant(planted::NONE);
         assert_eq!(unplanted, expected(right), "{number} unplanted");
         assert_eq!(value, expected(after), "{number}: {}", bug.what);
         checked += 1;
     }
-    assert_eq!(checked, 15);
+    assert_eq!(checked, planted_cases);
 }
