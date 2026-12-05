@@ -185,7 +185,6 @@ fn an_update_and_copies_reach_the_buffer_read_back() {
     let mut region_expected = vec![0; 16];
     region_expected[10..14].copy_from_slice(&expected[2..6]);
     assert_eq!(read(&context, &part), region_expected);
-    context.flush();
 }
 
 #[test]
@@ -251,7 +250,7 @@ fn mapped_bytes_read_and_write_only_inside_their_length() {
 }
 
 /// The methods this front serves; every other answers as a method left out of the served form answers.
-const SERVED: [&str; 14] = [
+const SERVED: [&str; 13] = [
     "D3D11CreateDevice",
     "ID3D11Device::CreateBuffer",
     "ID3D11Device::GetFeatureLevel",
@@ -263,7 +262,6 @@ const SERVED: [&str; 14] = [
     "ID3D11DeviceContext::UpdateSubresource",
     "ID3D11DeviceContext::CopyResource",
     "ID3D11DeviceContext::CopySubresourceRegion",
-    "ID3D11DeviceContext::Flush",
     "ID3D11Buffer::GetDesc",
     "ID3D11Resource::GetType",
 ];
@@ -300,3 +298,53 @@ fn every_method_not_served_refuses_on_every_object_made() {
 }
 
 wcontainers_direct3d_11_conformance::tests!(api());
+
+#[test]
+fn each_front_error_is_the_hresult_the_api_documents() {
+    use wcontainers_direct3d_11_translated::Error;
+    use wcontainers_directx_graphics_infrastructure_interface::constants::{
+        DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_INVALID_CALL, DXGI_ERROR_WAS_STILL_DRAWING,
+    };
+    // The HRESULT each error's own documentation names (src/error.rs).
+    assert_eq!(Error::InvalidArg("why").hresult(), E_INVALIDARG);
+    assert_eq!(Error::NotImplemented("what").hresult(), E_NOTIMPL);
+    assert_eq!(Error::Unsupported.hresult(), DXGI_ERROR_UNSUPPORTED);
+    assert_eq!(Error::StillDrawing.hresult(), DXGI_ERROR_WAS_STILL_DRAWING);
+    assert_eq!(Error::OutOfMemory.hresult(), wcontainers_component_object_model::constants::E_OUTOFMEMORY);
+    assert_eq!(Error::DeviceRemoved.hresult(), DXGI_ERROR_DEVICE_REMOVED);
+    assert_eq!(Error::InvalidCall("why").hresult(), DXGI_ERROR_INVALID_CALL);
+}
+
+#[test]
+fn a_call_with_no_status_drops_an_invalid_call_and_loses_the_device_on_any_other_failure() {
+    use wcontainers_direct3d_11_translated::{Device, Error};
+    let mut front = Device::new(Recorder::new(None), &[]).expect("a front");
+    assert!(front.end_call("Ok", Ok(())));
+    assert!(!front.end_call("Invalid", Err(Error::InvalidArg("why"))));
+    assert!(front.poll_removed().is_none());
+    assert!(!front.end_call("Unserved", Err(Error::NotImplemented("what"))));
+    assert!(front.poll_removed().is_some());
+}
+
+#[test]
+fn objects_hash_as_they_compare() {
+    use std::hash::{BuildHasher, RandomState};
+    // Equal objects hash alike (std's Hash contract); a hash that tells unequal ones apart is not part of it.
+    let state = RandomState::new();
+    let (device, _, context) = at_11_0();
+    let buffer = device.create_buffer(&staging(16), None).expect("a buffer");
+    assert_eq!(state.hash_one(&device), state.hash_one(device.clone()));
+    assert_eq!(state.hash_one(&context), state.hash_one(device.get_immediate_context().expect("the immediate context")));
+    assert_eq!(state.hash_one(&buffer), state.hash_one(buffer.clone()));
+}
+
+#[test]
+fn a_map_takes_only_the_flag_d3d11_map_flag_names() {
+    let (device, _, context) = at_11_0();
+    let buffer = device.create_buffer(&staging(16), None).expect("a staging buffer");
+    let flag = wcontainers_direct3d_11::enumerations::D3D11_MAP_FLAG_DO_NOT_WAIT.0.cast_unsigned();
+    assert_eq!(context.map(ResourceRef::Buffer(&buffer), 0, D3D11_MAP_READ, flag + 1).err(), Some(E_INVALIDARG));
+    assert_eq!(context.map(ResourceRef::Buffer(&buffer), 0, D3D11_MAP_READ, 1).err(), Some(E_INVALIDARG));
+    assert!(context.map(ResourceRef::Buffer(&buffer), 0, D3D11_MAP_READ, flag).is_ok());
+    context.unmap(ResourceRef::Buffer(&buffer), 0);
+}

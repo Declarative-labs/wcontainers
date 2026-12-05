@@ -1,5 +1,6 @@
 //! This front through Direct3D 11's generated traits: `Translated` serves the device, its immediate context and buffers
-//! (crate `wcontainers-direct3d-11-served`), and every other method refuses as the served crate writes it.
+//! (crate `wcontainers-direct3d-11-served`), and every other method refuses as the served crate writes it (Flush among
+//! them: a Map for reading waits for the GPU itself, so a Flush that does nothing is one Direct3D allows).
 //!
 //! The front shares its objects by `Rc` and is used from one thread, while the traits' objects are sent between threads:
 //! each device's front lives on a thread of its own, and every call is a job that thread runs, answered before the call
@@ -19,7 +20,7 @@ use wcontainers_direct3d_11::ResourceRef;
 use wcontainers_direct3d_11::constants::D3D11_SDK_VERSION;
 use wcontainers_direct3d_11::enumerations::{
     CreateDeviceFlag, D3D11_CREATE_DEVICE_DEBUG, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-    D3D11_RESOURCE_DIMENSION_BUFFER, Map, ResourceDimension,
+    D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_RESOURCE_DIMENSION_BUFFER, Map, ResourceDimension,
 };
 use wcontainers_direct3d_11::structures::{
     Box as BoxDesc, BufferDesc as BufferDescription, MappedSubresource, SubresourceData,
@@ -606,6 +607,10 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         map_flags: u32,
     ) -> Result<MappedSubresource<MappedBytes>, HResult> {
         let buffer = buffer_of(&resource).ok_or(E_NOTIMPL)?;
+        // D3D11_MAP_FLAG names one flag, which alone a Map takes.
+        if map_flags & !D3D11_MAP_FLAG_DO_NOT_WAIT.0.cast_unsigned() != 0 {
+            return Err(E_INVALIDARG);
+        }
         let kind = map_type.0.cast_unsigned();
         object
             .device
@@ -683,10 +688,6 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
             let answered = confined.front.copy_subresource_region(&Resource::Buffer(to), dst_subresource, [dst_x, dst_y, dst_z], &Resource::Buffer(from), src_subresource, region.as_ref());
             confined.front.end_call("CopySubresourceRegion", answered);
         });
-    }
-
-    fn device_context_device_context_flush(object: &TranslatedContext<B>) {
-        let _ = object.device.run(|confined| confined.front.flush());
     }
 
     fn buffer_buffer_get_desc(object: &TranslatedBuffer<B>) -> BufferDescription {
