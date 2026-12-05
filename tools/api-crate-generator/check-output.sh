@@ -3,6 +3,8 @@
 # workspace of their own (beside copies of the repository crates they name) under the repository's lints.
 #   check-output.sh <set> <work folder>      run from the repository's root, inside its `nix develop`
 set -uo pipefail
+# Any step that fails makes the script exit 1 at its end, after every later step has run and shown its lines.
+failed=0
 set_name=$1
 work=$2
 repository=$PWD
@@ -14,15 +16,16 @@ rustc --version; cargo --version; cut -d" " -f1-3 /proc/loadavg
 
 step "the generator: build, every warning shown, and its own tests"
 winmd=$("$generator/fetch-metadata.sh" "$work/metadata") || { echo "metadata: status $?"; exit 1; }
-(cd "$generator" && CARGO_TARGET_DIR=$work/generator cargo build --release 2>&1 | grep -E '^(warning|error)|-->' ; echo "build status ${PIPESTATUS[0]}")
-(cd "$generator" && CARGO_TARGET_DIR=$work/generator cargo test --release 2>&1 | grep -E '^test |test result|panicked'; echo "test status ${PIPESTATUS[0]}")
+(cd "$generator" && CARGO_TARGET_DIR=$work/generator cargo build --release 2>&1 | grep -E '^(warning|error)|-->' ; s=${PIPESTATUS[0]}; echo "build status $s"; exit "$s") || failed=1
+# The unit tests and the census; the written sets' tests need the C headers and registries, and run where those are.
+(cd "$generator" && CARGO_TARGET_DIR=$work/generator cargo test --release --bins --test windows 2>&1 | grep -E '^test |test result|panicked'; s=${PIPESTATUS[0]}; echo "test status $s"; exit "$s") || failed=1
 binary=$work/generator/release/api-crate-generator
 
 step "generate twice"
 rm -rf "$work/first" "$work/second"
-"$binary" generate "$winmd" "$set_name" "$work/first" > "$work/report.txt"; echo "first status $?"
-"$binary" generate "$winmd" "$set_name" "$work/second" > /dev/null; echo "second status $?"
-diff -r "$work/first" "$work/second" > /dev/null && echo "IDENTICAL: the two runs wrote the same files" || echo "DIFFERENT: the two runs differ"
+"$binary" generate "$winmd" "$set_name" "$work/first" > "$work/report.txt"; s=$?; echo "first status $s"; [ "$s" = 0 ] || failed=1
+"$binary" generate "$winmd" "$set_name" "$work/second" > /dev/null; s=$?; echo "second status $s"; [ "$s" = 0 ] || failed=1
+diff -r "$work/first" "$work/second" > /dev/null && echo "IDENTICAL: the two runs wrote the same files" || { echo "DIFFERENT: the two runs differ"; failed=1; }
 find "$work/first" -name '*.rs' | sort | xargs wc -l | tail -1
 sed -n '/^CRATE/p;/^ROWS/,/^UNMAPPED/p' "$work/report.txt"
 echo "unmapped lines: $(sed -n '/^UNMAPPED/,/^RELIANCES/p' "$work/report.txt" | grep -vc '^UNMAPPED\|^RELIANCES')"
@@ -44,7 +47,8 @@ cp "$repository/rust-toolchain.toml" "$build/"
     # one is there.
     members='"crates/*", "crates/*/conformance", "crates/*/implementation/*"'
     for extra in harness c-caller; do
-        if compgen -G "$build/crates/*/implementation/*/$extra" > /dev/null; then members="$members, \"crates/*/implementation/*/$extra\""; fi
+        # (ls, not compgen: the machine's bash is built without programmable completion, which compgen belongs to.)
+        if ls -d "$build"/crates/*/implementation/*/"$extra" > /dev/null 2>&1; then members="$members, \"crates/*/implementation/*/$extra\""; fi
     done
     echo "members = [$members]"
     echo
@@ -57,13 +61,13 @@ cp "$repository/rust-toolchain.toml" "$build/"
     sed -n '/^\[workspace.lints.rust\]/,/^$/p;/^\[workspace.lints.clippy\]/,/^$/p' "$repository/Cargo.toml"
 } > "$build/Cargo.toml"
 cat "$build/Cargo.toml"
-(cd "$build" && CARGO_TARGET_DIR=$work/target cargo check -j "${ARM_JOBS:-12}" --workspace 2>&1 | grep -E '^(warning|error)' | sort | uniq -c | sort -rn | head -40; echo "check status ${PIPESTATUS[0]}")
+(cd "$build" && CARGO_TARGET_DIR=$work/target cargo check -j "${ARM_JOBS:-12}" --workspace 2>&1 | grep -E '^(warning|error)' | sort | uniq -c | sort -rn | head -40; s=${PIPESTATUS[0]}; echo "check status $s"; exit "$s") || failed=1
 (cd "$build" && CARGO_TARGET_DIR=$work/target cargo check -j "${ARM_JOBS:-12}" --workspace --message-format short 2>&1 | grep -E ': (warning|error)' | head -60)
-(cd "$build" && CARGO_TARGET_DIR=$work/target cargo clippy -j "${ARM_JOBS:-12}" --workspace -- -D warnings 2>&1 | grep -E '^(warning|error)' | sort | uniq -c | sort -rn | head -30; echo "clippy status ${PIPESTATUS[0]}")
+(cd "$build" && CARGO_TARGET_DIR=$work/target cargo clippy -j "${ARM_JOBS:-12}" --workspace -- -D warnings 2>&1 | grep -E '^(warning|error)' | sort | uniq -c | sort -rn | head -30; s=${PIPESTATUS[0]}; echo "clippy status $s"; exit "$s") || failed=1
 
 step "the direct crates' own tests, each under a time limit"
 directs=$(cd "$build/crates" && for folder in */implementation/direct; do sed -n 's/^name = "\(.*\)"/-p \1/p' "$folder/Cargo.toml" | head -1; done)
-(cd "$build" && CARGO_TARGET_DIR=$work/target timeout 600 cargo test -j "${ARM_JOBS:-12}" --release $directs 2>&1 | grep -E '^test |test result|panicked|error'; echo "test status ${PIPESTATUS[0]}")
+(cd "$build" && CARGO_TARGET_DIR=$work/target timeout 600 cargo test -j "${ARM_JOBS:-12}" --release $directs 2>&1 | grep -E '^test |test result|panicked|error'; s=${PIPESTATUS[0]}; echo "test status $s"; exit "$s") || failed=1
 
 step "unsafe lines per crate written (the root manifest's way: lines naming unsafe, comments included)"
 (cd "$work/first/crates" && for crate in $(find . -name Cargo.toml -exec dirname {} \; | sort); do
@@ -81,3 +85,7 @@ if [ -n "${LINTER:-}" ]; then
         rule != "" && /^ *-->/ { if ($0 ~ crates) count[rule]++; rule = "" }
         END { for (r in count) { printf "%7d %s\n", count[r], r; total += count[r] } printf "%7d TOTAL\n", total }' "$work/linter.txt" | sort -rn
 fi
+
+step "the script's own status: 1 when any step above failed"
+echo "check-output status $failed"
+exit "$failed"
