@@ -1765,8 +1765,45 @@ fn a_chip_that_lacks_an_encoding_runs_a_hint_as_nop_and_any_other_as_undefined()
         ),
         (true, undefined.clone())
     );
+    // An encoding is lacked only where both its mask and its value are those of a lacking one.
+    let add_bits = fixed(I::AddShiftedRegister64);
+    let near = [
+        FixedBits {
+            mask: add_bits.mask ^ 1,
+            ..add_bits
+        },
+        FixedBits {
+            value: add_bits.value ^ 1,
+            ..add_bits
+        },
+    ];
+    assert_eq!(
+        step(&near, I::AddShiftedRegister64, add).1.general_purpose_registers[0],
+        12
+    );
+    // The guest step from memory takes the lacking encodings too.
+    let mut state = to_state(
+        encode(I::AddShiftedRegister64, add),
+        READ_WRITE,
+        READ_WRITE,
+    );
+    state.processor = before.clone();
+    assert!(crate::step::step_reference(
+        &[add_bits],
+        &mut state.processor,
+        &state.memory_mutations,
+        &[I::AddShiftedRegister64]
+    ));
+    assert_eq!(state.processor, undefined);
+    // A hint encoding's fixed bits must cover the whole hint space: a value inside it alone is no hint.
+    let nop = fixed(I::Nop);
+    assert!(!crate::step::runs_as_hint_without_feature(
+        I::Nop,
+        FixedBits { mask: 0, ..nop }
+    ));
+    assert!(crate::step::runs_as_hint_without_feature(I::Nop, nop));
     // LD64B, whose step the relation does not state on a chip that has it, is undefined on one that lacks it.
-    assert_eq!(step(&[fixed(I::Ld64b)], I::Ld64b, &[]), (true, undefined));
+    assert_eq!(step(&[fixed(I::Ld64b)], I::Ld64b, &[]), (true, undefined.clone()));
     assert_eq!(step(&[], I::Ld64b, &[]), (false, before.clone()));
     for instruction in LISTED_INSTRUCTIONS {
         let record = instruction.to_record().expect("listed");
