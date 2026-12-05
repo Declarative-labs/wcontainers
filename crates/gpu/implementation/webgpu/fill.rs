@@ -1358,11 +1358,7 @@ pub(crate) fn colliding(by_product: bool) -> Vec<u32> {
                 // reached at 0. A word that does not sample to `bits` is one above the word that
                 // does (the product rounds up), so no further check is needed: the list is the same
                 // (unit_tests/fills.rs states it).
-                if sampled(e) != bits {
-                    e - 1
-                } else {
-                    e
-                }
+                if sampled(e) != bits { e - 1 } else { e }
             };
             (0..=Format::UNORM24_MAX)
                 .filter(|&c| read(sampled(c)) != c)

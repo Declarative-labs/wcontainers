@@ -6090,8 +6090,16 @@ pub fn mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve() {
     // (texture's format, the values it holds, a texel): `rgba8sint` holding `rgba8snorm` values
     // (a front's integer twin, which GL cannot filter), `rgba8snorm` holding its own.
     for (format, values, texel) in [
-        (Format::Rgba8Sint, Format::Rgba8Snorm, [0x40u8, 0xc0, 0x20, 0x7f]),
-        (Format::Rgba8Snorm, Format::Rgba8Snorm, [0x40, 0xc0, 0x20, 0x7f]),
+        (
+            Format::Rgba8Sint,
+            Format::Rgba8Snorm,
+            [0x40u8, 0xc0, 0x20, 0x7f],
+        ),
+        (
+            Format::Rgba8Snorm,
+            Format::Rgba8Snorm,
+            [0x40, 0xc0, 0x20, 0x7f],
+        ),
     ] {
         if !b.caps().formats.uses[format as usize]
             .contains(FormatUse::RENDER | FormatUse::SAMPLE | FormatUse::COPY_OUT)

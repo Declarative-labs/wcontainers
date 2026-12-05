@@ -273,9 +273,9 @@ fn bc6h_mode_11_blocks_decode_each_texel_by_its_weight() {
 /// A signed BC6H block of mode 11 decodes each texel from its own weight between two endpoints.
 ///
 /// Mode 11 as above, its 10-bit endpoints two's complement. Signed (the BC6H format page): 0
-/// stays 0, a magnitude of 511 or more becomes 0x7fff, any other x becomes `((x << 15) + 0x4000)
-/// >> 9`, each keeping its sign; the interpolated value's magnitude scaled by 31/32 is a half's
-/// bits, the sign in its top bit, alpha 1.
+/// stays 0, a magnitude of 511 or more becomes 0x7fff, any other x becomes
+/// `((x << 15) + 0x4000) >> 9`, each keeping its sign; the interpolated value's magnitude scaled
+/// by 31/32 is a half's bits, the sign in its top bit, alpha 1.
 #[test]
 fn signed_bc6h_mode_11_blocks_decode_each_texel_by_its_weight() {
     let (e0, e1) = ([0i32, 200, 511], [-300i32, 200, -512]);
