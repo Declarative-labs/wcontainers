@@ -1198,8 +1198,18 @@ impl<B: Gpu> Device<B> {
         }
     }
 
+    /// `CreateBuffer`: initial data holds at least the buffer's bytes (fewer is invalid, as Direct3D answers initial data
+    /// without bytes); the buffer takes its first `byte_width`.
     pub fn create_buffer(&mut self, d: &BufferDesc, init: Option<&[u8]>) -> Result<Rc<Buffer<B>>> {
         check_buffer(d, init.is_some())?;
+        let init = match init {
+            Some(bytes) => Some(
+                bytes
+                    .get(..d.byte_width as usize)
+                    .ok_or(Error::InvalidArg(SHORT_INITIAL_DATA))?,
+            ),
+            None => None,
+        };
         // 10Level9 buffers are vertex, index and constant buffers alone.
         let viewed = bind::SHADER_RESOURCE | bind::UNORDERED_ACCESS | bind::STREAM_OUTPUT;
         if self.level < level::L10_0 && d.bind_flags & viewed != 0 {
@@ -1241,7 +1251,6 @@ impl<B: Gpu> Device<B> {
         let gpu = self.backend.create_buffer(&desc);
         let gpu = self.gpu(gpu)?;
         if let Some(bytes) = init {
-            let bytes = &bytes[..d.byte_width as usize];
             if bytes.len() as u64 == size {
                 self.backend
                     .write_buffer(&gpu, 0, bytes, WriteMode::Discard);
@@ -1255,7 +1264,7 @@ impl<B: Gpu> Device<B> {
         let shadow = if d.usage == usage::DYNAMIC || d.usage == usage::STAGING {
             let mut s = vec![0; d.byte_width as usize];
             if let Some(bytes) = init {
-                s.copy_from_slice(&bytes[..d.byte_width as usize]);
+                s.copy_from_slice(bytes);
             }
             shadow_of(&mut s)
         } else {
@@ -3040,6 +3049,9 @@ pub(crate) fn resolvable(format: Format) -> bool {
         FormatKind::Uint | FormatKind::Sint | FormatKind::DepthStencil
     )
 }
+
+/// Why initial data shorter than its buffer is invalid.
+const SHORT_INITIAL_DATA: &str = "initial data shorter than the buffer";
 
 fn check_buffer(d: &BufferDesc, has_init: bool) -> Result<()> {
     if d.byte_width == 0 {

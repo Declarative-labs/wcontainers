@@ -20,7 +20,7 @@ use wcontainers_direct3d_11::object::Resource;
 use wcontainers_direct3d_11::query::Answer;
 use wcontainers_direct3d_11::{
     COLOR_COMPONENTS, COMPUTE, Color, DOMAIN, GEOMETRY, HULL, PIXEL, Rect, STAGES, UAV_SLOTS,
-    VERTEX, format,
+    VERTEX, update_length,
 };
 
 /// Stream output target slots.
@@ -1617,27 +1617,8 @@ impl Context {
             return;
         }
         let b = unsafe { dst_box.as_ref() }.map(box3);
-        let len = match &d {
-            Resource::Buffer(buf) => {
-                b.map_or(buf.desc.byte_width, |b| b.right.saturating_sub(b.left)) as usize
-            }
-            Resource::Texture(t) => {
-                let e = t.mip_extent(sub % t.desc.mip_levels);
-                let (w, h, z) = b.map_or((e.width, e.height, e.depth_or_layers), |b| {
-                    (
-                        b.right.saturating_sub(b.left),
-                        b.bottom.saturating_sub(b.top),
-                        b.back.saturating_sub(b.front),
-                    )
-                });
-                let (row, rows) = format::subresource_rows(t.desc.format, t.format, w, h);
-                if z == 0 || rows == 0 {
-                    0
-                } else {
-                    (depth_pitch * (z - 1) + row_pitch * (rows - 1) + row) as usize
-                }
-            }
-        };
+        // The front's length of the region; past a usize, no bytes, which the front answers as too few.
+        let len = update_length(&d, sub, b.as_ref(), row_pitch, depth_pitch).unwrap_or(0);
         let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len) };
         if self.is_deferred() {
             let bytes = bytes.to_vec();

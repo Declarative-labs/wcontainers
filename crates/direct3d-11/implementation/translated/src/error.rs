@@ -24,6 +24,25 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// What this front's warnings on standard error start with.
 pub const WARNING_PREFIX: &str = "wcontainers direct3d 11";
 
+/// What has been warned of by [`warn_once`].
+static WARNED: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+/// Warns on standard error that `what` is not implemented, the first time only for each `what`; whether it warned now.
+pub fn warn_once(what: &'static str) -> bool {
+    let mut warned = WARNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if warned.contains(&what) {
+        return false;
+    }
+    warned.push(what);
+    eprintln!("{WARNING_PREFIX}: not implemented: {what}");
+    true
+}
+
+/// Whether [`warn_once`] has warned of `what`.
+pub fn warned(what: &str) -> bool {
+    WARNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&what)
+}
+
 /// Returns `NotImplemented` after warning once on standard error.
 pub fn not_implemented<T>(what: &'static str) -> Result<T> {
     eprintln!("{WARNING_PREFIX}: not implemented: {what}");

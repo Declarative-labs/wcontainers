@@ -654,6 +654,63 @@ fn argument_words<const N: usize>(bytes: &[u8]) -> [u32; N] {
     std::array::from_fn(|i| words.get(i).copied().map_or(0, u32::from_le_bytes))
 }
 
+/// A buffer's one subresource (Microsoft's Subresources page: a buffer is a single subresource).
+pub const BUFFER_SUBRESOURCE: u32 = 0;
+
+/// Why a call naming a subresource the resource lacks is invalid.
+const SUBRESOURCE_PAST: &str = "subresource past the resource";
+
+/// Why an update given fewer bytes than its region takes is invalid.
+const FEWER_BYTES: &str = "UpdateSubresource given fewer bytes than its region";
+
+/// Why a Map of a kind or with a flag its enumerations do not name is invalid.
+const UNNAMED_MAP: &str = "a map kind or flag D3D11_MAP and D3D11_MAP_FLAG do not name";
+
+/// Why a copy into a buffer at a row or slice other than the first is invalid (CopySubresourceRegion's page: DstY and
+/// DstZ are zero for a resource of one dimension).
+const BUFFER_ROW: &str = "a buffer is one row and one slice";
+
+/// The bytes `UpdateSubresource` reads of the program's data for subresource `sub` of `dst` and `dst_box`: a buffer's,
+/// the box's width (or the whole buffer); a texture's, its rows at `row_pitch` and slices at `depth_pitch`, the last of
+/// each as long as the region's (UpdateSubresource's page), a YUY2 box's pixels read as pixel pairs. None where that
+/// length is past what a `usize` holds.
+pub fn update_length<B: Gpu>(
+    dst: &Resource<B>,
+    sub: u32,
+    dst_box: Option<&Box3>,
+    row_pitch: u32,
+    depth_pitch: u32,
+) -> Option<usize> {
+    let length = match dst {
+        Resource::Buffer(buffer) => {
+            u64::from(dst_box.map_or(buffer.desc.byte_width, |b| b.right.saturating_sub(b.left)))
+        }
+        Resource::Texture(t) => {
+            // YUY2's box is in pixels, its texels pixel pairs; a box at an odd pixel is no update, of no bytes.
+            let Some(texels) = pixel_box(t.desc.format == format::YUY2, dst_box) else {
+                return Some(0);
+            };
+            let e = t.mip_extent(sub.checked_rem(t.desc.mip_levels)?);
+            let (w, h, z) = texels.as_ref().map_or((e.width, e.height, e.depth_or_layers), |b| {
+                (
+                    b.right.saturating_sub(b.left),
+                    b.bottom.saturating_sub(b.top),
+                    b.back.saturating_sub(b.front),
+                )
+            });
+            let (row, rows) = format::subresource_rows(t.desc.format, t.format, w, h);
+            match (z.checked_sub(1), rows.checked_sub(1)) {
+                (Some(slices_before), Some(rows_before)) => u64::from(depth_pitch)
+                    .checked_mul(u64::from(slices_before))?
+                    .checked_add(u64::from(row_pitch).checked_mul(u64::from(rows_before))?)?
+                    .checked_add(u64::from(row))?,
+                _ => 0,
+            }
+        }
+    };
+    usize::try_from(length).ok()
+}
+
 impl<B: Gpu> Device<B> {
     pub fn vs_set_shader(&mut self, shader: Option<Rc<Shader<B>>>) {
         if !same(&self.ctx.vs, &shader) {
@@ -5467,10 +5524,18 @@ impl<B: Gpu> Device<B> {
         }
         match (dst, src) {
             (Resource::Buffer(d), Resource::Buffer(s)) => {
+                if dst_sub != BUFFER_SUBRESOURCE || src_sub != BUFFER_SUBRESOURCE {
+                    return Err(Error::InvalidArg(SUBRESOURCE_PAST));
+                }
+                if at[1] != 0 || at[2] != 0 {
+                    return Err(Error::InvalidArg(BUFFER_ROW));
+                }
                 let (from, to) = src_box.map_or((0, s.desc.byte_width), |b| (b.left, b.right));
                 if to <= from
                     || to > s.desc.byte_width
-                    || at[0] + (to - from) > d.desc.byte_width
+                    || at[0]
+                        .checked_add(to - from)
+                        .is_none_or(|end| end > d.desc.byte_width)
                     || src_box.is_some_and(Box3::empty)
                 {
                     return Ok(());
@@ -5508,7 +5573,7 @@ impl<B: Gpu> Device<B> {
                 let (Some((src_mip, src_layer)), Some((dst_mip, dst_layer))) =
                     (s.subresource(src_sub), d.subresource(dst_sub))
                 else {
-                    return Err(Error::InvalidArg("subresource past the resource"));
+                    return Err(Error::InvalidArg(SUBRESOURCE_PAST));
                 };
                 let se = s.mip_extent(src_mip);
                 let b = src_box.copied().unwrap_or(Box3 {
@@ -5659,7 +5724,8 @@ impl<B: Gpu> Device<B> {
         self.texture_written(d, dst_sub)
     }
 
-    /// `UpdateSubresource`: `bytes` is the stand-in's copy of the program's data.
+    /// `UpdateSubresource`: `bytes` is the stand-in's copy of the program's data, at least
+    /// [`update_length`] bytes (fewer is invalid, and nothing is written).
     pub fn update_subresource(
         &mut self,
         dst: &Resource<B>,
@@ -5678,11 +5744,18 @@ impl<B: Gpu> Device<B> {
                 if b.desc.usage != usage::DEFAULT {
                     return Err(Error::InvalidArg("UpdateSubresource needs default usage"));
                 }
+                // A buffer is a single subresource (Microsoft's Subresources page).
+                if sub != BUFFER_SUBRESOURCE {
+                    return Err(Error::InvalidArg(SUBRESOURCE_PAST));
+                }
                 let (from, to) = dst_box.map_or((0, b.desc.byte_width), |x| (x.left, x.right));
                 if to <= from || to > b.desc.byte_width || dst_box.is_some_and(Box3::empty) {
                     return Ok(());
                 }
-                let bytes = &bytes[..(to - from) as usize];
+                let length = update_length(dst, sub, dst_box, row_pitch, slice_pitch);
+                let Some(bytes) = length.and_then(|length| bytes.get(..length)) else {
+                    return Err(Error::InvalidArg(FEWER_BYTES));
+                };
                 b.writes.set(b.writes.get() + 1);
                 if from == 0 && to == b.desc.byte_width {
                     // A whole write discards; a grown buffer's bytes past the program's stay zero.
@@ -5710,8 +5783,13 @@ impl<B: Gpu> Device<B> {
                     return Err(Error::InvalidArg("UpdateSubresource needs default usage"));
                 }
                 let Some((mip, layer)) = t.subresource(sub) else {
-                    return Err(Error::InvalidArg("subresource past the resource"));
+                    return Err(Error::InvalidArg(SUBRESOURCE_PAST));
                 };
+                if update_length(dst, sub, dst_box, row_pitch, slice_pitch)
+                    .is_none_or(|length| bytes.len() < length)
+                {
+                    return Err(Error::InvalidArg(FEWER_BYTES));
+                }
                 let Some(dst_box) = pixel_box(t.desc.format == format::YUY2, dst_box) else {
                     return Ok(());
                 };
@@ -5782,6 +5860,12 @@ impl<B: Gpu> Device<B> {
         kind: u32,
         flags: u32,
     ) -> Result<Mapped> {
+        // D3D11_MAP names the kinds READ to WRITE_NO_OVERWRITE, and D3D11_MAP_FLAG the one flag DO_NOT_WAIT: a Map takes
+        // those alone (Map's page).
+        if !(map::READ..=map::WRITE_NO_OVERWRITE).contains(&kind) || flags & !map::DO_NOT_WAIT != 0
+        {
+            return Err(Error::InvalidArg(UNNAMED_MAP));
+        }
         self.live()?;
         let reads = matches!(kind, map::READ | map::READ_WRITE);
         let writes = kind != map::READ;

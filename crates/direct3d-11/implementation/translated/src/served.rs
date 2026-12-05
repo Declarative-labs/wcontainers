@@ -8,6 +8,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::rc::Rc;
@@ -20,13 +21,13 @@ use wcontainers_direct3d_11::ResourceRef;
 use wcontainers_direct3d_11::constants::D3D11_SDK_VERSION;
 use wcontainers_direct3d_11::enumerations::{
     CreateDeviceFlag, D3D11_CREATE_DEVICE_DEBUG, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-    D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_RESOURCE_DIMENSION_BUFFER, Map, ResourceDimension,
+    D3D11_RESOURCE_DIMENSION_BUFFER, Map, ResourceDimension,
 };
 use wcontainers_direct3d_11::structures::{
     Box as BoxDesc, BufferDesc as BufferDescription, MappedSubresource, SubresourceData,
 };
 use wcontainers_direct3d_11_served::{
-    Never, Serve, Served, ServedBuffer, ServedDevice, ServedDeviceContext,
+    Serve, Served, ServedBuffer, ServedDevice, ServedDeviceContext,
     ServedDirectXGraphicsInfrastructureAdapter,
 };
 use wcontainers_direct3d_common::enumerations::{
@@ -45,7 +46,7 @@ use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::context::Mapped as FrontMapped;
 use crate::desc::{Box3, BufferDesc};
-use crate::error::{Error, WARNING_PREFIX};
+use crate::error::{Error, WARNING_PREFIX, warn_once};
 use crate::object::{Buffer, Resource};
 use crate::Device;
 
@@ -64,11 +65,11 @@ const KNOWN_LEVELS: [FeatureLevel; 11] = [
     D3D_FEATURE_LEVEL_12_2,
 ];
 
-/// Warned when a device is asked of a driver other than the hardware one.
-const NOT_HARDWARE: &str = "Direct3D 11 devices of a software, reference, WARP or null driver";
+/// Warned once when a device is asked of a driver other than the hardware one.
+pub const NOT_HARDWARE: &str = "Direct3D 11 devices of a software, reference, WARP or null driver";
 
-/// Warned when a device is asked to have a video device, which is not served.
-const NO_VIDEO: &str = "Direct3D 11 devices with video support";
+/// Warned once when a device is asked to have a video device, which is not served.
+pub const NO_VIDEO: &str = "Direct3D 11 devices with video support";
 
 impl Error {
     /// The HRESULT the API documents for this failure; an invalid argument is also reported on standard error, as
@@ -127,7 +128,7 @@ pub fn device_arguments(
         return Err(E_INVALIDARG);
     }
     if !adapter && driver_type != D3D_DRIVER_TYPE_HARDWARE {
-        eprintln!("{WARNING_PREFIX}: not implemented: {NOT_HARDWARE}");
+        warn_once(NOT_HARDWARE);
         return Err(DXGI_ERROR_UNSUPPORTED);
     }
     if flags.0 & D3D11_CREATE_DEVICE_DEBUG.0 != 0 {
@@ -136,7 +137,7 @@ pub fn device_arguments(
     // No video device is served, so a device that must have one is refused as Direct3D refuses it on an adapter
     // without video.
     if flags.0 & D3D11_CREATE_DEVICE_VIDEO_SUPPORT.0 != 0 {
-        eprintln!("{WARNING_PREFIX}: not implemented: {NO_VIDEO}");
+        warn_once(NO_VIDEO);
         return Err(DXGI_ERROR_UNSUPPORTED);
     }
     let asked = levels.unwrap_or_default();
@@ -468,9 +469,6 @@ impl<B: Gpu + 'static> Translated<B> {
     }
 }
 
-/// A buffer's one subresource (Microsoft's Subresources page: a buffer is a single subresource).
-const BUFFER_SUBRESOURCE: u32 = 0;
-
 /// The number of the buffer a resource is, if it is one; textures are not served yet.
 fn buffer_of<B: Gpu + 'static>(resource: &ResourceRef<'_, Served<Translated<B>>>) -> Option<u64> {
     match resource {
@@ -480,73 +478,73 @@ fn buffer_of<B: Gpu + 'static>(resource: &ResourceRef<'_, Served<Translated<B>>>
 }
 
 impl<B: Gpu + 'static> Serve for Translated<B> {
-    type AuthenticatedChannel = Never;
-    type BlendState = Never;
+    type AuthenticatedChannel = Infallible;
+    type BlendState = Infallible;
     type Buffer = TranslatedBuffer<B>;
-    type ClassInstance = Never;
-    type ClassLinkage = Never;
-    type CommandList = Never;
-    type ComputeShader = Never;
-    type Counter = Never;
-    type CryptoSession = Never;
-    type Debug = Never;
-    type DepthStencilState = Never;
-    type DepthStencilView = Never;
+    type ClassInstance = Infallible;
+    type ClassLinkage = Infallible;
+    type CommandList = Infallible;
+    type ComputeShader = Infallible;
+    type Counter = Infallible;
+    type CryptoSession = Infallible;
+    type Debug = Infallible;
+    type DepthStencilState = Infallible;
+    type DepthStencilView = Infallible;
     type Device = TranslatedDevice<B>;
     type DeviceContext = TranslatedContext<B>;
-    type DomainShader = Never;
-    type Fence = Never;
-    type GeometryShader = Never;
-    type HullShader = Never;
-    type InfoQueue = Never;
-    type InputLayout = Never;
-    type Multithread = Never;
-    type PixelShader = Never;
-    type Predicate = Never;
-    type Query = Never;
-    type RasterizerState = Never;
-    type RefDefaultTrackingOptions = Never;
-    type RefTrackingOptions = Never;
-    type RenderTargetView = Never;
-    type SamplerState = Never;
-    type ShaderResourceView = Never;
-    type ShaderTrace = Never;
-    type ShaderTraceFactory = Never;
-    type SwitchToRef = Never;
-    type Texture1D = Never;
-    type Texture2D = Never;
-    type Texture3D = Never;
-    type TracingDevice = Never;
-    type UnorderedAccessView = Never;
-    type VertexShader = Never;
-    type VideoContext = Never;
-    type VideoDecoder = Never;
-    type VideoDecoderOutputView = Never;
-    type VideoDevice = Never;
-    type VideoProcessor = Never;
-    type VideoProcessorEnumerator = Never;
-    type VideoProcessorInputView = Never;
-    type VideoProcessorOutputView = Never;
-    type DeviceContextState = Never;
-    type UserDefinedAnnotation = Never;
-    type Direct3DCommonBlob = Never;
-    type Direct3DCommonDestructionNotifier = Never;
-    type DirectXGraphicsInfrastructureAdapter = Never;
-    type DirectXGraphicsInfrastructureDebug = Never;
-    type DirectXGraphicsInfrastructureDecodeSwapChain = Never;
-    type DirectXGraphicsInfrastructureDevice = Never;
-    type DirectXGraphicsInfrastructureDisplayControl = Never;
-    type DirectXGraphicsInfrastructureFactory = Never;
-    type DirectXGraphicsInfrastructureFactoryMedia = Never;
-    type DirectXGraphicsInfrastructureInfoQueue = Never;
-    type DirectXGraphicsInfrastructureKeyedMutex = Never;
-    type DirectXGraphicsInfrastructureOutput = Never;
-    type DirectXGraphicsInfrastructureOutputDuplication = Never;
-    type DirectXGraphicsInfrastructureResource = Never;
-    type DirectXGraphicsInfrastructureSurface = Never;
-    type DirectXGraphicsInfrastructureSwapChain = Never;
-    type DirectXGraphicsInfrastructureSwapChainMedia = Never;
-    type DirectXGraphicsInfrastructureGraphicsAnalysis = Never;
+    type DomainShader = Infallible;
+    type Fence = Infallible;
+    type GeometryShader = Infallible;
+    type HullShader = Infallible;
+    type InfoQueue = Infallible;
+    type InputLayout = Infallible;
+    type Multithread = Infallible;
+    type PixelShader = Infallible;
+    type Predicate = Infallible;
+    type Query = Infallible;
+    type RasterizerState = Infallible;
+    type RefDefaultTrackingOptions = Infallible;
+    type RefTrackingOptions = Infallible;
+    type RenderTargetView = Infallible;
+    type SamplerState = Infallible;
+    type ShaderResourceView = Infallible;
+    type ShaderTrace = Infallible;
+    type ShaderTraceFactory = Infallible;
+    type SwitchToRef = Infallible;
+    type Texture1D = Infallible;
+    type Texture2D = Infallible;
+    type Texture3D = Infallible;
+    type TracingDevice = Infallible;
+    type UnorderedAccessView = Infallible;
+    type VertexShader = Infallible;
+    type VideoContext = Infallible;
+    type VideoDecoder = Infallible;
+    type VideoDecoderOutputView = Infallible;
+    type VideoDevice = Infallible;
+    type VideoProcessor = Infallible;
+    type VideoProcessorEnumerator = Infallible;
+    type VideoProcessorInputView = Infallible;
+    type VideoProcessorOutputView = Infallible;
+    type DeviceContextState = Infallible;
+    type UserDefinedAnnotation = Infallible;
+    type Direct3DCommonBlob = Infallible;
+    type Direct3DCommonDestructionNotifier = Infallible;
+    type DirectXGraphicsInfrastructureAdapter = Infallible;
+    type DirectXGraphicsInfrastructureDebug = Infallible;
+    type DirectXGraphicsInfrastructureDecodeSwapChain = Infallible;
+    type DirectXGraphicsInfrastructureDevice = Infallible;
+    type DirectXGraphicsInfrastructureDisplayControl = Infallible;
+    type DirectXGraphicsInfrastructureFactory = Infallible;
+    type DirectXGraphicsInfrastructureFactoryMedia = Infallible;
+    type DirectXGraphicsInfrastructureInfoQueue = Infallible;
+    type DirectXGraphicsInfrastructureKeyedMutex = Infallible;
+    type DirectXGraphicsInfrastructureOutput = Infallible;
+    type DirectXGraphicsInfrastructureOutputDuplication = Infallible;
+    type DirectXGraphicsInfrastructureResource = Infallible;
+    type DirectXGraphicsInfrastructureSurface = Infallible;
+    type DirectXGraphicsInfrastructureSwapChain = Infallible;
+    type DirectXGraphicsInfrastructureSwapChainMedia = Infallible;
+    type DirectXGraphicsInfrastructureGraphicsAnalysis = Infallible;
     type Mapped = MappedBytes;
 
     fn direct_3d11_create_device(
@@ -573,11 +571,7 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         initial_data: Option<&SubresourceData>,
     ) -> Result<ServedBuffer<Self>, HResult> {
         let front_desc = front_buffer(desc);
-        // Initial data shorter than the buffer is invalid, as Direct3D answers initial data without bytes.
-        let initial = match initial_data {
-            Some(data) => Some(data.sys_mem.get(..desc.byte_width as usize).ok_or(E_INVALIDARG)?.to_vec()),
-            None => None,
-        };
+        let initial = initial_data.map(|data| data.sys_mem.clone());
         let number = object
             .run(move |confined| confined.create_buffer(&front_desc, initial.as_deref()))
             .ok_or(DXGI_ERROR_DEVICE_REMOVED)??;
@@ -610,10 +604,6 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         map_flags: u32,
     ) -> Result<MappedSubresource<MappedBytes>, HResult> {
         let buffer = buffer_of(&resource).ok_or(E_NOTIMPL)?;
-        // D3D11_MAP_FLAG names one flag, which alone a Map takes.
-        if map_flags & !D3D11_MAP_FLAG_DO_NOT_WAIT.0.cast_unsigned() != 0 {
-            return Err(E_INVALIDARG);
-        }
         let kind = map_type.0.cast_unsigned();
         object
             .device
@@ -636,8 +626,7 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         src_row_pitch: u32,
         src_depth_pitch: u32,
     ) {
-        // An update of a buffer's subresource other than its one is invalid, and dropped.
-        let Some(buffer) = buffer_of(&dst_resource).filter(|_| dst_subresource == BUFFER_SUBRESOURCE) else {
+        let Some(buffer) = buffer_of(&dst_resource) else {
             return;
         };
         let region = dst_box.map(front_box);
@@ -646,13 +635,8 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
             let Ok(made) = confined.buffer(buffer) else {
                 return;
             };
-            // A buffer's update takes the box's width of bytes, or the whole buffer's.
-            let length = region.map_or(made.desc.byte_width, |region| region.right.saturating_sub(region.left));
-            let Some(bytes) = bytes.get(..length as usize) else {
-                return;
-            };
             let resource = Resource::Buffer(made);
-            let answered = confined.front.update_subresource(&resource, dst_subresource, region.as_ref(), bytes, src_row_pitch, src_depth_pitch);
+            let answered = confined.front.update_subresource(&resource, dst_subresource, region.as_ref(), &bytes, src_row_pitch, src_depth_pitch);
             confined.front.end_call("UpdateSubresource", answered);
         });
     }
@@ -681,11 +665,6 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         src_subresource: u32,
         src_box: Option<&BoxDesc>,
     ) {
-        // A buffer has one subresource and is one row: another subresource, or a row or slice other than the first, is
-        // invalid and the copy is dropped (CopySubresourceRegion's page: DstY and DstZ are zero for one dimension).
-        if [dst_subresource, src_subresource, dst_y, dst_z] != [BUFFER_SUBRESOURCE; 4] {
-            return;
-        }
         let (Some(to), Some(from)) = (buffer_of(&dst_resource), buffer_of(&src_resource)) else {
             return;
         };
