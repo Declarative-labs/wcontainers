@@ -306,7 +306,10 @@ fn answer_to_seals(seals: SealFlags) -> Result<(), Errno> {
 
 /// Returns no seal, every named seal alone, and every pair of them.
 fn seal_sets() -> Vec<SealFlags> {
-    let seals: Vec<SealFlags> = SealFlags::all().iter_names().map(|(_, seal)| seal).collect();
+    let seals: Vec<SealFlags> = SealFlags::all()
+        .iter_names()
+        .map(|(_, seal)| seal)
+        .collect();
     let mut sets = vec![SealFlags::empty()];
     for (index, seal) in seals.iter().enumerate() {
         sets.push(*seal);
