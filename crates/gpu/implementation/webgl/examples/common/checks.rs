@@ -2244,6 +2244,40 @@ pub fn signed_normalised_minimum_judged_by_whole_components() {
     let got = kit::read(&mut b, &t, 1, 0, [2, 2, 1], 4, false);
     assert_eq!(got, [0x80; 16], "level 1 holding the minimum");
     assert_eq!(b.status(), DeviceStatus::Ok);
+    // Layers are judged as their level: in a 2D array of two layers, layer 1 holds the minimum
+    // and a pass clears layer 0, which replaces no level. Layer 1's texels drawn since its write
+    // cannot be told from the value above, so copying its bits loses the device as not built.
+    let t = kit::texture(&mut b, TextureDimension::D2, f, [4, 4, 2], 1, usage, false);
+    b.write_texture(
+        &layer_at(&t, 1, 0, 0, false),
+        size(4, 4),
+        &[0x80; 64],
+        16,
+        4,
+        WriteMode::Ordered,
+    );
+    let v = kit::target(&mut b, &t, f, 0, 0);
+    b.begin_pass(&kit::pass(&v, clear, None));
+    b.end_pass();
+    let u = kit::texture(
+        &mut b,
+        TextureDimension::D2,
+        Format::Rgba8Sint,
+        [4, 4, 1],
+        1,
+        usage,
+        false,
+    );
+    b.copy_texture(
+        &layer_at(&t, 1, 0, 0, false),
+        &layer_at(&u, 0, 0, 0, false),
+        size(4, 4),
+    );
+    assert_eq!(
+        b.status(),
+        DeviceStatus::Lost(LossReason::Error),
+        "layer 1's minimum beside a cleared layer 0"
+    );
 }
 
 /// 16-bit floats and R11G11B10, which GL does not read back, read back as stored (NaN payloads,
@@ -5610,49 +5644,62 @@ pub fn sampled_views_are_whole_textures_of_one_mip_range() {
         layer_count: layers,
         stencil: false,
     };
-    for (texture, desc, what) in [
+    // (texture, view, what, refused when bound): a view to draw into (one level, one layer) is made
+    // and refused only when bound, as GL would sample the whole texture; any other view that is not
+    // of all layers in the texture's own dimension is refused when it is made.
+    for (texture, desc, what, at_binding) in [
         (
             &array,
             part(ViewDimension::D2, 1, 1),
             "one layer of an array",
+            true,
         ),
-        (&cube, part(ViewDimension::D2, 2, 1), "one face of a cube"),
+        (
+            &cube,
+            part(ViewDimension::D2, 2, 1),
+            "one face of a cube",
+            true,
+        ),
         (
             &array,
             part(ViewDimension::D2Array, 0, 2),
             "two of three layers",
+            false,
         ),
         (
             &cube,
             part(ViewDimension::D2Array, 0, 6),
             "a cube as an array",
+            false,
         ),
-        // Made to draw into (one level, one layer), so refused only when bound: GL would sample
-        // the whole texture.
         (
             &array,
             part(ViewDimension::D2Array, 1, 1),
             "one layer of an array as an array",
+            true,
         ),
         (
             &single,
             part(ViewDimension::D2Array, 0, 1),
             "a one-layer 2D texture as an array",
+            true,
         ),
     ] {
-        // Refused when the view is made, or when it is bound.
-        let got = b.create_view(texture, &desc).and_then(|view| {
-            b.create_binding_set(&[BindingEntry {
+        let absent = Err(GpuError::Absent(Features::TEXTURE_VIEWS));
+        let made = b.create_view(texture, &desc);
+        if !at_binding {
+            assert_eq!(made.map(drop), absent, "{what}: made");
+            continue;
+        }
+        let view = made.unwrap_or_else(|e| panic!("{what}: made {e:?}"));
+        let bound = b
+            .create_binding_set(&[BindingEntry {
                 binding: 32,
                 stages: StageSet::FRAGMENT,
                 resource: BindingResource::Texture(&view),
             }])
-            .map(drop)
-        });
-        assert!(
-            matches!(got, Err(GpuError::Absent(f)) if f == Features::TEXTURE_VIEWS),
-            "{what}: {got:?}"
-        );
+            .map(drop);
+        assert_eq!(bound, absent, "{what}: bound");
     }
     // A pass cannot refuse its targets, so a view that is neither to draw into (one level, one
     // layer) nor of all layers in the texture's own dimension is refused when it is made, as the

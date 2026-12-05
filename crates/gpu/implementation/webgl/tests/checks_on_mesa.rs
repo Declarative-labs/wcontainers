@@ -1,6 +1,6 @@
 //! The back end's own checks (checks.rs) on the system's OpenGL ES 3 context (Mesa's, through the EGL
 //! library `WCONTAINERS_EGL_FOLDER` names, as tests/conformance.rs runs): every one the Windows suite
-//! runs but seven (listed below), and the routes no shared suite test takes on this host: signed
+//! runs but eight (listed below), and the routes no shared suite test takes on this host: signed
 //! normalised texels drawn into (EXT_render_snorm) and copied by a draw; a view from a raised base
 //! level loaded and sampled in one draw, which loads through the sampled unit (Chrome's SwiftShader
 //! loads another level there); the float targets of a device keeping special values; that no format
@@ -51,7 +51,7 @@ mod host {
 #[allow(
     dead_code,
     unused_imports,
-    reason = "seven of checks.rs's checks do not run here"
+    reason = "eight of checks.rs's checks do not run here"
 )]
 #[path = "../examples/common/checks.rs"]
 mod checks;
@@ -149,12 +149,17 @@ fn float_targets_of_a_device_keeping_special_values_report_drawing() {
     }
 }
 
-// Every other check of checks.rs the Windows suite runs, here on Mesa too, except seven: one presents
-// (no window here); two whose features Mesa's context lacks (`clip_and_cull_distances`,
+// Every other check of checks.rs the Windows suite runs, here on Mesa too, except eight: two present
+// (no window here: `present_shows_the_frame`, `bgra_surfaces_present`); two whose features Mesa's context lacks (`clip_and_cull_distances`,
 // `polygons_filled_with_lines`); and four whose 16-bit float texels Mesa's copies quiet (a
 // signalling NaN's 0x7c01 read back as 0x7e01, MEASURED): `copies_within_a_typeless_group`,
 // `copies_within_one_subresource`, `cube_faces_copied_between_typeless_formats` and
 // `half_floats_read_back_as_stored`.
+
+#[test]
+fn mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve() {
+    reached(checks::mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve);
+}
 
 #[test]
 fn vertex_and_instance_numbers_include_the_bases() {
