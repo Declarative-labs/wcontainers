@@ -19,6 +19,12 @@ use wcontainers_component_object_model::constants::{E_INVALIDARG, E_NOTIMPL};
 use wcontainers_component_object_model::structures::{HResult, Hmodule};
 use wcontainers_direct3d_11::constants::D3D11_SDK_VERSION;
 use wcontainers_direct3d_11::enumerations::{
+    D3D11_RESOURCE_DIMENSION_TEXTURE1D, D3D11_RESOURCE_DIMENSION_TEXTURE2D, D3D11_RESOURCE_DIMENSION_TEXTURE3D,
+    D3D11_TEXTURE_LAYOUT_UNDEFINED,
+};
+use wcontainers_direct3d_11::{Texture1D as _, Texture2D as _, Texture2D1 as _, Texture3D as _, Texture3D1 as _};
+use wcontainers_directx_graphics_infrastructure_interface::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM;
+use wcontainers_direct3d_11::enumerations::{
     CreateDeviceFlag, D3D11_BIND_VERTEX_BUFFER, D3D11_CPU_ACCESS_READ, D3D11_CPU_ACCESS_WRITE,
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_DEBUG,
     D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_MAP_READ, D3D11_MAP_WRITE,
@@ -212,29 +218,17 @@ fn a_buffer_of_another_device_is_invalid_and_a_buffer_let_go_is_gone() {
     let twin = own.clone();
     assert!(twin == own);
     assert!(foreign != own);
-    assert_eq!(device.0.buffers_held(), Some(1));
+    assert_eq!(device.0.resources_held(), Some(1));
     drop(own);
-    assert_eq!(device.0.buffers_held(), Some(1));
+    assert_eq!(device.0.resources_held(), Some(1));
     drop(twin);
-    assert_eq!(device.0.buffers_held(), Some(0));
+    assert_eq!(device.0.resources_held(), Some(0));
 }
 
 #[test]
 fn a_method_not_served_refuses() {
     let (device, _, _) = at_11_0();
-    let texture = Texture2DDesc {
-        width: 4,
-        height: 4,
-        mip_levels: 1,
-        array_size: 1,
-        format: Default::default(),
-        sample_desc: SampleDesc { count: 1, quality: 0 },
-        usage: D3D11_USAGE_DEFAULT,
-        bind_flags: 0,
-        cpu_access_flags: 0,
-        misc_flags: 0,
-    };
-    assert_eq!(device.create_texture_2d(&texture, &[]).err(), Some(E_NOTIMPL));
+    assert_eq!(device.check_format_support(DXGI_FORMAT_R8G8B8A8_UNORM).err(), Some(E_NOTIMPL));
 }
 
 #[test]
@@ -265,9 +259,17 @@ fn mapped_bytes_read_and_write_only_inside_their_length() {
 }
 
 /// The methods this front serves; every other answers as a method left out of the served form answers.
-const SERVED: [&str; 13] = [
+const SERVED: [&str; 21] = [
     "D3D11CreateDevice",
     "ID3D11Device::CreateBuffer",
+    "ID3D11Device::CreateTexture1D",
+    "ID3D11Device::CreateTexture2D",
+    "ID3D11Device::CreateTexture3D",
+    "ID3D11Texture1D::GetDesc",
+    "ID3D11Texture2D::GetDesc",
+    "ID3D11Texture2D1::GetDesc1",
+    "ID3D11Texture3D::GetDesc",
+    "ID3D11Texture3D1::GetDesc1",
     "ID3D11Device::GetFeatureLevel",
     "ID3D11Device::GetCreationFlags",
     "ID3D11Device::GetImmediateContext",
@@ -281,13 +283,15 @@ const SERVED: [&str; 13] = [
     "ID3D11Resource::GetType",
 ];
 
-/// The methods of the device, context and buffer the suite cannot call on this front, sorted.
-const UNCALLABLE: [&str; 20] = [
+/// The methods of the kinds this front makes that the suite cannot call on it, sorted: each takes an object of a kind
+/// this front does not make yet (the metadata's signatures): a fence (Signal, Wait), a context state
+/// (SwapDeviceContextState), a query, predicate or counter (Begin, End, GetData), a view (ClearView, DiscardView,
+/// DiscardView1, the four clears, CopyStructureCount, GenerateMips) or a command list (ExecuteCommandList).
+const UNCALLABLE: [&str; 16] = [
     "ID3D11DeviceContext1::ClearView on DeviceContext",
     "ID3D11DeviceContext1::DiscardView on DeviceContext",
     "ID3D11DeviceContext1::DiscardView1 on DeviceContext",
     "ID3D11DeviceContext1::SwapDeviceContextState on DeviceContext",
-    "ID3D11DeviceContext1::UpdateSubresource1 on DeviceContext",
     "ID3D11DeviceContext4::Signal on DeviceContext",
     "ID3D11DeviceContext4::Wait on DeviceContext",
     "ID3D11DeviceContext::Begin on DeviceContext",
@@ -300,9 +304,6 @@ const UNCALLABLE: [&str; 20] = [
     "ID3D11DeviceContext::ExecuteCommandList on DeviceContext",
     "ID3D11DeviceContext::GenerateMips on DeviceContext",
     "ID3D11DeviceContext::GetData on DeviceContext",
-    "ID3D11DeviceContext::Map on DeviceContext",
-    "ID3D11DeviceContext::Unmap on DeviceContext",
-    "ID3D11DeviceContext::UpdateSubresource on DeviceContext",
 ];
 
 /// Whether an answer holds nothing, as the served crate's refusals answer: nothing, no result, no object, false, zeros
@@ -315,14 +316,14 @@ fn holds_nothing(answer: &str) -> bool {
 }
 
 #[test]
-fn every_method_not_served_refuses_on_the_device_context_and_buffer_made() {
+fn every_method_not_served_refuses_on_every_kind_made() {
     // The suite writes an HRESULT in hexadecimal where the answer holds an object, as its Debug form where not.
     let refused = [format!("Err({:#x})", E_NOTIMPL.0.cast_unsigned()), format!("Err({E_NOTIMPL:?})")];
     let answers = wcontainers_direct3d_11_conformance::every_answer_of(api());
     // The kinds this front makes; every method of each is called but one that takes an object of a kind no front of
     // ours makes (its type has no value, so no program can call it either), and none panics.
-    let made = ["Device", "DeviceContext", "Buffer"];
-    let mut asked = [0_usize; 3];
+    let made = ["Device", "DeviceContext", "Buffer", "Texture1D", "Texture2D", "Texture3D"];
+    let mut asked = [0_usize; 6];
     let mut uncallable = Vec::new();
     for line in &answers {
         assert!(!line.ends_with(": panicked"), "{line}");
@@ -344,11 +345,8 @@ fn every_method_not_served_refuses_on_the_device_context_and_buffer_made() {
         let refuses = if answer.starts_with("Err(") || answer.starts_with("Ok(") { refused.iter().any(|refused| answer == refused) } else { holds_nothing(answer) };
         assert!(refuses, "{line}");
     }
-    println!("METHODS CALLED on the device {}, its context {}, a buffer {}: {}", asked[0], asked[1], asked[2], asked.iter().sum::<usize>());
+    println!("METHODS CALLED on the device, its context, a buffer and a texture of each dimension {asked:?}: {}", asked.iter().sum::<usize>());
     println!("METHODS NOT CALLABLE on them, an argument's kind never made: {} {uncallable:?}", uncallable.len());
-    // The methods of these kinds that take an object of a kind this front does not make yet (the metadata's signatures: a
-    // fence, a context state, a query, a view, a command list), or that the suite calls on a texture (its arguments name
-    // the 2D texture it makes, src/api.rs SUITE_ARGUMENTS).
     uncallable.sort_unstable();
     assert_eq!(uncallable, UNCALLABLE);
     assert!(asked.iter().all(|count| *count > 0), "{asked:?}");
@@ -721,4 +719,271 @@ fn a_driver_or_video_not_served_is_warned_of_once() {
     assert!(warn_once(own));
     assert!(warned(own));
     assert!(!warn_once(own));
+}
+
+/// R8G8B8A8_UNORM's texels are 4 bytes.
+const TEXEL: u32 = 4;
+
+/// A staging texture of R8G8B8A8_UNORM the CPU reads and writes, of one level: `width` x `height`, `layers` of them.
+fn staging_2d(width: u32, height: u32, layers: u32) -> Texture2DDesc {
+    Texture2DDesc {
+        width,
+        height,
+        mip_levels: 1,
+        array_size: layers,
+        format: DXGI_FORMAT_R8G8B8A8_UNORM,
+        sample_desc: SampleDesc { count: 1, quality: 0 },
+        usage: D3D11_USAGE_STAGING,
+        bind_flags: 0,
+        cpu_access_flags: (D3D11_CPU_ACCESS_READ.0 | D3D11_CPU_ACCESS_WRITE.0).cast_unsigned(),
+        misc_flags: 0,
+    }
+}
+
+/// A 2D description in the front's terms, field by field (D3D11_TEXTURE2D_DESC's own numbers).
+fn front_2d(d: &Texture2DDesc) -> wcontainers_direct3d_11_translated::desc::TextureDesc {
+    wcontainers_direct3d_11_translated::desc::TextureDesc {
+        dimension: wcontainers_direct3d_11_translated::desc::TexDim::D2,
+        width: d.width,
+        height: d.height,
+        depth: 1,
+        mip_levels: d.mip_levels,
+        array_size: d.array_size,
+        format: d.format.0.cast_unsigned(),
+        sample_count: d.sample_desc.count,
+        sample_quality: d.sample_desc.quality,
+        usage: d.usage.0.cast_unsigned(),
+        bind_flags: d.bind_flags,
+        cpu_access_flags: d.cpu_access_flags,
+        misc_flags: d.misc_flags,
+    }
+}
+
+/// The rows a Map lent, each `row` bytes long, at its row pitch.
+fn rows_of(mapped: &wcontainers_direct3d_11::structures::MappedSubresource<MappedBytes>, rows: u32, row: u32) -> Vec<u8> {
+    let held = mapped.data.held();
+    (0..rows).flat_map(|y| held[(y * mapped.row_pitch) as usize..][..row as usize].to_vec()).collect()
+}
+
+/// The rows of subresource 0 of a staging texture of the front, mapped for reading.
+fn front_rows(front: &mut Front<Recorder>, texture: &Resource<Recorder>, rows: u32, row: u32) -> Vec<u8> {
+    let mapped = front.map(texture, 0, map::READ, 0).expect("a staging texture maps for reading");
+    let held: Vec<u8> = mapped.data.iter().map(Cell::get).collect();
+    front.unmap(texture, 0);
+    (0..rows).flat_map(|y| held[(y * mapped.row_pitch) as usize..][..row as usize].to_vec()).collect()
+}
+
+#[test]
+fn a_2d_texture_holds_its_initial_data_and_answers_its_description() {
+    // CreateTexture2D's page: each subresource's data at its row pitch. GetDesc answers the description, GetType
+    // D3D11_RESOURCE_DIMENSION_TEXTURE2D, GetDesc1 the undefined layout. Map's page: a staging texture maps for reading,
+    // each row at the pitch answered, no shorter than a row.
+    let desc = staging_2d(4, 2, 1);
+    let row = 4 * TEXEL;
+    let (device, _, context) = at_11_0();
+    let texture = device.create_texture_2d(&desc, &[SubresourceData { sys_mem: counting(2 * row), sys_mem_pitch: row, sys_mem_slice_pitch: 2 * row }]).expect("a staging texture");
+    assert_eq!(texture.get_desc(), desc);
+    assert_eq!(texture.get_type(), D3D11_RESOURCE_DIMENSION_TEXTURE2D);
+    assert!(texture.get_device() == Some(device.clone()));
+    let mapped = context.map(ResourceRef::Texture2D(&texture), 0, D3D11_MAP_READ, 0).expect("a staging texture maps for reading");
+    assert!(mapped.row_pitch >= row && mapped.depth_pitch >= 2 * mapped.row_pitch, "{} {}", mapped.row_pitch, mapped.depth_pitch);
+    assert_eq!(rows_of(&mapped, 2, row), counting(2 * row));
+    context.unmap(ResourceRef::Texture2D(&texture), 0);
+    let mut front = front();
+    let bytes = counting(2 * row);
+    let made = Resource::Texture(front.create_texture(&front_2d(&desc), &[wcontainers_direct3d_11_translated::desc::SubresourceData { bytes: &bytes, row_pitch: row, slice_pitch: 2 * row }]).expect("a staging texture"));
+    assert_eq!(front_rows(&mut front, &made, 2, row), counting(2 * row));
+}
+
+#[test]
+fn initial_data_shorter_than_a_subresource_is_invalid_either_way() {
+    // D3D11_SUBRESOURCE_DATA's page: the data holds the subresource's rows at SysMemPitch, its last row whole.
+    let desc = staging_2d(4, 2, 1);
+    let row = 4 * TEXEL;
+    let (device, _, _) = at_11_0();
+    let short = SubresourceData { sys_mem: counting(2 * row - 1), sys_mem_pitch: row, sys_mem_slice_pitch: 2 * row };
+    assert_eq!(device.create_texture_2d(&desc, &[short]).err(), Some(E_INVALIDARG));
+    // A pitch past the row: the last row starts a pitch on.
+    let wide = SubresourceData { sys_mem: counting(row + 2 * row - 1), sys_mem_pitch: 2 * row, sys_mem_slice_pitch: 4 * row };
+    assert_eq!(device.create_texture_2d(&desc, &[wide]).err(), Some(E_INVALIDARG));
+    let mut front = front();
+    let bytes = counting(2 * row - 1);
+    let data = wcontainers_direct3d_11_translated::desc::SubresourceData { bytes: &bytes, row_pitch: row, slice_pitch: 2 * row };
+    assert!(invalid(front.create_texture(&front_2d(&desc), &[data])));
+    let bytes = counting(row + 2 * row - 1);
+    let data = wcontainers_direct3d_11_translated::desc::SubresourceData { bytes: &bytes, row_pitch: 2 * row, slice_pitch: 4 * row };
+    assert!(invalid(front.create_texture(&front_2d(&desc), &[data])));
+    // Exactly the subresource's bytes are enough.
+    let bytes = counting(row + 2 * row);
+    let data = wcontainers_direct3d_11_translated::desc::SubresourceData { bytes: &bytes, row_pitch: 2 * row, slice_pitch: 4 * row };
+    assert!(front.create_texture(&front_2d(&desc), &[data]).is_ok());
+}
+
+#[test]
+fn an_update_and_copies_reach_a_texture_read_back() {
+    // UpdateSubresource's page: the box's texels from the data at its row pitch. CopyResource copies the whole texture;
+    // CopySubresourceRegion the source box to DstX, DstY.
+    let row = 4 * TEXEL;
+    let target_desc = Texture2DDesc { usage: D3D11_USAGE_DEFAULT, cpu_access_flags: 0, ..staging_2d(4, 2, 1) };
+    let (device, _, context) = at_11_0();
+    let target = device.create_texture_2d(&target_desc, &[SubresourceData { sys_mem: vec![0; (2 * row) as usize], sys_mem_pitch: row, sys_mem_slice_pitch: 2 * row }]).expect("a texture");
+    // Texels 1 and 2 of row 1.
+    let region = BoxDesc { left: 1, top: 1, front: 0, right: 3, bottom: 2, back: 1 };
+    context.update_subresource(ResourceRef::Texture2D(&target), 0, Some(&region), &[0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7], 2 * TEXEL, 0);
+    let mut wanted = vec![0; (2 * row) as usize];
+    wanted[(row + TEXEL) as usize..(row + 3 * TEXEL) as usize].copy_from_slice(&[0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7]);
+    let whole = device.create_texture_2d(&staging_2d(4, 2, 1), &[]).expect("a staging texture");
+    context.copy_resource(ResourceRef::Texture2D(&whole), ResourceRef::Texture2D(&target));
+    let mapped = context.map(ResourceRef::Texture2D(&whole), 0, D3D11_MAP_READ, 0).expect("a staging texture maps for reading");
+    assert_eq!(rows_of(&mapped, 2, row), wanted);
+    context.unmap(ResourceRef::Texture2D(&whole), 0);
+    // Row 1's texels 1 and 2 to texels 0 and 1 of row 0 of a texture of zeros.
+    let part = device.create_texture_2d(&staging_2d(4, 2, 1), &[SubresourceData { sys_mem: vec![0; (2 * row) as usize], sys_mem_pitch: row, sys_mem_slice_pitch: 2 * row }]).expect("a staging texture");
+    context.copy_subresource_region(ResourceRef::Texture2D(&part), 0, 0, 0, 0, ResourceRef::Texture2D(&target), 0, Some(&region));
+    let mapped = context.map(ResourceRef::Texture2D(&part), 0, D3D11_MAP_READ, 0).expect("a staging texture maps for reading");
+    let mut moved = vec![0; (2 * row) as usize];
+    moved[..(2 * TEXEL) as usize].copy_from_slice(&[0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7]);
+    assert_eq!(rows_of(&mapped, 2, row), moved);
+    context.unmap(ResourceRef::Texture2D(&part), 0);
+}
+
+#[test]
+fn a_1d_and_a_3d_texture_hold_their_data_and_answer_their_descriptions() {
+    // CreateTexture1D's and CreateTexture3D's pages: a 1D texture's data is one row; a 3D texture's, its rows at
+    // SysMemPitch and slices at SysMemSlicePitch. GetType answers each dimension.
+    use wcontainers_direct3d_11::structures::{Texture1DDesc, Texture3DDesc};
+    let access = (D3D11_CPU_ACCESS_READ.0 | D3D11_CPU_ACCESS_WRITE.0).cast_unsigned();
+    let line = Texture1DDesc { width: 8, mip_levels: 1, array_size: 1, format: DXGI_FORMAT_R8G8B8A8_UNORM, usage: D3D11_USAGE_STAGING, bind_flags: 0, cpu_access_flags: access, misc_flags: 0 };
+    let volume = Texture3DDesc { width: 2, height: 2, depth: 2, mip_levels: 1, format: DXGI_FORMAT_R8G8B8A8_UNORM, usage: D3D11_USAGE_STAGING, bind_flags: 0, cpu_access_flags: access, misc_flags: 0 };
+    let (device, _, context) = at_11_0();
+    let one = device.create_texture_1d(&line, &[SubresourceData { sys_mem: counting(8 * TEXEL), sys_mem_pitch: 8 * TEXEL, sys_mem_slice_pitch: 0 }]).expect("a 1D texture");
+    assert_eq!(one.get_desc(), line);
+    assert_eq!(one.get_type(), D3D11_RESOURCE_DIMENSION_TEXTURE1D);
+    assert!(one.get_device() == Some(device.clone()));
+    let mapped = context.map(ResourceRef::Texture1D(&one), 0, D3D11_MAP_READ, 0).expect("a staging texture maps for reading");
+    assert_eq!(rows_of(&mapped, 1, 8 * TEXEL), counting(8 * TEXEL));
+    context.unmap(ResourceRef::Texture1D(&one), 0);
+    let row = 2 * TEXEL;
+    let three = device.create_texture_3d(&volume, &[SubresourceData { sys_mem: counting(4 * row), sys_mem_pitch: row, sys_mem_slice_pitch: 2 * row }]).expect("a 3D texture");
+    assert_eq!(three.get_desc(), volume);
+    let layout = three.get_desc1();
+    assert_eq!((layout.width, layout.depth, layout.texture_layout), (2, 2, D3D11_TEXTURE_LAYOUT_UNDEFINED));
+    assert_eq!(three.get_type(), D3D11_RESOURCE_DIMENSION_TEXTURE3D);
+    assert!(three.get_device() == Some(device.clone()));
+    let mapped = context.map(ResourceRef::Texture3D(&three), 0, D3D11_MAP_READ, 0).expect("a staging texture maps for reading");
+    let held = mapped.data.held();
+    let slices: Vec<u8> = (0..2).flat_map(|z| (0..2).flat_map(move |y| (z * mapped.depth_pitch + y * mapped.row_pitch) as usize..(z * mapped.depth_pitch + y * mapped.row_pitch + row) as usize)).map(|at| held[at]).collect();
+    assert_eq!(slices, counting(4 * row));
+    context.unmap(ResourceRef::Texture3D(&three), 0);
+}
+
+#[test]
+fn a_map_of_a_textures_subresource_past_its_last_is_invalid_either_way() {
+    // Map's page: a subresource the resource lacks is E_INVALIDARG; a 2D array of two layers of one level has two.
+    let desc = staging_2d(4, 2, 2);
+    let (device, _, context) = at_11_0();
+    let texture = device.create_texture_2d(&desc, &[]).expect("a staging texture");
+    assert_eq!(context.map(ResourceRef::Texture2D(&texture), 2, D3D11_MAP_READ, 0).err(), Some(E_INVALIDARG));
+    assert!(context.map(ResourceRef::Texture2D(&texture), 1, D3D11_MAP_READ, 0).is_ok());
+    context.unmap(ResourceRef::Texture2D(&texture), 1);
+    let mut front = front();
+    let made = Resource::Texture(front.create_texture(&front_2d(&desc), &[]).expect("a staging texture"));
+    assert!(invalid(front.map(&made, 2, map::READ, 0)));
+    assert!(front.map(&made, 1, map::READ, 0).is_ok());
+    front.unmap(&made, 1);
+}
+
+#[test]
+fn every_field_of_a_textures_description_is_answered_as_given() {
+    // GetDesc's and GetDesc1's pages: the description the texture was made with (its layout the undefined one, the only
+    // one CreateTexture2D and CreateTexture3D make). Bound for shader resources and render targets, clamped to a level
+    // (D3D11_RESOURCE_MISC_RESOURCE_CLAMP), two levels and two layers, so that no field is its type's default.
+    use wcontainers_direct3d_11::enumerations::{D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_RESOURCE_MISC_RESOURCE_CLAMP};
+    use wcontainers_direct3d_11::structures::{Texture1DDesc, Texture2DDesc1, Texture3DDesc, Texture3DDesc1};
+    let bind = (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0).cast_unsigned();
+    let misc = D3D11_RESOURCE_MISC_RESOURCE_CLAMP.0.cast_unsigned();
+    let (device, _, _) = at_11_0();
+    let line = Texture1DDesc { width: 8, mip_levels: 2, array_size: 2, format: DXGI_FORMAT_R8G8B8A8_UNORM, usage: D3D11_USAGE_DEFAULT, bind_flags: bind, cpu_access_flags: 0, misc_flags: misc };
+    assert_eq!(device.create_texture_1d(&line, &[]).expect("a 1D texture").get_desc(), line);
+    let plane = Texture2DDesc { width: 4, height: 2, mip_levels: 2, array_size: 2, bind_flags: bind, misc_flags: misc, usage: D3D11_USAGE_DEFAULT, cpu_access_flags: 0, ..staging_2d(4, 2, 2) };
+    let made = device.create_texture_2d(&plane, &[]).expect("a 2D texture");
+    assert_eq!(made.get_desc(), plane);
+    let wanted = Texture2DDesc1 {
+        width: plane.width,
+        height: plane.height,
+        mip_levels: plane.mip_levels,
+        array_size: plane.array_size,
+        format: plane.format,
+        sample_desc: plane.sample_desc,
+        usage: plane.usage,
+        bind_flags: plane.bind_flags,
+        cpu_access_flags: plane.cpu_access_flags,
+        misc_flags: plane.misc_flags,
+        texture_layout: D3D11_TEXTURE_LAYOUT_UNDEFINED,
+    };
+    assert_eq!(made.get_desc1(), wanted);
+    let read = staging_2d(4, 2, 2);
+    let made = device.create_texture_2d(&read, &[]).expect("a staging texture");
+    assert_eq!(made.get_desc(), read);
+    assert_eq!(made.get_desc1().cpu_access_flags, read.cpu_access_flags);
+    let volume = Texture3DDesc { width: 4, height: 2, depth: 2, mip_levels: 2, format: DXGI_FORMAT_R8G8B8A8_UNORM, usage: D3D11_USAGE_DEFAULT, bind_flags: bind, cpu_access_flags: 0, misc_flags: misc };
+    let made = device.create_texture_3d(&volume, &[]).expect("a 3D texture");
+    assert_eq!(made.get_desc(), volume);
+    let wanted = Texture3DDesc1 {
+        width: volume.width,
+        height: volume.height,
+        depth: volume.depth,
+        mip_levels: volume.mip_levels,
+        format: volume.format,
+        usage: volume.usage,
+        bind_flags: volume.bind_flags,
+        cpu_access_flags: volume.cpu_access_flags,
+        misc_flags: volume.misc_flags,
+        texture_layout: D3D11_TEXTURE_LAYOUT_UNDEFINED,
+    };
+    assert_eq!(made.get_desc1(), wanted);
+    let access = (D3D11_CPU_ACCESS_READ.0 | D3D11_CPU_ACCESS_WRITE.0).cast_unsigned();
+    let staged = Texture3DDesc { usage: D3D11_USAGE_STAGING, bind_flags: 0, cpu_access_flags: access, misc_flags: 0, ..volume };
+    let made = device.create_texture_3d(&staged, &[]).expect("a staging 3D texture");
+    assert_eq!(made.get_desc1().cpu_access_flags, access);
+    let staged_line = Texture1DDesc { usage: D3D11_USAGE_STAGING, bind_flags: 0, cpu_access_flags: access, misc_flags: 0, ..line };
+    assert_eq!(device.create_texture_1d(&staged_line, &[]).expect("a staging 1D texture").get_desc(), staged_line);
+}
+
+#[test]
+fn an_update_of_a_3d_texture_takes_its_box_of_slices() {
+    // UpdateSubresource's page: the box's front and back are its slices, read at the depth pitch.
+    use wcontainers_direct3d_11::structures::Texture3DDesc;
+    let access = (D3D11_CPU_ACCESS_READ.0 | D3D11_CPU_ACCESS_WRITE.0).cast_unsigned();
+    let volume = Texture3DDesc { width: 2, height: 2, depth: 2, mip_levels: 1, format: DXGI_FORMAT_R8G8B8A8_UNORM, usage: D3D11_USAGE_DEFAULT, bind_flags: 0, cpu_access_flags: 0, misc_flags: 0 };
+    let (device, _, context) = at_11_0();
+    let target = device.create_texture_3d(&volume, &[]).expect("a 3D texture");
+    let row = 2 * TEXEL;
+    context.update_subresource(ResourceRef::Texture3D(&target), 0, None, &vec![0; (4 * row) as usize], row, 2 * row);
+    // Texel (1, 1) of slice 1.
+    let region = BoxDesc { left: 1, top: 1, front: 1, right: 2, bottom: 2, back: 2 };
+    context.update_subresource(ResourceRef::Texture3D(&target), 0, Some(&region), &[0xb0, 0xb1, 0xb2, 0xb3], TEXEL, TEXEL);
+    let staged = device.create_texture_3d(&Texture3DDesc { usage: D3D11_USAGE_STAGING, cpu_access_flags: access, ..volume }, &[]).expect("a staging 3D texture");
+    context.copy_resource(ResourceRef::Texture3D(&staged), ResourceRef::Texture3D(&target));
+    let mapped = context.map(ResourceRef::Texture3D(&staged), 0, D3D11_MAP_READ, 0).expect("a staging texture maps for reading");
+    let held = mapped.data.held();
+    let texel = |x: u32, y: u32, z: u32| held[(z * mapped.depth_pitch + y * mapped.row_pitch + x * TEXEL) as usize..][..TEXEL as usize].to_vec();
+    assert_eq!(texel(1, 1, 1), vec![0xb0, 0xb1, 0xb2, 0xb3]);
+    assert_eq!(texel(1, 1, 0), vec![0; 4]);
+    assert_eq!(texel(0, 1, 1), vec![0; 4]);
+    context.unmap(ResourceRef::Texture3D(&staged), 0);
+}
+
+#[test]
+fn a_yuy2_textures_initial_data_is_read_as_pixel_pairs() {
+    // DXGI_FORMAT_YUY2's page: a pixel pair in four bytes, so a row of 4 pixels is 8 bytes.
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::DXGI_FORMAT_YUY2;
+    let desc = Texture2DDesc { format: DXGI_FORMAT_YUY2, ..staging_2d(4, 2, 1) };
+    let (device, _, _) = at_11_0();
+    assert!(device.create_texture_2d(&desc, &[SubresourceData { sys_mem: counting(16), sys_mem_pitch: 8, sys_mem_slice_pitch: 16 }]).is_ok());
+    assert_eq!(device.create_texture_2d(&desc, &[SubresourceData { sys_mem: counting(15), sys_mem_pitch: 8, sys_mem_slice_pitch: 16 }]).err(), Some(E_INVALIDARG));
+    let mut front = front();
+    let bytes = counting(16);
+    let data = wcontainers_direct3d_11_translated::desc::SubresourceData { bytes: &bytes, row_pitch: 8, slice_pitch: 16 };
+    assert!(front.create_texture(&front_2d(&desc), &[data]).is_ok());
 }
