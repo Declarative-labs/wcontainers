@@ -3188,6 +3188,45 @@ were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments a
   the moves); in occlusion_methods.rs one magic_literal on a moved line and two number_constant_without_link (the
   summing program's own sizes, which no outside page states); one summary_repeated, fixed after that run.
 
+## The thirty-sixth run (2026-12-05): the check's two plants caught, the pool fixed, alternatives planted
+
+- Format uses: `only_the_three_canvas_formats_are_presented` states each format's PRESENT from WebGPU's canvas
+  formats (bgra8unorm, rgba8unorm, rgba16float), whatever its usages and flags. The check's g20 and the plants
+  dropping each other alternative are CAUGHT (`PLANTS 5: caught 5`, gi-r36d, MEASURED). The doc of `caps` is back
+  on `caps`.
+- `copies_of_whole_rows_or_columns_of_depth_or_stencil_move_only_them` (shared) copies rows 1 and 2 of a 4 by 4
+  depth or stencil texture into rows 2 and 3 of another, then columns 1 and 2 into columns 0 and 1, and states
+  every texel of each aspect. It passes on recording, webgl (Mesa), webgpu (lavapipe) and in Chrome 155. g19 (the
+  height term of `covers`) and its width sibling are CAUGHT.
+- The occlusion counter pooled its single-sampled target with the usage of the count that made it. Every counting
+  target is now made sampled (a device without multisample reads refuses only binding a multisampled one), and
+  `Caps::occlusion_sums` answers the one value its caller uses. Two recorder tests state the pooled one-sample
+  target carries SAMPLE, after a four-sample count and after a count read back past the r16float bound. The three
+  pool plants are CAUGHT.
+- The term tool now plants every alternative of a `matches!` pattern, a match arm (where the match has a catch-all
+  arm; the others are counted as checked by the compiler), an `if let` and a `while let`, and it counts a file
+  declared only under `#[cfg(test)]` as test code (sequence.rs, the recorder's proptest strategies).
+- New tests: capture refusals per rule, each on its own device (shared); copies between subresources of one texture
+  taking no `CopyWithinTexture` (shared); mips generated for some layers leaving the others (shared); webgl's
+  multisampled texture refusals, buffer clears not whole or past the end, resolves from one sample or into several,
+  and copies of multisampled textures not whole or of integer or depth formats; recorder abilities taken with their
+  feature; every normalised integer twin's mips at its scale; each built-in program's bindings against naga's
+  analysis.
+- Removed as implied by a rule: the recorder's stencil read-only guard at the stencil write (the draw rules refuse
+  any draw whose stencil write could change a read-only stencil); the base-layer terms of the recorder's and
+  webgl's view and binding checks (a view's range lies inside its texture, so one of all layers starts at 0).
+- Plants (MEASURED, ARM64): gpu core 88, 84 CAUGHT, 4 SURVIVED (gi-r36i at 110282e23); recording 336, 273 CAUGHT,
+  63 SURVIVED, 46 of them alternatives (gi-r36h); webgl, the 92 plants of the functions this run's tests aim at, 52
+  CAUGHT and 38 SURVIVED at 6a2a4a779 (gi-r36c), then 5 of the 7 aimed at by the last tests CAUGHT (gi-r36f);
+  webgpu 336 listed, PARTIAL at the run's end.
+- cargo-mutants on the changed lines of occlusion_methods.rs, recording's draw.rs and recorder.rs (gi-r36d): 29
+  mutants, 26 caught, 2 unviable, 1 missed: `|` to `^` in `(old & !write) | (new & write)`, equal for the disjoint
+  masks.
+- The suite at 6a2a4a779 (gi-r36c, gi-r36d): webgl on Mesa 222 passed; OpenGL ES direct 18; recording, gpu and
+  trace 592; webgpu on lavapipe 399 passed, the known 3 failed, 4 ignored; shaders 158 passed, 5 ignored; clippy,
+  fmt and wasm32 builds exit 0; Chrome 155 `125 passed; 0 not run; 0 failed`, with webgl's checks `195 passed; 5
+  not run; 0 failed`. The lock is fdd7799aac949c0c before and after.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -3358,3 +3397,9 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   56, opengl 261, test-window 12, the rest 0). The run's own .rs diff adds no line naming `unsafe`; the 4 such lines
   in the branch diff are his merged volatile-bytes code. No marked exception written; no new dependency (the lock
   fdd7799aac949c0c before and after). No hostile-guest suite exists, none was run.
+- Thirty-sixth run (3a8d23a12 to the record): the same 424 lines in the track's crates (MEASURED on `git archive`
+  exports of a15e92308 and 110282e23, comments and strings stripped: webgpu 19, shaders 71, shader-converters 5, nir
+  56, opengl 261, test-window 12, the rest 0); the run's .rs diff adds no line naming `unsafe`; no marked exception
+  written; no new dependency (the lock fdd7799aac949c0c before and after). Tools on the machine only (cargo-mutants
+  27.1.0, wasm-bindgen-cli, playwright-core, the guard-terms tool), deleted at the end. No hostile-guest suite
+  exists, none was run.
