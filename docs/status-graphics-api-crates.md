@@ -2345,3 +2345,60 @@ Not built: the Direct3D 11 slice and glue sets do not compile on his main's Vola
 `write_from` are no longer members; `read_array_at` is new). Their hook tests (the release attacks, the meddler's
 callbacks, the hostile lies) were made to state what their hooks did (evidence r36/d3d11-hooks.patch) but cannot run
 until that glue is moved onto his VolatileBytes.
+
+## Run 37: the check of e187794ab held; Direct3D 11 and DXGI glue on his main's VolatileBytes (2026-12-05, logs wcontainers-scratch/graphics-api-crates/r37/logs/, evidence graphics-api-crates/r37/)
+
+His main is still 158bf240f (fetched from his checkout; already merged). volatile-bytes, channel and capability-table
+equal his main; no interface.rs of his changed.
+
+**The check's non-blocking items.**
+- R01, R02 (the recording's flush_frontbuffer, reached by nothing): still open; they wait on AC8 step 2.
+- G01 (a direct eglMakeCurrent without its reading gate passed): the hold test now runs twice, through a binding and
+  through a direct `make_current`; G01 and G03 are both caught.
+- The Direct3D 11 and DXGI glue: moved (below).
+- check-output.sh now exits 1 when any step fails, and its generator step runs the unit tests and the census only
+  (the written sets' tests need inputs it does not have). It also built neither the harness nor the C caller on the
+  machine: `compgen` is missing from the machine's bash; it uses `ls` now.
+- arguments.rs: the zero byte is written `b"\0"`.
+- cargo-mutants runs `--in-diff` against e187794ab, the last checked tip.
+
+**The move.** The general form: every lending is a `VolatileBytesMut` its holder owns.
+- Bytes out (BytesOut, BytesOutCounted): `&mut impl VolatileBytesMut`; the serving glue lends the C side's bytes
+  mutably; the calling glue asks `len` once and `write`s once, as before.
+- A Map's bytes: `type Mapped: VolatileBytesMut`. The serving glue owns the implementation's Mapped until Unmap; it
+  fills its shadow by one `read` into a buffer of ours (the whole buffer goes in, whatever count is answered) and
+  writes back by one `write`. His `copy_from` joins two views of one type only, so it is not used between a Mapped and
+  the shadow.
+- The calling glue's ForeignLent keeps its length after the revoke (his trait says the length never changes): a clone a
+  caller still holds then reaches a copy of the bytes as they were at Unmap, never the system's memory; a revoke of
+  the glue's only handle copies nothing.
+- Every honest byte double (ForeignLent before and after a revoke, the suite's, the recorder's, the front's, the toy's)
+  runs his conformance tests (crates/volatile-bytes/conformance). The lying doubles implement the methods the glue
+  asks; the rest count as never asked. The liar's Map lends the front's memory.
+- The hostile drive checks every call with caller's bytes out: written back once, only on success, with what the
+  implementation wrote (21 calls in the whole set, 1 in the slice, 0 wrong). The recorder answers a status method's
+  structure out, so GetFramePointerShape now succeeds and its bytes are checked.
+- The lies tests state that every lie told panicked, re-entered or blocked (counted by the panic hook, a re-entry
+  counter and the gate).
+- tests/windows.rs holds both sets by an FNV-1a hash of every file (reports/direct3d-11-written.txt) and checks that
+  the mapping rule written equals MAPPING.md, which was stale (UnknownIn's text, the ExceptionLine row).
+- The r36 hook patch is in: the release attacks and the meddler state their outcomes; GetDevice on the dead buffer
+  writes null, as every refused call with an out pointer does.
+
+MEASURED at 6e761cfd7 (job gac-x/20261205-115208-449219, exit 0; ARM64): both sets IDENTICAL twice, check, clippy,
+clippy --all-targets 0; the slice's harness 50 of 50 (default and small-table); the whole set's 47 hostile tests and
+probes and 17 recorded-bytes conformance tests, default and AddressSanitizer; lies and effects 24 of 24, default and
+AddressSanitizer; conformance runs 9 of 9. Plants, each alone after an unplanted pass: Map and Unmap 7/7, bytes out
+slice 2/2 and whole set 42/42, hooks and lies 11/11. Fuzzing under AddressSanitizer: the hostile set 3 seeds x 10M per
+set and the C caller 3 seeds x 10M per set, 0 reports, 0 hangs. cargo-mutants (gac-xm/20261205-115219-451677): the
+generator 59 caught, 0 missed; lent.rs, pointers.rs, front.rs, liar.rs 56 caught, 0 missed.
+The slice's harness under AddressSanitizer at 6e761cfd7 (job gac-x/20261205-122912-1371232) ran with its C plain:
+the zig-built, instrumented stand-ins stopped linking (`undefined reference to no symbol` in game.o's asan globals;
+twice, also with a cleared target and caches of the job's own); with the C plain, 25 of 25 attack runs and 16 of 16
+fuzz runs of 10M calls, 0 reports, 0 hangs, 0 promises broken. Instrumented, the same 16 runs passed at a4e8593c9
+(gac-x/20261205-111240-3564664), whose glue and COM crate are the same.
+
+Open: the slice's honest C caller run reaches 182 of the 185 reachable cases on ARM64 (IDXGIAdapter's EnumOutputs,
+GetDesc and CheckInterfaceSupport not in its 40,000 calls) and fails, in the default build too; its 3 fuzz runs reach
+all 185 with 0 reports. The cause is not found (INFERRED: the order of the run's objects). The whole set's honest run
+passes (633 of 635).
