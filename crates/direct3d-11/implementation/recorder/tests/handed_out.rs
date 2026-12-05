@@ -24,6 +24,19 @@ use wcontainers_direct3d_11_recorder::{
 };
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
+/// and the calls counted are the whole program's.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// D3D11_SDK_VERSION.
 const SDK_VERSION: u32 = 7;
 /// D3D_FEATURE_LEVEL_11_0.
@@ -62,6 +75,7 @@ fn reached(place: &str, calls: impl FnOnce()) -> usize {
 
 #[test]
 fn every_swap_of_the_context_state_reaches_the_implementation() {
+    let _serial = serial();
     let (device, context) = device();
     let state = || {
         device
@@ -89,6 +103,7 @@ fn every_swap_of_the_context_state_reaches_the_implementation() {
 
 #[test]
 fn every_get_of_the_rasterizer_state_reaches_the_implementation() {
+    let _serial = serial();
     let (device, context) = device();
     let desc = |cull: i32| RasterizerDesc {
         fill_mode: FillMode(3),
@@ -123,6 +138,7 @@ fn every_get_of_the_rasterizer_state_reaches_the_implementation() {
 
 #[test]
 fn every_get_of_the_input_layout_reaches_the_implementation() {
+    let _serial = serial();
     let (_device, context) = device();
     let gets = reached("ID3D11DeviceContext::IAGetInputLayout", || {
         for _ in 0..3 {
@@ -139,6 +155,7 @@ fn every_get_of_the_input_layout_reaches_the_implementation() {
 /// state is the device it was made by, without asking the implementation.
 #[test]
 fn the_device_that_made_an_object_is_answered_without_asking_the_implementation() {
+    let _serial = serial();
     let (device, _context) = device();
     let state = device
         .create_rasterizer_state(&RasterizerDesc {
@@ -168,6 +185,7 @@ fn the_device_that_made_an_object_is_answered_without_asking_the_implementation(
 /// A class instance's class linkage is the one that made it, answered without asking the implementation.
 #[test]
 fn the_class_linkage_that_made_an_instance_is_answered_without_asking_the_implementation() {
+    let _serial = serial();
     let (device, _context) = device();
     let linkage = device.create_class_linkage().expect("a class linkage");
     let instance = linkage
@@ -188,6 +206,7 @@ fn the_class_linkage_that_made_an_instance_is_answered_without_asking_the_implem
 /// implementation.
 #[test]
 fn every_get_immediate_context_answers_the_devices_context_without_asking_the_implementation() {
+    let _serial = serial();
     let (device, context) = device();
     for (place, get) in [
         (
@@ -240,6 +259,7 @@ fn rasterizer(cull: i32) -> RasterizerDesc {
 /// the glue never served before is a new object, the same one at each later answer of it.
 #[test]
 fn a_get_of_the_rasterizer_state_answers_the_object_set() {
+    let _serial = serial();
     let alive = recorder::live();
     let (device, context) = device();
     let made = RecordedRasterizerState::<Recorder>::new();
@@ -290,6 +310,7 @@ fn a_get_of_the_rasterizer_state_answers_the_object_set() {
 /// SwapDeviceContextState hands back the state it swapped out as the object the caller holds for it.
 #[test]
 fn a_swap_hands_back_the_state_swapped_out() {
+    let _serial = serial();
     let (device, context) = device();
     let made = RecordedDeviceContextState::<Recorder>::new();
     recorder::answer_next(made.identity());

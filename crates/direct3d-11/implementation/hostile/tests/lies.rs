@@ -27,6 +27,19 @@ use wcontainers_directx_graphics_infrastructure::enumerations::Format;
 use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
+/// and the calls counted are the whole program's.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// How long other calls may take while one is blocked by a lie.
 const OTHERS_WITHIN: Duration = Duration::from_secs(60);
 /// How long to wait for a blocking lie to be met.
@@ -194,6 +207,7 @@ fn while_blocked(
 
 #[test]
 fn an_honest_drive_reaches_every_method() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let objects = world();
@@ -213,6 +227,7 @@ fn an_honest_drive_reaches_every_method() {
 
 #[test]
 fn the_callers_bytes_change_their_length_on_every_call() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let objects = world();
@@ -239,6 +254,7 @@ fn the_callers_bytes_change_their_length_on_every_call() {
 
 #[test]
 fn the_callers_bytes_panic_at_each_call() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let objects = world();
@@ -254,6 +270,7 @@ fn the_callers_bytes_panic_at_each_call() {
 
 #[test]
 fn the_callers_bytes_reenter_the_glue() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let shared = Arc::new(world());
@@ -275,6 +292,7 @@ fn the_callers_bytes_reenter_the_glue() {
 
 #[test]
 fn the_callers_bytes_never_return() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     for at in 0..2 {
@@ -298,6 +316,7 @@ fn the_callers_bytes_never_return() {
 
 #[test]
 fn the_implementations_methods_panic() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let total = honest_calls();
@@ -324,6 +343,7 @@ fn the_implementations_methods_panic() {
 
 #[test]
 fn the_implementations_methods_reenter_the_glue() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let total = honest_calls();
@@ -374,6 +394,7 @@ fn the_implementations_methods_reenter_the_glue() {
 
 #[test]
 fn the_implementations_methods_never_return() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let total = honest_calls();
@@ -410,6 +431,7 @@ fn the_implementations_methods_never_return() {
 /// lie at once (equal always, one hash for all): then the second is served as the first.
 #[test]
 fn the_implementations_identity_lies() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     for (site, what) in [(Site::Equal, "PartialEq"), (Site::Hash, "Hash")] {
@@ -519,6 +541,7 @@ fn the_implementations_identity_lies() {
 
 #[test]
 fn the_implementations_drops_lie() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let mut told = 0;
@@ -641,6 +664,7 @@ fn use_mapped(
 /// process lives: the value drops alone and caught, never while the call's panic unwinds (which aborts the process).
 #[test]
 fn a_call_and_the_held_values_drop_panic_at_once() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     // The hostile implementation answers the levels 11_0 and 11_1 in turn, and 11_1 is refused: the second try is 11_0.
@@ -790,6 +814,7 @@ fn a_call_and_the_held_values_drop_panic_at_once() {
 
 #[test]
 fn the_bytes_a_map_lends_lie() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let (objects, made) = new_device();
@@ -873,6 +898,7 @@ fn the_bytes_a_map_lends_lie() {
 #[test]
 #[ignore = "a long run: FUZZ_SEED and FUZZ_CALLS"]
 fn fuzz_every_method() {
+    let _serial = serial();
     quiet();
     let number = |name: &str, default: u64| {
         std::env::var(name)
@@ -960,6 +986,36 @@ fn fuzz_every_method() {
         total.remade,
         objects.kinds_held()
     );
+    // Objects in lists reached the implementation at exactly the places and paths each API's OBJECT_PATHS lists: every
+    // field and union member of every list, and none the list leaves out.
+    let listed = |rows: &[(&str, &str)]| {
+        let mut rows: Vec<(String, String)> = rows
+            .iter()
+            .map(|(place, path)| (place.to_string(), path.to_string()))
+            .collect();
+        rows.sort();
+        rows
+    };
+    println!(
+        "FUZZ seed {seed}: places and paths objects in lists reached, Direct3D 11 {:?}, DXGI {:?}",
+        hostile::object_paths_reached(),
+        wcontainers_directx_graphics_infrastructure_hostile::object_paths_reached()
+    );
+    assert_eq!(
+        hostile::object_paths_reached(),
+        listed(&hostile::OBJECT_PATHS),
+        "Direct3D 11: the places and paths objects in lists reached are not those OBJECT_PATHS lists"
+    );
+    assert_eq!(
+        wcontainers_directx_graphics_infrastructure_hostile::object_paths_reached(),
+        listed(&wcontainers_directx_graphics_infrastructure_hostile::OBJECT_PATHS),
+        "DXGI: the places and paths objects in lists reached are not those OBJECT_PATHS lists"
+    );
+    assert_eq!(
+        wcontainers_direct3d_common_hostile::object_paths_reached(),
+        listed(&wcontainers_direct3d_common_hostile::OBJECT_PATHS),
+        "d3dcommon: the places and paths objects in lists reached are not those OBJECT_PATHS lists"
+    );
     drop(objects);
     // A Map the fuzzer never unmapped keeps its context and resource alive for the memory lent, as the system would.
     println!(
@@ -973,6 +1029,7 @@ fn fuzz_every_method() {
 /// asked, the largest count past none.
 #[test]
 fn the_lying_bytes_copy_nothing_and_answer_one_more_than_asked() {
+    let _serial = serial();
     let source = honest();
     let mut target = honest();
     assert_eq!(target.copy_from(1, &source, 2, 3), 4);

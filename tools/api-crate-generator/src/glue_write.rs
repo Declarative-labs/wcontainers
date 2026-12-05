@@ -2163,6 +2163,15 @@ mod serialized_tests {
         opened_once(include_str!("../harness/whole/hostile.rs"));
     }
 
+    #[test]
+    fn every_test_sharing_the_program_s_counts_is_opened_by_the_guard_once() {
+        opened_once(include_str!("../harness/hostile/lies.rs"));
+        opened_once(include_str!("../harness/hostile/effects.rs"));
+        opened_once(include_str!("../harness/whole/handed_out.rs"));
+        opened_once(include_str!("../harness/whole/lending.rs"));
+        opened_once(include_str!("../templates/direct3d-12-direct/fuzz.rs"));
+    }
+
     /// Every test of `template` (none opened by the template itself) is opened by the guard exactly once.
     fn opened_once(template: &str) {
         let tests = template.matches("\n#[test]\n").count();

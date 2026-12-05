@@ -19,6 +19,17 @@ use wcontainers_direct3d_11_direct::{SystemDevice, SystemDeviceContext, SystemDi
 use wcontainers_direct3d_11_recorder::{self as recorder, RecordedDeviceContextState, RecordedRasterizerState, Recorder};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
+/// and the calls counted are the whole program's.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// D3D11_SDK_VERSION.
 const SDK_VERSION: u32 = 7;
 /// D3D_FEATURE_LEVEL_11_0.

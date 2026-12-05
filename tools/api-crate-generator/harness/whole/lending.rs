@@ -24,6 +24,17 @@ use wcontainers_direct3d_11_recorder::{self as recorder, RecordedBytes, Recorder
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
+/// and the calls counted are the whole program's.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// D3D11_MAP's five kinds.
 const READ: Map = Map(1);
 const WRITE: Map = Map(2);

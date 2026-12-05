@@ -266,6 +266,12 @@ pub fn objects_reached_at(place: &str, path: &str) -> u64 {
     OBJECTS_AT.lock().unwrap_or_else(PoisonError::into_inner).get(&(place.to_string(), path.to_string())).copied().unwrap_or(0)
 }
 
+/// Every place and path at which objects in lists reached the implementation (each counted at least once), in order: a fuzz
+/// shows this is exactly `OBJECT_PATHS`, so no list place or path is reached that the list leaves out.
+pub fn object_paths_reached() -> Vec<(String, String)> {
+    OBJECTS_AT.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect()
+}
+
 /// An object held by a field of a list's element, as the list's text shows it: `named`'s text, `~`, the field's path.
 #[allow(dead_code, reason = "a hostile implementation whose methods take no list of structures holding objects names none")]
 fn named_at(path: &str, kind: &str, identity: u64) -> String {
@@ -323,6 +329,9 @@ fn a_list_of_structures_counts_each_object_by_the_field_holding_it() {
     assert_eq!(objects_reached_at("a list of three structures", "which.One.object"), 1);
     assert_eq!(objects_reached_at("a list of three structures", ELEMENT), 0);
     assert_eq!(objects_reached_at("a list of three structures", "which.One"), 0);
+    let reached: Vec<(String, String)> = object_paths_reached().into_iter().filter(|(place, _)| place == "a list of three structures").collect();
+    let want = [("a list of three structures", "which.One.object"), ("a list of three structures", "which.Pair.after"), ("a list of three structures", "which.Pair.before")];
+    assert_eq!(reached, want.map(|(place, path)| (place.to_string(), path.to_string())));
 }
 
 /// The last call of each place that reached the implementation, with the values passed by value.
@@ -2229,14 +2238,14 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     if lies_tested(spec.folder) {
         let tests = folder.join("tests");
         std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
-        std::fs::write(tests.join("lies.rs"), include_str!("../harness/hostile/lies.rs")).map_err(|error| error.to_string())?;
-        std::fs::write(tests.join("effects.rs"), include_str!("../harness/hostile/effects.rs")).map_err(|error| error.to_string())?;
+        std::fs::write(tests.join("lies.rs"), super::write::serialized(include_str!("../harness/hostile/lies.rs"))).map_err(|error| error.to_string())?;
+        std::fs::write(tests.join("effects.rs"), super::write::serialized(include_str!("../harness/hostile/effects.rs"))).map_err(|error| error.to_string())?;
     }
     // The descriptor line's API: its driver fuzzed through both glues, descriptors of every heap held at random indices.
     if writer.descriptor_kinds(api).is_some() {
         let tests = folder.join("tests");
         std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
-        std::fs::write(tests.join("fuzz.rs"), format!("//! {}\n//!\n{}", crate::emit::HEADER, include_str!("../templates/direct3d-12-direct/fuzz.rs"))).map_err(|error| error.to_string())?;
+        std::fs::write(tests.join("fuzz.rs"), format!("//! {}\n//!\n{}", crate::emit::HEADER, super::write::serialized(include_str!("../templates/direct3d-12-direct/fuzz.rs")))).map_err(|error| error.to_string())?;
     }
     Ok(format!("HOSTILE {}: driver calls {calls}, makers {makers}\n", spec.folder))
 }

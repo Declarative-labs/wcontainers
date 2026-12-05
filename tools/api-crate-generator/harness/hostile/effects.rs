@@ -14,6 +14,17 @@ use wcontainers_direct3d_11::{Buffer as _, Device as _, DeviceContext as _, Reso
 use wcontainers_direct3d_11_hostile::{self as hostile, ANSWERED, EFFECTS, LyingBytes, NEVER_REACHED, Objects, drive_where, make_all};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
+/// and the calls counted are the whole program's.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// How long one group's drive may take before it counts as a call that never returned.
 const DRIVE_WITHIN: Duration = Duration::from_secs(120);
 

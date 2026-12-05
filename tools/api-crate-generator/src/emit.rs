@@ -46,6 +46,9 @@ const HARNESS: &[(&str, &str)] = &[
 /// Direct3D 11's recorder (they reach it through both glues).
 const RECORDER_TESTS: &[(&str, &str)] = &[("hostile.rs", include_str!("../harness/whole/hostile.rs")), ("system.rs", include_str!("../harness/whole/system.rs")), ("lending.rs", include_str!("../harness/whole/lending.rs")), ("handed_out.rs", include_str!("../harness/whole/handed_out.rs"))];
 
+/// The guard a test file declares when its tests share the program's counts and must each run alone.
+const SERIAL_GUARD: &str = "\nfn serial() -> std::sync::MutexGuard<'static, ()> {\n";
+
 pub const HEADER: &str = "Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.";
 const UNKNOWN: (&str, &str) = ("Windows.Win32.System.Com", "IUnknown");
 const FOUNDATION: &str = "Windows.Win32.Foundation";
@@ -2007,8 +2010,9 @@ pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool)
                 let tests = out.join("crates").join(apis[position].folder).join("implementation").join("recorder").join("tests");
                 std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
                 for (name, text) in RECORDER_TESTS {
-                    // The hostile tests share the recorders' logs: each runs alone (src/glue_write.rs `serialized`).
-                    let text = if *name == "hostile.rs" { glue::serialized(text) } else { (*text).to_string() };
+                    // A file whose tests share the recorders' logs and the counts of objects alive declares the guard
+                    // `serial`, and each of its tests runs alone (src/glue_write.rs `serialized`).
+                    let text = if text.contains(SERIAL_GUARD) { glue::serialized(text) } else { (*text).to_string() };
                     std::fs::write(tests.join(name), text).map_err(|error| format!("{name}: {error}"))?;
                 }
             }

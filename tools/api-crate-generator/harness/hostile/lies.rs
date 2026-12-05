@@ -24,6 +24,17 @@ use wcontainers_directx_graphics_infrastructure::enumerations::Format;
 use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
+/// and the calls counted are the whole program's.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// How long other calls may take while one is blocked by a lie.
 const OTHERS_WITHIN: Duration = Duration::from_secs(60);
 /// How long to wait for a blocking lie to be met.
@@ -674,6 +685,25 @@ fn fuzz_every_method() {
         total.driven.panicked,
         total.remade,
         objects.kinds_held()
+    );
+    // Objects in lists reached the implementation at exactly the places and paths each API's OBJECT_PATHS lists: every
+    // field and union member of every list, and none the list leaves out.
+    let listed = |rows: &[(&str, &str)]| {
+        let mut rows: Vec<(String, String)> = rows.iter().map(|(place, path)| (place.to_string(), path.to_string())).collect();
+        rows.sort();
+        rows
+    };
+    println!("FUZZ seed {seed}: places and paths objects in lists reached, Direct3D 11 {:?}, DXGI {:?}", hostile::object_paths_reached(), wcontainers_directx_graphics_infrastructure_hostile::object_paths_reached());
+    assert_eq!(hostile::object_paths_reached(), listed(&hostile::OBJECT_PATHS), "Direct3D 11: the places and paths objects in lists reached are not those OBJECT_PATHS lists");
+    assert_eq!(
+        wcontainers_directx_graphics_infrastructure_hostile::object_paths_reached(),
+        listed(&wcontainers_directx_graphics_infrastructure_hostile::OBJECT_PATHS),
+        "DXGI: the places and paths objects in lists reached are not those OBJECT_PATHS lists"
+    );
+    assert_eq!(
+        wcontainers_direct3d_common_hostile::object_paths_reached(),
+        listed(&wcontainers_direct3d_common_hostile::OBJECT_PATHS),
+        "d3dcommon: the places and paths objects in lists reached are not those OBJECT_PATHS lists"
     );
     drop(objects);
     // A Map the fuzzer never unmapped keeps its context and resource alive for the memory lent, as the system would.

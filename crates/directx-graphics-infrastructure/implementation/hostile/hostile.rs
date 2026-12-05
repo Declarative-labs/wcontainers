@@ -306,6 +306,17 @@ pub fn objects_reached_at(place: &str, path: &str) -> u64 {
         .unwrap_or(0)
 }
 
+/// Every place and path at which objects in lists reached the implementation (each counted at least once), in order: a fuzz
+/// shows this is exactly `OBJECT_PATHS`, so no list place or path is reached that the list leaves out.
+pub fn object_paths_reached() -> Vec<(String, String)> {
+    OBJECTS_AT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .keys()
+        .cloned()
+        .collect()
+}
+
 /// An object held by a field of a list's element, as the list's text shows it: `named`'s text, `~`, the field's path.
 #[allow(
     dead_code,
@@ -415,6 +426,19 @@ fn a_list_of_structures_counts_each_object_by_the_field_holding_it() {
     assert_eq!(
         objects_reached_at("a list of three structures", "which.One"),
         0
+    );
+    let reached: Vec<(String, String)> = object_paths_reached()
+        .into_iter()
+        .filter(|(place, _)| place == "a list of three structures")
+        .collect();
+    let want = [
+        ("a list of three structures", "which.One.object"),
+        ("a list of three structures", "which.Pair.after"),
+        ("a list of three structures", "which.Pair.before"),
+    ];
+    assert_eq!(
+        reached,
+        want.map(|(place, path)| (place.to_string(), path.to_string()))
     );
 }
 
@@ -7322,17 +7346,11 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
 
 impl Hostile for HostileLibrary {}
 
-/// Each list a method of this API takes that can hold objects, by its place, with each path an object in it is held
-/// at (`ELEMENT`, or a field of the element from it down, a union's member as `field.Member.`): a fuzz shows objects
-/// reach the implementation at each (`objects_reached_at`).
-pub const OBJECT_PATHS: [(&str, &str); 6] = [
-    ("IDXGIDevice4::OfferResources1", "element"),
-    ("IDXGIDevice4::ReclaimResources1", "element"),
-    ("IDXGIDevice2::OfferResources", "element"),
-    ("IDXGIDevice2::ReclaimResources", "element"),
-    ("IDXGIDevice::QueryResourceResidency", "element"),
-    ("IDXGISwapChain3::ResizeBuffers1", "element"),
-];
+/// Each list that can hold objects, taken by a method of this API the calling glue calls through to the implementation
+/// (not refused by its form, not pinned), by its place, with each path an object in it is held at (`ELEMENT`, or a field
+/// of the element from it down, a union's member as `field.Member.`): a fuzz shows objects reach the implementation at
+/// exactly these (`object_paths_reached`).
+pub const OBJECT_PATHS: [(&str, &str); 0] = [];
 
 /// The methods a row answers for the system, and the argument it answers with (src/api.rs).
 pub const ANSWERED: &[(&str, &str)] = &[("ID3D11Multithread::SetMultithreadProtected", "true")];

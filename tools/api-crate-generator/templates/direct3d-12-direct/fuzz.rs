@@ -6,7 +6,20 @@
 //! of their own, their objects held or none; some objects and heaps dropped and made again every 4096 calls.
 //! FUZZ_SEED and FUZZ_CALLS choose the long run, which the gate runs under AddressSanitizer.
 
-use wcontainers_direct3d_12_hostile::{OBJECT_PATHS, Objects, Rng, fuzz, live, make_all, objects_reached, objects_reached_at, reached};
+use wcontainers_direct3d_12_hostile::{
+    OBJECT_PATHS, Objects, Rng, fuzz, live, make_all, object_paths_reached, objects_reached, objects_reached_at, reached,
+};
+
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
+/// and the calls counted are the whole program's.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// The methods that take descriptors (src/api.rs `DescriptorOf`), which the fuzz must reach with a descriptor both glues pass.
 const TAKING_DESCRIPTORS: [&str; 5] = [
@@ -78,6 +91,9 @@ fn run(seed: u64, calls: u64) {
         println!("FUZZ direct3d-12 seed {seed}: objects that reached the implementation in lists, by place and by the field or union member holding each {held:?}");
         assert!(!held.is_empty(), "no list of objects was listed");
         assert!(held.iter().all(|(_, _, count)| *count > 0), "a field or union member of a list never held an object that reached the implementation: {held:?}");
+        let mut listed: Vec<(String, String)> = OBJECT_PATHS.iter().map(|(place, path)| (place.to_string(), path.to_string())).collect();
+        listed.sort();
+        assert_eq!(object_paths_reached(), listed, "the places and paths objects in lists reached are not those OBJECT_PATHS lists");
         assert_eq!(wcontainers_direct3d_12_direct::refusals_reached(), 0, "a call reached an entry the serving glue refuses by its form");
     }
     assert_eq!(live(), hostile_before, "an object of the hostile implementation outlived the run");

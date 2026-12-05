@@ -24,6 +24,19 @@ use wcontainers_directx_graphics_infrastructure::enumerations::Format;
 use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
+/// and the calls counted are the whole program's.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// D3D11_MAP's five kinds.
 const READ: Map = Map(1);
 const WRITE: Map = Map(2);
@@ -112,6 +125,7 @@ fn shown(
 
 #[test]
 fn a_discarding_map_shows_zeros_never_an_earlier_lending_nor_the_implementations_bytes() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(), None)
@@ -127,6 +141,7 @@ fn a_discarding_map_shows_zeros_never_an_earlier_lending_nor_the_implementations
 
 #[test]
 fn a_keeping_map_shows_the_implementations_bytes_and_zeros_past_them() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(), None)
@@ -156,6 +171,7 @@ fn a_keeping_map_shows_the_implementations_bytes_and_zeros_past_them() {
 
 #[test]
 fn only_a_reading_map_gives_nothing_back_at_unmap() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(), None)
@@ -190,6 +206,7 @@ fn only_a_reading_map_gives_nothing_back_at_unmap() {
 
 #[test]
 fn a_kind_d3d11_map_does_not_declare_never_reaches_the_implementation() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(), None)
@@ -225,6 +242,7 @@ fn a_kind_d3d11_map_does_not_declare_never_reaches_the_implementation() {
 /// of a 2D texture of two levels, so that neither the resource nor the subresource can be another's.
 #[test]
 fn a_mapping_whose_pitches_cannot_be_lent_is_unmapped_as_mapped() {
+    let _serial = serial();
     let (device, context) = device();
     let desc = Texture2DDesc {
         width: 16,
@@ -284,6 +302,7 @@ fn a_mapping_whose_pitches_cannot_be_lent_is_unmapped_as_mapped() {
 /// never reaches the implementation; once the Unmap has ended, the same Map from another thread is lent.
 #[test]
 fn a_subresource_stays_busy_until_its_unmap_ends() {
+    let _serial = serial();
     let (device, context) = device();
     let buffer = device
         .create_buffer(&buffer_desc(), None)

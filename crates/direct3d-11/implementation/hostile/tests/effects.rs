@@ -16,6 +16,19 @@ use wcontainers_direct3d_11_hostile::{
 };
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
+/// and the calls counted are the whole program's.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
+/// leaves it to the next (the lock is taken back, not refused).
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// How long one group's drive may take before it counts as a call that never returned.
 const DRIVE_WITHIN: Duration = Duration::from_secs(120);
 
@@ -62,6 +75,7 @@ fn within<R>(what: &str, limit: Duration, body: impl FnOnce() -> R) -> R {
 
 #[test]
 fn every_group_of_interfaces_keeps_the_facts_the_marks_rely_on() {
+    let _serial = serial();
     hostile::plan(None);
     let mut checked = 0;
     for (interfaces, why) in EFFECTS {
@@ -180,6 +194,7 @@ fn every_group_of_interfaces_keeps_the_facts_the_marks_rely_on() {
 /// crosses.
 #[test]
 fn a_feature_level_not_asked_is_refused_and_what_was_made_given_back() {
+    let _serial = serial();
     use wcontainers_component_object_model::constants::E_FAIL;
     use wcontainers_component_object_model::structures::Hmodule;
     use wcontainers_direct3d_11::Direct3D11 as _;
@@ -233,6 +248,7 @@ fn a_feature_level_not_asked_is_refused_and_what_was_made_given_back() {
 /// as E_FAIL, and gives back what was made; the other answer, 11_0, crosses.
 #[test]
 fn a_feature_level_outside_the_defaults_is_refused_when_none_is_asked() {
+    let _serial = serial();
     use wcontainers_component_object_model::constants::E_FAIL;
     use wcontainers_component_object_model::structures::Hmodule;
     use wcontainers_direct3d_11::Direct3D11 as _;

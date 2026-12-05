@@ -642,6 +642,11 @@ impl Writer<'_, '_> {
         // Each path an object of a list is held at (the element itself, or a field of it by its path) is noted for
         // `OBJECT_PATHS`, so that a fuzz can show objects reach it at every field and union member, not only somewhere in
         // the list.
+        // A list is listed only where the calling glue calls the method through to the implementation: a method refused
+        // by its form (NOT GLUED) or kept from the system by a pin (src/api.rs: never called, or answered by the glue)
+        // never hands its list to an implementation, so no fuzz can reach it.
+        let called_through = glued.is_some()
+            && !self.g.holds_of(place).iter().any(|hold| matches!(hold, crate::api::Hold::NotCalled { .. } | crate::api::Hold::Answers { .. }));
         if self.hostile.get() {
             for (name, ty) in inputs {
                 self.object_paths.borrow_mut().clear();
@@ -654,7 +659,9 @@ impl Writer<'_, '_> {
                         paths.push(ELEMENT_PATH.to_string());
                     }
                     paths.dedup();
-                    self.listed_paths.borrow_mut().extend(paths.into_iter().map(|path| (place.to_string(), path)));
+                    if called_through {
+                        self.listed_paths.borrow_mut().extend(paths.into_iter().map(|path| (place.to_string(), path)));
+                    }
                 }
             }
         }
@@ -1071,7 +1078,7 @@ impl Writer<'_, '_> {
             let rows: String = listed.iter().map(|(place, path)| format!("    (\"{place}\", \"{path}\"),\n")).collect();
             let _ = writeln!(
                 text,
-                "/// Each list a method of this API takes that can hold objects, by its place, with each path an object in it is held\n/// at (`ELEMENT`, or a field of the element from it down, a union's member as `field.Member.`): a fuzz shows objects\n/// reach the implementation at each (`objects_reached_at`).\npub const OBJECT_PATHS: [(&str, &str); {}] = [\n{rows}];\n",
+                "/// Each list that can hold objects, taken by a method of this API the calling glue calls through to the implementation\n/// (not refused by its form, not pinned), by its place, with each path an object in it is held at (`ELEMENT`, or a field\n/// of the element from it down, a union's member as `field.Member.`): a fuzz shows objects reach the implementation at\n/// exactly these (`object_paths_reached`).\npub const OBJECT_PATHS: [(&str, &str); {}] = [\n{rows}];\n",
                 listed.len()
             );
         }
