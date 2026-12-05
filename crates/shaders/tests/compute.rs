@@ -299,9 +299,10 @@ fn alpha_storage_views_store_their_alpha_alone_on_both_routes() {
         ],
         ..Default::default()
     };
-    let binding = (0 < SLOT_KINDS[SlotKind::Storage as usize].slots)
-        .then(|| SLOT_KINDS[SlotKind::Storage as usize].first_binding + 0)
-        .unwrap();
+    // Storage slot 0's binding is the kind's first.
+    let storage = &SLOT_KINDS[SlotKind::Storage as usize];
+    assert!(storage.slots > 0, "no storage slots");
+    let binding = storage.first_binding;
     for dxil in [false, true] {
         let file = format!("cs_images.{}", if dxil { "dxil" } else { "dxbc" });
         let bytes = own(&file);
