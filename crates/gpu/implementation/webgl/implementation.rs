@@ -146,7 +146,6 @@ enum Bound {
 
 #[derive(Debug)]
 struct SetObj {
-    id: Id,
     entries: Vec<(u32, Bound)>,
 }
 
@@ -573,7 +572,6 @@ struct Applied {
     depth_stencil: Id,
     raster: Id,
     stencil_reference: u8,
-    sets: [Id; MAX_BINDING_SETS],
     /// Per unit: the view and sampler bound.
     units: Vec<(Id, Id)>,
     /// Per uniform block binding point: buffer, offset, size.
@@ -595,7 +593,6 @@ impl Applied {
             depth_stencil: 0,
             raster: 0,
             stencil_reference: 0,
-            sets: [0; MAX_BINDING_SETS],
             units: Vec::new(),
             blocks: Vec::new(),
             layout: 0,
@@ -1466,20 +1463,19 @@ fn copy_samples<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region) {
             "a copy of a multisampled texture other than whole into one of its sample count".into(),
         );
     }
-    match FORMAT_FACTS[s.desc.format as usize].kind {
-        FormatKind::Uint | FormatKind::Sint => {
-            return invalid(
-                gpu,
-                "a copy of integer samples, which cannot be averaged and need the absent \
-                 MULTISAMPLE_READ"
-                    .into(),
-            );
-        }
-        FormatKind::Depth | FormatKind::DepthStencil | FormatKind::Stencil => {
-            unbuilt(gpu, "copies of multisampled depth and stencil");
-            return;
-        }
-        _ => {}
+    let facts = &FORMAT_FACTS[s.desc.format as usize];
+    if matches!(facts.kind, FormatKind::Uint | FormatKind::Sint) {
+        return invalid(
+            gpu,
+            "a copy of integer samples, which cannot be averaged and need the absent \
+             MULTISAMPLE_READ"
+                .into(),
+        );
+    }
+    // Depth, stencil or both (the kinds `Depth`, `DepthStencil` and `Stencil`).
+    if facts.depth_stencil {
+        unbuilt(gpu, "copies of multisampled depth and stencil");
+        return;
     }
     gpu.record_slow_path(SlowPath::MultisampleCopyResolved);
     let resolved = match make_texture(
@@ -1618,11 +1614,11 @@ fn fresh<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef) {
     t.newest.set(0);
 }
 
-/// After `t` was written: its twin no longer holds the same texels, and the next draw binds again.
-fn written<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef) {
+/// After `t` was written: its twin no longer holds the same texels (the next draw's walk of its
+/// bindings binds the side holding them).
+fn written(t: &TextureRef) {
     if t.side == 2 || t.twin.get().is_some() {
         t.newest.set(t.side);
-        gpu.applied.sets = [Id::MAX; MAX_BINDING_SETS];
     }
 }
 
@@ -2706,7 +2702,6 @@ fn bind_scratch<O: OpenGlEs>(gpu: &mut Gl<O>, target: u32, raw: u32) {
         gpu.applied.units.push((0, 0));
     }
     gpu.applied.units[0] = (0, 0);
-    gpu.applied.sets = [Id::MAX; MAX_BINDING_SETS];
     gpu.gl.active_texture(gles::TEXTURE0);
     gpu.gl.bind_texture(target, raw);
 }
@@ -3227,9 +3222,8 @@ fn linked<'p, O: OpenGlEs>(gpu: &mut Gl<O>, program: &'p ProgramObj) -> Option<&
     }
     match shader::finish(&gpu.gl, program) {
         Ok(l) => {
-            // Finishing left the program in use; its bindings are walked afresh.
+            // Finishing left the program in use.
             gpu.applied.program = program.id;
-            gpu.applied.sets = [Id::MAX; MAX_BINDING_SETS];
             Some(program.linked.get_or_init(|| l))
         }
         Err(log) => {
@@ -3280,13 +3274,7 @@ fn apply_bindings<O: OpenGlEs>(
     linked: &shader::Linked,
     sets: &[Option<&SetRef>; MAX_BINDING_SETS],
 ) -> Result<(), Unbindable> {
-    let ids = sets.map(|s| s.map_or(0, |s| s.id));
-    // The draw binds its program first, and binding a new program forgets the applied sets.
-    if gpu.applied.sets == ids {
-        return Ok(());
-    }
-    // Walked again at the next draw unless this walk completes.
-    gpu.applied.sets = [Id::MAX; MAX_BINDING_SETS];
+    // Walked at every draw: each unit and block binds only what differs from what it holds.
     let find = |(set, binding): Slot| {
         sets.get(set as usize).copied().flatten().and_then(|s| {
             s.entries
@@ -3408,7 +3396,6 @@ fn apply_bindings<O: OpenGlEs>(
             gpu.applied.blocks[point] = key;
         }
     }
-    gpu.applied.sets = ids;
     Ok(())
 }
 
@@ -3670,7 +3657,6 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
     if gpu.applied.program != program.id {
         gpu.gl.use_program(program.raw);
         gpu.applied.program = program.id;
-        gpu.applied.sets = [u64::MAX; MAX_BINDING_SETS];
     }
     if gpu.applied.blend != drawn.blend.0.0 {
         // GL blends a second source into one colour target only.
@@ -4293,10 +4279,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             bound.push((e.binding, r));
         }
         let number = id(self);
-        let made = Handle(Rc::new(SetObj {
-            id: number,
-            entries: bound,
-        }));
+        let made = Handle(Rc::new(SetObj { entries: bound }));
         self.objects.sets.insert(number, made);
         Ok(BindingSet(number))
     }
@@ -4423,7 +4406,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         if self.twins > 0 {
             for v in views.iter().flatten() {
                 fresh(self, &v.texture);
-                written(self, &v.texture);
+                written(&v.texture);
             }
         }
         for (i, v) in views.iter().enumerate() {
@@ -4583,7 +4566,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         for (ms, view) in pass.resolves.iter().flatten() {
             let t = view.texture.clone();
             fresh(self, &t);
-            written(self, &t);
+            written(&t);
             blit_resolve(self, ms, &t, view.desc.base_mip, view.desc.base_layer);
             resolved = true;
         }
@@ -4839,7 +4822,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             }
         };
         fresh(self, &target);
-        written(self, &target);
+        written(&target);
         blit_resolve(self, s, &target, dst.mip, dst.layer);
     }
 
@@ -5293,10 +5276,11 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         let every_layer = layers.start == 0 && layers.end >= desc.depth_or_layers;
         let native = FormatUse::RENDER | FormatUse::FILTER;
         let raw = texture.tex();
+        // A format kept on the host that renders (signed normalised, with EXT_render_snorm) takes
+        // generateMipmap too: its host copy is read back from the GPU by draws before it is read.
         let Some(raw) = raw.filter(|_| {
             values == desc.format
                 && every_layer
-                && texture.host.is_none()
                 && self.caps.formats.uses[values as usize].contains(native)
         }) else {
             return Helpers::generate_mips_by_draws(
@@ -5321,7 +5305,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             texture.levels.set(range);
         }
         gl.generate_mipmap(texture.target);
-        written(self, &texture);
+        written(&texture);
         Ok(())
     }
 
@@ -5600,7 +5584,6 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         if self.applied.program != capture.id {
             gl.use_program(capture.raw);
             self.applied.program = capture.id;
-            self.applied.sets = [Id::MAX; MAX_BINDING_SETS];
         }
         gl.begin_transform_feedback(native.map_or(gles::POINTS, |(mode, _)| mode));
         // The capture program in the draw's place, with no index buffer.
@@ -5967,7 +5950,7 @@ fn write_texture_held<O: OpenGlEs>(
     _mode: WriteMode,
 ) {
     fresh(gpu, &region.texture);
-    written(gpu, &region.texture);
+    written(&region.texture);
     let t = &region.texture;
     let (corner, size) = (
         corner(region),
@@ -6063,7 +6046,7 @@ fn copy_texture_held<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, e
     let (from, to) = (src.texture.desc.format, dst.texture.desc.format);
     fresh(gpu, &src.texture);
     fresh(gpu, &dst.texture);
-    written(gpu, &dst.texture);
+    written(&dst.texture);
     if from == to && FORMAT_FACTS[from as usize].depth_stencil {
         return blit_same(gpu, src, dst, extent);
     }
@@ -6286,7 +6269,7 @@ fn copy_buffer_to_texture_held<O: OpenGlEs>(
     };
     refresh(gpu, &src.buffer, Some(false));
     fresh(gpu, &dst.texture);
-    written(gpu, &dst.texture);
+    written(&dst.texture);
     gpu.gl.bind_buffer(gles::PIXEL_UNPACK_BUFFER, data);
     let texels = Texels::Offset(src.offset as u32);
     if FORMAT_FACTS[dst.texture.desc.format as usize].depth_stencil {
