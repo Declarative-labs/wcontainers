@@ -25,7 +25,7 @@ use wcontainers_processor_architecture_arm64::encoding::Field;
 use wcontainers_processor_architecture_arm64::load_store::{
     Alignment, AtomicOperation, LoadStoreChoices, LoadStoreOperation, Transfer, accessed_outcome, atomic_outcome,
     byte_fault, data_count, first_fault, is_access_size, little_endian, load_outcome, operands_addressed,
-    loaded_value, memory_bytes, read_x, register_view, store_outcome, stored_bytes, transfer_outcome, well_shaped, write_x,
+    loaded_value, memory_bytes, read_x, register_view, store_outcome, stored_bytes, transfer_outcome, well_shaped, write_loaded, write_x,
 };
 use wcontainers_processor_architecture_arm64::operand::{
     Indexing, Operand, OperandAccess, RegisterThirtyOne, RegisterWidth, Signedness,
@@ -319,6 +319,108 @@ proof fn lemma_accessed(
     let view = register_view(p);
     assert(view.0 == m.x);
     assert(read_x(view, n, RegisterThirtyOne::StackPointer) == base_value(m, n));
+}
+
+/// The `length` bytes the window memory holds from `first`, each its address's low eight bits.
+pub open spec fn window_bytes(first: int, length: nat) -> Seq<u8> {
+    Seq::new(length, |i: int| ((first + i) % 256) as u8)
+}
+
+/// Bytes read little-endian are below 2^(8 * their count).
+pub proof fn lemma_little_endian_below(bytes: Seq<u8>)
+    ensures
+        0 <= little_endian(bytes) < pow2(8 * bytes.len()),
+    decreases bytes.len(),
+{
+    vstd::arithmetic::power2::lemma2_to64();
+    if bytes.len() > 0 {
+        let rest = bytes.drop_first();
+        lemma_little_endian_below(rest);
+        vstd::arithmetic::power2::lemma_pow2_adds(8, 8 * rest.len());
+        assert(8 * bytes.len() == 8 + 8 * rest.len());
+        let r = little_endian(rest);
+        let q = pow2(8 * rest.len()) as int;
+        assert(little_endian(bytes) == bytes[0] + 256 * r);
+        assert(256 * r <= 256 * (q - 1)) by (nonlinear_arith)
+            requires
+                r <= q - 1;
+        assert(pow2(8 * bytes.len()) == 256 * q);
+    }
+}
+
+/// A PAIR LOAD'S VALUES (Arm ARM, LDP): from the window, the first register gets the eight bytes at the address and the
+/// second the eight after them, each read little-endian.
+pub proof fn lemma_pair_values(
+    lo: int,
+    hi: int,
+    m: Machine,
+    word: u32,
+    operands: Seq<Operand>,
+    op: LoadStoreOperation,
+    registers: Seq<(u32, RegisterWidth)>,
+    n: u32,
+    indexing: Indexing,
+    offset: int,
+)
+    requires
+        0 <= lo,
+        hi <= 0x1_0000_0000_0000,
+        access_shape(m, word, operands, op, registers, false, n, indexing, offset),
+        op.transfer == Transfer::Load(Signedness::Unsigned),
+        op.bytes == 8,
+        registers.len() == 2,
+        registers[0].0 < 31 && registers[1].0 < 31,
+        registers[0].1 == RegisterWidth::Bits64 && registers[1].1 == RegisterWidth::Bits64,
+        start_of(m, n, indexing, offset) + 16 <= 0x100_0000_0000_0000,
+    ensures
+        ({
+            let s = access_step(window_memory(lo, hi), processor_at(m), m, word, operands, op);
+            let address = start_of(m, n, indexing, offset);
+            !s.after.ended ==> s.after.x[registers[0].0 as int] as int == little_endian(window_bytes(address, 8))
+                && s.after.x[registers[1].0 as int] as int == little_endian(window_bytes(address + 8, 8))
+        }),
+{
+    lemma_accessed(lo, hi, m, word, operands, op, registers, false, n, indexing, offset);
+    reveal(transfer_outcome);
+    reveal(load_outcome);
+    vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::power2::lemma2_to64_rest();
+    vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 128);
+    let p = processor_at(m);
+    let view = register_view(p);
+    let memory = window_memory(lo, hi);
+    let address = start_of(m, n, indexing, offset);
+    let s = access_step(memory, p, m, word, operands, op);
+    lemma_untagged(address as u64);
+    let location = address as u64;
+    if !s.after.ended {
+        let data = memory_bytes(memory, location, 16);
+        assert forall|i: int| 0 <= i < 8 implies #[trigger] data.subrange(0, 8)[i] == window_bytes(address, 8)[i] by {
+            assert(location.wrapping_add(i as u64) == address + i);
+        }
+        assert forall|i: int| 0 <= i < 8 implies #[trigger] data.subrange(8, 16)[i] == window_bytes(address + 8, 8)[i] by {
+            assert(location.wrapping_add((i + 8) as u64) == address + 8 + i);
+        }
+        assert(data.subrange(0, 8) =~= window_bytes(address, 8));
+        assert(data.subrange(8, 16) =~= window_bytes(address + 8, 8));
+        let first = little_endian(window_bytes(address, 8));
+        let second = little_endian(window_bytes(address + 8, 8));
+        lemma_little_endian_below(window_bytes(address, 8));
+        lemma_little_endian_below(window_bytes(address + 8, 8));
+        assert(loaded_value(data, 0, 8, Signedness::Unsigned) == first);
+        assert(loaded_value(data, 1, 8, Signedness::Unsigned) == second);
+        vstd::arithmetic::div_mod::lemma_small_mod(first as nat, pow2(128));
+        vstd::arithmetic::div_mod::lemma_small_mod(second as nat, pow2(128));
+        vstd::arithmetic::div_mod::lemma_small_mod(first as nat, pow2(64));
+        vstd::arithmetic::div_mod::lemma_small_mod(second as nat, pow2(64));
+        let r0 = registers[0];
+        let r1 = registers[1];
+        let one = write_loaded(view, r0, false, first as u128);
+        let two = write_loaded(one, r1, false, second as u128);
+        assert(one.0[r0.0 as int] == first as u64);
+        assert(two.0[r1.0 as int] == second as u64);
+        assert(two.0[r0.0 as int] == first as u64);
+    }
 }
 
 /// THE MODEL'S ACCESS, AS THE MEANINGS SAY IT ([`access_facts`]).
@@ -652,6 +754,17 @@ pub open spec fn atomic_operands() -> Seq<Operand> {
         register_at(16, RegisterWidth::Bits32, OperandAccess::Read),
         register_at(0, RegisterWidth::Bits32, OperandAccess::Written),
         base_at(Indexing::Offset),
+    ]
+}
+
+/// LDP and STP, 64 bits, signed offset, pre-index and post-index: `Xt, Xt2, [Xn|SP, #imm7 << 3]`.
+pub open spec fn pair_operands(load: bool, indexing: Indexing) -> Seq<Operand> {
+    let access = if load { OperandAccess::Written } else { OperandAccess::Read };
+    seq![
+        register_at(0, RegisterWidth::Bits64, access),
+        register_at(10, RegisterWidth::Bits64, access),
+        base_at(indexing),
+        Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 },
     ]
 }
 
