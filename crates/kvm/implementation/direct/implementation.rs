@@ -115,9 +115,13 @@ fn register(machine: &VmFd, region: kvm_userspace_memory_region) -> Result<(), k
     reason = "memory the host mapped and never unmaps, which only the base type reaches"
 )]
 fn view(pointer: *mut u8, length: usize) -> PointerAndLength {
-    // SAFETY: the bytes are a private anonymous map, readable and writable, whose `MmapRaw` was forgotten, so they stay
-    // mapped until the process ends. Anonymous memory never traps. Its only owner is the `GuestMemory` made from this
-    // view, which reaches it only through `PointerBytes`; the machine is the other party that may write it.
+    // SAFETY: each promise of `PointerAndLength::new`, for as long as the process lives:
+    // - valid for reads and writes from any thread: the bytes are a private anonymous map, readable and writable, whose
+    //   `MmapRaw` was forgotten, so they stay mapped until the process ends;
+    // - reaching them never traps: anonymous memory has no file behind it to fail;
+    // - no one forms a reference or a slice over them: the forgotten `MmapRaw` is never dereferenced, the only owner is
+    //   the `GuestMemory` made from this view, which reaches the bytes only through `PointerBytes`, and the machine
+    //   writes them through KVM, never through a Rust reference.
     unsafe { PointerAndLength::new(pointer, length) }
 }
 
