@@ -19,14 +19,14 @@ use core::mem::offset_of;
 macro_rules! primitive_bytes {
     ($($get:ident $put:ident $type:ty;)*) => {$(
         /// Reads the value at this offset, as C lays it out (little-endian).
-        pub fn $get(bytes: &[u8], at: usize) -> $type {
+        pub(crate) fn $get(bytes: &[u8], at: usize) -> $type {
             let mut value = [u8::MIN; size_of::<$type>()];
             value.copy_from_slice(&bytes[at..at + size_of::<$type>()]);
             <$type>::from_le_bytes(value)
         }
 
         /// Writes the value at this offset, as C lays it out (little-endian).
-        pub fn $put(bytes: &mut [u8], at: usize, value: $type) {
+        pub(crate) fn $put(bytes: &mut [u8], at: usize, value: $type) {
             bytes[at..at + size_of::<$type>()].copy_from_slice(&value.to_le_bytes());
         }
     )*};

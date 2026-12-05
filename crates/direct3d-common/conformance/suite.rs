@@ -175,12 +175,14 @@ fn answered<T>(answer: T) -> bool {
 /// What each method both glues carry to the implementation answered, in the order called: the place and the answer's
 /// every field (`Debug`), an object in it named only as one (its identity is no value); and the caller's bytes after a
 /// method that writes them. The same drive made on an implementation directly and through both glues must give the same.
+/// Apart, every call's answer, compared or not, under its place and kind (`every_answer_of`).
 #[derive(Debug, Default)]
 struct Answers(
     std::sync::Mutex<Vec<String>>,
     Option<Received>,
     std::sync::atomic::AtomicUsize,
     std::sync::Mutex<Vec<(String, u64)>>,
+    std::sync::Mutex<Vec<String>>,
 );
 
 /// The implementation's own log of the arguments it received: how many so far, and those after the first n.
@@ -193,7 +195,40 @@ impl Answers {
             Some(received),
             std::sync::atomic::AtomicUsize::new(0),
             std::sync::Mutex::default(),
+            std::sync::Mutex::default(),
         )
+    }
+
+    /// Notes a call's answer among every call's (`every_answer_of`).
+    fn every(&self, line: String) {
+        self.4
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(line);
+    }
+
+    /// How many of every call's answers are noted.
+    fn every_len(&self) -> usize {
+        self.4
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
+    }
+
+    /// Notes among every call's answers a call that panicked, or that noted none since `noted` (skipped for want of an
+    /// object: the implementation makes none of an argument's kind).
+    fn every_not_called_since(&self, noted: usize, place: &str, panicked: bool) {
+        if panicked {
+            self.every(format!("{place}: panicked"));
+        } else if self.every_len() == noted {
+            self.every(format!("{place}: not called, for want of an object"));
+        }
+    }
+
+    fn every_lines(self) -> Vec<String> {
+        self.4
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Marks where the implementation's log of arguments stands before a compared call.
@@ -341,62 +376,96 @@ fn make_all<A: direct3d_common::Direct3DCommon>(o: &mut Objects<A>) -> usize {
 fn drive<A: direct3d_common::Direct3DCommon>(o: &Objects<A>, answers: &Answers) -> Driven {
     let mut driven = Driven::default();
     // ID3DBlob::GetBufferPointer on Blob
-    driven.attempt(|| {
-        let Some(this) = o.k0.as_ref() else {
-            return false;
-        };
-        answered(direct3d_common::Blob::get_buffer_pointer(this))
-    });
+    {
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        driven.attempt(|| {
+            let Some(this) = o.k0.as_ref() else {
+                return false;
+            };
+            answered({
+                let answer = direct3d_common::Blob::get_buffer_pointer(this);
+                answers.every(format!(
+                    "ID3DBlob::GetBufferPointer on Blob -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            })
+        });
+        answers.every_not_called_since(
+            every,
+            "ID3DBlob::GetBufferPointer on Blob",
+            driven.panicked > panics,
+        );
+    }
     // ID3DBlob::GetBufferSize on Blob
-    let noted = answers.len();
-    answers.start();
-    driven.attempt(|| {
-        let Some(this) = o.k0.as_ref() else {
-            return false;
-        };
-        answered({
-            let answer = direct3d_common::Blob::get_buffer_size(this);
-            answers.push(format!(
-                "ID3DBlob::GetBufferSize -> {}",
-                format!("{:?}", &answer)
-            ));
-            answer
-        })
-    });
-    answers.not_called_since(noted, "ID3DBlob::GetBufferSize on Blob");
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k0.as_ref() else {
+                return false;
+            };
+            answered({
+                let answer = {
+                    let answer = direct3d_common::Blob::get_buffer_size(this);
+                    answers.every(format!(
+                        "ID3DBlob::GetBufferSize on Blob -> {}",
+                        format!("{:?}", &answer)
+                    ));
+                    answer
+                };
+                answers.push(format!(
+                    "ID3DBlob::GetBufferSize -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            })
+        });
+        answers.not_called_since(noted, "ID3DBlob::GetBufferSize on Blob");
+        answers.every_not_called_since(
+            every,
+            "ID3DBlob::GetBufferSize on Blob",
+            driven.panicked > panics,
+        );
+    }
     // ID3DDestructionNotifier::RegisterDestructionCallback on DestructionNotifier
-    driven.attempt(|| {
-        let Some(this) = o.k1.as_ref() else {
-            return false;
-        };
+    {
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        driven.attempt(|| {
+        let Some(this) = o.k1.as_ref() else { return false; };
         let mut lying = bytes();
-        failure_is_negative(
-            direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &mut lying,
-            ),
-        )
+        failure_is_negative({ let answer = direct3d_common::DestructionNotifier::register_destruction_callback(this, 97_usize, &mut lying); answers.every(format!("ID3DDestructionNotifier::RegisterDestructionCallback on DestructionNotifier -> {}", format!("{:?}", &answer))); answer })
     });
+        answers.every_not_called_since(
+            every,
+            "ID3DDestructionNotifier::RegisterDestructionCallback on DestructionNotifier",
+            driven.panicked > panics,
+        );
+    }
     // ID3DDestructionNotifier::UnregisterDestructionCallback on DestructionNotifier
-    let noted = answers.len();
-    answers.start();
-    driven.attempt(|| {
-        let Some(this) = o.k1.as_ref() else {
-            return false;
-        };
-        failure_is_negative({
-            let answer =
-                direct3d_common::DestructionNotifier::unregister_destruction_callback(this, 35_u32);
-            answers.push(format!(
-                "ID3DDestructionNotifier::UnregisterDestructionCallback -> {}",
-                format!("{:?}", &answer)
-            ));
-            answer
-        })
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k1.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_common::DestructionNotifier::unregister_destruction_callback(this, 35_u32); answers.every(format!("ID3DDestructionNotifier::UnregisterDestructionCallback on DestructionNotifier -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3DDestructionNotifier::UnregisterDestructionCallback -> {}", format!("{:?}", &answer))); answer })
     });
-    answers.not_called_since(
-        noted,
-        "ID3DDestructionNotifier::UnregisterDestructionCallback on DestructionNotifier",
-    );
+        answers.not_called_since(
+            noted,
+            "ID3DDestructionNotifier::UnregisterDestructionCallback on DestructionNotifier",
+        );
+        answers.every_not_called_since(
+            every,
+            "ID3DDestructionNotifier::UnregisterDestructionCallback on DestructionNotifier",
+            driven.panicked > panics,
+        );
+    }
     driven
 }
 
@@ -572,7 +641,7 @@ const CALLS: usize = 4;
 
 /// The number of answers the suite notes and compares: each answer of a method both glues carry to the
 /// implementation, and the caller's bytes after each such method that writes them.
-const COMPARED: usize = 2;
+const COMPARED: usize = 6;
 
 /// Makes an object of every kind the implementation makes and calls every method of every kind and every export on
 /// them: no method panics, a failure is negative, an object handed out equals its clone.
@@ -600,6 +669,17 @@ pub fn answers_of<A: direct3d_common::Direct3DCommon>(api: A) -> Vec<String> {
     let answers = Answers::default();
     drive(&o, &answers);
     answers.lines()
+}
+
+/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns every call's
+/// answer, compared or not, each under its method and the kind of object it was called on (`Interface::Method on Kind`, or
+/// the export's name), in the order called; a call that panicked, or was skipped for want of an object, is noted as such.
+pub fn every_answer_of<A: direct3d_common::Direct3DCommon>(api: A) -> Vec<String> {
+    let mut o = Objects::new(api);
+    make_all(&mut o);
+    let answers = Answers::default();
+    drive(&o, &answers);
+    answers.every_lines()
 }
 
 /// Drives `api` and `reference` alike and compares every answer noted, field by field, in the order called: `api` is

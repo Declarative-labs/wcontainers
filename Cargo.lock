@@ -4422,15 +4422,10 @@ name = "wcontainers-direct3d-11-served"
 version = "0.1.0"
 dependencies = [
  "wcontainers-component-object-model",
- "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
  "wcontainers-direct3d-12",
- "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
- "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
- "wcontainers-directx-graphics-infrastructure-direct",
  "wcontainers-volatile-bytes",
 ]
 

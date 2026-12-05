@@ -1878,6 +1878,13 @@ impl Shapes {
         self.enums.get(path).cloned()
     }
 
+    /// The fields (name, type) of the structure or C union `path` (its generic parameters left out): a union's Rust form is
+    /// a structure of every member.
+    pub(super) fn members_of(&self, path: &str) -> Option<Vec<(String, String)>> {
+        let path = path.split_once('<').map_or(path, |(bare, _)| bare).trim();
+        self.structs.get(path).map(|(fields, _)| fields.clone())
+    }
+
     /// The fields (name, type) of the structure `path` (its generic parameters left out), when it is no C union.
     pub(super) fn fields_of(&self, path: &str) -> Option<Vec<(String, String)>> {
         let path = path.split_once('<').map_or(path, |(bare, _)| bare).trim();
@@ -2356,15 +2363,40 @@ fn answered<T>(answer: T) -> bool {
 /// What each method both glues carry to the implementation answered, in the order called: the place and the answer's
 /// every field (`Debug`), an object in it named only as one (its identity is no value); and the caller's bytes after a
 /// method that writes them. The same drive made on an implementation directly and through both glues must give the same.
+/// Apart, every call's answer, compared or not, under its place and kind (`every_answer_of`).
 #[derive(Debug, Default)]
-struct Answers(std::sync::Mutex<Vec<String>>, Option<Received>, std::sync::atomic::AtomicUsize, std::sync::Mutex<Vec<(String, u64)>>);
+struct Answers(std::sync::Mutex<Vec<String>>, Option<Received>, std::sync::atomic::AtomicUsize, std::sync::Mutex<Vec<(String, u64)>>, std::sync::Mutex<Vec<String>>);
 
 /// The implementation's own log of the arguments it received: how many so far, and those after the first n.
 type Received = (fn() -> usize, fn(usize) -> Vec<String>);
 
 impl Answers {
     fn with_received(received: Received) -> Answers {
-        Answers(std::sync::Mutex::default(), Some(received), std::sync::atomic::AtomicUsize::new(0), std::sync::Mutex::default())
+        Answers(std::sync::Mutex::default(), Some(received), std::sync::atomic::AtomicUsize::new(0), std::sync::Mutex::default(), std::sync::Mutex::default())
+    }
+
+    /// Notes a call's answer among every call's (`every_answer_of`).
+    fn every(&self, line: String) {
+        self.4.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line);
+    }
+
+    /// How many of every call's answers are noted.
+    fn every_len(&self) -> usize {
+        self.4.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()
+    }
+
+    /// Notes among every call's answers a call that panicked, or that noted none since `noted` (skipped for want of an
+    /// object: the implementation makes none of an argument's kind).
+    fn every_not_called_since(&self, noted: usize, place: &str, panicked: bool) {
+        if panicked {
+            self.every(format!("{place}: panicked"));
+        } else if self.every_len() == noted {
+            self.every(format!("{place}: not called, for want of an object"));
+        }
+    }
+
+    fn every_lines(self) -> Vec<String> {
+        self.4.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Marks where the implementation's log of arguments stands before a compared call.
@@ -2534,8 +2566,13 @@ impl Writer<'_, '_> {
                 let driven = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
                 *self.seconds.borrow_mut() = None;
                 if let Some((prelude, call)) = driven {
-                    let logged = compared(&place, glued.is_some(), &result, &prelude, &call);
-                    calls.push((format!("{place} on {}", g.kinds[k].name), prelude, check(&result, &logged, &scope)));
+                    // A kind of another API by its API's top-level trait and its name (two APIs may name a kind alike: DXGI's
+                    // `Device` and Direct3D 11's).
+                    let kind_api = g.apis[g.kinds[k].api];
+                    let kind_label = if g.kinds[k].api == api { g.kinds[k].name.clone() } else { format!("{}{}", kind_api.top_trait.unwrap_or_default(), g.kinds[k].name) };
+                    let label = format!("{place} on {kind_label}");
+                    let logged = compared(&place, glued.is_some(), &result, &prelude, &every_noted(&label, &result, &call));
+                    calls.push((label, prelude, check(&result, &logged, &scope)));
                 }
                 // The limit drive: the same method with the arrays of each count a glue limits (src/glue.rs
                 // `count_limit`) at that limit, or one past it; only a method both glues carry to the implementation.
@@ -2593,7 +2630,7 @@ impl Writer<'_, '_> {
             let driven = self.driven_call(&function.name, None, "A", &top, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
             *self.seconds.borrow_mut() = None;
             if let Some((prelude, call)) = driven {
-                let logged = compared(&function.name, self.glue_of(function, &function.name).is_ok(), &result, &prelude, &call);
+                let logged = compared(&function.name, self.glue_of(function, &function.name).is_ok(), &result, &prelude, &every_noted(&function.name, &result, &call));
                 calls.push((function.name.clone(), prelude, check(&result, &logged, &scope)));
             }
             if let Ok(glued) = self.glue_of(function, &function.name) {
@@ -2641,11 +2678,14 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "    o.kinds_held()\n}}\n");
         let _ = writeln!(text, "/// Calls every method on every object held, and the exports, each answer checked, and notes in `answers` what each\n/// method both glues carry to the implementation answered.\nfn drive<A: {top}>(o: &Objects<A>, answers: &Answers) -> Driven {{\n    let mut driven = Driven::default();");
         for (place, prelude, call) in &calls {
-            if call.contains("answers.") {
-                // A compared call that was skipped or panicked is noted too, so that both drives line up.
-                let _ = writeln!(text, "    // {place}\n    let noted = answers.len();\n    answers.start();\n    driven.attempt(|| {{\n{prelude}        {call}\n    }});\n    answers.not_called_since(noted, \"{place}\");");
+            // Every call that was skipped or panicked is noted among every call's answers; a compared one among the compared
+            // too, so that both drives line up. Each call is a block of its own, so that the bindings of one call open no
+            // scope the next is nested in (a function of thousands of nested scopes overflows the compiler's stack as it
+            // writes their debug information).
+            if call.contains("answers.push") || call.contains("answers.bytes") {
+                let _ = writeln!(text, "    // {place}\n    {{\n    let noted = answers.len();\n    let every = answers.every_len();\n    let panics = driven.panicked;\n    answers.start();\n    driven.attempt(|| {{\n{prelude}        {call}\n    }});\n    answers.not_called_since(noted, \"{place}\");\n    answers.every_not_called_since(every, \"{place}\", driven.panicked > panics);\n    }}");
             } else {
-                let _ = writeln!(text, "    // {place}\n    driven.attempt(|| {{\n{prelude}        {call}\n    }});");
+                let _ = writeln!(text, "    // {place}\n    {{\n    let every = answers.every_len();\n    let panics = driven.panicked;\n    driven.attempt(|| {{\n{prelude}        {call}\n    }});\n    answers.every_not_called_since(every, \"{place}\", driven.panicked > panics);\n    }}");
             }
         }
         let _ = writeln!(text, "    driven\n}}\n");
@@ -2686,6 +2726,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "/// The number of answers the suite notes and compares: each answer of a method both glues carry to the\n/// implementation, and the caller's bytes after each such method that writes them.\nconst COMPARED: usize = {noted};\n");
         let _ = writeln!(text, "/// Makes an object of every kind the implementation makes and calls every method of every kind and every export on\n/// them: no method panics, a failure is negative, an object handed out equals its clone.\npub fn every_method_answers<A: {top}>(api: A) {{\n    let mut o = Objects::new(api);\n    let kinds = make_all(&mut o);\n    let driven = drive(&o, &Answers::default());\n    println!(\"SUITE {}: kinds made {{kinds}}, calls {{CALLS}}: called {{}}, skipped {{}}, panicked {{}}\", driven.called, driven.skipped, driven.panicked);\n    assert_eq!(driven.panicked, 0, \"a method panicked\");\n    assert_eq!(driven.called + driven.skipped, CALLS, \"a call was neither made nor skipped\");\n}}\n", spec.folder);
         let _ = writeln!(text, "/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns what each\n/// method both glues carry to the implementation answered, in the order called.\npub fn answers_of<A: {top}>(api: A) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::default();\n    drive(&o, &answers);\n    answers.lines()\n}}\n");
+        let _ = writeln!(text, "/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns every call's\n/// answer, compared or not, each under its method and the kind of object it was called on (`Interface::Method on Kind`, or\n/// the export's name), in the order called; a call that panicked, or was skipped for want of an object, is noted as such.\npub fn every_answer_of<A: {top}>(api: A) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::default();\n    drive(&o, &answers);\n    answers.every_lines()\n}}\n");
         let _ = writeln!(text, "/// Drives `api` and `reference` alike and compares every answer noted, field by field, in the order called: `api` is\n/// `reference` served and called through both glues, so each answer must be what the implementation gave.\npub fn every_answer_equals_the_reference<A: {top}, R: {top}>(api: A, reference: R) {{\n    let got = answers_of(api);\n    let wanted = answers_of(reference);\n    println!(\"ANSWERS {}: the reference answered {{}} of {{COMPARED}}, through both glues {{}}\", wanted.len(), got.len());\n    let differing: Vec<String> = got.iter().zip(&wanted).enumerate().filter(|(_, (got, wanted))| got != wanted).map(|(at, (got, wanted))| format!(\"answer {{at}}: through both glues {{got}}, the implementation {{wanted}}\")).collect();\n    for line in &differing {{\n        println!(\"DIFFERS {{line}}\");\n    }}\n    assert_eq!(differing, Vec::<String>::new(), \"answers differ through both glues\");\n    assert_eq!(got.len(), wanted.len(), \"through both glues, a different number of answers\");\n    assert_eq!(wanted.len(), COMPARED, \"the reference answered a different number of answers than the suite notes\");\n}}\n", spec.folder);
         let _ = writeln!(text, "/// As `answers_of`, with what the implementation received during each compared call after its answer (`logged` and\n/// `since`: the implementation's own log of the arguments it received).\npub fn answers_received_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received((logged, since));\n    drive(&o, &answers);\n    answers.lines()\n}}\n\n/// As `every_answer_equals_the_reference`, and every argument the implementation received through both glues equals\n/// what it received from the same call made directly: nothing the caller passed is dropped, zeroed or mixed up on the\n/// way. A method whose call through both glues differs by design (a check of the glue's on an argument the suite\n/// passes, an answer the glue gives from its own record, a bit a row clears) must be one of `refused` (src/api.rs\n/// `SUITE_DIFFERENT`, each with the reason). A call the calling glue makes of its own for a method (`extra`: the method and\n/// the line, src/api.rs `SUITE_EXTRA_CALLS`) is taken out of what the implementation received before the comparison.\npub fn every_answer_and_argument_equals_the_reference<A: {top}, R: {top}>(api: A, reference: R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, refused: &[&str], extra: &[(&str, &str)]) {{\n    let wanted = answers_received_of(reference, logged, since);\n    let got = answers_received_of(api, logged, since);\n    let mut differing = Vec::new();\n    let mut accepted = Vec::new();\n    for (at, (got_line, wanted_line)) in got.iter().zip(&wanted).enumerate() {{\n        if got_line == wanted_line {{\n            continue;\n        }}\n        // The method's place: the text before \" -> \", \" wrote \" or \" on \" (a line of a call not made, or of what the\n        // implementation received, names the kind too).\n        let place = got_line.split(\" -> \").next().unwrap_or_default().split(\" wrote \").next().unwrap_or_default().split(\" on \").next().unwrap_or_default().split(\": \").next().unwrap_or_default().to_string();\n        let mut without_extra = got_line.clone();\n        for (_, line) in extra.iter().filter(|(at, _)| *at == place) {{\n            for form in [format!(\", \\\"{{line}}\\\"\"), format!(\"\\\"{{line}}\\\", \"), format!(\"\\\"{{line}}\\\"\")] {{\n                without_extra = without_extra.replace(&form, \"\");\n            }}\n        }}\n        if without_extra == *wanted_line {{\n            continue;\n        }}\n        // Only what the implementation received may differ by design: every answer must be the implementation's.\n        let received = got_line.contains(\": the implementation received \");\n        if received && (refused.contains(&place.as_str()) || refused.iter().any(|entry| got_line.starts_with(entry) && got_line[entry.len()..].starts_with([' ', ':']))) {{\n            accepted.push(place);\n        }} else {{\n            differing.push(format!(\"{{at}}: through both glues {{got_line}}, directly {{wanted_line}}\"));\n        }}\n    }}\n    accepted.dedup();\n    println!(\"ANSWERS AND ARGUMENTS {}: {{}} lines directly, {{}} through both glues; {{}} methods differing as src/api.rs SUITE_DIFFERENT states: {{accepted:?}}\", wanted.len(), got.len(), accepted.len());\n    for line in &differing {{\n        println!(\"DIFFERS {{line}}\");\n    }}\n    assert_eq!(differing, Vec::<String>::new(), \"answers or arguments differ through both glues\");\n    assert_eq!(got.len(), wanted.len(), \"through both glues, a different number of answers\");\n}}\n", spec.folder);
         let _ = writeln!(text, "/// Runs each suite function above as its own test on the value an implementation gives; given a reference, also\n/// compares every answer of the value with the reference's.\n#[macro_export]\nmacro_rules! tests {{\n    ($value:expr) => {{\n        #[test]\n        fn every_method_answers() {{\n            $crate::every_method_answers($value);\n        }}\n    }};\n    ($value:expr, $reference:expr) => {{\n        $crate::tests!($value);\n\n        #[test]\n        fn every_answer_equals_the_reference() {{\n            $crate::every_answer_equals_the_reference($value, $reference);\n        }}\n    }};\n    ($value:expr, $reference:expr, $logged:expr, $since:expr, $refused:expr, $extra:expr, $lists:expr) => {{\n        // One test, so that no other drive adds to the implementation's log of arguments while it is read.\n        #[test]\n        fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {{\n            $crate::every_method_answers($value);\n            $crate::every_answer_and_argument_equals_the_reference($value, $reference, $logged, $since, $refused, $extra);\n            $crate::every_limit_holds_through_both_glues(|| $value, $reference, $logged, $since, $refused, $lists);\n        }}\n    }};\n}}");
@@ -2850,6 +2891,16 @@ fn refused_debug(ty: &str) -> Option<String> {
         "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => Some("0".to_string()),
         _ => None,
     }
+}
+
+/// `call` (of result type `result`) with its answer noted among every call's answers under `label` (`Answers::every`): the
+/// answer's summary as the compared answers note it, or `nothing`.
+fn every_noted(label: &str, result: &str, call: &str) -> String {
+    if result.trim() == "()" {
+        return format!("{{ let answer = {call}; answers.every(\"{label} -> nothing\".to_string()); answer }}");
+    }
+    let (summary, _) = answer_summary(result, "&answer", "v");
+    format!("{{ let answer = {call}; answers.every(format!(\"{label} -> {{}}\", {summary})); answer }}")
 }
 
 fn answer_summary(ty: &str, expr: &str, name: &str) -> (String, &'static str) {

@@ -1195,9 +1195,19 @@ pub const SUITE_DIFFERENT: &[(&str, &str)] = &[
 /// glues and every value is compared. Initial and uploaded bytes are exactly the length the rule gives: the serving glue
 /// copies that many, so a longer slice would differ by design.
 pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
-    // D3D11_BUFFER_DESC of a 4-byte structured vertex buffer the CPU writes (D3D11_USAGE_DYNAMIC, BIND_VERTEX_BUFFER 0x1,
-    // CPU_ACCESS_WRITE 0x10000, MISC_BUFFER_STRUCTURED 0x40, stride 4), and its 4 initial bytes.
-    ("ID3D11Device::CreateBuffer", "desc", "&direct3d_11::structures::BufferDesc { byte_width: 4_u32, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 1_u32, cpu_access_flags: 65536_u32, misc_flags: 64_u32, structure_byte_stride: 4_u32 }"),
+    // D3D11CreateDevice's arguments as its page allows them, so that a library makes its device and immediate context and
+    // the suite drives them: no adapter and the hardware driver, no software module, BGRA support (a flag every level
+    // takes), 11_0 asked, and the SDK version the header names.
+    ("D3D11CreateDevice", "adapter", "None"),
+    ("D3D11CreateDevice", "driver_type", "direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE"),
+    ("D3D11CreateDevice", "software", "component_object_model::structures::Hmodule::default()"),
+    ("D3D11CreateDevice", "flags", "direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT"),
+    ("D3D11CreateDevice", "feature_levels", "&[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0]"),
+    ("D3D11CreateDevice", "sdk_version", "direct3d_11::constants::D3D11_SDK_VERSION"),
+    // D3D11_BUFFER_DESC of a 4-byte structured buffer for shader resource views the CPU writes (D3D11_USAGE_DYNAMIC,
+    // BIND_SHADER_RESOURCE 0x8, CPU_ACCESS_WRITE 0x10000, MISC_BUFFER_STRUCTURED 0x40, stride 4: CreateBuffer's page lets a
+    // structured buffer be no vertex or index buffer), and its 4 initial bytes.
+    ("ID3D11Device::CreateBuffer", "desc", "&direct3d_11::structures::BufferDesc { byte_width: 4_u32, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 64_u32, structure_byte_stride: 4_u32 }"),
     ("ID3D11Device::CreateBuffer", "initial_data", "Some(&direct3d_11::structures::SubresourceData { sys_mem: vec![1_u8, 2_u8, 3_u8, 4_u8], sys_mem_pitch: 5_u32, sys_mem_slice_pitch: 6_u32 })"),
     // 8 texels of R8G8B8A8_UNORM, one level, one slice: one row of 32 bytes.
     ("ID3D11Device::CreateTexture1D", "desc", "&direct3d_11::structures::Texture1DDesc { width: 8_u32, mip_levels: 1_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 2048_u32 }"),

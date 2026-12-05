@@ -1,7 +1,8 @@
 //! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.
 //!
-//! The served form of directx-graphics-infrastructure's traits: an implementation implements `Serve`, a type per object kind (`Never` for a
-//! kind it never makes) and a function per method it serves; `Served<S>` implements every trait of the API by calling
+//! The served form of directx-graphics-infrastructure's traits: an implementation implements `Serve`, a type per object kind
+//! (`core::convert::Infallible` for a kind it never makes) and a function per method it serves; `Served<S>` implements
+//! every trait of the API by calling
 //! them. A function left out refuses: E_NOTIMPL, no result, no object, or a value that holds nothing.
 
 #![allow(
@@ -19,48 +20,59 @@ use core::hash::{Hash, Hasher};
 
 use wcontainers_component_object_model::constants::E_NOTIMPL;
 
-/// The type of a kind an implementation never makes: no value of it exists, so no method of it is ever called.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Never {}
-
 /// The API value of an implementation `S`: every trait of the API, each method calling `S`'s function for it.
-#[derive(Clone, Debug, Default)]
 pub struct Served<S>(pub S);
 
 /// What an implementation serves: a type per object kind, a function per method it serves (each one left out
 /// refuses).
 pub trait Serve: Sized + Send + Sync + 'static {
-    /// The implementation's object of the kind `Adapter` (`Never` if it makes none).
+    /// The implementation's object of the kind `Adapter` (`core::convert::Infallible` if it makes
+    /// none).
     type Adapter: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Debug` (`Never` if it makes none).
+    /// The implementation's object of the kind `Debug` (`core::convert::Infallible` if it makes
+    /// none).
     type Debug: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DecodeSwapChain` (`Never` if it makes none).
+    /// The implementation's object of the kind `DecodeSwapChain` (`core::convert::Infallible` if it makes
+    /// none).
     type DecodeSwapChain: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Device` (`Never` if it makes none).
+    /// The implementation's object of the kind `Device` (`core::convert::Infallible` if it makes
+    /// none).
     type Device: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DisplayControl` (`Never` if it makes none).
+    /// The implementation's object of the kind `DisplayControl` (`core::convert::Infallible` if it makes
+    /// none).
     type DisplayControl: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Factory` (`Never` if it makes none).
+    /// The implementation's object of the kind `Factory` (`core::convert::Infallible` if it makes
+    /// none).
     type Factory: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `FactoryMedia` (`Never` if it makes none).
+    /// The implementation's object of the kind `FactoryMedia` (`core::convert::Infallible` if it makes
+    /// none).
     type FactoryMedia: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `InfoQueue` (`Never` if it makes none).
+    /// The implementation's object of the kind `InfoQueue` (`core::convert::Infallible` if it makes
+    /// none).
     type InfoQueue: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `KeyedMutex` (`Never` if it makes none).
+    /// The implementation's object of the kind `KeyedMutex` (`core::convert::Infallible` if it makes
+    /// none).
     type KeyedMutex: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Output` (`Never` if it makes none).
+    /// The implementation's object of the kind `Output` (`core::convert::Infallible` if it makes
+    /// none).
     type Output: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `OutputDuplication` (`Never` if it makes none).
+    /// The implementation's object of the kind `OutputDuplication` (`core::convert::Infallible` if it makes
+    /// none).
     type OutputDuplication: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Resource` (`Never` if it makes none).
+    /// The implementation's object of the kind `Resource` (`core::convert::Infallible` if it makes
+    /// none).
     type Resource: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Surface` (`Never` if it makes none).
+    /// The implementation's object of the kind `Surface` (`core::convert::Infallible` if it makes
+    /// none).
     type Surface: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `SwapChain` (`Never` if it makes none).
+    /// The implementation's object of the kind `SwapChain` (`core::convert::Infallible` if it makes
+    /// none).
     type SwapChain: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `SwapChainMedia` (`Never` if it makes none).
+    /// The implementation's object of the kind `SwapChainMedia` (`core::convert::Infallible` if it makes
+    /// none).
     type SwapChainMedia: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `GraphicsAnalysis` (`Never` if it makes none).
+    /// The implementation's object of the kind `GraphicsAnalysis` (`core::convert::Infallible` if it makes
+    /// none).
     type GraphicsAnalysis: Clone + Eq + Hash + Send + Sync + 'static;
 
     /// `IDXGIAdapter4::GetDesc3`: left out, it refuses.
@@ -1206,20 +1218,18 @@ pub trait Serve: Sized + Send + Sync + 'static {
     ) -> directx_graphics_infrastructure::structures::OutduplDesc {
         directx_graphics_infrastructure::structures::OutduplDesc {
             mode_desc: directx_graphics_infrastructure::structures::ModeDesc {
-                width: 0_u32,
-                height: 0_u32,
+                width: Default::default(),
+                height: Default::default(),
                 refresh_rate: directx_graphics_infrastructure::structures::Rational {
-                    numerator: 0_u32,
-                    denominator: 0_u32,
+                    numerator: Default::default(),
+                    denominator: Default::default(),
                 },
-                format: directx_graphics_infrastructure::enumerations::Format(0),
-                scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
-                    0,
-                ),
-                scaling: directx_graphics_infrastructure::enumerations::ModeScaling(0),
+                format: Default::default(),
+                scanline_ordering: Default::default(),
+                scaling: Default::default(),
             },
-            rotation: directx_graphics_infrastructure::enumerations::ModeRotation(0),
-            desktop_image_in_system_memory: false,
+            rotation: Default::default(),
+            desktop_image_in_system_memory: Default::default(),
         }
     }
     /// `IDXGIOutputDuplication::AcquireNextFrame`: left out, it refuses.

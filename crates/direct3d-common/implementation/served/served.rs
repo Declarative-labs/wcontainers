@@ -1,7 +1,8 @@
 //! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.
 //!
-//! The served form of direct3d-common's traits: an implementation implements `Serve`, a type per object kind (`Never` for a
-//! kind it never makes) and a function per method it serves; `Served<S>` implements every trait of the API by calling
+//! The served form of direct3d-common's traits: an implementation implements `Serve`, a type per object kind
+//! (`core::convert::Infallible` for a kind it never makes) and a function per method it serves; `Served<S>` implements
+//! every trait of the API by calling
 //! them. A function left out refuses: E_NOTIMPL, no result, no object, or a value that holds nothing.
 
 #![allow(
@@ -19,20 +20,17 @@ use core::hash::{Hash, Hasher};
 
 use wcontainers_component_object_model::constants::E_NOTIMPL;
 
-/// The type of a kind an implementation never makes: no value of it exists, so no method of it is ever called.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Never {}
-
 /// The API value of an implementation `S`: every trait of the API, each method calling `S`'s function for it.
-#[derive(Clone, Debug, Default)]
 pub struct Served<S>(pub S);
 
 /// What an implementation serves: a type per object kind, a function per method it serves (each one left out
 /// refuses).
 pub trait Serve: Sized + Send + Sync + 'static {
-    /// The implementation's object of the kind `Blob` (`Never` if it makes none).
+    /// The implementation's object of the kind `Blob` (`core::convert::Infallible` if it makes
+    /// none).
     type Blob: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DestructionNotifier` (`Never` if it makes none).
+    /// The implementation's object of the kind `DestructionNotifier` (`core::convert::Infallible` if it makes
+    /// none).
     type DestructionNotifier: Clone + Eq + Hash + Send + Sync + 'static;
 
     /// `ID3DBlob::GetBufferPointer`: left out, it refuses.

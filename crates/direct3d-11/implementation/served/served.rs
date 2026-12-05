@@ -1,7 +1,8 @@
 //! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.
 //!
-//! The served form of direct3d-11's traits: an implementation implements `Serve`, a type per object kind (`Never` for a
-//! kind it never makes) and a function per method it serves; `Served<S>` implements every trait of the API by calling
+//! The served form of direct3d-11's traits: an implementation implements `Serve`, a type per object kind
+//! (`core::convert::Infallible` for a kind it never makes) and a function per method it serves; `Served<S>` implements
+//! every trait of the API by calling
 //! them. A function left out refuses: E_NOTIMPL, no result, no object, or a value that holds nothing.
 
 #![allow(
@@ -12,9 +13,6 @@
     reason = "generated: every method has the same shape"
 )]
 
-#[path = "../direct/data.rs"]
-mod data_direct3d_11;
-
 use wcontainers_component_object_model as component_object_model;
 use wcontainers_direct3d_11 as direct3d_11;
 use wcontainers_direct3d_common as direct3d_common;
@@ -24,150 +22,212 @@ use core::hash::{Hash, Hasher};
 
 use wcontainers_component_object_model::constants::E_NOTIMPL;
 
-/// The type of a kind an implementation never makes: no value of it exists, so no method of it is ever called.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Never {}
-
 /// The API value of an implementation `S`: every trait of the API, each method calling `S`'s function for it.
-#[derive(Clone, Debug, Default)]
 pub struct Served<S>(pub S);
 
 /// What an implementation serves: a type per object kind, a function per method it serves (each one left out
 /// refuses).
 pub trait Serve: Sized + Send + Sync + 'static {
-    /// The implementation's object of the kind `AuthenticatedChannel` (`Never` if it makes none).
+    /// The implementation's object of the kind `AuthenticatedChannel` (`core::convert::Infallible` if it makes
+    /// none).
     type AuthenticatedChannel: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `BlendState` (`Never` if it makes none).
+    /// The implementation's object of the kind `BlendState` (`core::convert::Infallible` if it makes
+    /// none).
     type BlendState: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Buffer` (`Never` if it makes none).
+    /// The implementation's object of the kind `Buffer` (`core::convert::Infallible` if it makes
+    /// none).
     type Buffer: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `ClassInstance` (`Never` if it makes none).
+    /// The implementation's object of the kind `ClassInstance` (`core::convert::Infallible` if it makes
+    /// none).
     type ClassInstance: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `ClassLinkage` (`Never` if it makes none).
+    /// The implementation's object of the kind `ClassLinkage` (`core::convert::Infallible` if it makes
+    /// none).
     type ClassLinkage: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `CommandList` (`Never` if it makes none).
+    /// The implementation's object of the kind `CommandList` (`core::convert::Infallible` if it makes
+    /// none).
     type CommandList: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `ComputeShader` (`Never` if it makes none).
+    /// The implementation's object of the kind `ComputeShader` (`core::convert::Infallible` if it makes
+    /// none).
     type ComputeShader: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Counter` (`Never` if it makes none).
+    /// The implementation's object of the kind `Counter` (`core::convert::Infallible` if it makes
+    /// none).
     type Counter: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `CryptoSession` (`Never` if it makes none).
+    /// The implementation's object of the kind `CryptoSession` (`core::convert::Infallible` if it makes
+    /// none).
     type CryptoSession: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Debug` (`Never` if it makes none).
+    /// The implementation's object of the kind `Debug` (`core::convert::Infallible` if it makes
+    /// none).
     type Debug: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DepthStencilState` (`Never` if it makes none).
+    /// The implementation's object of the kind `DepthStencilState` (`core::convert::Infallible` if it makes
+    /// none).
     type DepthStencilState: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DepthStencilView` (`Never` if it makes none).
+    /// The implementation's object of the kind `DepthStencilView` (`core::convert::Infallible` if it makes
+    /// none).
     type DepthStencilView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Device` (`Never` if it makes none).
+    /// The implementation's object of the kind `Device` (`core::convert::Infallible` if it makes
+    /// none).
     type Device: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DeviceContext` (`Never` if it makes none).
+    /// The implementation's object of the kind `DeviceContext` (`core::convert::Infallible` if it makes
+    /// none).
     type DeviceContext: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DomainShader` (`Never` if it makes none).
+    /// The implementation's object of the kind `DomainShader` (`core::convert::Infallible` if it makes
+    /// none).
     type DomainShader: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Fence` (`Never` if it makes none).
+    /// The implementation's object of the kind `Fence` (`core::convert::Infallible` if it makes
+    /// none).
     type Fence: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `GeometryShader` (`Never` if it makes none).
+    /// The implementation's object of the kind `GeometryShader` (`core::convert::Infallible` if it makes
+    /// none).
     type GeometryShader: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `HullShader` (`Never` if it makes none).
+    /// The implementation's object of the kind `HullShader` (`core::convert::Infallible` if it makes
+    /// none).
     type HullShader: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `InfoQueue` (`Never` if it makes none).
+    /// The implementation's object of the kind `InfoQueue` (`core::convert::Infallible` if it makes
+    /// none).
     type InfoQueue: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `InputLayout` (`Never` if it makes none).
+    /// The implementation's object of the kind `InputLayout` (`core::convert::Infallible` if it makes
+    /// none).
     type InputLayout: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Multithread` (`Never` if it makes none).
+    /// The implementation's object of the kind `Multithread` (`core::convert::Infallible` if it makes
+    /// none).
     type Multithread: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `PixelShader` (`Never` if it makes none).
+    /// The implementation's object of the kind `PixelShader` (`core::convert::Infallible` if it makes
+    /// none).
     type PixelShader: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Predicate` (`Never` if it makes none).
+    /// The implementation's object of the kind `Predicate` (`core::convert::Infallible` if it makes
+    /// none).
     type Predicate: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Query` (`Never` if it makes none).
+    /// The implementation's object of the kind `Query` (`core::convert::Infallible` if it makes
+    /// none).
     type Query: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `RasterizerState` (`Never` if it makes none).
+    /// The implementation's object of the kind `RasterizerState` (`core::convert::Infallible` if it makes
+    /// none).
     type RasterizerState: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `RefDefaultTrackingOptions` (`Never` if it makes none).
+    /// The implementation's object of the kind `RefDefaultTrackingOptions` (`core::convert::Infallible` if it makes
+    /// none).
     type RefDefaultTrackingOptions: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `RefTrackingOptions` (`Never` if it makes none).
+    /// The implementation's object of the kind `RefTrackingOptions` (`core::convert::Infallible` if it makes
+    /// none).
     type RefTrackingOptions: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `RenderTargetView` (`Never` if it makes none).
+    /// The implementation's object of the kind `RenderTargetView` (`core::convert::Infallible` if it makes
+    /// none).
     type RenderTargetView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `SamplerState` (`Never` if it makes none).
+    /// The implementation's object of the kind `SamplerState` (`core::convert::Infallible` if it makes
+    /// none).
     type SamplerState: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `ShaderResourceView` (`Never` if it makes none).
+    /// The implementation's object of the kind `ShaderResourceView` (`core::convert::Infallible` if it makes
+    /// none).
     type ShaderResourceView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `ShaderTrace` (`Never` if it makes none).
+    /// The implementation's object of the kind `ShaderTrace` (`core::convert::Infallible` if it makes
+    /// none).
     type ShaderTrace: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `ShaderTraceFactory` (`Never` if it makes none).
+    /// The implementation's object of the kind `ShaderTraceFactory` (`core::convert::Infallible` if it makes
+    /// none).
     type ShaderTraceFactory: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `SwitchToRef` (`Never` if it makes none).
+    /// The implementation's object of the kind `SwitchToRef` (`core::convert::Infallible` if it makes
+    /// none).
     type SwitchToRef: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Texture1D` (`Never` if it makes none).
+    /// The implementation's object of the kind `Texture1D` (`core::convert::Infallible` if it makes
+    /// none).
     type Texture1D: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Texture2D` (`Never` if it makes none).
+    /// The implementation's object of the kind `Texture2D` (`core::convert::Infallible` if it makes
+    /// none).
     type Texture2D: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Texture3D` (`Never` if it makes none).
+    /// The implementation's object of the kind `Texture3D` (`core::convert::Infallible` if it makes
+    /// none).
     type Texture3D: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `TracingDevice` (`Never` if it makes none).
+    /// The implementation's object of the kind `TracingDevice` (`core::convert::Infallible` if it makes
+    /// none).
     type TracingDevice: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `UnorderedAccessView` (`Never` if it makes none).
+    /// The implementation's object of the kind `UnorderedAccessView` (`core::convert::Infallible` if it makes
+    /// none).
     type UnorderedAccessView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VertexShader` (`Never` if it makes none).
+    /// The implementation's object of the kind `VertexShader` (`core::convert::Infallible` if it makes
+    /// none).
     type VertexShader: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoContext` (`Never` if it makes none).
+    /// The implementation's object of the kind `VideoContext` (`core::convert::Infallible` if it makes
+    /// none).
     type VideoContext: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoDecoder` (`Never` if it makes none).
+    /// The implementation's object of the kind `VideoDecoder` (`core::convert::Infallible` if it makes
+    /// none).
     type VideoDecoder: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoDecoderOutputView` (`Never` if it makes none).
+    /// The implementation's object of the kind `VideoDecoderOutputView` (`core::convert::Infallible` if it makes
+    /// none).
     type VideoDecoderOutputView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoDevice` (`Never` if it makes none).
+    /// The implementation's object of the kind `VideoDevice` (`core::convert::Infallible` if it makes
+    /// none).
     type VideoDevice: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoProcessor` (`Never` if it makes none).
+    /// The implementation's object of the kind `VideoProcessor` (`core::convert::Infallible` if it makes
+    /// none).
     type VideoProcessor: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoProcessorEnumerator` (`Never` if it makes none).
+    /// The implementation's object of the kind `VideoProcessorEnumerator` (`core::convert::Infallible` if it makes
+    /// none).
     type VideoProcessorEnumerator: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoProcessorInputView` (`Never` if it makes none).
+    /// The implementation's object of the kind `VideoProcessorInputView` (`core::convert::Infallible` if it makes
+    /// none).
     type VideoProcessorInputView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoProcessorOutputView` (`Never` if it makes none).
+    /// The implementation's object of the kind `VideoProcessorOutputView` (`core::convert::Infallible` if it makes
+    /// none).
     type VideoProcessorOutputView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DeviceContextState` (`Never` if it makes none).
+    /// The implementation's object of the kind `DeviceContextState` (`core::convert::Infallible` if it makes
+    /// none).
     type DeviceContextState: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `UserDefinedAnnotation` (`Never` if it makes none).
+    /// The implementation's object of the kind `UserDefinedAnnotation` (`core::convert::Infallible` if it makes
+    /// none).
     type UserDefinedAnnotation: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Blob` (`Never` if it makes none).
+    /// The implementation's object of the kind `Blob` (`core::convert::Infallible` if it makes
+    /// none).
     type Direct3DCommonBlob: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DestructionNotifier` (`Never` if it makes none).
+    /// The implementation's object of the kind `DestructionNotifier` (`core::convert::Infallible` if it makes
+    /// none).
     type Direct3DCommonDestructionNotifier: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Adapter` (`Never` if it makes none).
+    /// The implementation's object of the kind `Adapter` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureAdapter: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Debug` (`Never` if it makes none).
+    /// The implementation's object of the kind `Debug` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureDebug: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DecodeSwapChain` (`Never` if it makes none).
+    /// The implementation's object of the kind `DecodeSwapChain` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureDecodeSwapChain: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Device` (`Never` if it makes none).
+    /// The implementation's object of the kind `Device` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureDevice: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DisplayControl` (`Never` if it makes none).
+    /// The implementation's object of the kind `DisplayControl` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureDisplayControl: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Factory` (`Never` if it makes none).
+    /// The implementation's object of the kind `Factory` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureFactory: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `FactoryMedia` (`Never` if it makes none).
+    /// The implementation's object of the kind `FactoryMedia` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureFactoryMedia: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `InfoQueue` (`Never` if it makes none).
+    /// The implementation's object of the kind `InfoQueue` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureInfoQueue: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `KeyedMutex` (`Never` if it makes none).
+    /// The implementation's object of the kind `KeyedMutex` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureKeyedMutex: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Output` (`Never` if it makes none).
+    /// The implementation's object of the kind `Output` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureOutput: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `OutputDuplication` (`Never` if it makes none).
+    /// The implementation's object of the kind `OutputDuplication` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureOutputDuplication: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Resource` (`Never` if it makes none).
+    /// The implementation's object of the kind `Resource` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureResource: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Surface` (`Never` if it makes none).
+    /// The implementation's object of the kind `Surface` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureSurface: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `SwapChain` (`Never` if it makes none).
+    /// The implementation's object of the kind `SwapChain` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureSwapChain: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `SwapChainMedia` (`Never` if it makes none).
+    /// The implementation's object of the kind `SwapChainMedia` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureSwapChainMedia: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `GraphicsAnalysis` (`Never` if it makes none).
+    /// The implementation's object of the kind `GraphicsAnalysis` (`core::convert::Infallible` if it makes
+    /// none).
     type DirectXGraphicsInfrastructureGraphicsAnalysis: Clone + Eq + Hash + Send + Sync + 'static;
     /// Memory a Map of `direct3d-11` lends until its Unmap.
     type Mapped: wcontainers_volatile_bytes::VolatileBytesMut + Send + Sync + 'static;
@@ -241,20 +301,20 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::BlendState,
     ) -> direct3d_11::structures::BlendDesc1 {
         direct3d_11::structures::BlendDesc1 {
-            alpha_to_coverage_enable: false,
-            independent_blend_enable: false,
+            alpha_to_coverage_enable: Default::default(),
+            independent_blend_enable: Default::default(),
             render_target: core::array::from_fn(|_| {
                 direct3d_11::structures::RenderTargetBlendDesc1 {
-                    blend_enable: false,
-                    logic_op_enable: false,
-                    src_blend: direct3d_11::enumerations::Blend(0),
-                    dest_blend: direct3d_11::enumerations::Blend(0),
-                    blend_op: direct3d_11::enumerations::BlendOp(0),
-                    src_blend_alpha: direct3d_11::enumerations::Blend(0),
-                    dest_blend_alpha: direct3d_11::enumerations::Blend(0),
-                    blend_op_alpha: direct3d_11::enumerations::BlendOp(0),
-                    logic_op: direct3d_11::enumerations::LogicOp(0),
-                    render_target_write_mask: 0_u8,
+                    blend_enable: Default::default(),
+                    logic_op_enable: Default::default(),
+                    src_blend: Default::default(),
+                    dest_blend: Default::default(),
+                    blend_op: Default::default(),
+                    src_blend_alpha: Default::default(),
+                    dest_blend_alpha: Default::default(),
+                    blend_op_alpha: Default::default(),
+                    logic_op: Default::default(),
+                    render_target_write_mask: Default::default(),
                 }
             }),
         }
@@ -264,18 +324,18 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::BlendState,
     ) -> direct3d_11::structures::BlendDesc {
         direct3d_11::structures::BlendDesc {
-            alpha_to_coverage_enable: false,
-            independent_blend_enable: false,
+            alpha_to_coverage_enable: Default::default(),
+            independent_blend_enable: Default::default(),
             render_target: core::array::from_fn(|_| {
                 direct3d_11::structures::RenderTargetBlendDesc {
-                    blend_enable: false,
-                    src_blend: direct3d_11::enumerations::Blend(0),
-                    dest_blend: direct3d_11::enumerations::Blend(0),
-                    blend_op: direct3d_11::enumerations::BlendOp(0),
-                    src_blend_alpha: direct3d_11::enumerations::Blend(0),
-                    dest_blend_alpha: direct3d_11::enumerations::Blend(0),
-                    blend_op_alpha: direct3d_11::enumerations::BlendOp(0),
-                    render_target_write_mask: 0_u8,
+                    blend_enable: Default::default(),
+                    src_blend: Default::default(),
+                    dest_blend: Default::default(),
+                    blend_op: Default::default(),
+                    src_blend_alpha: Default::default(),
+                    dest_blend_alpha: Default::default(),
+                    blend_op_alpha: Default::default(),
+                    render_target_write_mask: Default::default(),
                 }
             }),
         }
@@ -328,12 +388,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     /// `ID3D11Buffer::GetDesc`: left out, it refuses.
     fn buffer_buffer_get_desc(object: &Self::Buffer) -> direct3d_11::structures::BufferDesc {
         direct3d_11::structures::BufferDesc {
-            byte_width: 0_u32,
-            usage: direct3d_11::enumerations::Usage(0),
-            bind_flags: 0_u32,
-            cpu_access_flags: 0_u32,
-            misc_flags: 0_u32,
-            structure_byte_stride: 0_u32,
+            byte_width: Default::default(),
+            usage: Default::default(),
+            bind_flags: Default::default(),
+            cpu_access_flags: Default::default(),
+            misc_flags: Default::default(),
+            structure_byte_stride: Default::default(),
         }
     }
     /// `ID3D11Resource::GetType`: left out, it refuses.
@@ -502,14 +562,14 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::ClassInstance,
     ) -> direct3d_11::structures::ClassInstanceDesc {
         direct3d_11::structures::ClassInstanceDesc {
-            instance_id: 0_u32,
-            instance_index: 0_u32,
-            type_id: 0_u32,
-            constant_buffer: 0_u32,
-            base_constant_buffer_offset: 0_u32,
-            base_texture: 0_u32,
-            base_sampler: 0_u32,
-            created: false,
+            instance_id: Default::default(),
+            instance_index: Default::default(),
+            type_id: Default::default(),
+            constant_buffer: Default::default(),
+            base_constant_buffer_offset: Default::default(),
+            base_texture: Default::default(),
+            base_sampler: Default::default(),
+            created: Default::default(),
         }
     }
     /// `ID3D11ClassInstance::GetInstanceName`: left out, it refuses.
@@ -730,8 +790,8 @@ pub trait Serve: Sized + Send + Sync + 'static {
     /// `ID3D11Counter::GetDesc`: left out, it refuses.
     fn counter_counter_get_desc(object: &Self::Counter) -> direct3d_11::structures::CounterDesc {
         direct3d_11::structures::CounterDesc {
-            counter: direct3d_11::enumerations::CounterKind(0),
-            misc_flags: 0_u32,
+            counter: Default::default(),
+            misc_flags: Default::default(),
         }
     }
     /// `ID3D11Asynchronous::GetDataSize`: left out, it refuses.
@@ -936,23 +996,23 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::DepthStencilState,
     ) -> direct3d_11::structures::DepthStencilDesc {
         direct3d_11::structures::DepthStencilDesc {
-            depth_enable: false,
-            depth_write_mask: direct3d_11::enumerations::DepthWriteMask(0),
-            depth_func: direct3d_11::enumerations::ComparisonFunc(0),
-            stencil_enable: false,
-            stencil_read_mask: 0_u8,
-            stencil_write_mask: 0_u8,
+            depth_enable: Default::default(),
+            depth_write_mask: Default::default(),
+            depth_func: Default::default(),
+            stencil_enable: Default::default(),
+            stencil_read_mask: Default::default(),
+            stencil_write_mask: Default::default(),
             front_face: direct3d_11::structures::DepthStencilopDesc {
-                stencil_fail_op: direct3d_11::enumerations::StencilOp(0),
-                stencil_depth_fail_op: direct3d_11::enumerations::StencilOp(0),
-                stencil_pass_op: direct3d_11::enumerations::StencilOp(0),
-                stencil_func: direct3d_11::enumerations::ComparisonFunc(0),
+                stencil_fail_op: Default::default(),
+                stencil_depth_fail_op: Default::default(),
+                stencil_pass_op: Default::default(),
+                stencil_func: Default::default(),
             },
             back_face: direct3d_11::structures::DepthStencilopDesc {
-                stencil_fail_op: direct3d_11::enumerations::StencilOp(0),
-                stencil_depth_fail_op: direct3d_11::enumerations::StencilOp(0),
-                stencil_pass_op: direct3d_11::enumerations::StencilOp(0),
-                stencil_func: direct3d_11::enumerations::ComparisonFunc(0),
+                stencil_fail_op: Default::default(),
+                stencil_depth_fail_op: Default::default(),
+                stencil_pass_op: Default::default(),
+                stencil_func: Default::default(),
             },
         }
     }
@@ -1005,9 +1065,36 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn depth_stencil_view_depth_stencil_view_get_desc(
         object: &Self::DepthStencilView,
     ) -> direct3d_11::structures::DepthStencilViewDesc {
-        data_direct3d_11::decode_windows_win32_graphics_direct_3d11_d_3d11_depth_stencil_view_desc(
-            &[u8::MIN; 24],
-        )
+        direct3d_11::structures::DepthStencilViewDesc {
+            format: Default::default(),
+            view_dimension: Default::default(),
+            flags: Default::default(),
+            anonymous: direct3d_11::structures::DepthStencilViewDescAnonymous {
+                texture_1d: direct3d_11::structures::Tex1DDsv {
+                    mip_slice: Default::default(),
+                },
+                texture_1d_array: direct3d_11::structures::Tex1DArrayDsv {
+                    mip_slice: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_2d: direct3d_11::structures::Tex2DDsv {
+                    mip_slice: Default::default(),
+                },
+                texture_2d_array: direct3d_11::structures::Tex2DArrayDsv {
+                    mip_slice: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_2dms: direct3d_11::structures::Tex2DmsDsv {
+                    unused_field_nothing_to_define: Default::default(),
+                },
+                texture_2dms_array: direct3d_11::structures::Tex2DmsArrayDsv {
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+            },
+        }
     }
     /// `ID3D11View::GetResource`: left out, it refuses.
     fn depth_stencil_view_view_get_resource(
@@ -1204,15 +1291,15 @@ pub trait Serve: Sized + Send + Sync + 'static {
         (
             Default::default(),
             direct3d_11::structures::PackedMipDesc {
-                num_standard_mips: 0_u8,
-                num_packed_mips: 0_u8,
-                num_tiles_for_packed_mips: 0_u32,
-                start_tile_index_in_overall_resource: 0_u32,
+                num_standard_mips: Default::default(),
+                num_packed_mips: Default::default(),
+                num_tiles_for_packed_mips: Default::default(),
+                start_tile_index_in_overall_resource: Default::default(),
             },
             direct3d_11::structures::TileShape {
-                width_in_texels: 0_u32,
-                height_in_texels: 0_u32,
-                depth_in_texels: 0_u32,
+                width_in_texels: Default::default(),
+                height_in_texels: Default::default(),
+                depth_in_texels: Default::default(),
             },
             Vec::new(),
         )
@@ -1511,9 +1598,9 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::Device,
     ) -> direct3d_11::structures::CounterInfo {
         direct3d_11::structures::CounterInfo {
-            last_device_dependent_counter: direct3d_11::enumerations::CounterKind(0),
-            num_simultaneous_counters: 0_u32,
-            num_detectable_parallel_units: 0_u8,
+            last_device_dependent_counter: Default::default(),
+            num_simultaneous_counters: Default::default(),
+            num_detectable_parallel_units: Default::default(),
         }
     }
     /// `ID3D11Device::CheckCounter`: left out, it refuses.
@@ -3477,8 +3564,8 @@ pub trait Serve: Sized + Send + Sync + 'static {
     /// `ID3D11Query::GetDesc`: left out, it refuses.
     fn predicate_query_get_desc(object: &Self::Predicate) -> direct3d_11::structures::QueryDesc {
         direct3d_11::structures::QueryDesc {
-            query: direct3d_11::enumerations::QueryKind(0),
-            misc_flags: 0_u32,
+            query: Default::default(),
+            misc_flags: Default::default(),
         }
     }
     /// `ID3D11Asynchronous::GetDataSize`: left out, it refuses.
@@ -3531,16 +3618,16 @@ pub trait Serve: Sized + Send + Sync + 'static {
     /// `ID3D11Query1::GetDesc1`: left out, it refuses.
     fn query_query1_get_desc1(object: &Self::Query) -> direct3d_11::structures::QueryDesc1 {
         direct3d_11::structures::QueryDesc1 {
-            query: direct3d_11::enumerations::QueryKind(0),
-            misc_flags: 0_u32,
-            context_type: direct3d_11::enumerations::ContextType(0),
+            query: Default::default(),
+            misc_flags: Default::default(),
+            context_type: Default::default(),
         }
     }
     /// `ID3D11Query::GetDesc`: left out, it refuses.
     fn query_query_get_desc(object: &Self::Query) -> direct3d_11::structures::QueryDesc {
         direct3d_11::structures::QueryDesc {
-            query: direct3d_11::enumerations::QueryKind(0),
-            misc_flags: 0_u32,
+            query: Default::default(),
+            misc_flags: Default::default(),
         }
     }
     /// `ID3D11Asynchronous::GetDataSize`: left out, it refuses.
@@ -3595,18 +3682,18 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::RasterizerState,
     ) -> direct3d_11::structures::RasterizerDesc2 {
         direct3d_11::structures::RasterizerDesc2 {
-            fill_mode: direct3d_11::enumerations::FillMode(0),
-            cull_mode: direct3d_11::enumerations::CullMode(0),
-            front_counter_clockwise: false,
-            depth_bias: 0_i32,
-            depth_bias_clamp: 0.0_f32,
-            slope_scaled_depth_bias: 0.0_f32,
-            depth_clip_enable: false,
-            scissor_enable: false,
-            multisample_enable: false,
-            antialiased_line_enable: false,
-            forced_sample_count: 0_u32,
-            conservative_raster: direct3d_11::enumerations::ConservativeRasterizationMode(0),
+            fill_mode: Default::default(),
+            cull_mode: Default::default(),
+            front_counter_clockwise: Default::default(),
+            depth_bias: Default::default(),
+            depth_bias_clamp: Default::default(),
+            slope_scaled_depth_bias: Default::default(),
+            depth_clip_enable: Default::default(),
+            scissor_enable: Default::default(),
+            multisample_enable: Default::default(),
+            antialiased_line_enable: Default::default(),
+            forced_sample_count: Default::default(),
+            conservative_raster: Default::default(),
         }
     }
     /// `ID3D11RasterizerState1::GetDesc1`: left out, it refuses.
@@ -3614,17 +3701,17 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::RasterizerState,
     ) -> direct3d_11::structures::RasterizerDesc1 {
         direct3d_11::structures::RasterizerDesc1 {
-            fill_mode: direct3d_11::enumerations::FillMode(0),
-            cull_mode: direct3d_11::enumerations::CullMode(0),
-            front_counter_clockwise: false,
-            depth_bias: 0_i32,
-            depth_bias_clamp: 0.0_f32,
-            slope_scaled_depth_bias: 0.0_f32,
-            depth_clip_enable: false,
-            scissor_enable: false,
-            multisample_enable: false,
-            antialiased_line_enable: false,
-            forced_sample_count: 0_u32,
+            fill_mode: Default::default(),
+            cull_mode: Default::default(),
+            front_counter_clockwise: Default::default(),
+            depth_bias: Default::default(),
+            depth_bias_clamp: Default::default(),
+            slope_scaled_depth_bias: Default::default(),
+            depth_clip_enable: Default::default(),
+            scissor_enable: Default::default(),
+            multisample_enable: Default::default(),
+            antialiased_line_enable: Default::default(),
+            forced_sample_count: Default::default(),
         }
     }
     /// `ID3D11RasterizerState::GetDesc`: left out, it refuses.
@@ -3632,16 +3719,16 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::RasterizerState,
     ) -> direct3d_11::structures::RasterizerDesc {
         direct3d_11::structures::RasterizerDesc {
-            fill_mode: direct3d_11::enumerations::FillMode(0),
-            cull_mode: direct3d_11::enumerations::CullMode(0),
-            front_counter_clockwise: false,
-            depth_bias: 0_i32,
-            depth_bias_clamp: 0.0_f32,
-            slope_scaled_depth_bias: 0.0_f32,
-            depth_clip_enable: false,
-            scissor_enable: false,
-            multisample_enable: false,
-            antialiased_line_enable: false,
+            fill_mode: Default::default(),
+            cull_mode: Default::default(),
+            front_counter_clockwise: Default::default(),
+            depth_bias: Default::default(),
+            depth_bias_clamp: Default::default(),
+            slope_scaled_depth_bias: Default::default(),
+            depth_clip_enable: Default::default(),
+            scissor_enable: Default::default(),
+            multisample_enable: Default::default(),
+            antialiased_line_enable: Default::default(),
         }
     }
     /// `ID3D11DeviceChild::GetDevice`: left out, it refuses.
@@ -3738,17 +3825,101 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn render_target_view_render_target_view1_get_desc1(
         object: &Self::RenderTargetView,
     ) -> direct3d_11::structures::RenderTargetViewDesc1 {
-        data_direct3d_11::decode_windows_win32_graphics_direct_3d11_d_3d11_render_target_view_desc1(
-            &[u8::MIN; 24],
-        )
+        direct3d_11::structures::RenderTargetViewDesc1 {
+            format: Default::default(),
+            view_dimension: Default::default(),
+            anonymous: direct3d_11::structures::RenderTargetViewDesc1Anonymous {
+                buffer: direct3d_11::structures::BufferRtv {
+                    anonymous1: direct3d_11::structures::BufferRtvAnonymous1 {
+                        first_element: Default::default(),
+                        element_offset: Default::default(),
+                    },
+                    anonymous2: direct3d_11::structures::BufferRtvAnonymous2 {
+                        num_elements: Default::default(),
+                        element_width: Default::default(),
+                    },
+                },
+                texture_1d: direct3d_11::structures::Tex1DRtv {
+                    mip_slice: Default::default(),
+                },
+                texture_1d_array: direct3d_11::structures::Tex1DArrayRtv {
+                    mip_slice: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_2d: direct3d_11::structures::Tex2DRtv1 {
+                    mip_slice: Default::default(),
+                    plane_slice: Default::default(),
+                },
+                texture_2d_array: direct3d_11::structures::Tex2DArrayRtv1 {
+                    mip_slice: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                    plane_slice: Default::default(),
+                },
+                texture_2dms: direct3d_11::structures::Tex2DmsRtv {
+                    unused_field_nothing_to_define: Default::default(),
+                },
+                texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv {
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_3d: direct3d_11::structures::Tex3DRtv {
+                    mip_slice: Default::default(),
+                    first_w_slice: Default::default(),
+                    w_size: Default::default(),
+                },
+            },
+        }
     }
     /// `ID3D11RenderTargetView::GetDesc`: left out, it refuses.
     fn render_target_view_render_target_view_get_desc(
         object: &Self::RenderTargetView,
     ) -> direct3d_11::structures::RenderTargetViewDesc {
-        data_direct3d_11::decode_windows_win32_graphics_direct_3d11_d_3d11_render_target_view_desc(
-            &[u8::MIN; 20],
-        )
+        direct3d_11::structures::RenderTargetViewDesc {
+            format: Default::default(),
+            view_dimension: Default::default(),
+            anonymous: direct3d_11::structures::RenderTargetViewDescAnonymous {
+                buffer: direct3d_11::structures::BufferRtv {
+                    anonymous1: direct3d_11::structures::BufferRtvAnonymous1 {
+                        first_element: Default::default(),
+                        element_offset: Default::default(),
+                    },
+                    anonymous2: direct3d_11::structures::BufferRtvAnonymous2 {
+                        num_elements: Default::default(),
+                        element_width: Default::default(),
+                    },
+                },
+                texture_1d: direct3d_11::structures::Tex1DRtv {
+                    mip_slice: Default::default(),
+                },
+                texture_1d_array: direct3d_11::structures::Tex1DArrayRtv {
+                    mip_slice: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_2d: direct3d_11::structures::Tex2DRtv {
+                    mip_slice: Default::default(),
+                },
+                texture_2d_array: direct3d_11::structures::Tex2DArrayRtv {
+                    mip_slice: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_2dms: direct3d_11::structures::Tex2DmsRtv {
+                    unused_field_nothing_to_define: Default::default(),
+                },
+                texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv {
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_3d: direct3d_11::structures::Tex3DRtv {
+                    mip_slice: Default::default(),
+                    first_w_slice: Default::default(),
+                    w_size: Default::default(),
+                },
+            },
+        }
     }
     /// `ID3D11View::GetResource`: left out, it refuses.
     fn render_target_view_view_get_resource(
@@ -3806,16 +3977,16 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::SamplerState,
     ) -> direct3d_11::structures::SamplerDesc {
         direct3d_11::structures::SamplerDesc {
-            filter: direct3d_11::enumerations::Filter(0),
-            address_u: direct3d_11::enumerations::TextureAddressMode(0),
-            address_v: direct3d_11::enumerations::TextureAddressMode(0),
-            address_w: direct3d_11::enumerations::TextureAddressMode(0),
-            mip_lod_bias: 0.0_f32,
-            max_anisotropy: 0_u32,
-            comparison_func: direct3d_11::enumerations::ComparisonFunc(0),
-            border_color: core::array::from_fn(|_| 0.0_f32),
-            min_lod: 0.0_f32,
-            max_lod: 0.0_f32,
+            filter: Default::default(),
+            address_u: Default::default(),
+            address_v: Default::default(),
+            address_w: Default::default(),
+            mip_lod_bias: Default::default(),
+            max_anisotropy: Default::default(),
+            comparison_func: Default::default(),
+            border_color: core::array::from_fn(|_| Default::default()),
+            min_lod: Default::default(),
+            max_lod: Default::default(),
         }
     }
     /// `ID3D11DeviceChild::GetDevice`: left out, it refuses.
@@ -3867,15 +4038,137 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn shader_resource_view_shader_resource_view1_get_desc1(
         object: &Self::ShaderResourceView,
     ) -> direct3d_11::structures::ShaderResourceViewDesc1 {
-        data_direct3d_11::decode_windows_win32_graphics_direct_3d11_d_3d11_shader_resource_view_desc1(&[u8::MIN; 28])
+        direct3d_11::structures::ShaderResourceViewDesc1 {
+            format: Default::default(),
+            view_dimension: Default::default(),
+            anonymous: direct3d_11::structures::ShaderResourceViewDesc1Anonymous {
+                buffer: direct3d_11::structures::BufferSrv {
+                    anonymous1: direct3d_11::structures::BufferSrvAnonymous1 {
+                        first_element: Default::default(),
+                        element_offset: Default::default(),
+                    },
+                    anonymous2: direct3d_11::structures::BufferSrvAnonymous2 {
+                        num_elements: Default::default(),
+                        element_width: Default::default(),
+                    },
+                },
+                texture_1d: direct3d_11::structures::Tex1DSrv {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                },
+                texture_1d_array: direct3d_11::structures::Tex1DArraySrv {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_2d: direct3d_11::structures::Tex2DSrv1 {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                    plane_slice: Default::default(),
+                },
+                texture_2d_array: direct3d_11::structures::Tex2DArraySrv1 {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                    plane_slice: Default::default(),
+                },
+                texture_2dms: direct3d_11::structures::Tex2DmsSrv {
+                    unused_field_nothing_to_define: Default::default(),
+                },
+                texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv {
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_3d: direct3d_11::structures::Tex3DSrv {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                },
+                texture_cube: direct3d_11::structures::TexcubeSrv {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                },
+                texture_cube_array: direct3d_11::structures::TexcubeArraySrv {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                    first_2d_array_face: Default::default(),
+                    num_cubes: Default::default(),
+                },
+                buffer_ex: direct3d_11::structures::BufferexSrv {
+                    first_element: Default::default(),
+                    num_elements: Default::default(),
+                    flags: Default::default(),
+                },
+            },
+        }
     }
     /// `ID3D11ShaderResourceView::GetDesc`: left out, it refuses.
     fn shader_resource_view_shader_resource_view_get_desc(
         object: &Self::ShaderResourceView,
     ) -> direct3d_11::structures::ShaderResourceViewDesc {
-        data_direct3d_11::decode_windows_win32_graphics_direct_3d11_d_3d11_shader_resource_view_desc(
-            &[u8::MIN; 24],
-        )
+        direct3d_11::structures::ShaderResourceViewDesc {
+            format: Default::default(),
+            view_dimension: Default::default(),
+            anonymous: direct3d_11::structures::ShaderResourceViewDescAnonymous {
+                buffer: direct3d_11::structures::BufferSrv {
+                    anonymous1: direct3d_11::structures::BufferSrvAnonymous1 {
+                        first_element: Default::default(),
+                        element_offset: Default::default(),
+                    },
+                    anonymous2: direct3d_11::structures::BufferSrvAnonymous2 {
+                        num_elements: Default::default(),
+                        element_width: Default::default(),
+                    },
+                },
+                texture_1d: direct3d_11::structures::Tex1DSrv {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                },
+                texture_1d_array: direct3d_11::structures::Tex1DArraySrv {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_2d: direct3d_11::structures::Tex2DSrv {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                },
+                texture_2d_array: direct3d_11::structures::Tex2DArraySrv {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_2dms: direct3d_11::structures::Tex2DmsSrv {
+                    unused_field_nothing_to_define: Default::default(),
+                },
+                texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv {
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_3d: direct3d_11::structures::Tex3DSrv {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                },
+                texture_cube: direct3d_11::structures::TexcubeSrv {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                },
+                texture_cube_array: direct3d_11::structures::TexcubeArraySrv {
+                    most_detailed_mip: Default::default(),
+                    mip_levels: Default::default(),
+                    first_2d_array_face: Default::default(),
+                    num_cubes: Default::default(),
+                },
+                buffer_ex: direct3d_11::structures::BufferexSrv {
+                    first_element: Default::default(),
+                    num_elements: Default::default(),
+                    flags: Default::default(),
+                },
+            },
+        }
     }
     /// `ID3D11View::GetResource`: left out, it refuses.
     fn shader_resource_view_view_get_resource(
@@ -4060,14 +4353,14 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::Texture1D,
     ) -> direct3d_11::structures::Texture1DDesc {
         direct3d_11::structures::Texture1DDesc {
-            width: 0_u32,
-            mip_levels: 0_u32,
-            array_size: 0_u32,
-            format: directx_graphics_infrastructure::enumerations::Format(0),
-            usage: direct3d_11::enumerations::Usage(0),
-            bind_flags: 0_u32,
-            cpu_access_flags: 0_u32,
-            misc_flags: 0_u32,
+            width: Default::default(),
+            mip_levels: Default::default(),
+            array_size: Default::default(),
+            format: Default::default(),
+            usage: Default::default(),
+            bind_flags: Default::default(),
+            cpu_access_flags: Default::default(),
+            misc_flags: Default::default(),
         }
     }
     /// `ID3D11Resource::GetType`: left out, it refuses.
@@ -4231,20 +4524,20 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::Texture2D,
     ) -> direct3d_11::structures::Texture2DDesc1 {
         direct3d_11::structures::Texture2DDesc1 {
-            width: 0_u32,
-            height: 0_u32,
-            mip_levels: 0_u32,
-            array_size: 0_u32,
-            format: directx_graphics_infrastructure::enumerations::Format(0),
+            width: Default::default(),
+            height: Default::default(),
+            mip_levels: Default::default(),
+            array_size: Default::default(),
+            format: Default::default(),
             sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
-                count: 0_u32,
-                quality: 0_u32,
+                count: Default::default(),
+                quality: Default::default(),
             },
-            usage: direct3d_11::enumerations::Usage(0),
-            bind_flags: 0_u32,
-            cpu_access_flags: 0_u32,
-            misc_flags: 0_u32,
-            texture_layout: direct3d_11::enumerations::TextureLayout(0),
+            usage: Default::default(),
+            bind_flags: Default::default(),
+            cpu_access_flags: Default::default(),
+            misc_flags: Default::default(),
+            texture_layout: Default::default(),
         }
     }
     /// `ID3D11Texture2D::GetDesc`: left out, it refuses.
@@ -4252,19 +4545,19 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::Texture2D,
     ) -> direct3d_11::structures::Texture2DDesc {
         direct3d_11::structures::Texture2DDesc {
-            width: 0_u32,
-            height: 0_u32,
-            mip_levels: 0_u32,
-            array_size: 0_u32,
-            format: directx_graphics_infrastructure::enumerations::Format(0),
+            width: Default::default(),
+            height: Default::default(),
+            mip_levels: Default::default(),
+            array_size: Default::default(),
+            format: Default::default(),
             sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
-                count: 0_u32,
-                quality: 0_u32,
+                count: Default::default(),
+                quality: Default::default(),
             },
-            usage: direct3d_11::enumerations::Usage(0),
-            bind_flags: 0_u32,
-            cpu_access_flags: 0_u32,
-            misc_flags: 0_u32,
+            usage: Default::default(),
+            bind_flags: Default::default(),
+            cpu_access_flags: Default::default(),
+            misc_flags: Default::default(),
         }
     }
     /// `ID3D11Resource::GetType`: left out, it refuses.
@@ -4481,16 +4774,16 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::Texture3D,
     ) -> direct3d_11::structures::Texture3DDesc1 {
         direct3d_11::structures::Texture3DDesc1 {
-            width: 0_u32,
-            height: 0_u32,
-            depth: 0_u32,
-            mip_levels: 0_u32,
-            format: directx_graphics_infrastructure::enumerations::Format(0),
-            usage: direct3d_11::enumerations::Usage(0),
-            bind_flags: 0_u32,
-            cpu_access_flags: 0_u32,
-            misc_flags: 0_u32,
-            texture_layout: direct3d_11::enumerations::TextureLayout(0),
+            width: Default::default(),
+            height: Default::default(),
+            depth: Default::default(),
+            mip_levels: Default::default(),
+            format: Default::default(),
+            usage: Default::default(),
+            bind_flags: Default::default(),
+            cpu_access_flags: Default::default(),
+            misc_flags: Default::default(),
+            texture_layout: Default::default(),
         }
     }
     /// `ID3D11Texture3D::GetDesc`: left out, it refuses.
@@ -4498,15 +4791,15 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::Texture3D,
     ) -> direct3d_11::structures::Texture3DDesc {
         direct3d_11::structures::Texture3DDesc {
-            width: 0_u32,
-            height: 0_u32,
-            depth: 0_u32,
-            mip_levels: 0_u32,
-            format: directx_graphics_infrastructure::enumerations::Format(0),
-            usage: direct3d_11::enumerations::Usage(0),
-            bind_flags: 0_u32,
-            cpu_access_flags: 0_u32,
-            misc_flags: 0_u32,
+            width: Default::default(),
+            height: Default::default(),
+            depth: Default::default(),
+            mip_levels: Default::default(),
+            format: Default::default(),
+            usage: Default::default(),
+            bind_flags: Default::default(),
+            cpu_access_flags: Default::default(),
+            misc_flags: Default::default(),
         }
     }
     /// `ID3D11Resource::GetType`: left out, it refuses.
@@ -4700,13 +4993,77 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn unordered_access_view_unordered_access_view1_get_desc1(
         object: &Self::UnorderedAccessView,
     ) -> direct3d_11::structures::UnorderedAccessViewDesc1 {
-        data_direct3d_11::decode_windows_win32_graphics_direct_3d11_d_3d11_unordered_access_view_desc1(&[u8::MIN; 24])
+        direct3d_11::structures::UnorderedAccessViewDesc1 {
+            format: Default::default(),
+            view_dimension: Default::default(),
+            anonymous: direct3d_11::structures::UnorderedAccessViewDesc1Anonymous {
+                buffer: direct3d_11::structures::BufferUav {
+                    first_element: Default::default(),
+                    num_elements: Default::default(),
+                    flags: Default::default(),
+                },
+                texture_1d: direct3d_11::structures::Tex1DUav {
+                    mip_slice: Default::default(),
+                },
+                texture_1d_array: direct3d_11::structures::Tex1DArrayUav {
+                    mip_slice: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_2d: direct3d_11::structures::Tex2DUav1 {
+                    mip_slice: Default::default(),
+                    plane_slice: Default::default(),
+                },
+                texture_2d_array: direct3d_11::structures::Tex2DArrayUav1 {
+                    mip_slice: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                    plane_slice: Default::default(),
+                },
+                texture_3d: direct3d_11::structures::Tex3DUav {
+                    mip_slice: Default::default(),
+                    first_w_slice: Default::default(),
+                    w_size: Default::default(),
+                },
+            },
+        }
     }
     /// `ID3D11UnorderedAccessView::GetDesc`: left out, it refuses.
     fn unordered_access_view_unordered_access_view_get_desc(
         object: &Self::UnorderedAccessView,
     ) -> direct3d_11::structures::UnorderedAccessViewDesc {
-        data_direct3d_11::decode_windows_win32_graphics_direct_3d11_d_3d11_unordered_access_view_desc(&[u8::MIN; 20])
+        direct3d_11::structures::UnorderedAccessViewDesc {
+            format: Default::default(),
+            view_dimension: Default::default(),
+            anonymous: direct3d_11::structures::UnorderedAccessViewDescAnonymous {
+                buffer: direct3d_11::structures::BufferUav {
+                    first_element: Default::default(),
+                    num_elements: Default::default(),
+                    flags: Default::default(),
+                },
+                texture_1d: direct3d_11::structures::Tex1DUav {
+                    mip_slice: Default::default(),
+                },
+                texture_1d_array: direct3d_11::structures::Tex1DArrayUav {
+                    mip_slice: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_2d: direct3d_11::structures::Tex2DUav {
+                    mip_slice: Default::default(),
+                },
+                texture_2d_array: direct3d_11::structures::Tex2DArrayUav {
+                    mip_slice: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+                texture_3d: direct3d_11::structures::Tex3DUav {
+                    mip_slice: Default::default(),
+                    first_w_slice: Default::default(),
+                    w_size: Default::default(),
+                },
+            },
+        }
     }
     /// `ID3D11View::GetResource`: left out, it refuses.
     fn unordered_access_view_view_get_resource(
@@ -5087,10 +5444,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         (
             Default::default(),
             component_object_model::structures::Rect {
-                left: 0_i32,
-                top: 0_i32,
-                right: 0_i32,
-                bottom: 0_i32,
+                left: Default::default(),
+                top: Default::default(),
+                right: Default::default(),
+                bottom: Default::default(),
             },
         )
     }
@@ -5101,9 +5458,22 @@ pub trait Serve: Sized + Send + Sync + 'static {
     ) -> (bool, direct3d_11::structures::VideoColor) {
         (
             Default::default(),
-            data_direct3d_11::decode_windows_win32_graphics_direct_3d11_d_3d11_video_color(
-                &[u8::MIN; 16],
-            ),
+            direct3d_11::structures::VideoColor {
+                anonymous: direct3d_11::structures::VideoColorAnonymous {
+                    y_cb_cr: direct3d_11::structures::VideoColorYcbcra {
+                        y: Default::default(),
+                        cb: Default::default(),
+                        cr: Default::default(),
+                        a: Default::default(),
+                    },
+                    rgba: direct3d_11::structures::VideoColorRgba {
+                        r: Default::default(),
+                        g: Default::default(),
+                        b: Default::default(),
+                        a: Default::default(),
+                    },
+                },
+            },
         )
     }
     /// `ID3D11VideoContext::VideoProcessorGetOutputColorSpace`: left out, it refuses.
@@ -5111,7 +5481,9 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::VideoContext,
         video_processor: &ServedVideoProcessor<Self>,
     ) -> direct3d_11::structures::VideoProcessorColorSpace {
-        direct3d_11::structures::VideoProcessorColorSpace { _bitfield: 0_u32 }
+        direct3d_11::structures::VideoProcessorColorSpace {
+            _bitfield: Default::default(),
+        }
     }
     /// `ID3D11VideoContext::VideoProcessorGetOutputAlphaFillMode`: left out, it refuses.
     fn video_context_video_context_video_processor_get_output_alpha_fill_mode(
@@ -5128,8 +5500,8 @@ pub trait Serve: Sized + Send + Sync + 'static {
         (
             Default::default(),
             component_object_model::structures::Size {
-                cx: 0_i32,
-                cy: 0_i32,
+                cx: Default::default(),
+                cy: Default::default(),
             },
         )
     }
@@ -5286,7 +5658,9 @@ pub trait Serve: Sized + Send + Sync + 'static {
         video_processor: &ServedVideoProcessor<Self>,
         stream_index: u32,
     ) -> direct3d_11::structures::VideoProcessorColorSpace {
-        direct3d_11::structures::VideoProcessorColorSpace { _bitfield: 0_u32 }
+        direct3d_11::structures::VideoProcessorColorSpace {
+            _bitfield: Default::default(),
+        }
     }
     /// `ID3D11VideoContext::VideoProcessorGetStreamOutputRate`: left out, it refuses.
     fn video_context_video_context_video_processor_get_stream_output_rate(
@@ -5302,8 +5676,8 @@ pub trait Serve: Sized + Send + Sync + 'static {
             Default::default(),
             Default::default(),
             directx_graphics_infrastructure::structures::Rational {
-                numerator: 0_u32,
-                denominator: 0_u32,
+                numerator: Default::default(),
+                denominator: Default::default(),
             },
         )
     }
@@ -5316,10 +5690,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         (
             Default::default(),
             component_object_model::structures::Rect {
-                left: 0_i32,
-                top: 0_i32,
-                right: 0_i32,
-                bottom: 0_i32,
+                left: Default::default(),
+                top: Default::default(),
+                right: Default::default(),
+                bottom: Default::default(),
             },
         )
     }
@@ -5332,10 +5706,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         (
             Default::default(),
             component_object_model::structures::Rect {
-                left: 0_i32,
-                top: 0_i32,
-                right: 0_i32,
-                bottom: 0_i32,
+                left: Default::default(),
+                top: Default::default(),
+                right: Default::default(),
+                bottom: Default::default(),
             },
         )
     }
@@ -5369,12 +5743,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
         (
             Default::default(),
             directx_graphics_infrastructure::structures::Rational {
-                numerator: 0_u32,
-                denominator: 0_u32,
+                numerator: Default::default(),
+                denominator: Default::default(),
             },
             directx_graphics_infrastructure::structures::Rational {
-                numerator: 0_u32,
-                denominator: 0_u32,
+                numerator: Default::default(),
+                denominator: Default::default(),
             },
         )
     }
@@ -5654,7 +6028,15 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_decoder_output_view_video_decoder_output_view_get_desc(
         object: &Self::VideoDecoderOutputView,
     ) -> direct3d_11::structures::VideoDecoderOutputViewDesc {
-        data_direct3d_11::decode_windows_win32_graphics_direct_3d11_d_3d11_video_decoder_output_view_desc(&[u8::MIN; 24])
+        direct3d_11::structures::VideoDecoderOutputViewDesc {
+            decode_profile: Default::default(),
+            view_dimension: Default::default(),
+            anonymous: direct3d_11::structures::VideoDecoderOutputViewDescAnonymous {
+                texture_2d: direct3d_11::structures::Tex2DVdov {
+                    array_slice: Default::default(),
+                },
+            },
+        }
     }
     /// `ID3D11View::GetResource`: left out, it refuses.
     fn video_decoder_output_view_view_get_resource(
@@ -5933,20 +6315,20 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::VideoProcessor,
     ) -> direct3d_11::structures::VideoProcessorContentDesc {
         direct3d_11::structures::VideoProcessorContentDesc {
-            input_frame_format: direct3d_11::enumerations::VideoFrameFormat(0),
+            input_frame_format: Default::default(),
             input_frame_rate: directx_graphics_infrastructure::structures::Rational {
-                numerator: 0_u32,
-                denominator: 0_u32,
+                numerator: Default::default(),
+                denominator: Default::default(),
             },
-            input_width: 0_u32,
-            input_height: 0_u32,
+            input_width: Default::default(),
+            input_height: Default::default(),
             output_frame_rate: directx_graphics_infrastructure::structures::Rational {
-                numerator: 0_u32,
-                denominator: 0_u32,
+                numerator: Default::default(),
+                denominator: Default::default(),
             },
-            output_width: 0_u32,
-            output_height: 0_u32,
-            usage: direct3d_11::enumerations::VideoUsage(0),
+            output_width: Default::default(),
+            output_height: Default::default(),
+            usage: Default::default(),
         }
     }
     /// `ID3D11VideoProcessor::GetRateConversionCaps`: left out, it refuses.
@@ -5954,11 +6336,11 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::VideoProcessor,
     ) -> direct3d_11::structures::VideoProcessorRateConversionCaps {
         direct3d_11::structures::VideoProcessorRateConversionCaps {
-            past_frames: 0_u32,
-            future_frames: 0_u32,
-            processor_caps: 0_u32,
-            i_telecine_caps: 0_u32,
-            custom_rate_count: 0_u32,
+            past_frames: Default::default(),
+            future_frames: Default::default(),
+            processor_caps: Default::default(),
+            i_telecine_caps: Default::default(),
+            custom_rate_count: Default::default(),
         }
     }
     /// `ID3D11DeviceChild::GetDevice`: left out, it refuses.
@@ -6121,7 +6503,16 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_processor_input_view_video_processor_input_view_get_desc(
         object: &Self::VideoProcessorInputView,
     ) -> direct3d_11::structures::VideoProcessorInputViewDesc {
-        data_direct3d_11::decode_windows_win32_graphics_direct_3d11_d_3d11_video_processor_input_view_desc(&[u8::MIN; 16])
+        direct3d_11::structures::VideoProcessorInputViewDesc {
+            four_cc: Default::default(),
+            view_dimension: Default::default(),
+            anonymous: direct3d_11::structures::VideoProcessorInputViewDescAnonymous {
+                texture_2d: direct3d_11::structures::Tex2DVpiv {
+                    mip_slice: Default::default(),
+                    array_slice: Default::default(),
+                },
+            },
+        }
     }
     /// `ID3D11View::GetResource`: left out, it refuses.
     fn video_processor_input_view_view_get_resource(
@@ -6178,7 +6569,19 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_processor_output_view_video_processor_output_view_get_desc(
         object: &Self::VideoProcessorOutputView,
     ) -> direct3d_11::structures::VideoProcessorOutputViewDesc {
-        data_direct3d_11::decode_windows_win32_graphics_direct_3d11_d_3d11_video_processor_output_view_desc(&[u8::MIN; 16])
+        direct3d_11::structures::VideoProcessorOutputViewDesc {
+            view_dimension: Default::default(),
+            anonymous: direct3d_11::structures::VideoProcessorOutputViewDescAnonymous {
+                texture_2d: direct3d_11::structures::Tex2DVpov {
+                    mip_slice: Default::default(),
+                },
+                texture_2d_array: direct3d_11::structures::Tex2DArrayVpov {
+                    mip_slice: Default::default(),
+                    first_array_slice: Default::default(),
+                    array_size: Default::default(),
+                },
+            },
+        }
     }
     /// `ID3D11View::GetResource`: left out, it refuses.
     fn video_processor_output_view_view_get_resource(
@@ -7554,20 +7957,18 @@ pub trait Serve: Sized + Send + Sync + 'static {
     ) -> directx_graphics_infrastructure::structures::OutduplDesc {
         directx_graphics_infrastructure::structures::OutduplDesc {
             mode_desc: directx_graphics_infrastructure::structures::ModeDesc {
-                width: 0_u32,
-                height: 0_u32,
+                width: Default::default(),
+                height: Default::default(),
                 refresh_rate: directx_graphics_infrastructure::structures::Rational {
-                    numerator: 0_u32,
-                    denominator: 0_u32,
+                    numerator: Default::default(),
+                    denominator: Default::default(),
                 },
-                format: directx_graphics_infrastructure::enumerations::Format(0),
-                scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
-                    0,
-                ),
-                scaling: directx_graphics_infrastructure::enumerations::ModeScaling(0),
+                format: Default::default(),
+                scanline_ordering: Default::default(),
+                scaling: Default::default(),
             },
-            rotation: directx_graphics_infrastructure::enumerations::ModeRotation(0),
-            desktop_image_in_system_memory: false,
+            rotation: Default::default(),
+            desktop_image_in_system_memory: Default::default(),
         }
     }
     /// `IDXGIOutputDuplication::AcquireNextFrame`: left out, it refuses.

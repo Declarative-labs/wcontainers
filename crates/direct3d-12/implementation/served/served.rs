@@ -1,7 +1,8 @@
 //! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.
 //!
-//! The served form of direct3d-12's traits: an implementation implements `Serve`, a type per object kind (`Never` for a
-//! kind it never makes) and a function per method it serves; `Served<S>` implements every trait of the API by calling
+//! The served form of direct3d-12's traits: an implementation implements `Serve`, a type per object kind
+//! (`core::convert::Infallible` for a kind it never makes) and a function per method it serves; `Served<S>` implements
+//! every trait of the API by calling
 //! them. A function left out refuses: E_NOTIMPL, no result, no object, or a value that holds nothing.
 
 #![allow(
@@ -21,40 +22,47 @@ use core::hash::{Hash, Hasher};
 
 use wcontainers_component_object_model::constants::E_NOTIMPL;
 
-/// The type of a kind an implementation never makes: no value of it exists, so no method of it is ever called.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Never {}
-
 /// The API value of an implementation `S`: every trait of the API, each method calling `S`'s function for it.
-#[derive(Clone, Debug, Default)]
 pub struct Served<S>(pub S);
 
 /// What an implementation serves: a type per object kind, a function per method it serves (each one left out
 /// refuses).
 pub trait Serve: Sized + Send + Sync + 'static {
-    /// The implementation's object of the kind `CommandAllocator` (`Never` if it makes none).
+    /// The implementation's object of the kind `CommandAllocator` (`core::convert::Infallible` if it makes
+    /// none).
     type CommandAllocator: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `CommandQueue` (`Never` if it makes none).
+    /// The implementation's object of the kind `CommandQueue` (`core::convert::Infallible` if it makes
+    /// none).
     type CommandQueue: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DescriptorHeap` (`Never` if it makes none).
+    /// The implementation's object of the kind `DescriptorHeap` (`core::convert::Infallible` if it makes
+    /// none).
     type DescriptorHeap: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Device` (`Never` if it makes none).
+    /// The implementation's object of the kind `Device` (`core::convert::Infallible` if it makes
+    /// none).
     type Device: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Fence` (`Never` if it makes none).
+    /// The implementation's object of the kind `Fence` (`core::convert::Infallible` if it makes
+    /// none).
     type Fence: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `GraphicsCommandList` (`Never` if it makes none).
+    /// The implementation's object of the kind `GraphicsCommandList` (`core::convert::Infallible` if it makes
+    /// none).
     type GraphicsCommandList: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `PipelineState` (`Never` if it makes none).
+    /// The implementation's object of the kind `PipelineState` (`core::convert::Infallible` if it makes
+    /// none).
     type PipelineState: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `QueryHeap` (`Never` if it makes none).
+    /// The implementation's object of the kind `QueryHeap` (`core::convert::Infallible` if it makes
+    /// none).
     type QueryHeap: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Resource` (`Never` if it makes none).
+    /// The implementation's object of the kind `Resource` (`core::convert::Infallible` if it makes
+    /// none).
     type Resource: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `RootSignature` (`Never` if it makes none).
+    /// The implementation's object of the kind `RootSignature` (`core::convert::Infallible` if it makes
+    /// none).
     type RootSignature: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Blob` (`Never` if it makes none).
+    /// The implementation's object of the kind `Blob` (`core::convert::Infallible` if it makes
+    /// none).
     type Direct3DCommonBlob: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DestructionNotifier` (`Never` if it makes none).
+    /// The implementation's object of the kind `DestructionNotifier` (`core::convert::Infallible` if it makes
+    /// none).
     type Direct3DCommonDestructionNotifier: Clone + Eq + Hash + Send + Sync + 'static;
     /// Memory a Map of `direct3d-12` lends until its Unmap.
     type Mapped: wcontainers_volatile_bytes::VolatileBytesMut + Send + Sync + 'static;
@@ -84,10 +92,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::DescriptorHeap,
     ) -> direct3d_12::structures::DescriptorHeapDesc {
         direct3d_12::structures::DescriptorHeapDesc {
-            type_: direct3d_12::enumerations::DescriptorHeapType(0),
-            num_descriptors: 0_u32,
-            flags: direct3d_12::enumerations::DescriptorHeapFlags(0),
-            node_mask: 0_u32,
+            type_: Default::default(),
+            num_descriptors: Default::default(),
+            flags: Default::default(),
+            node_mask: Default::default(),
         }
     }
     /// `ID3D12Device::CreateCommandQueue`: left out, it refuses.
@@ -446,19 +454,19 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::Resource,
     ) -> direct3d_12::structures::ResourceDesc {
         direct3d_12::structures::ResourceDesc {
-            dimension: direct3d_12::enumerations::ResourceDimension(0),
-            alignment: 0_u64,
-            width: 0_u64,
-            height: 0_u32,
-            depth_or_array_size: 0_u16,
-            mip_levels: 0_u16,
-            format: directx_graphics_infrastructure::enumerations::Format(0),
+            dimension: Default::default(),
+            alignment: Default::default(),
+            width: Default::default(),
+            height: Default::default(),
+            depth_or_array_size: Default::default(),
+            mip_levels: Default::default(),
+            format: Default::default(),
             sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
-                count: 0_u32,
-                quality: 0_u32,
+                count: Default::default(),
+                quality: Default::default(),
             },
-            layout: direct3d_12::enumerations::TextureLayout(0),
-            flags: direct3d_12::enumerations::ResourceFlags(0),
+            layout: Default::default(),
+            flags: Default::default(),
         }
     }
     /// `ID3DBlob::GetBufferPointer`: left out, it refuses.

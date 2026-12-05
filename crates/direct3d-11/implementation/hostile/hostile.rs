@@ -23355,7 +23355,7 @@ pub fn make_all(o: &mut Objects) -> usize {
                         &direct3d_11::structures::BufferDesc {
                             byte_width: 4_u32,
                             usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC,
-                            bind_flags: 1_u32,
+                            bind_flags: 8_u32,
                             cpu_access_flags: 65536_u32,
                             misc_flags: 64_u32,
                             structure_byte_stride: 4_u32,
@@ -33003,12 +33003,12 @@ pub fn make_all(o: &mut Objects) -> usize {
                 made(|| {
                     let answer = direct3d_11::Direct3D11::create_device(
                         &o.api,
-                        o.k61.as_ref(),
+                        None,
                         direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE,
-                        component_object_model::structures::Hmodule(0),
-                        direct3d_11::enumerations::D3D11_CREATE_DEVICE_SWITCH_TO_REF,
-                        &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC],
-                        124_u32,
+                        component_object_model::structures::Hmodule::default(),
+                        direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                        &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0],
+                        direct3d_11::constants::D3D11_SDK_VERSION,
                     );
                     answer.ok()
                 })
@@ -35690,7 +35690,7 @@ pub fn drive_where(
                 &direct3d_11::structures::BufferDesc {
                     byte_width: 4_u32,
                     usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC,
-                    bind_flags: 1_u32,
+                    bind_flags: 8_u32,
                     cpu_access_flags: 65536_u32,
                     misc_flags: 64_u32,
                     structure_byte_stride: 4_u32,
@@ -49835,12 +49835,12 @@ pub fn drive_where(
         driven.attempt(|| {
             let _ = direct3d_11::Direct3D11::create_device(
                 &o.api,
-                o.k61.as_ref(),
+                None,
                 direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE,
-                component_object_model::structures::Hmodule(0),
-                direct3d_11::enumerations::D3D11_CREATE_DEVICE_SWITCH_TO_REF,
-                &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC],
-                124_u32,
+                component_object_model::structures::Hmodule::default(),
+                direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0],
+                direct3d_11::constants::D3D11_SDK_VERSION,
             );
             true
         });

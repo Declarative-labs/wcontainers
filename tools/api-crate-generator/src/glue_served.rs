@@ -1,5 +1,5 @@
 //! The served form of one API's traits: `implementation/served`. An implementation of our own (a `translated` front)
-//! serves the API by implementing one trait, `Serve`: a type per object kind (`Never` for a kind it never makes), and
+//! serves the API by implementing one trait, `Serve`: a type per object kind (`Infallible` for a kind it never makes), and
 //! one function per method of every kind and export, each of which it may leave out. A function left out refuses as
 //! the API lets a method refuse (src/glue_served.rs `refusal`): E_NOTIMPL, no result, no object, or a value that holds
 //! nothing. `Served<S>` and one wrapper per kind implement every trait of the API (and of the APIs it extends) by
@@ -17,14 +17,10 @@ use crate::metadata::Method;
 /// The stand-in for the API value in a signature written for `Serve`, replaced once the signature is written.
 const SERVED_API: &str = "SERVED_API";
 
-/// The served crate's base, the same in every served crate.
+/// The served crate's base, the same in every served crate. (A kind an implementation never makes is
+/// `core::convert::Infallible`, of which no value exists, so no method of it is ever called.)
 const SERVED_BASE: &str = r#"
-/// The type of a kind an implementation never makes: no value of it exists, so no method of it is ever called.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Never {}
-
 /// The API value of an implementation `S`: every trait of the API, each method calling `S`'s function for it.
-#[derive(Clone, Debug, Default)]
 pub struct Served<S>(pub S);
 "#;
 
@@ -45,18 +41,56 @@ fn lends(writer: &Writer<'_, '_>, api: usize) -> bool {
     writer.g.apis[api].exceptions.iter().any(|exception| matches!(exception, Exception::Lent { .. } | Exception::Mapped { .. }))
 }
 
-/// What a function left out answers: E_NOTIMPL for a method with a status, nothing for one without a result, no object,
-/// or a value that holds nothing (zero bytes decoded or a default); none for a type of which no such value can be made,
-/// which fails the generator rather than write a panic.
+/// What a function left out answers: E_NOTIMPL for a method with a status, nothing for one without a result, or a value
+/// that holds nothing (`nothing`); none for a type of which no such value can be made, which fails the generator rather
+/// than write a panic.
 fn refusal(writer: &Writer<'_, '_>, result: &str) -> Option<String> {
     if result.starts_with("Result<") {
         Some("Err(E_NOTIMPL)".to_string())
     } else if result == "()" {
         Some(String::new())
     } else {
-        writer.made_value(result)
+        nothing(writer, result)
     }
 }
+
+/// A value of `ty` that holds nothing, written with no literal: no object, an empty list, and every number, flag and
+/// enumeration its type's default (a structure's or C union's every field so, a union's members all reading the same
+/// zero bytes); a structure generic over the API as the recorder makes it.
+fn nothing(writer: &Writer<'_, '_>, ty: &str) -> Option<String> {
+    let ty = ty.trim();
+    if ty.starts_with("Vec<") {
+        return Some("Vec::new()".to_string());
+    }
+    if ty.starts_with("Option<") {
+        return Some("None".to_string());
+    }
+    if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
+        let parts: Option<Vec<String>> = super::record::split_types(inner).iter().map(|part| nothing(writer, part)).collect();
+        return parts.map(|parts| format!("({})", parts.join(", ")));
+    }
+    if let Some((element, _)) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
+        return nothing(writer, element).map(|value| format!("core::array::from_fn(|_| {value})"));
+    }
+    if ty.contains('<') || ty.contains(" as ") {
+        return writer.made_value(ty);
+    }
+    if writer.struct_values.borrow().get(ty).is_some_and(|value| value == DEFAULT) {
+        return Some(DEFAULT.to_string());
+    }
+    let members = writer.shapes.borrow().members_of(ty);
+    if let Some(members) = members {
+        let parts: Option<Vec<String>> = members.iter().map(|(name, field)| nothing(writer, field).map(|value| format!("{name}: {value}"))).collect();
+        return parts.map(|parts| format!("{ty} {{ {} }}", parts.join(", ")));
+    }
+    if ty.contains("::structures::") {
+        return writer.made_value(ty);
+    }
+    Some(DEFAULT.to_string())
+}
+
+/// A value its type's `Default` gives.
+const DEFAULT: &str = "Default::default()";
 
 /// One method to serve: its trait's method name, its inputs and result as the trait writes them (`Self::Api`), and as
 /// `Serve` writes them (`SERVED_API`).
@@ -189,8 +223,9 @@ impl Writer<'_, '_> {
         let apis = self.served_apis(api);
         let kinds: Vec<usize> = apis.iter().flat_map(|&of| (0..g.kinds.len()).filter(move |&kind| g.kinds[kind].api == of)).collect();
         let mut text = String::new();
-        let _ = writeln!(text, "//! {HEADER}\n//!\n//! The served form of {}'s traits: an implementation implements `Serve`, a type per object kind (`Never` for a", spec.folder);
-        let _ = writeln!(text, "//! kind it never makes) and a function per method it serves; `Served<S>` implements every trait of the API by calling");
+        let _ = writeln!(text, "//! {HEADER}\n//!\n//! The served form of {}'s traits: an implementation implements `Serve`, a type per object kind", spec.folder);
+        let _ = writeln!(text, "//! (`core::convert::Infallible` for a kind it never makes) and a function per method it serves; `Served<S>` implements");
+        let _ = writeln!(text, "//! every trait of the API by calling");
         let _ = writeln!(text, "//! them. A function left out refuses: E_NOTIMPL, no result, no object, or a value that holds nothing.\n");
         text.push_str("#![allow(unused_variables, clippy::too_many_arguments, clippy::let_unit_value, clippy::unit_arg, reason = \"generated: every method has the same shape\")]\n\n");
         text.push_str("use core::hash::{Hash, Hasher};\n\nuse wcontainers_component_object_model::constants::E_NOTIMPL;\n");
@@ -202,7 +237,7 @@ impl Writer<'_, '_> {
         for &kind in &kinds {
             let prefix = kind_prefix(self, kind, api);
             let wrapper = format!("Served{prefix}");
-            let _ = writeln!(serve_types, "    /// The implementation's object of the kind `{}` (`Never` if it makes none).\n    type {prefix}: Clone + Eq + Hash + Send + Sync + 'static;", g.kinds[kind].name);
+            let _ = writeln!(serve_types, "    /// The implementation's object of the kind `{}` (`core::convert::Infallible` if it makes\n    /// none).\n    type {prefix}: Clone + Eq + Hash + Send + Sync + 'static;", g.kinds[kind].name);
             let _ = writeln!(wrappers, "\n/// An object of the kind `{}`, as the implementation made it.\npub struct {wrapper}<S: Serve>(pub S::{prefix});\n", g.kinds[kind].name);
             let _ = writeln!(wrappers, "impl<S: Serve> Clone for {wrapper}<S> {{\n    fn clone(&self) -> {wrapper}<S> {{\n        {wrapper}(self.0.clone())\n    }}\n}}\n");
             let _ = writeln!(wrappers, "impl<S: Serve> PartialEq for {wrapper}<S> {{\n    fn eq(&self, other: &{wrapper}<S>) -> bool {{\n        self.0 == other.0\n    }}\n}}\n\nimpl<S: Serve> Eq for {wrapper}<S> {{}}\n");
