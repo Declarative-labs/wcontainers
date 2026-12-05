@@ -10692,8 +10692,9 @@ pub fn generate_mips_fills_the_levels_each_call_names<B: Gpu>(mut b: B) {
 
 /// Mip levels generated for some layers leave the others' levels as they were. A 4 by 4
 /// `rgba8unorm` texture of two layers and three levels, level 0 of every layer one value (layer 0
-/// 200, layer 1 100) and every lower level 7: levels 1 and 2 generated for layer 1 alone become
-/// 100, layer 0's stay 7; then for layer 0 alone, they become 200 and layer 1's stay 100.
+/// 200, layer 1 100) and every lower level written 7 before each generation: levels 1 and 2
+/// generated for layer 1 alone become 100, layer 0's stay 7; for layer 0 alone, they become 200
+/// and layer 1's stay 7.
 pub fn mips_generated_for_some_layers_leave_the_others<B: Gpu>(mut b: B) {
     needs(
         &b,
@@ -10716,25 +10717,28 @@ pub fn mips_generated_for_some_layers_leave_the_others<B: Gpu>(mut b: B) {
         reinterpret: false,
     };
     let t = b.create_texture(&desc).expect("create_texture");
-    for layer in 0..2u32 {
-        for mip in 0..3u32 {
-            let side = 4 >> mip;
-            let value = match (mip, layer) {
-                (0, 0) => 200,
-                (0, _) => 100,
-                _ => 7,
-            };
-            b.write_texture(
-                &region(&t, mip, layer, 0, 0),
-                extent(side, side, 1),
-                &vec![value; (4 * side * side) as usize],
-                4 * side,
-                side,
-                WriteMode::Ordered,
-            );
+    let write = |b: &mut B| {
+        for layer in 0..2u32 {
+            for mip in 0..3u32 {
+                let side = 4 >> mip;
+                let value = match (mip, layer) {
+                    (0, 0) => 200,
+                    (0, _) => 100,
+                    _ => 7,
+                };
+                b.write_texture(
+                    &region(&t, mip, layer, 0, 0),
+                    extent(side, side, 1),
+                    &vec![value; (4 * side * side) as usize],
+                    4 * side,
+                    side,
+                    WriteMode::Ordered,
+                );
+            }
         }
-    }
-    for (layers, levels) in [(1..2, [7u8, 100]), (0..1, [200, 100])] {
+    };
+    for (layers, levels) in [(1..2, [7u8, 100]), (0..1, [200, 7])] {
+        write(&mut b);
         b.generate_mips(&t, &desc, Format::Rgba8Unorm, 1..3, layers.clone())
             .expect("generate_mips");
         for (layer, want) in [0u32, 1].into_iter().zip(levels) {

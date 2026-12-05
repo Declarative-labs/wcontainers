@@ -753,10 +753,16 @@ pub fn broken_rules_lose_the_device() {
             "case {case}"
         );
     }
-    let clears: [(&str, u64, u64); 2] = [("not whole patterns", 0, 6), ("past the end", 8, 24)];
-    for (what, offset, size) in clears {
+    // (rule, buffer size, offset, size): the last runs past its buffer's end only after its first
+    // 256 bytes.
+    let clears: [(&str, usize, u64, u64); 3] = [
+        ("not whole patterns", 24, 0, 6),
+        ("past the end", 24, 8, 24),
+        ("past the end after 256 bytes", 512, 256, 512),
+    ];
+    for (what, bytes, offset, size) in clears {
         let mut b = host::make();
-        let buffer = super::buffer(&mut b, BufferUsage::VERTEX, &[0; 24]);
+        let buffer = super::buffer(&mut b, BufferUsage::VERTEX, &vec![0; bytes]);
         b.clear_buffer(&buffer, offset, size, &[1, 2, 3, 4]);
         assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error), "{what}");
     }
@@ -806,6 +812,36 @@ pub fn broken_rules_lose_the_device() {
             origin: Origin { x: 0, y: 0, z: 0 },
             stencil: false,
         }
+    }
+    // Whole copies between multisampled textures of one format and count, of formats whose samples
+    // cannot be averaged (integers) or whose copy is not built (depth and stencil), where the
+    // format takes four samples.
+    for format in [
+        Format::Rgba8Uint,
+        Format::Rgba8Sint,
+        Format::Depth32Float,
+        Format::Depth24PlusStencil8,
+        Format::Stencil8,
+    ] {
+        let mut b = host::make();
+        if !b.caps().formats.takes_samples(format, 4) {
+            continue;
+        }
+        let (src, dst) = (
+            made(&mut b, (4, format, 4, 4)),
+            made(&mut b, (4, format, 4, 4)),
+        );
+        let extent = Extent {
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+        };
+        b.copy_texture(&at::<host::Backend>(&src), &at(&dst), extent);
+        assert_eq!(
+            b.status(),
+            DeviceStatus::Lost(LossReason::Error),
+            "{format:?}"
+        );
     }
     for (resolve, cases) in [(false, &copies[..]), (true, &resolves[..])] {
         for &(what, from, to) in cases {
