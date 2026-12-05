@@ -23,6 +23,19 @@
 //!   hand-written step (met.rs `hand_branch_blocks_can_hold`) and Arm's model (model.rs), each binding in both
 //!   directions.
 //! - `store`, `link`, `sp`, `moves`, `back` and `around_means`'s two kinds: met.rs, each flag both ways.
+//!
+//! EACH FRAME TERM AND GUARD, AND THE WITNESS WHERE ONLY IT LETS THE STEP DO WHAT IT DOES (the terms are read from the
+//! meanings' text; run 25 plants drop each one, and each witness then fails):
+//! - a second register `rt2`: a pair of two general registers, `ldp x1, x2`, which loads x1 and x2 ([`pair_values`]):
+//!   `touches` (through x3), `through_x23_means` (through x23), `stack_means` and `stack_touches` (through sp).
+//! - a written-back base: `touches`'s `rb` and `accesses_writing_back`'s: `ldp x1, x2, [x3, #16]!`,
+//!   `ldp x1, x2, [x3], #16`, `ldr x1, [x3], #8`, `ldr x2, [x23, #8]!`; `through_x23_means`'s x23: `ldr x2, [x23, #8]!`,
+//!   `ldr x2, [x23], #8`, `ldp x1, x2, [x23, #16]!`, `ldp x1, x2, [x23], #16`; the stack pointer, which `stack_means`
+//!   leaves free and `stack_touches` moves by `moves`: `ldp x1, x2, [sp, #16]!`, `ldp x1, x2, [sp], #16`,
+//!   `ldr x1, [sp], #16`.
+//! - `stack_touches`'s `faults`: a memory mapped beyond the block's window, where `ldr x1, [sp, #8]` completes above it
+//!   ([`the_model_meets_stack_touches_unfaulting`]).
+//! - `rt`, `0 <= r < 31` and `m.x.len() == 31`: every load witness.
 
 use super::*;
 use super::meaning::*;

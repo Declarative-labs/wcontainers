@@ -726,7 +726,7 @@ pub open spec fn keeps_but(step: spec_fn(Machine, u32) -> Stepped, word: u32, rd
 /// `word` goes `by` bytes from itself or on to the next word, changing nothing else (a branch; the flags or a register
 /// decide, which the proofs need not know).
 pub open spec fn goes_either(step: spec_fn(Machine, u32) -> Stepped, word: u32, by: int) -> bool {
-    forall|m: Machine| m.x.len() == 31 ==> {
+    forall|m: Machine| {
         let s = #[trigger] step(m, word);
         &&& s.accesses.len() == 0 && !s.system_call
         &&& s.after == Machine { pc: s.after.pc, ..m }
