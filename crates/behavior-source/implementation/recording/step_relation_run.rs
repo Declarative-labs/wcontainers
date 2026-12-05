@@ -10,7 +10,7 @@ use wcontainers_behavior_source_recording::{
 };
 use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture, Simulator};
 use wcontainers_processor_architecture_arm64::{
-    Arm64, Exception, FaultStatus, INSTRUCTION_SIZE, InstructionClass, User,
+    Arm64, Exception, FaultStatus, INSTRUCTION_SIZE, InstructionClass, User, to_lacking_encodings,
 };
 
 mod step_relation;
@@ -23,6 +23,53 @@ const FIRST_SLICE: [&str; 2] = [
     concat!(env!("CARGO_MANIFEST_DIR"), "/recordings/neoverse-v2"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/recordings/apple-m5"),
 ];
+
+/// The Arm features of the Apple M5 the recordings were made on that the list's feature column names: each one macOS
+/// shows (`sysctl hw.optional.arm`), and FEAT_FP, which its FEAT_AdvSIMD needs.
+const APPLE_M5_FEATURES: [&str; 38] = [
+    "FEAT_CRC32",
+    "FEAT_FlagM",
+    "FEAT_FlagM2",
+    "FEAT_FHM",
+    "FEAT_DotProd",
+    "FEAT_SHA3",
+    "FEAT_RDM",
+    "FEAT_LSE",
+    "FEAT_SHA256",
+    "FEAT_SHA512",
+    "FEAT_SHA1",
+    "FEAT_AES",
+    "FEAT_SB",
+    "FEAT_FRINTTS",
+    "FEAT_LRCPC",
+    "FEAT_LRCPC2",
+    "FEAT_FCMA",
+    "FEAT_JSCVT",
+    "FEAT_PAuth",
+    "FEAT_BF16",
+    "FEAT_I8MM",
+    "FEAT_WFxT",
+    "FEAT_CSSC",
+    "FEAT_HBC",
+    "FEAT_AdvSIMD",
+    "FEAT_FP16",
+    "FEAT_BTI",
+    "FEAT_SME",
+    "FEAT_SME2",
+    "FEAT_SME2p1",
+    "FEAT_MTE",
+    "FEAT_MTE2",
+    "FEAT_SME_F64F64",
+    "FEAT_SME_I16I64",
+    "FEAT_SME_F16F16",
+    "FEAT_SME_B16B16",
+    "FEAT_SVE_B16B16",
+    "FEAT_FP",
+];
+
+/// The features of each chip of the first slice, in the order of `FIRST_SLICE`.
+const FIRST_SLICE_FEATURES: [&[&str]; 2] =
+    [&step_relation::NEOVERSE_V2_FEATURES, &APPLE_M5_FEATURES];
 
 /// The fetch recording every test reads: made now from this host's chip where it has one, else the committed one.
 static FOLDER: LazyLock<PathBuf> =
@@ -76,7 +123,8 @@ const FETCHED_STATES: usize = 2;
 #[test]
 fn every_fetch_state_steps_through_the_step_relation_as_the_chip_did() {
     let recording = read(&FOLDER);
-    let stepped = step_relation::check_recording(&recording);
+    // The fetch states are a Neoverse V2's: this host's or the committed ones.
+    let stepped = step_relation::check_recording(&recording, &step_relation::NEOVERSE_V2_FEATURES);
     eprintln!("{stepped:?}");
     let states = to_fetch_states().len();
     // A fetch that faults is a step of its own; a fetched ADD is integer, which the relation states.
@@ -85,6 +133,8 @@ fn every_fetch_state_steps_through_the_step_relation_as_the_chip_did() {
     assert_eq!(stepped.by_list, states);
     assert_eq!(stepped.by_decode, FETCHED_STATES);
     assert_eq!(stepped.fetch_faults, states - FETCHED_STATES);
+    // Every chip has ADD.
+    assert_eq!(stepped.lacked, 0);
     // ADD X1, X1, #1 decodes as no other listed instruction.
     assert_eq!(stepped.other_decodings, 0);
 }
@@ -200,10 +250,26 @@ fn every_known_behavior_of_the_fetched_instruction_gives_what_the_chip_gave() {
 /// Simulator.
 const FIRST_SLICE_STEPPED: [usize; 2] = [17280, 17280];
 
+/// The listed encodings each chip of the first slice lacks, by the list's feature column: 1837 on the Neoverse V2 and
+/// 1319 on the Apple M5.
+const FIRST_SLICE_LACKED: [usize; 2] = [1837, 1319];
+
+#[test]
+fn each_chip_lacks_the_encodings_its_features_leave_out() {
+    assert_eq!(
+        FIRST_SLICE_FEATURES.map(|features| to_lacking_encodings(features).len()),
+        FIRST_SLICE_LACKED
+    );
+}
+
 #[test]
 fn every_state_of_the_first_slice_steps_through_the_step_relation_as_each_chip_did() {
-    let stepped =
-        FIRST_SLICE.map(|folder| step_relation::check_recording(&read(Path::new(folder))));
+    let stepped = std::array::from_fn::<_, 2, _>(|index| {
+        step_relation::check_recording(
+            &read(Path::new(FIRST_SLICE[index])),
+            FIRST_SLICE_FEATURES[index],
+        )
+    });
     eprintln!("{stepped:?}");
     for (folder, (stepped, expected)) in FIRST_SLICE
         .iter()
@@ -227,5 +293,7 @@ fn every_state_of_the_first_slice_steps_through_the_step_relation_as_each_chip_d
             "{folder}"
         );
         assert_eq!(stepped.by_decode, expected, "{folder}");
+        // Each chip has every instruction of the slice: RDVL through SVE on the one, SME on the other.
+        assert_eq!(stepped.lacked, 0, "{folder}");
     }
 }

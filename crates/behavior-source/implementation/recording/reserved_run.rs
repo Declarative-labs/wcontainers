@@ -200,13 +200,18 @@ fn every_known_behavior_of_the_instruction_gives_what_the_chip_gave() {
 /// none, since a word decodes only as a listed instruction no other one it holds takes precedence over.
 const OTHER_DECODINGS: usize = 0;
 
+/// The reserved words of the 265 listed instructions the Neoverse V2 lacks, each undefined whether lacked or reserved.
+const LACKED_CASES: usize = 420;
+
 #[test]
 fn every_reserved_word_steps_through_the_step_relation_as_the_chip_did() {
-    let stepped = step_relation::check_recording(&recording());
+    let stepped =
+        step_relation::check_recording(&recording(), &step_relation::NEOVERSE_V2_FEATURES);
     eprintln!("{stepped:?}");
     // The list marks every recorded word unallocated for its instruction, so the relation states its step: undefined.
     assert_eq!(stepped.cases, LISTED_PATTERNS);
     assert_eq!(stepped.stepped(), LISTED_PATTERNS);
+    assert_eq!(stepped.lacked, LACKED_CASES);
     assert_eq!(stepped.fetch_faults, 0);
     // The first listed instruction each word decodes as is one it is reserved for, or one whose step gives the same.
     assert_eq!(stepped.by_list, LISTED_PATTERNS);

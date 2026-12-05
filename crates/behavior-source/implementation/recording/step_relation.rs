@@ -2,7 +2,7 @@
 //! the state it gives must be the state the chip gave: through the recorded instruction alone, through every other
 //! listed instruction whose fixed bits the word holds (the relation admits each it decodes as: one no other listed
 //! instruction holding the word takes precedence over), through the whole list, and through the one listed instruction
-//! Arm's decode gives the word.
+//! Arm's decode gives the word; each on a chip that lacks the encodings the recording chip's features leave out.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -12,8 +12,51 @@ use wcontainers_processor_architecture::ExecutionState;
 use wcontainers_processor_architecture_arm64::encoding::{Field, FixedBits};
 use wcontainers_processor_architecture_arm64::step::{fetch, step_reference, step_word};
 use wcontainers_processor_architecture_arm64::{
-    Arm64, Instruction, InstructionClass, LISTED_INSTRUCTIONS, User,
+    Arm64, Instruction, InstructionClass, LISTED_INSTRUCTIONS, User, to_lacking_encodings,
 };
+
+/// The Arm features of the Neoverse V2 r0p1 (an AWS Graviton4) the recordings were made on that the list's feature
+/// column names: each one Linux shows (`/proc/cpuinfo`), LOR and RAS, which Armv8.1 and Armv8.2 make mandatory and
+/// Linux shows neither of, and
+/// [MTE](https://developer.arm.com/documentation/109697/2025_09/Feature-descriptions/The-Armv8-5-architecture-extension#:~:text=FEAT_MTE%2C%20Memory%20Tagging%20Extension),
+/// whose instructions alone it has.
+pub const NEOVERSE_V2_FEATURES: [&str; 35] = [
+    "FEAT_FP",
+    "FEAT_AdvSIMD",
+    "FEAT_AES",
+    "FEAT_SHA1",
+    "FEAT_SHA256",
+    "FEAT_CRC32",
+    "FEAT_LSE",
+    "FEAT_FP16",
+    "FEAT_RDM",
+    "FEAT_JSCVT",
+    "FEAT_FCMA",
+    "FEAT_LRCPC",
+    "FEAT_SHA3",
+    "FEAT_DotProd",
+    "FEAT_SHA512",
+    "FEAT_SVE",
+    "FEAT_FHM",
+    "FEAT_LRCPC2",
+    "FEAT_FlagM",
+    "FEAT_SB",
+    "FEAT_PAuth",
+    "FEAT_SVE2",
+    "FEAT_SVE_AES",
+    "FEAT_SVE_PMULL128",
+    "FEAT_SVE_BitPerm",
+    "FEAT_SVE_SHA3",
+    "FEAT_FlagM2",
+    "FEAT_FRINTTS",
+    "FEAT_I8MM",
+    "FEAT_BF16",
+    "FEAT_DGH",
+    "FEAT_BTI",
+    "FEAT_LOR",
+    "FEAT_RAS",
+    "FEAT_MTE",
+];
 
 /// What the reference did with a recording's cases.
 #[derive(Default, Debug)]
@@ -21,6 +64,8 @@ pub struct Stepped {
     pub cases: usize,
     /// The cases the reference steps with the recorded instruction alone as its table, by the instruction's class.
     pub by_class: BTreeMap<InstructionClass, usize>,
+    /// Of those, the cases whose instruction the chip lacks.
+    pub lacked: usize,
     /// Of those, the cases whose fetch faulted.
     pub fetch_faults: usize,
     /// The other listed instructions a recorded word decodes as whose step the reference states.
@@ -90,9 +135,10 @@ fn to_decoded(word: u32) -> Instruction<Infallible> {
     }
 }
 
-/// Checks that wherever the reference states a step of a recorded state, it gives the state the chip gave, memory
-/// unchanged included; returns what it stepped.
-pub fn check_recording(recording: &Recording) -> Stepped {
+/// Checks that wherever the reference states a step of a recorded state on a chip with these features, it gives the
+/// state the chip gave, memory unchanged included; returns what it stepped.
+pub fn check_recording(recording: &Recording, features: &[&str]) -> Stepped {
+    let lacking = to_lacking_encodings(features);
     let mut stepped = Stepped::default();
     for (instruction, before, after) in recording.cases() {
         stepped.cases += 1;
@@ -113,16 +159,17 @@ pub fn check_recording(recording: &Recording) -> Stepped {
             };
         let mut processor = before.processor.clone();
         let alone = [instruction];
-        let is_stepped = step_reference(&[], &mut processor, &before.memory_mutations, &alone);
+        let is_stepped = step_reference(&lacking, &mut processor, &before.memory_mutations, &alone);
         if agrees(&alone, to_reference_after(before, is_stepped, processor)) {
             let Some(class) = instruction.to_record().map(|record| record.class) else {
                 panic!("{instruction:?} is recorded but not listed");
             };
             *stepped.by_class.entry(class).or_default() += 1;
+            stepped.lacked += usize::from(!instruction.is_implemented_with(features));
         }
         let mut processor = before.processor.clone();
         let is_stepped = step_reference(
-            &[],
+            &lacking,
             &mut processor,
             &before.memory_mutations,
             &LISTED_INSTRUCTIONS,
@@ -137,7 +184,7 @@ pub fn check_recording(recording: &Recording) -> Stepped {
         };
         let decoded = to_decoded(word);
         let mut processor = before.processor.clone();
-        let is_stepped = step_word(&[], &mut processor, word, &[decoded]);
+        let is_stepped = step_word(&lacking, &mut processor, word, &[decoded]);
         stepped.by_decode += usize::from(agrees(
             &[decoded],
             to_reference_after(before, is_stepped, processor),
@@ -151,7 +198,7 @@ pub fn check_recording(recording: &Recording) -> Stepped {
                 continue;
             }
             let mut processor = before.processor.clone();
-            let is_stepped = step_word(&[], &mut processor, word, &[other]);
+            let is_stepped = step_word(&lacking, &mut processor, word, &[other]);
             stepped.other_decodings += usize::from(agrees(
                 &[other],
                 to_reference_after(before, is_stepped, processor),
