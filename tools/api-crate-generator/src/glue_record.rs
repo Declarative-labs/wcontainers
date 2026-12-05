@@ -157,6 +157,50 @@ pub(super) fn split_types(list: &str) -> Vec<String> {
     parts
 }
 
+/// The shape of one input a hostile implementation records as it receives it: a list's length (`&[T]`), a length or none
+/// (`Option<&[T]>`) or whether bytes were given (`Option<..VolatileBytes..>`). Fixed arrays and everything else have none.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum InputShape {
+    List,
+    OptionalList,
+    OptionalBytes,
+}
+
+/// The inputs of a method the glue reads as counted lists (an array in by a count: `ValuesIn`, `ObjectsIn`), by name.
+pub(super) fn counted_lists(glued: Option<&Glued>) -> Vec<String> {
+    glued.map_or_else(Vec::new, |glued| glued.parts.iter().filter(|(_, part)| matches!(part, Part::ValuesIn { .. } | Part::ObjectsIn { .. })).map(|(name, _)| name.clone()).collect())
+}
+
+/// The shape `InputShape` of input `name` of type `ty`, if it has one: a list only where the glue counts it (`counted`,
+/// as `counted_lists` gives; text ends at its first zero and is no counted list).
+pub(super) fn input_shape(name: &str, ty: &str, counted: &[String]) -> Option<InputShape> {
+    let t = ty.trim();
+    if t.contains(';') {
+        return None;
+    }
+    let listed = counted.iter().any(|list| list == name);
+    if t.starts_with("&[") || t.starts_with("&'_ [") {
+        return listed.then_some(InputShape::List);
+    }
+    let inner = t.strip_prefix("Option<")?.trim_start();
+    if inner.starts_with("&[") || inner.starts_with("&'_ [") {
+        listed.then_some(InputShape::OptionalList)
+    } else if inner.contains("VolatileBytes") {
+        Some(InputShape::OptionalBytes)
+    } else {
+        None
+    }
+}
+
+/// How the hostile implementation shows input `name` of shape `shape` as received: its format and its argument.
+pub(super) fn shape_shown(name: &str, shape: InputShape) -> (String, String) {
+    match shape {
+        InputShape::List => (format!("{name}.len={{}}"), format!("{name}.len()")),
+        InputShape::OptionalList => (format!("{name}.len={{:?}}"), format!("{name}.map(<[_]>::len)")),
+        InputShape::OptionalBytes => (format!("{name}.given={{}}"), format!("{name}.is_some()")),
+    }
+}
+
 impl Writer<'_, '_> {
     /// A value of type `ty` the recorder can answer with: empty, none, false, zero bytes decoded or a default; none
     /// for an object or a structure it cannot make.
@@ -218,6 +262,16 @@ impl Writer<'_, '_> {
         let value_names: Vec<String> = glued
             .map(|glued| glued.parts.iter().filter(|(name, part)| matches!(part, Part::Value { .. }) && inputs.iter().any(|(input, _)| input == name)).map(|(name, _)| name.clone()).collect())
             .unwrap_or_default();
+        // The hostile implementation shows the shape of every list and optional bytes it receives (the driver's check).
+        if self.hostile.get() {
+            let counted = counted_lists(glued);
+            let shown: Vec<(String, String)> = inputs.iter().filter_map(|(name, ty)| input_shape(name, ty, &counted).map(|shape| shape_shown(name, shape))).collect();
+            if !shown.is_empty() {
+                let formats: Vec<&str> = shown.iter().map(|(format, _)| format.as_str()).collect();
+                let arguments: Vec<&str> = shown.iter().map(|(_, argument)| argument.as_str()).collect();
+                let _ = writeln!(text, "        received(\"{place}\", format!(\"{}\", {}));", formats.join(" "), arguments.join(", "));
+            }
+        }
         if value_names.is_empty() {
             let _ = writeln!(text, "        record(\"{place}()\".to_string());");
         } else {
@@ -286,7 +340,7 @@ impl Writer<'_, '_> {
                 Part::LentOut { coded, fields: [data, row, depth], .. } => {
                     let path = coded.path.trim_end_matches("<usize>");
                     if self.hostile.get() {
-                        answers.push(format!("{path} {{ {data}: RecordedBytes::new(), {row}: lying_pitch(MAPPED_ROW_PITCH), {depth}: lying_pitch(MAPPED_DEPTH_PITCH) }}"));
+                        answers.push(format!("{path} {{ {data}: RecordedBytes::new(), {row}: answered_mapped().map_or_else(|| lying_pitch(MAPPED_ROW_PITCH), |(_, row, _)| row), {depth}: answered_mapped().map_or_else(|| lying_pitch(MAPPED_DEPTH_PITCH), |(_, _, depth)| depth) }}"));
                     } else {
                         answers.push(format!("{path} {{ {data}: RecordedBytes::new(), {row}: MAPPED_ROW_PITCH, {depth}: MAPPED_DEPTH_PITCH }}"));
                     }

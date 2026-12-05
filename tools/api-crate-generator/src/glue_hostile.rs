@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::record::{InputShape, counted_lists, input_shape};
 use super::{Part, Writer, direct_alias, snake};
 use crate::emit::{alias, package};
 
@@ -324,6 +325,53 @@ fn out_check(bytes: &LyingBytes, place: &str, reached_now: bool, succeeded: bool
     }
 }
 
+/// The shape of the lists and optional bytes the last call of each place received (`list.len=n`, `list.len=Some(n)` or
+/// `None`, `bytes.given=true` or `false`), by place.
+static RECEIVED: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// Notes the shape of what a call of `place` received.
+pub fn received(place: &str, shape: String) {
+    RECEIVED.lock().unwrap_or_else(PoisonError::into_inner).insert(place.to_string(), shape);
+}
+
+/// The shape of what the last call of `place` received, if one did.
+pub fn last_received(place: &str) -> Option<String> {
+    RECEIVED.lock().unwrap_or_else(PoisonError::into_inner).get(place).cloned()
+}
+
+/// Driven calls whose received shape was checked (they reached the implementation), those that did not reach it, and
+/// those whose shape was not what the driver passed, by place.
+static IN_CHECKED: AtomicU64 = AtomicU64::new(0);
+static IN_UNREACHED: AtomicU64 = AtomicU64::new(0);
+static IN_WRONG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Returns how many driven calls had the shape of their lists and optional bytes checked, and how many did not reach.
+pub fn in_shapes_checked() -> (u64, u64) {
+    (IN_CHECKED.load(Ordering::SeqCst), IN_UNREACHED.load(Ordering::SeqCst))
+}
+
+/// Returns, and forgets, the driven calls whose lists or optional bytes did not reach the implementation as passed.
+pub fn in_shapes_wrong() -> Vec<String> {
+    core::mem::take(&mut *IN_WRONG.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// After a driven call under an honest plan: where the call reached the implementation (`reached_now`), it received
+/// every list with as many entries as the driver passed and optional bytes exactly where the driver gave them
+/// (`expected`, the shape `received` notes); `got` is what the last call of the place received.
+fn in_check(place: &str, reached_now: bool, got: Option<String>, expected: &str) {
+    if PLAN.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
+        return;
+    }
+    if !reached_now {
+        IN_UNREACHED.fetch_add(1, Ordering::SeqCst);
+        return;
+    }
+    IN_CHECKED.fetch_add(1, Ordering::SeqCst);
+    if got.as_deref() != Some(expected) {
+        IN_WRONG.lock().unwrap_or_else(PoisonError::into_inner).push(format!("{place}: received {got:?}, passed {expected}"));
+    }
+}
+
 /// Reads every byte lent, as many as the length says: whole, at an offset and by the array.
 fn look(bytes: &impl wcontainers_volatile_bytes::VolatileBytes) {
     let length = usize::try_from(bytes.len()).unwrap_or(usize::MAX).min(1 << 24);
@@ -474,6 +522,20 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
 /// The bytes the hostile implementation lends for a Map: a length that changes on every call, more bytes than it says,
 /// other bytes on every read, and the plan's lies at the site `Mapped`.
 pub(super) const HOSTILE_BYTES: &str = r#"
+/// What every Map answers instead of lying, where a test sets it (`answer_mapped`): its bytes' length, the row pitch and
+/// the depth pitch.
+static MAPPED_ANSWER: Mutex<Option<(u64, u32, u32)>> = Mutex::new(None);
+
+/// Makes every Map answer bytes of `length` and the pitches given (none: the lying lengths and pitches again).
+pub fn answer_mapped(answer: Option<(u64, u32, u32)>) {
+    *MAPPED_ANSWER.lock().unwrap_or_else(PoisonError::into_inner) = answer;
+}
+
+/// The answer `answer_mapped` set, if any.
+fn answered_mapped() -> Option<(u64, u32, u32)> {
+    *MAPPED_ANSWER.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Bytes the hostile implementation lends for a Map.
 #[derive(Debug)]
 pub struct RecordedBytes(Arc<Mutex<Vec<u8>>>);
@@ -496,7 +558,7 @@ impl Default for RecordedBytes {
 impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
     fn len(&self) -> u64 {
         lie(Site::Mapped, "Mapped::len");
-        lying_length(MAPPED_LENGTH as u64)
+        answered_mapped().map_or_else(|| lying_length(MAPPED_LENGTH as u64), |(length, _, _)| length)
     }
 
     fn read_array_at<const LENGTH: usize>(&self, _offset: u64) -> Option<[u8; LENGTH]> {
@@ -710,10 +772,15 @@ impl Writer<'_, '_> {
     /// The expression of one argument, with the lines that bind what it needs (each of which leaves the call with
     /// `skip` when an object is missing); none when the driver cannot make it.
     #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
-    fn argument(&self, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize, skip: &str, riid: Option<&str>) -> Option<String> {
+    fn argument(&self, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize, skip: &str, riid: Option<&str>, shaping: Shaping) -> Option<String> {
         let t = ty.trim();
         if riid.is_some() && t.ends_with("Guid") {
             return riid.map(|iid| format!("&{iid}"));
+        }
+        // Optional bytes not given, where the shaping says so.
+        if !shaping.bytes_given && t.starts_with("Option<") && t.contains("VolatileBytes") {
+            // (Of the driver's own bytes' type, which the implementation's type parameter cannot be inferred without.)
+            return Some(if t.contains("VolatileBytesMut") { "None::<&mut LyingBytes>" } else { "None::<&LyingBytes>" }.to_string());
         }
         if t.contains("VolatileBytesMut") {
             // Bytes written are each the argument's own: two of one call cannot share one value lent mutably.
@@ -736,7 +803,13 @@ impl Writer<'_, '_> {
             return Some(if t.starts_with('&') { "&Default::default()" } else { "Default::default()" }.to_string());
         }
         if t.starts_with("&[") || t.starts_with("&'_ [") {
-            return Some("&[]".to_string());
+            if shaping.entries == 0 {
+                return Some("&[]".to_string());
+            }
+            // `entries` entries, each the element's own argument.
+            let element = t.trim_start_matches("&'_ [").trim_start_matches("&[").strip_suffix(']')?;
+            let entries: Option<Vec<String>> = (0..shaping.entries).map(|_| self.argument(name, element, scope, codecs, prelude, counter, skip, None, Shaping::BASE)).collect();
+            return Some(format!("&[{}]", entries?.join(", ")));
         }
         if t == "&str" {
             return Some("\"\"".to_string());
@@ -940,6 +1013,12 @@ impl Writer<'_, '_> {
     /// the call; none when an argument cannot be made.
     #[allow(clippy::too_many_arguments, reason = "the call's own parts")]
     fn driven_call(&self, bind: Option<usize>, receiver_type: &str, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs, skip: &str, riid: Option<(&str, &str)>) -> Option<(String, String)> {
+        self.driven_call_shaped(bind, receiver_type, trait_path, rust_name, inputs, scope, codecs, skip, riid, Shaping::BASE)
+    }
+
+    /// `driven_call`, with every list of `shaping.entries` entries and optional bytes given or not as it says.
+    #[allow(clippy::too_many_arguments, reason = "the call's own parts")]
+    fn driven_call_shaped(&self, bind: Option<usize>, receiver_type: &str, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs, skip: &str, riid: Option<(&str, &str)>, shaping: Shaping) -> Option<(String, String)> {
         let mut prelude = String::new();
         let receiver = match bind {
             Some(kind) => {
@@ -956,7 +1035,7 @@ impl Writer<'_, '_> {
         let mut args = Vec::new();
         for (name, ty) in inputs {
             let iid = riid.filter(|(riid_name, _)| riid_name == name).map(|(_, iid)| iid);
-            args.push(self.argument(name, ty, scope, codecs, &mut prelude, &mut counter, skip, iid)?);
+            args.push(self.argument(name, ty, scope, codecs, &mut prelude, &mut counter, skip, iid, shaping)?);
         }
         // By the trait's path, the receiver's type inferred: the linter's conformance_untested_method reads a call of
         // `Trait::method(value)`, not one through a qualified self type (`<T as Trait>::method`).
@@ -1064,7 +1143,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "}}\n");
         // Each call: its place, the lines binding its arguments, the call, whether it answers a `Result`, and the `reached`
         // of the hostile crate whose implementation it reaches (the crate of its object's kind).
-        let mut calls: Vec<(String, String, String, bool, String)> = Vec::new();
+        let mut calls: Vec<(String, String, String, bool, String, Option<String>)> = Vec::new();
         let reached_of = |k: Option<usize>| match k.map(|k| g.kinds[k].api).filter(|&of| of != api) {
             Some(other) => format!("{}::reached", hostile_alias(g.apis[other].folder)),
             None => "reached".to_string(),
@@ -1082,8 +1161,11 @@ impl Writer<'_, '_> {
                 let (inputs, result) = self.trait_signature(method, sig_api, "Self::Api", &place);
                 self.current.set(saved);
                 let rust_name = Self::method_name(method);
-                if let Some((prelude, call)) = self.driven_call(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", None) {
-                    calls.push((format!("{place} on {}", g.kinds[k].name), prelude, call, result.starts_with("Result<"), reached_of(Some(k))));
+                let counted = counted_lists(Some(&glued));
+                for shaping in Shaping::of(&inputs, &counted) {
+                    if let Some((prelude, call)) = self.driven_call_shaped(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", None, shaping) {
+                        calls.push((format!("{place} on {}", g.kinds[k].name), prelude, call, result.starts_with("Result<"), reached_of(Some(k)), shaping.expected(&inputs, &counted)));
+                    }
                 }
                 if let Some((prelude, call)) = self.fuzzed_call(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs) {
                     fuzzed.push((format!("{place} on {}", g.kinds[k].name), prelude, call));
@@ -1100,8 +1182,11 @@ impl Writer<'_, '_> {
                 continue;
             }
             let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
-            if let Some((prelude, call)) = self.driven_call(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs, "false", None) {
-                calls.push((function.name.clone(), prelude, call, result.starts_with("Result<"), reached_of(None)));
+            let counted = counted_lists(Some(&glued));
+            for shaping in Shaping::of(&inputs, &counted) {
+                if let Some((prelude, call)) = self.driven_call_shaped(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs, "false", None, shaping) {
+                    calls.push((function.name.clone(), prelude, call, result.starts_with("Result<"), reached_of(None), shaping.expected(&inputs, &counted)));
+                }
             }
             if let Some((prelude, call)) = self.fuzzed_call(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs) {
                 fuzzed.push((function.name.clone(), prelude, call));
@@ -1127,13 +1212,13 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "/// Calls every method the calling glue carries on every object held, and the library's exports, each with arguments of\n/// defaults and `bytes()` for every caller's bytes; returns what was called.\npub fn drive(o: &Objects, bytes: &dyn Fn() -> LyingBytes) -> Driven {{\n    drive_where(o, bytes, &|_| true)\n}}\n");
         let _ = writeln!(text, "/// `drive`, of the methods of the interfaces (or the exports) `wanted` names only.\npub fn drive_where(o: &Objects, bytes: &dyn Fn() -> LyingBytes, wanted: &dyn Fn(&str) -> bool) -> Driven {{\n    let mut driven = Driven::default();");
         let mut interface_names: BTreeSet<String> = BTreeSet::new();
-        for (place, prelude, call, answers_result, reached_fn) in &calls {
+        for (place, prelude, call, answers_result, reached_fn, expected) in &calls {
             let interface = place.split("::").next().unwrap_or(place).split(' ').next().unwrap_or(place);
             interface_names.insert(interface.to_string());
             // The caller's bytes out of the call (`argument` binds each as `lent<n>`), each checked after it.
             let method_place = place.split(' ').next().unwrap_or(place);
             let lent: Vec<String> = prelude.lines().filter_map(|line| line.trim().strip_prefix("let mut ")?.split(' ').next().filter(|var| var.starts_with("lent")).map(str::to_string)).collect();
-            let (before, after) = if lent.is_empty() {
+            let (mut before, mut after) = if lent.is_empty() {
                 (String::new(), String::new())
             } else {
                 // A method answering no `Result` succeeds always.
@@ -1141,6 +1226,14 @@ impl Writer<'_, '_> {
                 let checks: String = lent.iter().map(|var| format!("        out_check(&{var}, \"{method_place}\", {reached_fn}(\"{method_place}\") > reached_before, {succeeded});\n")).collect();
                 (format!("        let reached_before = {reached_fn}(\"{method_place}\");\n"), checks)
             };
+            // The lists and optional bytes the implementation received, as passed (the crate that reached notes them).
+            if let Some(expected) = expected {
+                if before.is_empty() {
+                    before = format!("        let reached_before = {reached_fn}(\"{method_place}\");\n");
+                }
+                let received_fn = reached_fn.replace("reached", "last_received");
+                let _ = writeln!(after, "        in_check(\"{method_place}\", {reached_fn}(\"{method_place}\") > reached_before, {received_fn}(\"{method_place}\"), {expected:?});");
+            }
             let answered = if lent.is_empty() { "let _" } else { "let answer" };
             let _ = writeln!(text, "    // {place}\n    if wanted({}) {{\n        driven.attempt(|| {{\n{prelude}{before}        {answered} = {call};\n{after}        true\n        }});\n    }}", crate::names::snake_case(interface).to_ascii_uppercase());
         }
@@ -1184,6 +1277,48 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "/// Calls `calls` methods picked at random, each of random arguments; every `REMAKE_EVERY` calls drops some objects and\n/// makes them again (`reseed` gives those of valid descriptions the makers cannot make). A call that panics back (the caller's own lie) is counted.\npub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objects)) -> Fuzzed {{\n    let mut fuzzed = Fuzzed::default();\n    for n in 1..=calls {{\n        if n % REMAKE_EVERY == 0 {{\n            drop_some(o, r, DROP_ONE_IN);\n            make_all(o);\n            reseed(o);\n            make_all(o);\n            fuzzed.remade += 1;\n        }}\n        let objects = &*o;\n        if let Some(fuzzer) = FUZZERS.get(r.below(FUZZERS.len())) {{\n            fuzzed.driven.attempt(|| fuzzer(objects, r));\n        }}\n    }}\n    fuzzed\n}}");
         let _ = writeln!(text, "\n/// How many fuzzed calls between two drops and remakes of objects.\nconst REMAKE_EVERY: u64 = 4096;\n\n/// One object in this many is dropped at a remake.\nconst DROP_ONE_IN: usize = 4;");
         (text, calls.len(), makers.len())
+    }
+}
+
+/// How a driven call shapes its lists and optional bytes: every list (`&[T]`) of `entries` entries, and optional bytes
+/// given or not. The driver's base call passes empty lists and gives every optional bytes.
+#[derive(Clone, Copy)]
+struct Shaping {
+    entries: usize,
+    bytes_given: bool,
+}
+
+impl Shaping {
+    const BASE: Shaping = Shaping { entries: 0, bytes_given: true };
+
+    /// The shapes a method of `inputs` is driven with: the base; lists of one and of two entries where it takes a list
+    /// the glue counts (`counted`); no optional bytes where it takes some.
+    fn of(inputs: &[(String, String)], counted: &[String]) -> Vec<Shaping> {
+        let shapes: Vec<InputShape> = inputs.iter().filter_map(|(name, ty)| input_shape(name, ty, counted)).collect();
+        let mut shapings = vec![Shaping::BASE];
+        if shapes.contains(&InputShape::List) {
+            shapings.extend([1, 2].map(|entries| Shaping { entries, bytes_given: true }));
+        }
+        if shapes.contains(&InputShape::OptionalBytes) {
+            shapings.push(Shaping { entries: 0, bytes_given: false });
+        }
+        shapings
+    }
+
+    /// The shape the hostile implementation must note (`received`) for a call of `inputs` shaped so (`counted` as `of`
+    /// takes it); none when no input has a shape. An optional list is always passed as none.
+    fn expected(self, inputs: &[(String, String)], counted: &[String]) -> Option<String> {
+        let shown: Vec<String> = inputs
+            .iter()
+            .filter_map(|(name, ty)| {
+                input_shape(name, ty, counted).map(|shape| match shape {
+                    InputShape::List => format!("{name}.len={}", self.entries),
+                    InputShape::OptionalList => format!("{name}.len=None"),
+                    InputShape::OptionalBytes => format!("{name}.given={}", self.bytes_given),
+                })
+            })
+            .collect();
+        (!shown.is_empty()).then(|| shown.join(" "))
     }
 }
 

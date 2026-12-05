@@ -186,6 +186,16 @@ fn an_honest_drive_reaches_every_method() {
         println!("LIE honest: caller's bytes out not as the rule says: {call}");
     }
     assert!(wrong.is_empty(), "caller's bytes out not as the rule says: {wrong:?}");
+    // Every list reached the implementation with as many entries as passed (none, one and two), and optional bytes
+    // exactly where they were given (given, and not).
+    let (shapes_checked, shapes_unreached) = hostile::in_shapes_checked();
+    let wrong = hostile::in_shapes_wrong();
+    println!("LIE honest: calls whose lists and optional bytes were checked {shapes_checked}, not reaching {shapes_unreached}, not as passed {}", wrong.len());
+    for call in &wrong {
+        println!("LIE honest: lists or optional bytes not as passed: {call}");
+    }
+    assert!(shapes_checked > 0, "no call's lists or optional bytes were checked");
+    assert!(wrong.is_empty(), "lists or optional bytes not as passed: {wrong:?}");
     // Each method with caller's bytes out answering a failure after it wrote them: the caller is given none of them.
     let checked = hostile::out_bytes_checked();
     hostile::fail_after_use(true);
@@ -466,6 +476,52 @@ fn use_mapped(
         assert_eq!(kept[..16.min(length)], [1; 16][..16.min(length)], "lent memory after its Unmap keeps what was written");
     }
     mapped
+}
+
+/// A Map lends the length the description gives (the buffer's 4096 bytes, or the pitches the implementation answers
+/// where longer: lengths.rs `mapped_length_buffer`) only where the implementation's bytes are at least that long, and
+/// then exactly that length; where they are shorter the Map fails and the implementation's own Unmap is called once: the
+/// glue lends no memory the implementation did not lend.
+#[test]
+fn a_map_lends_no_more_than_the_implementations_bytes() {
+    quiet();
+    let before = hostile::live();
+    let (objects, made) = new_device();
+    let Some((device, context)) = made else { panic!("no device") };
+    let buffer = device.create_buffer(&buffer_desc(), None).expect("a buffer");
+    hostile::plan(None);
+    let unmaps = || hostile::reached("ID3D11DeviceContext::Unmap");
+    // ((the bytes' length, the row pitch, the depth pitch) answered, the length lent or none.)
+    let answers = [
+        ((4096, 0, 0), Some(4096)),
+        ((4097, 0, 0), Some(4096)),
+        ((u64::MAX, 0, 0), Some(4096)),
+        ((4095, 0, 0), None),
+        ((1, 0, 0), None),
+        ((0, 0, 0), None),
+        ((5000, 5000, 0), Some(5000)),
+        ((4999, 5000, 0), None),
+        ((6000, 0, 6000), Some(6000)),
+        ((5999, 0, 6000), None),
+        // (The most the glue lends for a buffer: twice its width, or 64 KiB for a small one, lengths.rs `within_served_bound`.)
+        ((u64::MAX, 65_536, 0), Some(65_536)),
+        ((u64::MAX, 65_537, 0), None),
+    ];
+    for (answered, lent) in answers {
+        hostile::answer_mapped(Some(answered));
+        let unmaps_before = unmaps();
+        // D3D11_MAP_WRITE_DISCARD, the Map a dynamic buffer takes.
+        let mapped = context.map(ResourceRef::Buffer(&buffer), 0, Map(4), 0).ok().map(|lent| lent.data.len());
+        if mapped.is_some() {
+            context.unmap(ResourceRef::Buffer(&buffer), 0);
+        }
+        hostile::answer_mapped(None);
+        println!("LIE Map's bytes, answering (length, row pitch, depth pitch) {answered:?}: lent {mapped:?}");
+        assert_eq!(mapped, lent, "the length lent where the implementation answers {answered:?}");
+        assert_eq!(unmaps() - unmaps_before, 1, "the implementation's Unmaps where it answers {answered:?}");
+    }
+    drop((buffer, device, context, objects));
+    settle("Map's bytes, lengths answered", before);
 }
 
 #[test]
