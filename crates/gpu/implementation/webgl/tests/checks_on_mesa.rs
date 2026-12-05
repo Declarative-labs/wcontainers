@@ -18,9 +18,14 @@ mod host {
 
     /// A new device on the system's EGL library.
     pub fn make() -> Backend {
+        make_without(&[])
+    }
+
+    /// A new device on the system's EGL library that treats the WebGL extensions `off` as missing.
+    pub fn make_without(off: &[&str]) -> Backend {
         let mut b = Backend::new(wcontainers_gpu_webgl::GlConfig {
             egl: None,
-            off: Vec::new(),
+            off: off.iter().map(|name| name.to_string()).collect(),
         })
         .expect("an OpenGL ES 3.0 context from the system's EGL library");
         assert_eq!(
@@ -73,6 +78,11 @@ fn signed_normalised_texels_drawn_then_copied() {
 #[test]
 fn signed_normalised_minimum_judged_by_whole_components() {
     reached(checks::signed_normalised_minimum_judged_by_whole_components);
+}
+
+#[test]
+fn mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program() {
+    reached(checks::mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program);
 }
 
 #[test]

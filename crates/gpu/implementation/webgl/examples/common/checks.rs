@@ -4459,7 +4459,9 @@ pub fn copies_within_one_subresource() {
         // Three by three texels from (0, 1) to (4, 0) of the last layer or slice.
         let last = size[2] - 1;
         let at = |x, y| match dimension {
+            // A 3D region's layer is ignored: the two name different layers and one subresource.
             TextureDimension::D3 => TextureRegion {
+                layer: x + 7,
                 origin: Origin { x, y, z: last },
                 ..corner
             },
@@ -5659,6 +5661,7 @@ pub fn sampled_views_are_whole_textures_of_one_mip_range() {
     let cube_levels = kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 6], 2, usage, true);
     let six = kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 6], 1, usage, false);
     let volume = kit::texture(&mut b, TextureDimension::D3, f, [2, 2, 4], 1, usage, false);
+    let two_levels = kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 1], 2, usage, false);
     let view = |dimension, mips, layer, layers| TextureViewDesc {
         format: f,
         dimension,
@@ -5684,6 +5687,12 @@ pub fn sampled_views_are_whole_textures_of_one_mip_range() {
             view(ViewDimension::D2Array, 2, 0, 6),
             "a cube over two levels as an array",
         ),
+        // Six layers fit a cube array (`ViewDimension`), and the texture's own dimension is a cube.
+        (
+            &cube,
+            view(ViewDimension::CubeArray, 1, 0, 6),
+            "a cube as a cube array",
+        ),
     ] {
         let got = b.create_view(texture, &desc).map(drop);
         assert_eq!(
@@ -5699,6 +5708,14 @@ pub fn sampled_views_are_whole_textures_of_one_mip_range() {
             &single,
             view(ViewDimension::D2, 2, 0, 1),
             "two levels of one",
+        ),
+        (
+            &two_levels,
+            TextureViewDesc {
+                base_mip: 1,
+                ..view(ViewDimension::D2, 2, 0, 1)
+            },
+            "levels 1 and 2 of two",
         ),
         (
             &array,
@@ -6159,6 +6176,81 @@ pub fn mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve() {
         }
         assert_eq!(b.status(), DeviceStatus::Ok, "{format:?}");
     }
+}
+
+/// `generate_mips` of a format the device does not filter is filled by the interface's draws,
+/// filtered in the program (`FilterInShader`, one draw a level and layer), never by
+/// `generateMipmap`, which GL ES 3.0 runs only on filterable formats. On a device treating
+/// OES_texture_float_linear as missing, `r32float` is not filtered: a 4 by 4 texture of 0.75, levels
+/// 1 and 2 generated, takes two such draws and holds 0.75 in every level.
+pub fn mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program() {
+    use crate::kit;
+    let mut b = host::make_without(&["OES_texture_float_linear"]);
+    let format = Format::R32Float;
+    let uses = b.caps().formats.uses[format as usize];
+    assert!(!uses.contains(FormatUse::FILTER), "{uses:?}");
+    if !uses.contains(FormatUse::RENDER | FormatUse::SAMPLE | FormatUse::COPY_OUT) {
+        not_run_because(format!("{format:?} neither drawn into nor read back here"));
+        return;
+    }
+    let usage = TextureUsage::SAMPLE
+        | TextureUsage::RENDER
+        | TextureUsage::COPY_SRC
+        | TextureUsage::COPY_DST;
+    let t = kit::texture(
+        &mut b,
+        TextureDimension::D2,
+        format,
+        [4, 4, 1],
+        3,
+        usage,
+        false,
+    );
+    let texel = 0.75f32.to_le_bytes();
+    b.write_texture(
+        &TextureRegion {
+            texture: &t,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        Extent {
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+        },
+        &texel.repeat(16),
+        16,
+        4,
+        WriteMode::Ordered,
+    );
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format,
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+        mip_levels: 3,
+        samples: 1,
+        usage,
+        cube: false,
+        reinterpret: false,
+    };
+    let before = b.slow_paths().counts[SlowPath::FilterInShader as usize];
+    b.generate_mips(&t, &desc, format, 1..3, 0..1)
+        .expect("generate_mips");
+    assert_eq!(
+        b.slow_paths().counts[SlowPath::FilterInShader as usize] - before,
+        2,
+        "draws filtered in the program"
+    );
+    for level in [1u32, 2] {
+        let side = 4 >> level;
+        let got = kit::read(&mut b, &t, level, 0, [side, side, 1], 4, false);
+        assert_eq!(got, texel.repeat((side * side) as usize), "level {level}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
 /// `generate_mips` of formats that render and filter, which this back end fills by
@@ -6891,14 +6983,17 @@ pub fn vertices_captured_with_and_without_rasterising() {
     ));
     // Targets that break the rules, each alone, are refused as invalid and capture nothing: a
     // buffer made without CAPTURE, an offset that is not a multiple of 4, a range smaller than the
-    // 6 vertices' 120 bytes, a range past the buffer's end.
+    // 6 vertices' 120 bytes (by a word, and by a byte), a range past the buffer's end (by a word,
+    // and by a byte).
     let plain = buffer(&mut b, BufferUsage::VERTEX, &[0; 6 * 20]);
     let roomy = zeros(&mut b, BufferUsage::VERTEX, 6 * 20 + 8);
     for (what, target, offset, size) in [
         ("without CAPTURE", &plain, 0, 6 * 20),
         ("at offset 2", &roomy, 2, 6 * 20),
         ("smaller than the vertices", &roomy, 0, 6 * 20 - 4),
+        ("a byte smaller than the vertices", &roomy, 0, 6 * 20 - 1),
         ("past the end", &roomy, 12, 6 * 20),
+        ("a byte past the end", &roomy, 8, 6 * 20 + 1),
     ] {
         let targets = [BufferRange {
             buffer: target,
@@ -6909,6 +7004,17 @@ pub fn vertices_captured_with_and_without_rasterising() {
         assert!(matches!(got, Err(GpuError::Invalid(_))), "{what}: {got:?}");
     }
     assert_eq!(read_buffer(&mut b, &roomy, 6 * 20 + 8), vec![0; 6 * 20 + 8]);
+    // A range of exactly the vertices' bytes ending at the buffer's end is taken.
+    let exact = zeros(&mut b, BufferUsage::VERTEX, 6 * 20 + 8);
+    let targets = [BufferRange {
+        buffer: &exact,
+        offset: 8,
+        size: 6 * 20,
+    }];
+    b.capture_vertices(&call, &targets, false)
+        .expect("capture_vertices into a range that fits exactly");
+    let got = read_buffer(&mut b, &exact, 6 * 20 + 8);
+    assert_eq!(&got[8..], &interleaved[..], "captured at the buffer's end");
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 

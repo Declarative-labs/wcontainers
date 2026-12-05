@@ -130,8 +130,14 @@ mod host {
     pub type Backend = Gl;
 
     pub fn make() -> Gl {
+        make_without(&[])
+    }
+
+    /// A device that treats the WebGL extensions `more` as missing, beside the page's own list.
+    pub fn make_without(more: &[&str]) -> Gl {
         OFF.with_borrow(|off| {
-            let off: Vec<&str> = off.split_whitespace().collect();
+            let mut off: Vec<&str> = off.split_whitespace().collect();
+            off.extend_from_slice(more);
             on_canvas(make_context(), &off)
         })
     }
@@ -219,6 +225,7 @@ suite!(
     srgb_copies_keep_every_byte,
     sampled_views_are_whole_textures_of_one_mip_range,
     mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve,
+    mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program,
     generate_mipmap_equals_the_draws,
     sixteen_bit_normalised_formats_follow_their_extension,
     bgra_surfaces_present,

@@ -305,6 +305,11 @@ fn mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve() {
 }
 
 #[test]
+fn mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program() {
+    sampled(checks::mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program);
+}
+
+#[test]
 fn generate_mipmap_equals_the_draws() {
     sampled(checks::generate_mipmap_equals_the_draws);
 }

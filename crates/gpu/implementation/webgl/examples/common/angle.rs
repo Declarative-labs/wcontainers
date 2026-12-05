@@ -12,12 +12,18 @@ pub type Backend = wcontainers_gpu_webgl::Gl<wcontainers_opengl_es_direct::OpenG
 
 /// A new device on ANGLE.
 pub fn make() -> Backend {
+    make_without(&[])
+}
+
+/// A new device on ANGLE that treats the WebGL extensions `more` as missing, beside `WEBGL_OFF`'s.
+pub fn make_without(more: &[&str]) -> Backend {
     let dir = std::env::var_os("WEBGL_ANGLE_DIR").map_or_else(
         || PathBuf::from(r"C:\wc\tools\angle-mozangle-0.7.1"),
         PathBuf::from,
     );
     let off = std::env::var("WEBGL_OFF").unwrap_or_default();
-    let off: Vec<&str> = off.split_whitespace().collect();
+    let mut off: Vec<&str> = off.split_whitespace().collect();
+    off.extend_from_slice(more);
     use wcontainers_gpu::{Gpu, StandaloneGpu};
     let mut b = Backend::new(wcontainers_gpu_webgl::GlConfig {
         egl: Some(dir),
