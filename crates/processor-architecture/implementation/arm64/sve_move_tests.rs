@@ -158,10 +158,11 @@ fn to_text(operand: ScalableOperand) -> (String, bool) {
             values,
             pair,
         } => {
-            let access = if values == VectorValues::Written {
-                "written"
-            } else {
-                "read"
+            // A register whose elements are element indexes takes the values around each element size.
+            let access = match values {
+                VectorValues::Written => "written",
+                VectorValues::ShiftAmounts => "read:index",
+                _ => "read",
             };
             (
                 format!("Z{}:{access}{}", at(field), if pair { ":pair" } else { "" }),
@@ -198,7 +199,8 @@ fn to_text(operand: ScalableOperand) -> (String, bool) {
 }
 
 /// Each instruction's operands are Arm's: each register's field, once, in syntax order, whether the instruction only
-/// writes it, whether it is a pair, and what register 31 of a general-purpose one is; the size field; and each
+/// writes it, whether its elements are element indexes, whether it is a pair, and what register 31 of a
+/// general-purpose one is; the size field; and each
 /// immediate's fields from the most significant.
 #[test]
 fn each_move_instruction_has_arms_operands() {
