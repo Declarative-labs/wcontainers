@@ -17,10 +17,11 @@ use wcontainers_processor_architecture_arm64::{
 
 /// The Arm features of the Neoverse V2 r0p1 (an AWS Graviton4) the recordings were made on that the list's feature
 /// column names: each one Linux shows (`/proc/cpuinfo`), LOR and RAS, which Armv8.1 and Armv8.2 make mandatory and
-/// Linux shows neither of, and
+/// Linux shows neither of,
 /// [MTE](https://developer.arm.com/documentation/109697/2025_09/Feature-descriptions/The-Armv8-5-architecture-extension#:~:text=FEAT_MTE%2C%20Memory%20Tagging%20Extension),
-/// whose instructions alone it has.
-pub const NEOVERSE_V2_FEATURES: [&str; 35] = [
+/// whose instructions alone it has, and SPE and TRF, which the core's
+/// [technical reference manual](https://developer.arm.com/documentation/102375/latest) lists and Linux shows neither of.
+pub const NEOVERSE_V2_FEATURES: [&str; 37] = [
     "FEAT_FP",
     "FEAT_AdvSIMD",
     "FEAT_AES",
@@ -56,6 +57,8 @@ pub const NEOVERSE_V2_FEATURES: [&str; 35] = [
     "FEAT_LOR",
     "FEAT_RAS",
     "FEAT_MTE",
+    "FEAT_SPE",
+    "FEAT_TRF",
 ];
 
 /// What the reference did with a recording's cases.

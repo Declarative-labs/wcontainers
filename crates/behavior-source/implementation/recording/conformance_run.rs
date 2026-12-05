@@ -92,12 +92,12 @@ wcontainers_behavior_source_conformance::tests!(
 /// branch and pointer authentication instructions, the hints, barriers and SVC, the instructions undefined at EL0, the
 /// words of any instruction the list marks unallocated, and the one state of each of the 22 cryptography instructions
 /// (247 in all, as on a chip that lacks no encoding); and the one state of each instruction the Neoverse V2 lacks
-/// (`LACKED_CASES`), but the 12 hints among them, stated already.
+/// (`LACKED_CASES`), but the 10 hints among them, stated already.
 const STEPPED: [(InstructionClass, usize); 11] = [
     (InstructionClass::DataProcessingImmediate, 32 + 8),
     (InstructionClass::DataProcessingRegister, 100 + 18),
     (InstructionClass::LoadsAndStores, 1 + 406 - 1),
-    (InstructionClass::BranchesExceptionsAndSystem, 49 + 87 - 10),
+    (InstructionClass::BranchesExceptionsAndSystem, 49 + 85 - 8),
     (InstructionClass::FloatingPoint, 72),
     (InstructionClass::AdvancedSimd, 38),
     (InstructionClass::Sve, 313),
@@ -116,12 +116,12 @@ const OTHER_DECODINGS: usize = 3;
 /// recorded one's 247 less those of HINT whose hint number names an instruction of its own, plus those of that
 /// instruction (XPACLRI); and among them the words MSR (immediate), RETAASPPCR, RETABSPPCR and PRFM (register) hold but
 /// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take (250 on a chip that lacks no encoding); and the states of the
-/// instructions the Neoverse V2 lacks but the 12 hints among them.
-const STEPPED_BY_DECODE: usize = 250 + LACKED_CASES - 12;
+/// instructions the Neoverse V2 lacks but the 10 hints among them.
+const STEPPED_BY_DECODE: usize = 250 + LACKED_CASES - 10;
 
-/// The deciding state of each of the 1837 listed instructions the Neoverse V2 lacks: 1825 undefined, and 12 hints that
+/// The deciding state of each of the 1835 listed instructions the Neoverse V2 lacks: 1825 undefined, and 10 hints that
 /// change nothing.
-const LACKED_CASES: usize = 1837;
+const LACKED_CASES: usize = 1835;
 
 #[test]
 fn every_deciding_state_steps_through_the_step_relation_as_the_chip_did() {

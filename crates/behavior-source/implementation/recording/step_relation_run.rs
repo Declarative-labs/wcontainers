@@ -251,9 +251,9 @@ fn every_known_behavior_of_the_fetched_instruction_gives_what_the_chip_gave() {
 /// Simulator.
 const FIRST_SLICE_STEPPED: [usize; 2] = [17280, 17280];
 
-/// The listed encodings each chip of the first slice lacks, by the list's feature column: 1837 on the Neoverse V2 and
+/// The listed encodings each chip of the first slice lacks, by the list's feature column: 1835 on the Neoverse V2 and
 /// 1319 on the Apple M5.
-const FIRST_SLICE_LACKED: [usize; 2] = [1837, 1319];
+const FIRST_SLICE_LACKED: [usize; 2] = [1835, 1319];
 
 #[test]
 fn each_chip_lacks_the_encodings_its_features_leave_out() {
