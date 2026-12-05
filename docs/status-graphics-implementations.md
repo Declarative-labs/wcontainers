@@ -3227,6 +3227,36 @@ were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments a
   fmt and wasm32 builds exit 0; Chrome 155 `125 passed; 0 not run; 0 failed`, with webgl's checks `195 passed; 5
   not run; 0 failed`. The lock is fdd7799aac949c0c before and after.
 
+## The thirty-seventh run (2026-12-05): webgl's views refused when made, the check's v1 and v2 caught
+
+- webgl's `make_view` now refuses, as a front's bug (`Invalid`), a view whose range lies outside its texture or whose
+  dimension does not fit its texture and layer count (`ViewDimension`), as the recorder does; the rest is as before.
+  `sampled_views_are_whole_textures_of_one_mip_range` adds the check's two cases (one layer of a 3-layer array as an
+  array; a one-layer 2D texture as an array), each made to draw into and refused when bound; three views refused
+  when made (two of three layers, one layer over two levels, a cube over two levels as an array); and 13 misfit
+  views refused as invalid, a 3D slice viewed as 2D among them. The check's v1 and v2 and one plant per term and
+  alternative of each condition changed (23 in all) are CAUGHT (gi-r37b; F7 again after the disk filled, gi-r37d).
+- webgl's `capture_vertices` refuses a target buffer made without CAPTURE (it tested for a data GL buffer, which an
+  index-free buffer of any use has), and the capture check states each target rule alone.
+- webgpu: `DepthSource::of` takes a combined format only from itself (the arms named sources the copy refuses
+  first); `readable` names only colour formats, the depth term being the caller's. A shader's entry point, the
+  raster refusals, the colour COPY_DST usage, the arena's rule, the view remade after a rename, the timestamp rule
+  (now `timestamps_in_nanoseconds`), signed BC4, BC5 and BC6H decoding, the bindable usages for copies and the
+  24-bit read routes each have a test stating the value. Removed, as nothing can tell them apart: the term
+  `!required_features().is_empty()` (an empty set is contained in any), the `!into` of the conversion key (both
+  programs equal) and the second term of the 24-bit scan (the list is 0xfffffe either way, stated by a test).
+- Still SURVIVING in webgl (MEASURED, gi-r37d at c454dc268): the Stencil alternative of the multisampled copy refusal
+  (Mesa takes no four-sample `stencil8`), the host and capability terms of `generate_mips`'s native route, the 3D
+  term of `within_one_subresource`.
+- Plants (MEASURED, ARM64): webgl 23 + 15, 34 CAUGHT, 4 SURVIVED; webgpu 28 + 6 at the pushed tip, all CAUGHT
+  (gi-r37c). The webgpu generated list is now run whole: its other 211 plants at c33dcb461 (gi-r37a) gave 176
+  CAUGHT, 33 SURVIVED and 2 not built (the machine's disk filled). The last run's 19 survivors are all closed
+  (caught, or the term removed); of the 33 new ones 5 are caught by this run's tests, 28 stay open (memory.rs 16,
+  implementation.rs 8, layout.rs 2, packed.rs 1, vertex.rs 1).
+- Suite at c454dc268: webgl on Mesa 222 passed, OpenGL ES direct 18, recording, gpu and trace 595, webgpu on
+  lavapipe 409 passed with the known 3 failed and 4 ignored, shaders 158 and 5 ignored, wasm32 builds exit 0; at
+  e26133c72 clippy and fmt exit 0. The lock is fdd7799aac949c0c before and after.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -3403,3 +3433,7 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   written; no new dependency (the lock fdd7799aac949c0c before and after). Tools on the machine only (cargo-mutants
   27.1.0, wasm-bindgen-cli, playwright-core, the guard-terms tool), deleted at the end. No hostile-guest suite
   exists, none was run.
+- Thirty-seventh run (2efe1db6b to the record): the same 424 lines in the track's crates (MEASURED on `git archive`
+  exports of c33dcb461 and e26133c72, comments and strings stripped); the run's .rs diff adds no line naming
+  `unsafe`; no marked exception written; no new dependency (the lock fdd7799aac949c0c before and after). No
+  hostile-guest suite exists, none was run.
