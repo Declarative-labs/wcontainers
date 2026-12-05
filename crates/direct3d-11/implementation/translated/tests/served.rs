@@ -1026,3 +1026,41 @@ fn a_multisampled_textures_count_and_standard_pattern_are_answered() {
     assert_eq!(made.get_desc(), desc);
     assert_eq!(made.get_desc1().sample_desc, desc.sample_desc);
 }
+
+#[test]
+fn initial_data_longer_than_the_buffer_is_cut_to_it_either_way() {
+    // CreateBuffer's page: the buffer takes ByteWidth bytes of the initial data.
+    let (device, _, context) = at_11_0();
+    let buffer = device.create_buffer(&staging(16), Some(&initial(counting(20)))).expect("a staging buffer");
+    assert_eq!(read(&context, &buffer), counting(16));
+    let mut front = front();
+    let made = Resource::Buffer(front.create_buffer(&front_desc(&staging(16)), Some(&counting(20))).expect("a staging buffer"));
+    let mapped = front.map(&made, 0, map::READ, 0).expect("a staging buffer maps for reading");
+    assert_eq!(mapped.data.iter().map(Cell::get).collect::<Vec<_>>(), counting(16));
+    front.unmap(&made, 0);
+}
+
+#[test]
+fn an_update_reads_its_rows_and_slices_at_the_pitches_given() {
+    // UpdateSubresource's page: row r of slice s of the box starts at s * SrcDepthPitch + r * SrcRowPitch of the data.
+    use wcontainers_direct3d_11::structures::Texture3DDesc;
+    let access = (D3D11_CPU_ACCESS_READ.0 | D3D11_CPU_ACCESS_WRITE.0).cast_unsigned();
+    let volume = Texture3DDesc { width: 2, height: 2, depth: 2, mip_levels: 1, format: DXGI_FORMAT_R8G8B8A8_UNORM, usage: D3D11_USAGE_DEFAULT, bind_flags: 0, cpu_access_flags: 0, misc_flags: 0 };
+    let (device, _, context) = at_11_0();
+    let target = device.create_texture_3d(&volume, &[]).expect("a 3D texture");
+    let row = 2 * TEXEL;
+    // Rows padded by 4 bytes, slices by 4 more: row pitch 12, depth pitch 28.
+    let (row_pitch, depth_pitch) = (row + 4, 2 * (row + 4) + 4);
+    let data = counting(2 * depth_pitch);
+    context.update_subresource(ResourceRef::Texture3D(&target), 0, None, &data, row_pitch, depth_pitch);
+    let staged = device.create_texture_3d(&Texture3DDesc { usage: D3D11_USAGE_STAGING, cpu_access_flags: access, ..volume }, &[]).expect("a staging 3D texture");
+    context.copy_resource(ResourceRef::Texture3D(&staged), ResourceRef::Texture3D(&target));
+    let mapped = context.map(ResourceRef::Texture3D(&staged), 0, D3D11_MAP_READ, 0).expect("a staging texture maps for reading");
+    let held = mapped.data.held();
+    for (z, y) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        let got = &held[(z * mapped.depth_pitch + y * mapped.row_pitch) as usize..][..row as usize];
+        let wanted = &data[(z * depth_pitch + y * row_pitch) as usize..][..row as usize];
+        assert_eq!(got, wanted, "row {y} of slice {z}");
+    }
+    context.unmap(ResourceRef::Texture3D(&staged), 0);
+}
