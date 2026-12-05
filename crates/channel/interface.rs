@@ -179,8 +179,8 @@ pub trait Channel<M: Message> {
     ;
 
     /// Copies the next messages, at most `limit` of them, into the buffer, and returns the number of bytes placed.
-    // TODO: state, once `read` says what holds when its borrow ends: `written()` is as it was, the buffer is
-    // the same view, the guarantee holds over both logs, and the bytes placed are exactly the messages delivered.
+    // VERUS: a loop keeps only its invariants, so the body is checked as one piece to keep what `read` ensured.
+    #[verifier::loop_isolation(false)]
     fn read_into<Bytes: VolatileBytesMut>(
         &mut self,
         buffer: &mut Bytes,
@@ -188,13 +188,66 @@ pub trait Channel<M: Message> {
     ) -> (read: Result<usize, Self::ReadError>)
         requires
             old(buffer).spec_view_target().length == M::length() * limit.get(),
+        ensures
+            final(self).written() == old(self).written(),
+            final(self).written_from() == old(self).written_from(),
+            final(self).deliveries() == old(self).deliveries() + old(self).readable(limit),
+            delivers(
+                Self::delivery_guarantee(),
+                old(self).written().len(),
+                old(self).deliveries() + old(self).readable(limit),
+            ),
+            wcontainers_volatile_bytes::views_bytes_of(
+                *final(buffer),
+                *old(buffer),
+                0,
+                old(buffer).spec_view_target().length as int,
+            ),
+            match read {
+                Ok(count) => {
+                    &&& 0 < old(self).readable(limit).len() <= limit.get()
+                    &&& count == vstd::math::min(
+                        (M::length() * old(self).readable(limit).len()) as int,
+                        usize::MAX as int,
+                    )
+                    &&& ever_held_written_bytes::<M>(
+                        old(buffer).spec_view_target(),
+                        count,
+                        old(self).written_from(),
+                        old(self).readable(limit),
+                    )
+                },
+                Err(error) => old(self).readable(limit).len() == 0 && old(
+                    self,
+                ).read_error_is_applicable(error) && *final(buffer) == *old(buffer),
+            },
     {
         let borrowed = self.read(limit)?;
         let length = buffer.len();
         let mut count = usize::MIN;
+        let ghost target = old(buffer).spec_view_target();
+        let ghost positions = old(self).readable(limit);
+        let ghost mut placed = Seq::<u8>::empty();
+        proof {
+            let (messages, most) = (positions.len(), limit.get() as nat);
+            assert(M::length() * messages <= M::length() * most) by (nonlinear_arith)
+                requires
+                    messages <= most,
+            ;
+        }
         while (count as u64) < length
             invariant
-                count as u64 <= length,
+                count as u64 <= borrowed.len() <= length,
+                wcontainers_volatile_bytes::views_bytes_of(*buffer, *old(buffer), 0, length as int),
+                placed.len() == count,
+                wcontainers_volatile_bytes::ever_holds(target, 0, placed, count),
+                forall|index: int|
+                    0 <= index < count ==> wcontainers_volatile_bytes::ever_holds(
+                        old(self).written_from()[positions[index / M::length() as int] as int],
+                        (index % M::length() as int) as u64,
+                        seq![#[trigger] placed[index]],
+                        1,
+                    ),
             decreases length - count as u64,
         {
             if count == usize::MAX {
@@ -206,6 +259,9 @@ pub trait Channel<M: Message> {
             }
             if !buffer.write_array_at(count as u64, byte) {
                 return Ok(count);
+            }
+            proof {
+                placed = placed.push(byte[0]);
             }
             count += 1;
         }
@@ -242,6 +298,26 @@ pub open spec fn lends<M: Message, Bytes: LentBytes>(
             seq![value],
             1,
         )
+}
+
+/// Whether each of the first `count` bytes of the target held, at some moment, a value that its message's byte in `written_from` held.
+pub open spec fn ever_held_written_bytes<M: Message>(
+    target: wcontainers_volatile_bytes::MemoryViewTarget,
+    count: usize,
+    written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
+    positions: Seq<nat>,
+) -> bool {
+    exists|values: Seq<u8>|
+        {
+            &&& #[trigger] wcontainers_volatile_bytes::ever_holds(target, 0, values, count)
+            &&& forall|index: int|
+                0 <= index < count ==> wcontainers_volatile_bytes::ever_holds(
+                    written_from[positions[index / M::length() as int] as int],
+                    (index % M::length() as int) as u64,
+                    seq![#[trigger] values[index]],
+                    1,
+                )
+        }
 }
 
 /// Whether the first `length` bytes from the start of the memory lie inside one of the buffers.
