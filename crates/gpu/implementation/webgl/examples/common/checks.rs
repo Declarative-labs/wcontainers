@@ -5598,6 +5598,7 @@ pub fn sampled_views_are_whole_textures_of_one_mip_range() {
     let usage = TextureUsage::SAMPLE | TextureUsage::RENDER | TextureUsage::COPY_DST;
     let array = kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 3], 1, usage, false);
     let cube = kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 6], 1, usage, true);
+    let single = kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 1], 1, usage, false);
     let part = |dimension, layer, layers| TextureViewDesc {
         format: f,
         dimension,
@@ -5624,6 +5625,18 @@ pub fn sampled_views_are_whole_textures_of_one_mip_range() {
             part(ViewDimension::D2Array, 0, 6),
             "a cube as an array",
         ),
+        // Made to draw into (one level, one layer), so refused only when bound: GL would sample
+        // the whole texture.
+        (
+            &array,
+            part(ViewDimension::D2Array, 1, 1),
+            "one layer of an array as an array",
+        ),
+        (
+            &single,
+            part(ViewDimension::D2Array, 0, 1),
+            "a one-layer 2D texture as an array",
+        ),
     ] {
         // Refused when the view is made, or when it is bound.
         let got = b.create_view(texture, &desc).and_then(|view| {
@@ -5638,6 +5651,106 @@ pub fn sampled_views_are_whole_textures_of_one_mip_range() {
             matches!(got, Err(GpuError::Absent(f)) if f == Features::TEXTURE_VIEWS),
             "{what}: {got:?}"
         );
+    }
+    // A pass cannot refuse its targets, so a view that is neither to draw into (one level, one
+    // layer) nor of all layers in the texture's own dimension is refused when it is made, as the
+    // recorder's rules state too.
+    let levels = kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 3], 2, usage, false);
+    let cube_levels = kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 6], 2, usage, true);
+    let six = kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 6], 1, usage, false);
+    let volume = kit::texture(&mut b, TextureDimension::D3, f, [2, 2, 4], 1, usage, false);
+    let view = |dimension, mips, layer, layers| TextureViewDesc {
+        format: f,
+        dimension,
+        base_mip: 0,
+        mip_count: mips,
+        base_layer: layer,
+        layer_count: layers,
+        stencil: false,
+    };
+    for (texture, desc, what) in [
+        (
+            &levels,
+            view(ViewDimension::D2Array, 1, 0, 2),
+            "two of three layers",
+        ),
+        (
+            &levels,
+            view(ViewDimension::D2, 2, 1, 1),
+            "one layer over two levels",
+        ),
+        (
+            &cube_levels,
+            view(ViewDimension::D2Array, 2, 0, 6),
+            "a cube over two levels as an array",
+        ),
+    ] {
+        let got = b.create_view(texture, &desc).map(drop);
+        assert_eq!(
+            got,
+            Err(GpuError::Absent(Features::TEXTURE_VIEWS)),
+            "{what}"
+        );
+    }
+    // A range outside the texture, or a dimension that does not fit its texture and layer count
+    // (`ViewDimension`), is a front's bug.
+    for (texture, desc, what) in [
+        (
+            &single,
+            view(ViewDimension::D2, 2, 0, 1),
+            "two levels of one",
+        ),
+        (
+            &array,
+            view(ViewDimension::D2Array, 1, 1, 3),
+            "three layers from layer 1 of three",
+        ),
+        (&single, view(ViewDimension::D2, 0, 0, 1), "no level"),
+        (&array, view(ViewDimension::D2Array, 1, 0, 0), "no layer"),
+        (
+            &volume,
+            view(ViewDimension::D3, 1, 0, 4),
+            "a 3D texture's depth as layers",
+        ),
+        (
+            &volume,
+            view(ViewDimension::D2, 1, 0, 1),
+            "a 3D slice as 2D",
+        ),
+        (&array, view(ViewDimension::D2, 1, 0, 2), "two layers as 2D"),
+        (
+            &volume,
+            view(ViewDimension::D2Array, 1, 0, 1),
+            "a 3D texture as an array",
+        ),
+        (
+            &six,
+            view(ViewDimension::Cube, 1, 0, 6),
+            "six layers that are not a cube as a cube",
+        ),
+        (
+            &cube,
+            view(ViewDimension::Cube, 1, 0, 1),
+            "one face as a cube",
+        ),
+        (
+            &six,
+            view(ViewDimension::CubeArray, 1, 0, 6),
+            "six layers that are not a cube as a cube array",
+        ),
+        (
+            &cube,
+            view(ViewDimension::CubeArray, 1, 0, 1),
+            "one face as a cube array",
+        ),
+        (
+            &single,
+            view(ViewDimension::D3, 1, 0, 1),
+            "a 2D texture as 3D",
+        ),
+    ] {
+        let got = b.create_view(texture, &desc).map(drop);
+        assert!(matches!(got, Err(GpuError::Invalid(_))), "{what}: {got:?}");
     }
     let k = Kit::new(&mut b);
     let program = kit::program(&mut b, TWO_LOADS, "vs", "fs");
@@ -5960,6 +6073,84 @@ pub fn sixteen_bit_normalised_formats_follow_their_extension() {
         }
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// `generate_mips` of a texture whose every texel is one value gives that value in every level, also
+/// where `generateMipmap` cannot fill them: an integer texture holding a normalised format's values
+/// (`NormAsInteger`), and a format kept on the host (`rgba8snorm`, whose host copy the levels must
+/// reach). Each in a 2D texture of 4 by 4, levels 1 and 2 generated.
+pub fn mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve() {
+    use crate::kit;
+    let mut b = host::make();
+    let usage = TextureUsage::SAMPLE
+        | TextureUsage::RENDER
+        | TextureUsage::COPY_SRC
+        | TextureUsage::COPY_DST;
+    // Signed: 64, -64, 32 and 127, none the minimum a draw reads as the value above it.
+    // (texture's format, the values it holds, a texel): `rgba8sint` holding `rgba8snorm` values
+    // (a front's integer twin, which GL cannot filter), `rgba8snorm` holding its own.
+    for (format, values, texel) in [
+        (Format::Rgba8Sint, Format::Rgba8Snorm, [0x40u8, 0xc0, 0x20, 0x7f]),
+        (Format::Rgba8Snorm, Format::Rgba8Snorm, [0x40, 0xc0, 0x20, 0x7f]),
+    ] {
+        if !b.caps().formats.uses[format as usize]
+            .contains(FormatUse::RENDER | FormatUse::SAMPLE | FormatUse::COPY_OUT)
+        {
+            not_run_because(format!("{format:?} neither drawn into nor read back here"));
+            continue;
+        }
+        let t = kit::texture(
+            &mut b,
+            TextureDimension::D2,
+            format,
+            [4, 4, 1],
+            3,
+            usage,
+            false,
+        );
+        b.write_texture(
+            &TextureRegion {
+                texture: &t,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            Extent {
+                width: 4,
+                height: 4,
+                depth_or_layers: 1,
+            },
+            &texel.repeat(16),
+            16,
+            4,
+            WriteMode::Ordered,
+        );
+        let desc = TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+            mip_levels: 3,
+            samples: 1,
+            usage,
+            cube: false,
+            reinterpret: false,
+        };
+        b.generate_mips(&t, &desc, values, 1..3, 0..1)
+            .expect("generate_mips");
+        for level in [1u32, 2] {
+            let side = 4 >> level;
+            let got = kit::read(&mut b, &t, level, 0, [side, side, 1], 4, false);
+            assert_eq!(
+                got,
+                texel.repeat((side * side) as usize),
+                "{format:?} level {level}"
+            );
+        }
+        assert_eq!(b.status(), DeviceStatus::Ok, "{format:?}");
+    }
 }
 
 /// `generate_mips` of formats that render and filter, which this back end fills by
@@ -6690,6 +6881,26 @@ pub fn vertices_captured_with_and_without_rasterising() {
         b.capture_vertices(&call, &targets, true),
         Err(GpuError::Invalid(_))
     ));
+    // Targets that break the rules, each alone, are refused as invalid and capture nothing: a
+    // buffer made without CAPTURE, an offset that is not a multiple of 4, a range smaller than the
+    // 6 vertices' 120 bytes, a range past the buffer's end.
+    let plain = buffer(&mut b, BufferUsage::VERTEX, &[0; 6 * 20]);
+    let roomy = zeros(&mut b, BufferUsage::VERTEX, 6 * 20 + 8);
+    for (what, target, offset, size) in [
+        ("without CAPTURE", &plain, 0, 6 * 20),
+        ("at offset 2", &roomy, 2, 6 * 20),
+        ("smaller than the vertices", &roomy, 0, 6 * 20 - 4),
+        ("past the end", &roomy, 12, 6 * 20),
+    ] {
+        let targets = [BufferRange {
+            buffer: target,
+            offset,
+            size,
+        }];
+        let got = b.capture_vertices(&call, &targets, false);
+        assert!(matches!(got, Err(GpuError::Invalid(_))), "{what}: {got:?}");
+    }
+    assert_eq!(read_buffer(&mut b, &roomy, 6 * 20 + 8), vec![0; 6 * 20 + 8]);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 

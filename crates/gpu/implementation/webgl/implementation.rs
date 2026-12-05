@@ -55,6 +55,8 @@ struct BufferObj {
     id: Id,
     size: u64,
     usage: u32,
+    /// The uses it was made for.
+    uses: BufferUsage,
     /// The GL buffer for everything but indices, and the one for indices (WebGL never lets one GL
     /// buffer hold both).
     data: Option<u32>,
@@ -5531,7 +5533,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             }
         };
         if targets.iter().enumerate().any(|(n, t)| {
-            t.buffer.data.is_none()
+            !t.buffer.uses.contains(BufferUsage::CAPTURE)
                 || t.offset % 4 != 0
                 || vertices * stride(n) > t.size
                 || t.offset + t.size > t.buffer.size
@@ -5788,6 +5790,7 @@ fn make_buffer<O: OpenGlEs>(gpu: &mut Gl<O>, desc: &BufferDesc) -> Result<Buffer
         id: id(gpu),
         size: desc.size,
         usage,
+        uses: desc.usage,
         data,
         index,
         stale: Cell::new(None),
@@ -5889,11 +5892,35 @@ fn make_view<O: OpenGlEs>(
 ) -> Result<ViewRef, GpuError> {
     let t = &texture.desc;
     let three_d = t.dimension == TextureDimension::D3;
-    let to_draw = desc.mip_count == 1 && (desc.layer_count == 1 || three_d);
-    // A view's range lies inside its texture (the interface's rule), so one of all its layers
-    // starts at layer 0.
-    let whole = desc.dimension == t.own_view()
-        && desc.layer_count == if three_d { 1 } else { t.depth_or_layers };
+    let layers = if three_d { 1 } else { t.depth_or_layers };
+    // A view's range lies inside its texture, and its dimension fits its texture and layer count
+    // (`ViewDimension`): anything else is a front's bug.
+    if u64::from(desc.base_mip) + u64::from(desc.mip_count) > u64::from(t.mip_levels)
+        || u64::from(desc.base_layer) + u64::from(desc.layer_count) > u64::from(layers)
+        || desc.mip_count == 0
+        || desc.layer_count == 0
+    {
+        return Err(GpuError::Invalid(
+            "webgl: a view's range outside its texture",
+        ));
+    }
+    let fits = match desc.dimension {
+        ViewDimension::D2 => !three_d && desc.layer_count == 1,
+        ViewDimension::D2Array => !three_d,
+        ViewDimension::Cube => t.cube && desc.layer_count == CUBE_FACES,
+        ViewDimension::CubeArray => t.cube && desc.layer_count.is_multiple_of(CUBE_FACES),
+        ViewDimension::D3 => three_d,
+    };
+    if !fits {
+        return Err(GpuError::Invalid(
+            "webgl: a view's dimension that does not fit its texture and layers",
+        ));
+    }
+    // Without TEXTURE_VIEWS: views to draw into of one level and one layer (a 3D texture's one
+    // layer holds all its slices), and views of all layers in the texture's own dimension. The
+    // range lies inside the texture, so one of all its layers starts at layer 0.
+    let to_draw = desc.mip_count == 1 && desc.layer_count == 1;
+    let whole = desc.dimension == t.own_view() && desc.layer_count == layers;
     if !to_draw && !whole {
         return Err(GpuError::Absent(Features::TEXTURE_VIEWS));
     }

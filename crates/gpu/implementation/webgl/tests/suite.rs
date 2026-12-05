@@ -300,6 +300,11 @@ fn sampled_views_are_whole_textures_of_one_mip_range() {
 }
 
 #[test]
+fn mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve() {
+    sampled(checks::mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve);
+}
+
+#[test]
 fn generate_mipmap_equals_the_draws() {
     sampled(checks::generate_mipmap_equals_the_draws);
 }

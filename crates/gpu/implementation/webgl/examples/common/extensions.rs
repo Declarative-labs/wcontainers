@@ -842,6 +842,12 @@ pub fn broken_rules_lose_the_device() {
             DeviceStatus::Lost(LossReason::Error),
             "{format:?}"
         );
+        // Refused before any of it runs: no resolve of the samples is started.
+        assert_eq!(
+            b.slow_paths().counts[SlowPath::MultisampleCopyResolved as usize],
+            0,
+            "{format:?}"
+        );
     }
     for (resolve, cases) in [(false, &copies[..]), (true, &resolves[..])] {
         for &(what, from, to) in cases {

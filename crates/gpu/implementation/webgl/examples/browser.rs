@@ -218,6 +218,7 @@ suite!(
     bgrx_textures_hold_alpha_one,
     srgb_copies_keep_every_byte,
     sampled_views_are_whole_textures_of_one_mip_range,
+    mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve,
     generate_mipmap_equals_the_draws,
     sixteen_bit_normalised_formats_follow_their_extension,
     bgra_surfaces_present,
