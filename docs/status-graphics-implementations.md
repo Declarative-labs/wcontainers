@@ -3257,6 +3257,43 @@ were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments a
   lavapipe 409 passed with the known 3 failed and 4 ignored, shaders 158 and 5 ignored, wasm32 builds exit 0; at
   e26133c72 clippy and fmt exit 0. The lock is fdd7799aac949c0c before and after.
 
+## The thirty-eighth run (2026-12-05): m10 caught, operands and field reads planted, webgpu's 28 closed
+
+- The check's m10 (the `base_mip` addend dropped from webgl `make_view`'s range check) is CAUGHT by a new case of
+  `sampled_views_are_whole_textures_of_one_mip_range`: levels 1 and 2 of a two-level texture are `Invalid`
+  (gi-r38b: m10 and m11 caught). The recorder's same check, its siblings rm10 and rm11, is CAUGHT too (gi-r38a).
+- The condition tool (scratch `cond_operands`) now plants, for each condition touching a changed line (deletions
+  included), one plant per term, alternative, operand of each arithmetic expression (each side dropped), and field
+  read (a number one above and one below, a bool negated, a field compared for equality with the answer changed);
+  a condition of one term is held true and false. Run over the conditions of the last four runs and this one (128
+  conditions, 499 rows, 334 code plants of them; the rest are test code or `let` terms): every plant built was CAUGHT
+  but those listed open below (gi-r38c, gi-r38d, gi-r38e).
+- webgpu's 28 open survivors are closed: caught by new tests (unit_tests/route_choices.rs: zero clears off words,
+  a buffer the lead encoder writes destroyed before the submit, waits on submitted read backs, a nested query,
+  empty texture writes, texture writes into used textures in each mode, copies between equal formats and twins,
+  copies between 3D slices, part of a `stencil8` level read back, whole stencil levels from a buffer, copies into
+  textures with gaps where reads keep them, the shadow streams, a packed target's clear, the formats with stencil;
+  a sampler paired only with filterable textures; a renamed buffer's bind group checked again, counted by a new
+  `group_rechecks` counter), or removed as nothing can tell them apart: the encoder term of `pending` and of
+  `destroy` (a use in this serial is in the encoder being recorded), `!multi` in the layout (a multisampled
+  texture is never sampled through a sampler), `blocks.is_some()` before `held != format` (decoded blocks are held
+  in another format). The browser-only resolve rule became `resolve_draws_from_samples`, stated by a test.
+- Real defect fixed: a webgpu texture write of an empty extent with rows lost the device (WebGPU counts bytes for
+  the rows of a zero-wide write); it now writes nothing.
+- webgl: the bindings fast path (`applied.sets`) is gone, as nothing could see it: every draw walks its units and
+  blocks, binding only what differs. The host term of `generate_mips`'s native route is gone (a host-kept format
+  that renders is read back from the GPU before its host copy is read). The multisampled copy refuses depth and
+  stencil by the `depth_stencil` fact. New checks: a cube viewed as a cube array, capture ranges one byte short and
+  one byte past the end and one ending at the buffer's end, ignored 3D layers in copies within one level, and mips
+  of `r32float` on a device without OES_texture_float_linear (a new host `make_without`, on Mesa, ANGLE and the
+  browser).
+- In Chrome (MEASURED, gi-r38e): the check's k06, w06 and w10 are CAUGHT; w07 survives there too.
+- Still open: webgpu `block_until`'s lost term (only the browser waits with nothing else to end it), the
+  `samples - 1` plant of the resolve rule (lavapipe offers no 2-sample count), webgl's capability term negated in
+  `generate_mips` (both routes give the same texels; nothing states which ran), w07 (needs a browser without
+  WEBGL_stencil_texturing), k20 (ANGLE on Direct3D 11), n06 (the recorder's summing program).
+- cargo-mutants 27.1.0 over this run's code diff (MEASURED, gi-r38e): webgpu 26 caught, 0 missed, 2 unviable.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -3436,4 +3473,8 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - Thirty-seventh run (2efe1db6b to the record): the same 424 lines in the track's crates (MEASURED on `git archive`
   exports of c33dcb461 and e26133c72, comments and strings stripped); the run's .rs diff adds no line naming
   `unsafe`; no marked exception written; no new dependency (the lock fdd7799aac949c0c before and after). No
+  hostile-guest suite exists, none was run.
+- Thirty-eighth run: the same 424 lines in the track's crates; the run's .rs diff adds no line naming `unsafe`; no
+  marked exception written; no new dependency (the lock fdd7799aac949c0c before and after). Tools on the machine
+  only (cargo-mutants 27.1.0, wasm-bindgen-cli, playwright-core, the condition tool), deleted at the end. No
   hostile-guest suite exists, none was run.
