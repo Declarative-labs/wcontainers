@@ -453,3 +453,5 @@ mod access_model;
 mod met_access;
 #[cfg(verus_keep_ghost)]
 mod move_model;
+#[cfg(verus_keep_ghost)]
+mod register_model;
