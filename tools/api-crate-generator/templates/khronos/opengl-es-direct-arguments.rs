@@ -309,7 +309,7 @@ impl Calls {
     fn release(&self) {
         let file = PathBuf::from(format!("{}.{RELEASE}", self.log.display()));
         let written = PathBuf::from(format!("{}.{RELEASE}.written", self.log.display()));
-        std::fs::write(&written, [RELEASE_TEXT.as_bytes(), b" "].concat()).expect("the release written");
+        std::fs::write(&written, [RELEASE_TEXT.as_bytes(), b"\0"].concat()).expect("the release written");
         std::fs::rename(&written, &file).expect("the release made");
     }
 
@@ -668,51 +668,59 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
     let _ = library.make_current(&display, None, None, None);
     calls.read = calls.lines().len();
 
-    // A surface destroyed while a binding of it is being made current, on another thread, reaches the library only
-    // after eglMakeCurrent has answered: entering holds the gate a destroy takes (implementation.rs), so the library
-    // never receives a handle the glue has destroyed. (The stand-in holds eglMakeCurrent until the destroy has had
+    // A surface destroyed while it is being made current, on another thread, reaches the library only after
+    // eglMakeCurrent has answered, both when a binding of it is entered and when eglMakeCurrent is called directly:
+    // entering and the call each hold the gate a destroy takes (implementation.rs and calls.rs), so the library never
+    // receives a handle the glue has destroyed. (The stand-in holds eglMakeCurrent until the destroy has had
     // DESTROY_GIVEN to reach it.)
-    let held_surface = library.create_pbuffer_surface(&display, &config, &[egl::WIDTH, 10, egl::HEIGHT, 11, egl::NONE]).expect("a surface to destroy beside eglMakeCurrent");
-    calls.read = calls.lines().len();
-    calls.flag(HOLD_MAKE_CURRENT, true);
-    let held = std::thread::scope(|scope| {
-        let (library, display, first, surface) = (library, &display, &first, &held_surface);
-        let entering = scope.spawn(move || {
-            let gl = <OpenGlEsContext as OnEgl<Library>>::new(library, display, first, Some(surface), Some(surface)).expect("a binding of the surface to destroy");
-            gl.flush();
-            drop(gl);
-            let _ = library.make_current(display, None, None, None);
+    for direct in [false, true] {
+        let way = if direct { "a direct eglMakeCurrent" } else { "a binding entered" };
+        let held_surface = library.create_pbuffer_surface(&display, &config, &[egl::WIDTH, 10, egl::HEIGHT, 11, egl::NONE]).expect("a surface to destroy beside eglMakeCurrent");
+        calls.read = calls.lines().len();
+        calls.flag(HOLD_MAKE_CURRENT, true);
+        let held = std::thread::scope(|scope| {
+            let (library, display, first, surface) = (library, &display, &first, &held_surface);
+            let entering = scope.spawn(move || {
+                if direct {
+                    let _ = library.make_current(display, Some(surface), Some(surface), Some(first));
+                } else {
+                    let gl = <OpenGlEsContext as OnEgl<Library>>::new(library, display, first, Some(surface), Some(surface)).expect("a binding of the surface to destroy");
+                    gl.flush();
+                    drop(gl);
+                }
+                let _ = library.make_current(display, None, None, None);
+            });
+            let inside = PathBuf::from(format!("{}.{INSIDE}", calls.log.display()));
+            let waited = std::time::Instant::now();
+            while !inside.exists() && waited.elapsed() < std::time::Duration::from_secs(5) {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            let held = inside.exists();
+            let destroying = scope.spawn(move || library.destroy_surface(display, surface));
+            std::thread::sleep(DESTROY_GIVEN);
+            calls.release();
+            let _ = entering.join();
+            let _ = destroying.join();
+            held
         });
-        let inside = PathBuf::from(format!("{}.{INSIDE}", calls.log.display()));
-        let waited = std::time::Instant::now();
-        while !inside.exists() && waited.elapsed() < std::time::Duration::from_secs(5) {
-            std::thread::sleep(std::time::Duration::from_millis(5));
+        if !held {
+            calls.failed(&format!("{way}: eglMakeCurrent never said it was inside its hold"));
         }
-        let held = inside.exists();
-        let destroying = scope.spawn(move || library.destroy_surface(display, surface));
-        std::thread::sleep(DESTROY_GIVEN);
-        calls.release();
-        let _ = entering.join();
-        let _ = destroying.join();
-        held
-    });
-    if !held {
-        calls.failed("eglMakeCurrent never said it was inside its hold");
+        for flag in [HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
+            calls.flag(flag, false);
+        }
+        // In order: eglMakeCurrent's line, the stand-in's line that the release ended its hold, its answer, and only then
+        // the destroy's line.
+        let lines: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().to_vec();
+        let made = lines.iter().position(|line| line.starts_with("eglMakeCurrent "));
+        let ended = made.map(|at| at + 1).filter(|at| lines.get(*at).is_some_and(|line| *line == format!("  held until {RELEASE_TEXT}")));
+        let answered = ended.map(|at| at + 1).filter(|at| lines.get(*at).is_some_and(|line| line.starts_with("  returned ")));
+        let destroyed = lines.iter().position(|line| line.starts_with("eglDestroySurface "));
+        if answered.is_none() || destroyed.is_none() || destroyed < answered {
+            calls.failed(&format!("{way}: a surface destroyed beside a held eglMakeCurrent of it: the library received {lines:?}, expected eglMakeCurrent, `  held until {RELEASE_TEXT}`, its answer, and only then eglDestroySurface"));
+        }
+        calls.read = calls.lines().len();
     }
-    for way in [HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
-        calls.flag(way, false);
-    }
-    // In order: eglMakeCurrent's line, the stand-in's line that the release ended its hold, its answer, and only then
-    // the destroy's line.
-    let lines: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().to_vec();
-    let made = lines.iter().position(|line| line.starts_with("eglMakeCurrent "));
-    let ended = made.map(|at| at + 1).filter(|at| lines.get(*at).is_some_and(|line| *line == format!("  held until {RELEASE_TEXT}")));
-    let answered = ended.map(|at| at + 1).filter(|at| lines.get(*at).is_some_and(|line| line.starts_with("  returned ")));
-    let destroyed = lines.iter().position(|line| line.starts_with("eglDestroySurface "));
-    if answered.is_none() || destroyed.is_none() || destroyed < answered {
-        calls.failed(&format!("a surface destroyed beside a held eglMakeCurrent of it: the library received {lines:?}, expected eglMakeCurrent, `  held until {RELEASE_TEXT}`, its answer, and only then eglDestroySurface"));
-    }
-    calls.read = calls.lines().len();
 
     // Each destroyed, then refused by the glue before the library: the read surface first, so that a context with a
     // live draw surface and the destroyed read surface is refused (and the destroyed one as its draw surface beside a
