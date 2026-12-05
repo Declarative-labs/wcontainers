@@ -355,6 +355,11 @@ fn a_map_for_reading_needs_the_cpus_read_access() {
     let (device, _, context) = at_11_0();
     let written_only = device.create_buffer(&desc(16, D3D11_USAGE_DYNAMIC, D3D11_CPU_ACCESS_WRITE.0.cast_unsigned()), None).expect("a dynamic buffer");
     assert_eq!(context.map(ResourceRef::Buffer(&written_only), 0, D3D11_MAP_READ, 0).err(), Some(E_INVALIDARG));
+    // A buffer the CPU reads alone maps for reading, and only for reading.
+    let read_only = desc(16, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ.0.cast_unsigned());
+    let readable = device.create_buffer(&read_only, Some(&initial(counting(16)))).expect("a staging buffer");
+    assert_eq!(read(&context, &readable), counting(16));
+    assert_eq!(context.map(ResourceRef::Buffer(&readable), 0, D3D11_MAP_WRITE, 0).err(), Some(E_INVALIDARG));
 }
 
 #[test]
