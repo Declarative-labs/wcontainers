@@ -987,3 +987,42 @@ fn a_yuy2_textures_initial_data_is_read_as_pixel_pairs() {
     let data = wcontainers_direct3d_11_translated::desc::SubresourceData { bytes: &bytes, row_pitch: 8, slice_pitch: 16 };
     assert!(front.create_texture(&front_2d(&desc), &[data]).is_ok());
 }
+
+#[test]
+fn textures_compare_and_hash_as_their_objects_and_one_let_go_is_gone() {
+    // COM's identity: an object equals itself and its clones and no other; equal objects hash alike (std's Hash).
+    use std::hash::{BuildHasher, RandomState};
+    let state = RandomState::new();
+    let (device, _, _) = at_11_0();
+    let one = device.create_texture_2d(&staging_2d(4, 2, 1), &[]).expect("a staging texture");
+    let other = device.create_texture_2d(&staging_2d(4, 2, 1), &[]).expect("a staging texture");
+    let twin = one.clone();
+    assert!(twin == one);
+    assert!(other != one);
+    assert_eq!(state.hash_one(&one), state.hash_one(&twin));
+    assert_eq!(device.0.resources_held(), Some(2));
+    drop(one);
+    assert_eq!(device.0.resources_held(), Some(2));
+    drop(twin);
+    assert_eq!(device.0.resources_held(), Some(1));
+    drop(other);
+    assert_eq!(device.0.resources_held(), Some(0));
+}
+
+#[test]
+fn a_multisampled_textures_count_and_standard_pattern_are_answered() {
+    // DXGI_SAMPLE_DESC's page: a count of 4 and the quality D3D11_STANDARD_MULTISAMPLE_PATTERN, which a multisampled
+    // render target of one level may take; GetDesc and GetDesc1 answer both.
+    use wcontainers_direct3d_11::enumerations::{D3D11_BIND_RENDER_TARGET, D3D11_STANDARD_MULTISAMPLE_PATTERN};
+    let desc = Texture2DDesc {
+        sample_desc: SampleDesc { count: 4, quality: D3D11_STANDARD_MULTISAMPLE_PATTERN.0.cast_unsigned() },
+        usage: D3D11_USAGE_DEFAULT,
+        bind_flags: D3D11_BIND_RENDER_TARGET.0.cast_unsigned(),
+        cpu_access_flags: 0,
+        ..staging_2d(4, 4, 1)
+    };
+    let (device, _, _) = at_11_0();
+    let made = device.create_texture_2d(&desc, &[]).expect("a multisampled render target");
+    assert_eq!(made.get_desc(), desc);
+    assert_eq!(made.get_desc1().sample_desc, desc.sample_desc);
+}
