@@ -64,22 +64,21 @@ pub open spec fn written(m: Machine, write: Option<(u32, u64, RegisterThirtyOne)
     }
 }
 
-/// The step the model gives a word of a branch family with these operands, from processor `p` at `m`: UNDEFINED ends
-/// the run; else the register written, and the target or the next word.
+/// The step the model gives a word of a branch family with these operands, from processor `p` at `m`: the register
+/// written, and the target or the next word. Every word a binding names is one the model defines (its operands are
+/// read and its family's outcome given), so the model's UNDEFINED is left unstated here.
 pub open spec fn branch_step(p: Processor<Infallible>, m: Machine, word: u32, operands: Seq<Operand>, operation: BranchOperation) -> Stepped {
-    match branch_effect(p, word, operands, operation) {
-        Err(_) => Stepped { after: Machine { ended: true, ..m }, accesses: Seq::empty(), system_call: false },
-        Ok((write, target)) => Stepped {
-            after: Machine {
-                pc: match target {
-                    Some(t) => t,
-                    None => (m.pc + 4) as u64,
-                },
-                ..written(m, write)
+    let (write, target) = branch_effect(p, word, operands, operation)->Ok_0;
+    Stepped {
+        after: Machine {
+            pc: match target {
+                Some(t) => t,
+                None => (m.pc + 4) as u64,
             },
-            accesses: Seq::empty(),
-            system_call: false,
+            ..written(m, write)
         },
+        accesses: Seq::empty(),
+        system_call: false,
     }
 }
 

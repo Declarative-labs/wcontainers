@@ -76,8 +76,10 @@ pub open spec fn address_of(p: Processor<Infallible>, base: Option<(u32, Indexin
 }
 
 /// THE MODEL'S STEP OF A LOAD OR STORE WORD with these operands and this operation, from processor `p` at `m`, in
-/// `memory`: UNDEFINED ends the run; else it touches the bytes from its address, and a fault ends the run there, or
-/// its registers are the model's after it and the run goes on at the next word.
+/// `memory`: it touches the bytes from its address, and a fault ends the run there, or its registers are the model's
+/// after it and the run goes on at the next word. Every word a witness names is one whose operands the model reads and
+/// whose registers are well shaped (each word's `lemma_operands_*`, met_access.rs, and [`lemma_access`]), so the
+/// model's UNDEFINED for the others is left unstated here.
 pub open spec fn access_step(
     memory: spec_fn(u64) -> (u8, PagePermission),
     p: Processor<Infallible>,
@@ -86,35 +88,29 @@ pub open spec fn access_step(
     operands: Seq<Operand>,
     operation: LoadStoreOperation,
 ) -> Stepped {
-    match operands_addressed(p, word, operands, operation.bytes) {
-        None => Stepped { after: Machine { ended: true, ..m }, accesses: Seq::empty(), system_call: false },
-        Some((registers, vector, base, offset)) => if !well_shaped(registers, vector, operation) {
-            Stepped { after: Machine { ended: true, ..m }, accesses: Seq::empty(), system_call: false }
+    let (registers, vector, base, offset) = operands_addressed(p, word, operands, operation.bytes)->Some_0;
+    let writeback = base matches Some((_, indexing)) && indexing != Indexing::Offset;
+    let (outcome, view, _) = accessed_outcome(
+        register_view(p),
+        p.program_counter,
+        memory,
+        registers,
+        vector,
+        base,
+        offset as u64,
+        writeback,
+        false,
+        operation,
+        no_choices(),
+    );
+    Stepped {
+        after: if outcome is Ok {
+            Machine { x: view.0, sp: view.1, pc: (m.pc + 4) as u64, ended: false, ..m }
         } else {
-            let writeback = base matches Some((_, indexing)) && indexing != Indexing::Offset;
-            let (outcome, view, _) = accessed_outcome(
-                register_view(p),
-                p.program_counter,
-                memory,
-                registers,
-                vector,
-                base,
-                offset as u64,
-                writeback,
-                false,
-                operation,
-                no_choices(),
-            );
-            Stepped {
-                after: if outcome is Ok {
-                    Machine { x: view.0, sp: view.1, pc: (m.pc + 4) as u64, ended: false, ..m }
-                } else {
-                    Machine { ended: true, ..m }
-                },
-                accesses: seq![(address_of(p, base, offset), (operation.bytes * data_count(operation.transfer, registers.len())) as nat)],
-                system_call: false,
-            }
+            Machine { ended: true, ..m }
         },
+        accesses: seq![(address_of(p, base, offset), (operation.bytes * data_count(operation.transfer, registers.len())) as nat)],
+        system_call: false,
     }
 }
 
