@@ -1,5 +1,5 @@
-//! This front through Direct3D 11's generated traits: `Translated` serves the device, its immediate context and buffers
-//! (crate `wcontainers-direct3d-11-served`), and every other method refuses as the served crate writes it (Flush among
+//! This front through Direct3D 11's generated traits: `Translated` serves the device, its immediate context, buffers and
+//! textures (crate `wcontainers-direct3d-11-served`), and every other method refuses as the served crate writes it (Flush among
 //! them: a Map for reading waits for the GPU itself, so a Flush that does nothing is one Direct3D allows).
 //!
 //! The front shares its objects by `Rc` and is used from one thread, while the traits' objects are sent between threads:
@@ -11,7 +11,6 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
@@ -21,14 +20,17 @@ use wcontainers_direct3d_11::ResourceRef;
 use wcontainers_direct3d_11::constants::D3D11_SDK_VERSION;
 use wcontainers_direct3d_11::enumerations::{
     CreateDeviceFlag, D3D11_CREATE_DEVICE_DEBUG, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-    D3D11_RESOURCE_DIMENSION_BUFFER, Map, ResourceDimension,
+    D3D11_RESOURCE_DIMENSION_BUFFER, D3D11_RESOURCE_DIMENSION_TEXTURE1D,
+    D3D11_RESOURCE_DIMENSION_TEXTURE2D, D3D11_RESOURCE_DIMENSION_TEXTURE3D,
+    D3D11_TEXTURE_LAYOUT_UNDEFINED, Map, ResourceDimension, Usage,
 };
 use wcontainers_direct3d_11::structures::{
     Box as BoxDesc, BufferDesc as BufferDescription, MappedSubresource, SubresourceData,
+    Texture1DDesc, Texture2DDesc, Texture2DDesc1, Texture3DDesc, Texture3DDesc1,
 };
 use wcontainers_direct3d_11_served::{
     Serve, Served, ServedBuffer, ServedDevice, ServedDeviceContext,
-    ServedDirectXGraphicsInfrastructureAdapter,
+    ServedDirectXGraphicsInfrastructureAdapter, ServedTexture1D, ServedTexture2D, ServedTexture3D,
 };
 use wcontainers_direct3d_common::enumerations::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_SOFTWARE, D3D_DRIVER_TYPE_UNKNOWN,
@@ -37,6 +39,8 @@ use wcontainers_direct3d_common::enumerations::{
     D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_12_0,
     D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_2, DriverType, FeatureLevel,
 };
+use wcontainers_directx_graphics_infrastructure_interface::enumerations::Format;
+use wcontainers_directx_graphics_infrastructure_interface::structures::SampleDesc;
 use wcontainers_directx_graphics_infrastructure_interface::constants::{
     DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_INVALID_CALL, DXGI_ERROR_SDK_COMPONENT_MISSING,
     DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAS_STILL_DRAWING,
@@ -45,9 +49,9 @@ use wcontainers_gpu::Gpu;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::context::Mapped as FrontMapped;
-use crate::desc::{Box3, BufferDesc};
+use crate::desc::{Box3, BufferDesc, SubresourceData as FrontData, TexDim, TextureDesc};
 use crate::error::{Error, WARNING_PREFIX, warn_once};
-use crate::object::{Buffer, Resource};
+use crate::object::Resource;
 use crate::Device;
 
 /// The feature levels Direct3D 11 knows, which a program's list may name.
@@ -162,6 +166,104 @@ fn front_buffer(desc: &BufferDescription) -> BufferDesc {
     }
 }
 
+/// A texture's description in the front's terms: its dimension, extent, levels, layers, format, samples, usage and flags,
+/// as the API's description of that dimension names them (a 1D texture one texel high and deep, a 3D one of one layer).
+#[allow(clippy::too_many_arguments, reason = "every field of a texture's description")]
+fn front_texture(
+    dimension: TexDim,
+    [width, height, depth]: [u32; 3],
+    mip_levels: u32,
+    array_size: u32,
+    format: Format,
+    samples: SampleDesc,
+    usage: Usage,
+    [bind_flags, cpu_access_flags, misc_flags]: [u32; 3],
+) -> TextureDesc {
+    TextureDesc {
+        dimension,
+        width,
+        height,
+        depth,
+        mip_levels,
+        array_size,
+        format: format.0.cast_unsigned(),
+        sample_count: samples.count,
+        sample_quality: samples.quality,
+        usage: usage.0.cast_unsigned(),
+        bind_flags,
+        cpu_access_flags,
+        misc_flags,
+    }
+}
+
+/// One texel high and deep, of one sample: what a 1D texture's description leaves out.
+const ONE: u32 = 1;
+const ONE_SAMPLE: SampleDesc = SampleDesc { count: ONE, quality: 0 };
+
+fn texture_1d(d: &Texture1DDesc) -> TextureDesc {
+    let flags = [d.bind_flags, d.cpu_access_flags, d.misc_flags];
+    front_texture(TexDim::D1, [d.width, ONE, ONE], d.mip_levels, d.array_size, d.format, ONE_SAMPLE, d.usage, flags)
+}
+
+fn texture_2d(d: &Texture2DDesc) -> TextureDesc {
+    let flags = [d.bind_flags, d.cpu_access_flags, d.misc_flags];
+    front_texture(TexDim::D2, [d.width, d.height, ONE], d.mip_levels, d.array_size, d.format, d.sample_desc, d.usage, flags)
+}
+
+fn texture_3d(d: &Texture3DDesc) -> TextureDesc {
+    let flags = [d.bind_flags, d.cpu_access_flags, d.misc_flags];
+    front_texture(TexDim::D3, [d.width, d.height, d.depth], d.mip_levels, ONE, d.format, ONE_SAMPLE, d.usage, flags)
+}
+
+fn texture_1d_back(d: &TextureDesc) -> Texture1DDesc {
+    Texture1DDesc {
+        width: d.width,
+        mip_levels: d.mip_levels,
+        array_size: d.array_size,
+        format: Format(d.format.cast_signed()),
+        usage: Usage(d.usage.cast_signed()),
+        bind_flags: d.bind_flags,
+        cpu_access_flags: d.cpu_access_flags,
+        misc_flags: d.misc_flags,
+    }
+}
+
+fn texture_2d_back(d: &TextureDesc) -> Texture2DDesc {
+    Texture2DDesc {
+        width: d.width,
+        height: d.height,
+        mip_levels: d.mip_levels,
+        array_size: d.array_size,
+        format: Format(d.format.cast_signed()),
+        sample_desc: SampleDesc { count: d.sample_count, quality: d.sample_quality },
+        usage: Usage(d.usage.cast_signed()),
+        bind_flags: d.bind_flags,
+        cpu_access_flags: d.cpu_access_flags,
+        misc_flags: d.misc_flags,
+    }
+}
+
+fn texture_3d_back(d: &TextureDesc) -> Texture3DDesc {
+    Texture3DDesc {
+        width: d.width,
+        height: d.height,
+        depth: d.depth,
+        mip_levels: d.mip_levels,
+        format: Format(d.format.cast_signed()),
+        usage: Usage(d.usage.cast_signed()),
+        bind_flags: d.bind_flags,
+        cpu_access_flags: d.cpu_access_flags,
+        misc_flags: d.misc_flags,
+    }
+}
+
+/// A program's initial data as the front's thread takes it: each subresource's bytes and pitches.
+type Initial = Vec<(Vec<u8>, u32, u32)>;
+
+fn initial(data: &[SubresourceData]) -> Initial {
+    data.iter().map(|data| (data.sys_mem.clone(), data.sys_mem_pitch, data.sys_mem_slice_pitch)).collect()
+}
+
 /// A box in the front's terms.
 fn front_box(region: &BoxDesc) -> Box3 {
     Box3 {
@@ -256,8 +358,8 @@ impl VolatileBytesMut for MappedBytes {
 /// The front and the objects it made, owned by the front's thread.
 struct Confined<B: Gpu> {
     front: Device<B>,
-    /// Every buffer alive, by its number.
-    buffers: HashMap<u64, Rc<Buffer<B>>>,
+    /// Every buffer and texture alive, by its number.
+    resources: HashMap<u64, Resource<B>>,
     /// Each mapping until its Unmap, by the buffer's number and the subresource: the front's memory for it, and the
     /// bytes lent for it.
     mappings: HashMap<(u64, u32), (FrontMapped, MappedBytes)>,
@@ -266,24 +368,40 @@ struct Confined<B: Gpu> {
 /// A job the front's thread runs.
 type Job<B> = Box<dyn FnOnce(&mut Confined<B>) + Send>;
 
-/// The numbers of buffers, unique across devices, so that a buffer of another device is found in no device's table.
-static NEXT_BUFFER: AtomicU64 = AtomicU64::new(1);
+/// The numbers of resources, unique across devices, so that a resource of another device is found in no device's table.
+static NEXT_RESOURCE: AtomicU64 = AtomicU64::new(1);
 
 impl<B: Gpu> Confined<B> {
-    /// The buffer of number `buffer`, if this device made it and it is alive.
-    fn buffer(&self, buffer: u64) -> Result<Rc<Buffer<B>>, HResult> {
-        self.buffers.get(&buffer).cloned().ok_or(E_INVALIDARG)
+    /// The resource of number `number`, if this device made it and it is alive.
+    fn resource(&self, number: u64) -> Result<Resource<B>, HResult> {
+        self.resources.get(&number).cloned().ok_or(E_INVALIDARG)
+    }
+
+    /// Holds `made` under a number of its own.
+    fn hold(&mut self, made: Resource<B>) -> u64 {
+        let number = NEXT_RESOURCE.fetch_add(1, Ordering::Relaxed);
+        self.resources.insert(number, made);
+        number
     }
 
     fn create_buffer(&mut self, desc: &BufferDesc, initial: Option<&[u8]>) -> Result<u64, HResult> {
         let made = self.front.create_buffer(desc, initial).map_err(Error::hresult)?;
-        let number = NEXT_BUFFER.fetch_add(1, Ordering::Relaxed);
-        self.buffers.insert(number, made);
-        Ok(number)
+        Ok(self.hold(Resource::Buffer(made)))
+    }
+
+    /// A texture of `desc` and the initial data `initial`: its number, and its description with the levels it has.
+    fn create_texture(&mut self, desc: &TextureDesc, initial: &Initial) -> Result<(u64, TextureDesc), HResult> {
+        let data: Vec<FrontData<'_>> = initial
+            .iter()
+            .map(|(bytes, row_pitch, slice_pitch)| FrontData { bytes, row_pitch: *row_pitch, slice_pitch: *slice_pitch })
+            .collect();
+        let made = self.front.create_texture(desc, &data).map_err(Error::hresult)?;
+        let resolved = made.desc;
+        Ok((self.hold(Resource::Texture(made)), resolved))
     }
 
     fn map(&mut self, buffer: u64, subresource: u32, kind: u32, flags: u32) -> Result<MappedSubresource<MappedBytes>, HResult> {
-        let resource = Resource::Buffer(self.buffer(buffer)?);
+        let resource = self.resource(buffer)?;
         let mapped = self.front.map(&resource, subresource, kind, flags).map_err(Error::hresult)?;
         let lent = MappedBytes::new(mapped.data.iter().map(Cell::get).collect());
         let answer = MappedSubresource {
@@ -296,7 +414,7 @@ impl<B: Gpu> Confined<B> {
     }
 
     fn unmap(&mut self, buffer: u64, subresource: u32) {
-        let Ok(resource) = self.buffer(buffer).map(Resource::Buffer) else {
+        let Ok(resource) = self.resource(buffer) else {
             return;
         };
         // What the caller wrote into the lent bytes goes into the front's memory of the mapping before its Unmap.
@@ -331,9 +449,9 @@ impl<B: Gpu> TranslatedDevice<B> {
         answered.recv().ok()
     }
 
-    /// How many buffers the device's front holds alive.
-    pub fn buffers_held(&self) -> Option<usize> {
-        self.run(|confined| confined.buffers.len())
+    /// How many buffers and textures the device's front holds alive.
+    pub fn resources_held(&self) -> Option<usize> {
+        self.run(|confined| confined.resources.len())
     }
 }
 
@@ -398,9 +516,62 @@ impl<B: Gpu> Drop for BufferShared<B> {
     fn drop(&mut self) {
         let number = self.number;
         let job: Job<B> = Box::new(move |confined| {
-            confined.buffers.remove(&number);
+            confined.resources.remove(&number);
         });
         let _ = self.device.shared.jobs.send(job);
+    }
+}
+
+/// A texture of any dimension: its device, its number in the device's table, and its description with the levels it
+/// has.
+pub struct TranslatedTexture<B: Gpu> {
+    shared: Arc<TextureShared<B>>,
+}
+
+struct TextureShared<B: Gpu> {
+    device: TranslatedDevice<B>,
+    number: u64,
+    desc: TextureDesc,
+}
+
+impl<B: Gpu> Drop for TextureShared<B> {
+    /// The front lets go of the texture when no clone is left. The job is not waited for.
+    fn drop(&mut self) {
+        let number = self.number;
+        let job: Job<B> = Box::new(move |confined| {
+            confined.resources.remove(&number);
+        });
+        let _ = self.device.shared.jobs.send(job);
+    }
+}
+
+impl<B: Gpu> Clone for TranslatedTexture<B> {
+    fn clone(&self) -> TranslatedTexture<B> {
+        TranslatedTexture { shared: Arc::clone(&self.shared) }
+    }
+}
+
+impl<B: Gpu> PartialEq for TranslatedTexture<B> {
+    fn eq(&self, other: &TranslatedTexture<B>) -> bool {
+        self.shared.number == other.shared.number
+    }
+}
+
+impl<B: Gpu> Eq for TranslatedTexture<B> {}
+
+impl<B: Gpu> Hash for TranslatedTexture<B> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.shared.number.hash(state);
+    }
+}
+
+impl<B: Gpu> TranslatedDevice<B> {
+    /// A texture of `desc` and `initial` data, made on the front's thread.
+    fn create_texture(&self, desc: TextureDesc, initial: Initial) -> Result<TranslatedTexture<B>, HResult> {
+        let (number, desc) = self
+            .run(move |confined| confined.create_texture(&desc, &initial))
+            .ok_or(DXGI_ERROR_DEVICE_REMOVED)??;
+        Ok(TranslatedTexture { shared: Arc::new(TextureShared { device: self.clone(), number, desc }) })
     }
 }
 
@@ -456,7 +627,7 @@ impl<B: Gpu + 'static> Translated<B> {
                     return;
                 }
             };
-            let mut confined = Confined { front, buffers: HashMap::new(), mappings: HashMap::new() };
+            let mut confined = Confined { front, resources: HashMap::new(), mappings: HashMap::new() };
             // Until every object of the device is gone.
             while let Ok(job) = received.recv() {
                 job(&mut confined);
@@ -469,11 +640,13 @@ impl<B: Gpu + 'static> Translated<B> {
     }
 }
 
-/// The number of the buffer a resource is, if it is one; textures are not served yet.
-fn buffer_of<B: Gpu + 'static>(resource: &ResourceRef<'_, Served<Translated<B>>>) -> Option<u64> {
+/// The number of a resource in its device's table.
+fn number_of<B: Gpu + 'static>(resource: &ResourceRef<'_, Served<Translated<B>>>) -> u64 {
     match resource {
-        ResourceRef::Buffer(buffer) => Some(buffer.0.shared.number),
-        _ => None,
+        ResourceRef::Buffer(buffer) => buffer.0.shared.number,
+        ResourceRef::Texture1D(texture) => texture.0.shared.number,
+        ResourceRef::Texture2D(texture) => texture.0.shared.number,
+        ResourceRef::Texture3D(texture) => texture.0.shared.number,
     }
 }
 
@@ -511,9 +684,9 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
     type ShaderTrace = Infallible;
     type ShaderTraceFactory = Infallible;
     type SwitchToRef = Infallible;
-    type Texture1D = Infallible;
-    type Texture2D = Infallible;
-    type Texture3D = Infallible;
+    type Texture1D = TranslatedTexture<B>;
+    type Texture2D = TranslatedTexture<B>;
+    type Texture3D = TranslatedTexture<B>;
     type TracingDevice = Infallible;
     type UnorderedAccessView = Infallible;
     type VertexShader = Infallible;
@@ -603,7 +776,7 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         map_type: Map,
         map_flags: u32,
     ) -> Result<MappedSubresource<MappedBytes>, HResult> {
-        let buffer = buffer_of(&resource).ok_or(E_NOTIMPL)?;
+        let buffer = number_of(&resource);
         let kind = map_type.0.cast_unsigned();
         object
             .device
@@ -612,9 +785,8 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
     }
 
     fn device_context_device_context_unmap(object: &TranslatedContext<B>, resource: ResourceRef<'_, Served<Self>>, subresource: u32) {
-        if let Some(buffer) = buffer_of(&resource) {
-            let _ = object.device.run(move |confined| confined.unmap(buffer, subresource));
-        }
+        let number = number_of(&resource);
+        let _ = object.device.run(move |confined| confined.unmap(number, subresource));
     }
 
     fn device_context_device_context_update_subresource(
@@ -626,30 +798,25 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         src_row_pitch: u32,
         src_depth_pitch: u32,
     ) {
-        let Some(buffer) = buffer_of(&dst_resource) else {
-            return;
-        };
+        let number = number_of(&dst_resource);
         let region = dst_box.map(front_box);
         let bytes = src_data.to_vec();
         let _ = object.device.run(move |confined| {
-            let Ok(made) = confined.buffer(buffer) else {
+            let Ok(resource) = confined.resource(number) else {
                 return;
             };
-            let resource = Resource::Buffer(made);
             let answered = confined.front.update_subresource(&resource, dst_subresource, region.as_ref(), &bytes, src_row_pitch, src_depth_pitch);
             confined.front.end_call("UpdateSubresource", answered);
         });
     }
 
     fn device_context_device_context_copy_resource(object: &TranslatedContext<B>, dst_resource: ResourceRef<'_, Served<Self>>, src_resource: ResourceRef<'_, Served<Self>>) {
-        let (Some(to), Some(from)) = (buffer_of(&dst_resource), buffer_of(&src_resource)) else {
-            return;
-        };
+        let (to, from) = (number_of(&dst_resource), number_of(&src_resource));
         let _ = object.device.run(move |confined| {
-            let (Ok(to), Ok(from)) = (confined.buffer(to), confined.buffer(from)) else {
+            let (Ok(to), Ok(from)) = (confined.resource(to), confined.resource(from)) else {
                 return;
             };
-            let answered = confined.front.copy_resource(&Resource::Buffer(to), &Resource::Buffer(from));
+            let answered = confined.front.copy_resource(&to, &from);
             confined.front.end_call("CopyResource", answered);
         });
     }
@@ -665,15 +832,13 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         src_subresource: u32,
         src_box: Option<&BoxDesc>,
     ) {
-        let (Some(to), Some(from)) = (buffer_of(&dst_resource), buffer_of(&src_resource)) else {
-            return;
-        };
+        let (to, from) = (number_of(&dst_resource), number_of(&src_resource));
         let region = src_box.map(front_box);
         let _ = object.device.run(move |confined| {
-            let (Ok(to), Ok(from)) = (confined.buffer(to), confined.buffer(from)) else {
+            let (Ok(to), Ok(from)) = (confined.resource(to), confined.resource(from)) else {
                 return;
             };
-            let answered = confined.front.copy_subresource_region(&Resource::Buffer(to), dst_subresource, [dst_x, dst_y, dst_z], &Resource::Buffer(from), src_subresource, region.as_ref());
+            let answered = confined.front.copy_subresource_region(&to, dst_subresource, [dst_x, dst_y, dst_z], &from, src_subresource, region.as_ref());
             confined.front.end_call("CopySubresourceRegion", answered);
         });
     }
@@ -687,6 +852,89 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
     }
 
     fn buffer_device_child_get_device(object: &TranslatedBuffer<B>) -> Option<ServedDevice<Self>> {
+        Some(ServedDevice(object.shared.device.clone()))
+    }
+
+    fn device_device_create_texture_1d(object: &TranslatedDevice<B>, desc: &Texture1DDesc, initial_data: &[SubresourceData]) -> Result<ServedTexture1D<Self>, HResult> {
+        object.create_texture(texture_1d(desc), initial(initial_data)).map(ServedTexture1D)
+    }
+
+    fn device_device_create_texture_2d(object: &TranslatedDevice<B>, desc: &Texture2DDesc, initial_data: &[SubresourceData]) -> Result<ServedTexture2D<Self>, HResult> {
+        object.create_texture(texture_2d(desc), initial(initial_data)).map(ServedTexture2D)
+    }
+
+    fn device_device_create_texture_3d(object: &TranslatedDevice<B>, desc: &Texture3DDesc, initial_data: &[SubresourceData]) -> Result<ServedTexture3D<Self>, HResult> {
+        object.create_texture(texture_3d(desc), initial(initial_data)).map(ServedTexture3D)
+    }
+
+    fn texture_1d_texture_1d_get_desc(object: &TranslatedTexture<B>) -> Texture1DDesc {
+        texture_1d_back(&object.shared.desc)
+    }
+
+    fn texture_2d_texture_2d_get_desc(object: &TranslatedTexture<B>) -> Texture2DDesc {
+        texture_2d_back(&object.shared.desc)
+    }
+
+    /// The layout is the undefined one: no other is served (CreateTexture2D1 is not).
+    fn texture_2d_texture_2d1_get_desc1(object: &TranslatedTexture<B>) -> Texture2DDesc1 {
+        let d = texture_2d_back(&object.shared.desc);
+        Texture2DDesc1 {
+            width: d.width,
+            height: d.height,
+            mip_levels: d.mip_levels,
+            array_size: d.array_size,
+            format: d.format,
+            sample_desc: d.sample_desc,
+            usage: d.usage,
+            bind_flags: d.bind_flags,
+            cpu_access_flags: d.cpu_access_flags,
+            misc_flags: d.misc_flags,
+            texture_layout: D3D11_TEXTURE_LAYOUT_UNDEFINED,
+        }
+    }
+
+    fn texture_3d_texture_3d_get_desc(object: &TranslatedTexture<B>) -> Texture3DDesc {
+        texture_3d_back(&object.shared.desc)
+    }
+
+    /// The layout is the undefined one: no other is served (CreateTexture3D1 is not).
+    fn texture_3d_texture_3d1_get_desc1(object: &TranslatedTexture<B>) -> Texture3DDesc1 {
+        let d = texture_3d_back(&object.shared.desc);
+        Texture3DDesc1 {
+            width: d.width,
+            height: d.height,
+            depth: d.depth,
+            mip_levels: d.mip_levels,
+            format: d.format,
+            usage: d.usage,
+            bind_flags: d.bind_flags,
+            cpu_access_flags: d.cpu_access_flags,
+            misc_flags: d.misc_flags,
+            texture_layout: D3D11_TEXTURE_LAYOUT_UNDEFINED,
+        }
+    }
+
+    fn texture_1d_resource_get_type(_object: &TranslatedTexture<B>) -> ResourceDimension {
+        D3D11_RESOURCE_DIMENSION_TEXTURE1D
+    }
+
+    fn texture_2d_resource_get_type(_object: &TranslatedTexture<B>) -> ResourceDimension {
+        D3D11_RESOURCE_DIMENSION_TEXTURE2D
+    }
+
+    fn texture_3d_resource_get_type(_object: &TranslatedTexture<B>) -> ResourceDimension {
+        D3D11_RESOURCE_DIMENSION_TEXTURE3D
+    }
+
+    fn texture_1d_device_child_get_device(object: &TranslatedTexture<B>) -> Option<ServedDevice<Self>> {
+        Some(ServedDevice(object.shared.device.clone()))
+    }
+
+    fn texture_2d_device_child_get_device(object: &TranslatedTexture<B>) -> Option<ServedDevice<Self>> {
+        Some(ServedDevice(object.shared.device.clone()))
+    }
+
+    fn texture_3d_device_child_get_device(object: &TranslatedTexture<B>) -> Option<ServedDevice<Self>> {
         Some(ServedDevice(object.shared.device.clone()))
     }
 }
