@@ -554,11 +554,17 @@ mod tests {
         file
     }
 
-    /// Returns the reservation of a host memory of one WebAssembly page and a guard of one.
+    /// The length of the tests' host memories: two WebAssembly pages, one more than their guard, so the two differ.
+    fn host_length() -> usize {
+        2 * wasm_page()
+    }
+
+    /// Returns the reservation of a host memory of [`host_length`] and a guard of one WebAssembly page.
     fn host_reservation() -> Arc<Reservation> {
-        let file = sealed_file(wasm_page());
+        let length = host_length();
+        let file = sealed_file(length);
         DirectWasmtime::default()
-            .new_host_memory(file.as_fd(), wasm_page(), wasm_page())
+            .new_host_memory(file.as_fd(), length, wasm_page())
             .expect("a host memory")
             .0
     }
@@ -585,22 +591,84 @@ mod tests {
     #[test]
     fn store_memory_grows_only_inside_its_host_memory() {
         let reservation = host_reservation();
+        let length = host_length();
         let mut memory = StoreMemory {
             reservation,
             size: usize::MIN,
         };
-        assert!(
-            memory.grow_to(wasm_page()).is_ok(),
-            "a growth to the length"
+        assert_eq!(
+            memory.byte_capacity(),
+            length,
+            "the capacity is the length, not the guard"
         );
-        assert_eq!(memory.byte_size(), wasm_page());
+        assert!(memory.grow_to(length).is_ok(), "a growth to the length");
+        assert_eq!(memory.byte_size(), length);
         assert!(
-            memory.grow_to(2 * wasm_page()).is_err(),
+            memory.grow_to(length + wasm_page()).is_err(),
             "a growth past the length"
         );
         assert_eq!(
             memory.byte_size(),
-            wasm_page(),
+            length,
+            "the size after a refused growth"
+        );
+    }
+
+    #[test]
+    fn host_memory_takes_each_bound_from_its_own_argument() {
+        let reservation = host_reservation();
+        let page = wasm_page();
+        let length = host_length();
+        // Each refused row passes one bound alone, its value told apart from the other arguments'.
+        for (minimum, maximum, reserved, guard, fits) in [
+            (page, length, length, page, true),
+            (length, length, length, page, true),
+            (page, length + page, page, page, false),
+            (page, page, length + page, page, false),
+            (page, length, length, length, false),
+        ] {
+            ask(&reservation, &one_page());
+            let made = HostMemories::default().new_memory(
+                one_page(),
+                minimum,
+                Some(maximum),
+                Some(reserved),
+                guard,
+            );
+            assert_eq!(
+                made.as_ref().map(|memory| memory.as_ptr()).ok(),
+                fits.then_some(reservation.base()),
+                "a minimum of {minimum:#x}, a maximum of {maximum:#x}, a reservation of {reserved:#x} and a guard of \
+                 {guard:#x}"
+            );
+        }
+    }
+
+    #[test]
+    fn own_memory_opens_up_to_its_reservation_not_its_guard() {
+        let page = wasm_page();
+        let reserved = host_length();
+        let mut made = HostMemories::default()
+            .new_memory(
+                one_to_two_pages(),
+                page,
+                Some(reserved),
+                Some(reserved),
+                page,
+            )
+            .expect("a memory of its own");
+        assert!(
+            made.grow_to(reserved).is_ok(),
+            "a growth to the reservation"
+        );
+        assert_eq!(made.byte_size(), reserved);
+        assert!(
+            made.grow_to(reserved + page).is_err(),
+            "a growth past the reservation"
+        );
+        assert_eq!(
+            made.byte_size(),
+            reserved,
             "the size after a refused growth"
         );
     }

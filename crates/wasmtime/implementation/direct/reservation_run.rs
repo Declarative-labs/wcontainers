@@ -239,6 +239,47 @@ fn own_memory_grows_only_inside_its_reservation() {
     );
 }
 
+/// The inaccessible part of a memory the engine makes for itself is the rest of its reservation, then the engine's guard.
+///
+/// The minimum, the reservation and the guard all differ, so that a guard of another of them shows.
+#[test]
+fn own_memory_guard_is_the_engine_guard_after_its_reservation() {
+    let wasmtime = DirectWasmtime::default();
+    let reservation = 3 * WEBASSEMBLY_PAGE_BYTES;
+    let guard = 2 * WEBASSEMBLY_PAGE_BYTES;
+    let mut config = Config::new();
+    config
+        .wasm_memory64(true)
+        .memory_may_move(true)
+        .memory_reservation(reservation)
+        .memory_guard_size(guard);
+    wasmtime.with_host_memory(&mut config);
+    let engine = Engine::new(&config).expect("an engine");
+    let mut store = Store::new(&engine, ());
+    let module = wasmtime::Module::new(&engine, own_memory_module(1)).expect("a module");
+    let instance = Instance::new(&mut store, &module, &[]).expect("an instance");
+    let memory = instance
+        .get_memory(&mut store, OWN_MEMORY_EXPORT)
+        .expect("the memory");
+    let base = memory.data_ptr(&store).addr() as u64;
+    let opened_end = base + WEBASSEMBLY_PAGE_BYTES;
+    let maps = std::fs::read_to_string(MAPS).expect("the process's map");
+    let closed = maps
+        .lines()
+        .find(|line| addresses(line).0 == opened_end)
+        .expect("a mapping right after the opened page");
+    assert_eq!(
+        closed.split_whitespace().nth(1),
+        Some(PRIVATE_NOTHING),
+        "the closed part's permissions: {closed}"
+    );
+    assert_eq!(
+        addresses(closed).1,
+        base + reservation + guard,
+        "the closed part's end: {closed}"
+    );
+}
+
 /// A memory the engine makes for itself whose minimum passes the engine's reservation is reserved whole.
 #[test]
 fn own_memory_larger_than_the_reservation_is_made_whole() {

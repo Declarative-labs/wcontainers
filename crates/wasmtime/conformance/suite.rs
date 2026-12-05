@@ -55,6 +55,10 @@ const ADDRESS_PARAMETER: u32 = u32::MIN;
 const VALUE_PARAMETER: u32 = ADDRESS_PARAMETER + 1;
 /// The guard after the store test's memory, which its engine is configured with: one WebAssembly page.
 const STORE_GUARD_BYTES: u64 = WASM_PAGE_BYTES;
+/// The guard after the bounds test's host memory: one WebAssembly page.
+const BOUNDED_GUARD_BYTES: u64 = WASM_PAGE_BYTES;
+/// The WebAssembly pages of the bounds test's memory and its host memory: one more than its guard holds.
+const BOUNDED_PAGES: u64 = BOUNDED_GUARD_BYTES / WASM_PAGE_BYTES + 1;
 /// The growth test's memory: its pages at first and the most it grows to, all its host memory holds.
 const FIRST_PAGES: u64 = 1;
 const GROWN_PAGES: u64 = FIRST_PAGES + 1;
@@ -313,28 +317,22 @@ pub fn store_memory_of_no_maximum_is_refused<W: Wasmtime>(wasmtime: W) {
 
 /// Checks that a store's memory is refused to an engine whose reservation or guard passes its host memory's.
 ///
-/// wasmtime leaves out the bounds checks that the engine's reservation and guard cover.
+/// wasmtime leaves out the bounds checks that the engine's reservation and guard cover. The host memory's guard is
+/// shorter than its length, so that a guard measured against the length shows.
 ///
 /// <https://docs.rs/wasmtime/latest/wasmtime/trait.MemoryCreator.html#tymethod.new_memory>
 pub fn store_memory_past_its_host_memory_is_refused<W: Wasmtime>(wasmtime: W) {
-    let length = usize::try_from(WASM_PAGE_BYTES).expect("a page fits") * WASM_PAGES;
+    let length_bytes = BOUNDED_PAGES * WASM_PAGE_BYTES;
+    let length = usize::try_from(length_bytes).expect("a length fits");
     let file = sealed_file(length);
     let memory = wasmtime
-        .new_host_memory(file.as_fd(), length, STORE_GUARD_BYTES as usize)
+        .new_host_memory(file.as_fd(), length, BOUNDED_GUARD_BYTES as usize)
         .expect("a host memory");
-    let ty = MemoryType::new64(WASM_PAGES as u64, Some(WASM_PAGES as u64));
+    let ty = MemoryType::new64(BOUNDED_PAGES, Some(BOUNDED_PAGES));
     for (reservation, guard, fits) in [
-        (STORE_RESERVATION_BYTES, STORE_GUARD_BYTES, true),
-        (
-            STORE_RESERVATION_BYTES + WASM_PAGE_BYTES,
-            STORE_GUARD_BYTES,
-            false,
-        ),
-        (
-            STORE_RESERVATION_BYTES,
-            STORE_GUARD_BYTES + WASM_PAGE_BYTES,
-            false,
-        ),
+        (length_bytes, BOUNDED_GUARD_BYTES, true),
+        (length_bytes + WASM_PAGE_BYTES, BOUNDED_GUARD_BYTES, false),
+        (length_bytes, BOUNDED_GUARD_BYTES + WASM_PAGE_BYTES, false),
     ] {
         let mut config = Config::new();
         config
@@ -349,7 +347,7 @@ pub fn store_memory_past_its_host_memory_is_refused<W: Wasmtime>(wasmtime: W) {
             wasmtime.new_memory(&mut store, ty.clone(), &memory).is_ok(),
             fits,
             "an engine reserving {reservation:#x} with a guard of {guard:#x} over a host memory of {length:#x} with a \
-             guard of {STORE_GUARD_BYTES:#x}"
+             guard of {BOUNDED_GUARD_BYTES:#x}"
         );
     }
 }
