@@ -157,38 +157,32 @@ pub fn check_recording(recording: &Recording, features: &[&str]) -> Stepped {
                 }
                 reference.is_some()
             };
-        let mut processor = before.processor.clone();
-        let alone = [instruction];
-        let is_stepped = step_reference(&lacking, &mut processor, &before.memory_mutations, &alone);
-        if agrees(&alone, to_reference_after(before, is_stepped, processor)) {
+        // The reference on the state from memory, and on the fetched word, with the table: whether it states a step,
+        // which must then be the chip's.
+        let from_memory = |table: &[Instruction<Infallible>]| {
+            let mut processor = before.processor.clone();
+            let is_stepped =
+                step_reference(&lacking, &mut processor, &before.memory_mutations, table);
+            agrees(table, to_reference_after(before, is_stepped, processor))
+        };
+        let from_word = |table: &[Instruction<Infallible>], word| {
+            let mut processor = before.processor.clone();
+            let is_stepped = step_word(&lacking, &mut processor, word, table);
+            agrees(table, to_reference_after(before, is_stepped, processor))
+        };
+        if from_memory(&[instruction]) {
             let Some(class) = instruction.to_record().map(|record| record.class) else {
                 panic!("{instruction:?} is recorded but not listed");
             };
             *stepped.by_class.entry(class).or_default() += 1;
             stepped.lacked += usize::from(!instruction.is_implemented_with(features));
         }
-        let mut processor = before.processor.clone();
-        let is_stepped = step_reference(
-            &lacking,
-            &mut processor,
-            &before.memory_mutations,
-            &LISTED_INSTRUCTIONS,
-        );
-        stepped.by_list += usize::from(agrees(
-            &LISTED_INSTRUCTIONS,
-            to_reference_after(before, is_stepped, processor),
-        ));
+        stepped.by_list += usize::from(from_memory(&LISTED_INSTRUCTIONS));
         let Ok(word) = fetch(&before.memory_mutations, before.processor.program_counter) else {
             stepped.fetch_faults += 1;
             continue;
         };
-        let decoded = to_decoded(word);
-        let mut processor = before.processor.clone();
-        let is_stepped = step_word(&lacking, &mut processor, word, &[decoded]);
-        stepped.by_decode += usize::from(agrees(
-            &[decoded],
-            to_reference_after(before, is_stepped, processor),
-        ));
+        stepped.by_decode += usize::from(from_word(&[to_decoded(word)], word));
         for other in LISTED_INSTRUCTIONS {
             if other == instruction
                 || other
@@ -197,12 +191,7 @@ pub fn check_recording(recording: &Recording, features: &[&str]) -> Stepped {
             {
                 continue;
             }
-            let mut processor = before.processor.clone();
-            let is_stepped = step_word(&lacking, &mut processor, word, &[other]);
-            stepped.other_decodings += usize::from(agrees(
-                &[other],
-                to_reference_after(before, is_stepped, processor),
-            ));
+            stepped.other_decodings += usize::from(from_word(&[other], word));
         }
     }
     stepped

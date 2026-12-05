@@ -262,6 +262,14 @@ fn each_chip_lacks_the_encodings_its_features_leave_out() {
     );
 }
 
+/// The check takes the recording chip's own features: on a chip without SVE and SME, RDVL is undefined, which the
+/// Neoverse V2 of the first slice did not find it.
+#[test]
+#[should_panic(expected = "Rdvl at 0x1000, table [Rdvl]: the reference gives")]
+fn a_chip_without_the_recording_chips_features_disagrees_with_its_recording() {
+    step_relation::check_recording(&read(Path::new(FIRST_SLICE[0])), &[]);
+}
+
 #[test]
 fn every_state_of_the_first_slice_steps_through_the_step_relation_as_each_chip_did() {
     let stepped = std::array::from_fn::<_, 2, _>(|index| {
