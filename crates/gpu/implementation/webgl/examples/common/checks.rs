@@ -6363,8 +6363,8 @@ pub fn host_copies_follow_every_route_that_changes_a_level() {
         height: 4,
         depth_or_layers: 1,
     };
-    let [t, other, last] = [(); 3]
-        .map(|()| kit::texture(&mut b, TextureDimension::D2, f, [4, 4, 1], 1, usage, false));
+    let [t, other, last] =
+        [(); 3].map(|()| kit::texture(&mut b, TextureDimension::D2, f, [4, 4, 1], 1, usage, false));
     fn at(texture: &<host::Backend as Gpu>::Texture) -> TextureRegion<'_, host::Backend> {
         layer_at(texture, 0, 0, 0, false)
     }
@@ -6374,7 +6374,11 @@ pub fn host_copies_follow_every_route_that_changes_a_level() {
         .map(|v| if v == 0x80 { 0x7f } else { v })
         .collect();
     b.write_texture(&at(&t), whole, &written, 16, 4, WriteMode::Ordered);
-    assert_eq!(kit::read(&mut b, &t, 0, 0, [4, 4, 1], 4, false), written, "written");
+    assert_eq!(
+        kit::read(&mut b, &t, 0, 0, [4, 4, 1], 4, false),
+        written,
+        "written"
+    );
     let from_buffer: Vec<u8> = written.iter().map(|v| v.wrapping_add(3) | 1).collect();
     let src = buffer(&mut b, BufferUsage::empty(), &from_buffer);
     let place = CopyBufferTexture {
