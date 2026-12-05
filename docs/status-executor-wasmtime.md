@@ -30,7 +30,7 @@ end (C14). His main `158bf240f` is merged (`aa0645391`); the three folders of hi
 - New direct tests: the guard after a host memory is private and reserves no swap (`/proc/self/smaps`), so the
   check's C23 and C24 are caught; an own memory grows only inside its reservation; an own memory larger than the
   reservation is made whole; a guard past the address space is refused.
-- cargo-mutants 27.1.0 over the whole file: 82 mutants, 74 caught, 8 unviable, 0 missed. The check's plants: 23
+- cargo-mutants 27.1.0 over the whole file: 82 mutants, 74 caught, 8 unviable, 0 missed. The check's plants: 25
   apply and all are caught; C13, C15 and C16 name code that is gone.
 
 ## X2, 2026-12-04 evening: copies between views of guest memory
