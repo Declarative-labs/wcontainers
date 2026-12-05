@@ -534,13 +534,10 @@ fn apply(operation: VectorOperation, first: u128, second: u128, esize: u32) -> u
             if shift >= 0 {
                 value.checked_shl(shift as u32).unwrap_or(0) as u128
             } else {
+                // (value + 2^(right - 1)) >> right, as a shift by right - 1, the rounding bit added, and one more shift,
+                // which no sum overflows for any right shift up to 128.
                 let right = shift.unsigned_abs() as u32;
-                // A sum below 2^65 shifted right by more than 65 is zero.
-                if right > u64::BITS + 1 {
-                    0
-                } else {
-                    ((value + (1 << (right - 1))) >> right) as u128
-                }
+                (((value >> (right - 1)) + 1) >> 1) as u128
             }
         }
         O::TestBits => ones_if(first & second != 0),

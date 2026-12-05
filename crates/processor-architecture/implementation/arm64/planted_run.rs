@@ -707,6 +707,7 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
     }
     assert_eq!(checked, 56);
     each_planted_vector_bug_does_what_it_says();
+    each_planted_lane_bug_does_what_it_says();
 }
 
 /// Each planted bug of `simd` (458 to 474), on vectors where it changes the result: Arm's value with no bug planted, the
@@ -874,4 +875,148 @@ fn each_planted_vector_bug_does_what_it_says() {
         checked += 1;
     }
     assert_eq!(checked, 17);
+}
+
+/// Each planted bug of the floating-point lanes not cased above, on lanes where it changes the result or FPSR: Arm's
+/// with no bug planted (worked out from Arm's shared pseudocode), the bug's described one with it. Called by the one
+/// test, since a plant holds for the whole process.
+fn each_planted_lane_bug_does_what_it_says() {
+    let words = |values: &[i128]| to_lanes(values, 32);
+    let halves = |values: &[i128]| to_lanes(values, 16);
+    let doublewords = |values: &[i128]| to_lanes(values, 64);
+    let quad: &[(Field, u32)] = &[(Q, 1), (RM, 2)];
+    let unary: &[(Field, u32)] = &[(Q, 1)];
+    let (ioc, ofc, ixc) = (1, 4, 16);
+    let (nan, negative_nan, infinity) = (0x7FC0_0000, 0xFFC0_0000, 0x7F80_0000);
+    // Singles: 1.0, 2.0, 3.0, -3.0, 3.5, 0.5 and -1.0.
+    let (one, two, three, minus_three, three_and_a_half, half, minus_one) = (
+        0x3F80_0000,
+        0x4000_0000,
+        0x4040_0000,
+        0xC040_0000,
+        0x4060_0000,
+        0x3F00_0000,
+        0xBF80_0000,
+    );
+    let cases: Vec<(u32, &[(Field, u32)], [u128; 3], (u128, u64), (u128, u64))> = vec![
+        // FMULX of infinity by zero: 2.0; the default NaN.
+        (
+            3031,
+            quad,
+            [0, words(&[infinity, one]), words(&[0, one])],
+            (words(&[two, one]), 0),
+            (words(&[nan, one]), 0),
+        ),
+        // FRECPS of 1.0 and 1.0: 2 - 1; not negated, 2 + 1.
+        (
+            3032,
+            quad,
+            [0, words(&[one; 4]), words(&[one; 4])],
+            (words(&[one; 4]), 0),
+            (words(&[three; 4]), 0),
+        ),
+        // FCMGE of a quiet NaN, 1.0, -1.0 and 0 with zero: false, true, false, true, and Invalid Operation; none.
+        (
+            3033,
+            unary,
+            [0, words(&[nan, one, minus_one, 0]), 0],
+            (words(&[0, -1, 0, -1]), ioc),
+            (words(&[0, -1, 0, -1]), 0),
+        ),
+        // FACGT of -3.0 and 2.0: |-3| > |2|; signed, -3 > 2 is false.
+        (
+            3034,
+            quad,
+            [0, words(&[minus_three]), words(&[two])],
+            (words(&[-1]), 0),
+            (0, 0),
+        ),
+        // FRECPE of 1.03125: RecipEstimate of 264 is (991 + 1) / 2, 496, so 0.96875; unrounded, 495.
+        (
+            3035,
+            unary,
+            [0, words(&[0x3F84_0000; 4]), 0],
+            (words(&[0x3F78_0000; 4]), 0),
+            (words(&[0x3F77_8000; 4]), 0),
+        ),
+        // FRSQRTE of 2.0, an odd exponent: 0x3F348000; taken as even, 0x3F7F8000.
+        (
+            3036,
+            unary,
+            [0, words(&[two; 4]), 0],
+            (words(&[0x3F34_8000; 4]), 0),
+            (words(&[0x3F7F_8000; 4]), 0),
+        ),
+        // FCVTZS of 1e10, 1.5, -1.5 and 0: saturated with Invalid Operation, 1 and -1 inexact; without Invalid Operation.
+        (
+            3037,
+            unary,
+            [0, words(&[0x5015_02F9, 0x3FC0_0000, 0xBFC0_0000, 0]), 0],
+            (words(&[0x7FFF_FFFF, 1, -1, 0]), ioc | ixc),
+            (words(&[0x7FFF_FFFF, 1, -1, 0]), ixc),
+        ),
+        // SCVTF of halfwords -1 and 1: -1.0 and 1.0; unsigned, 65535 rounds past the largest half to infinity.
+        (
+            3038,
+            unary,
+            [0, halves(&[-1, 1]), 0],
+            (halves(&[0xBC00, 0x3C00]), 0),
+            (halves(&[0x7C00, 0x3C00]), ofc | ixc),
+        ),
+        // FCVTXN of 1 + 2^-25 and 1.0: to odd, the lowest bit set; to nearest, 1.0.
+        (
+            3040,
+            &[],
+            [
+                0,
+                doublewords(&[0x3FF0_0000_1000_0000, 0x3FF0_0000_0000_0000]),
+                0,
+            ],
+            (words(&[0x3F80_0001, one]), ixc),
+            (words(&[one, one]), ixc),
+        ),
+        // BFDOT of 1.0 plus 1.0 times 2^-30: to odd, the lowest bit set; toward zero, 1.0.
+        (
+            3060,
+            quad,
+            [words(&[one]), halves(&[0x3F80]), halves(&[0x3080])],
+            (words(&[0x3F80_0001]), 0),
+            (words(&[one]), 0),
+        ),
+        // BFCVTN of 1.0 + 3 * 2^-9 under round to nearest: 1.0078125; toward zero, 1.0.
+        (
+            3061,
+            &[],
+            [0, words(&[0x3F80_C000]), 0],
+            (halves(&[0x3F81]), ixc),
+            (halves(&[0x3F80]), ixc),
+        ),
+        // FABD of a negative quiet NaN, minus infinity, -3.0 and 1.0 with 1.0, 1.0, 0.5 and 1.0: the NaN positive,
+        // infinity, 3.5 and 0; the NaN keeping its sign.
+        (
+            3065,
+            quad,
+            [
+                0,
+                words(&[negative_nan, 0xFF80_0000, minus_three, one]),
+                words(&[one, one, half, one]),
+            ],
+            (words(&[nan, infinity, three_and_a_half, 0]), 0),
+            (words(&[negative_nan, infinity, three_and_a_half, 0]), 0),
+        ),
+    ];
+    let mut checked = 0;
+    for (number, fields, vectors, right, planted_value) in cases {
+        let bug = bug(number);
+        let registers: Vec<_> = vectors.into_iter().enumerate().collect();
+        planted::plant(planted::NONE);
+        let unplanted = run(bug.instruction, fields, &registers);
+        planted::plant(number);
+        let value = run(bug.instruction, fields, &registers);
+        planted::plant(planted::NONE);
+        assert_eq!(unplanted, right, "{number} unplanted");
+        assert_eq!(value, planted_value, "{number}: {}", bug.what);
+        checked += 1;
+    }
+    assert_eq!(checked, 12);
 }

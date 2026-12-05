@@ -801,3 +801,7 @@ pub fn dot_add_brain(addend: u64, first: [u64; 2], second: [u64; 2]) -> u64 {
     );
     add_brain(addend, product) & low_ones(u32::BITS)
 }
+
+#[cfg(test)]
+#[path = "lanes_tests.rs"]
+mod tests;
