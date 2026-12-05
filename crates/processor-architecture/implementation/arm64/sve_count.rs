@@ -431,9 +431,8 @@ pub(crate) fn simulate_count<LevelSpecific>(
                     );
                 }
                 Stepped::Vector => {
-                    if size == 0 {
-                        return Err(Exception::UndefinedInstruction);
-                    }
+                    // A vector stepped by bytes never runs here: the list marks a predicate's count of bytes into a
+                    // vector unallocated, and the step raises that before any model runs.
                     let old = processor.vector_registers[destination as usize];
                     let mut result = 0;
                     for index in 0..count_elements(bits) {
@@ -452,3 +451,7 @@ pub(crate) fn simulate_count<LevelSpecific>(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "sve_count_tests.rs"]
+mod tests;
