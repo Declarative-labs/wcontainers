@@ -1231,7 +1231,7 @@ fn scribbled_at() -> Vec<usize> {
 
 /// The client's bytes caller.c's `wc_caller_subdata` gives, as they are now.
 fn client_bytes() -> Vec<u8> {
-    let mut bytes = vec![0_u8; SUBDATA];
+    let mut bytes = vec![u8::MIN; SUBDATA];
     #[expect(unsafe_code, reason = "caller.c: wc_caller_subdata_client writes exactly WC_SUBDATA_BYTES (SUBDATA) bytes to the address it is given")]
     // SAFETY: the address is of SUBDATA bytes of ours, borrowed for the call only.
     unsafe {
