@@ -750,3 +750,7 @@ fn reduce(
         Reduction::And => active.fold(mask, |value, element| value & element),
     })
 }
+
+#[cfg(test)]
+#[path = "sve_move_tests.rs"]
+mod tests;
