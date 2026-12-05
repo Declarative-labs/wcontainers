@@ -166,6 +166,23 @@ pub open spec fn probes_toy_step(m: Machine, w: u32) -> Stepped {
     }
 }
 
+/// A system call, on to the next word: what no meaning allows of any word.
+pub open spec fn calls(m: Machine) -> Stepped {
+    Stepped { after: next(m).after, accesses: Seq::empty(), system_call: true }
+}
+
+/// The probes with no store: the store probe and its `add x2, x2, #0` make a system call, every other word as
+/// [`probes_toy_step`]. Only a load probes' meaning holds of it, so each store guard (`store ==>`) carries weight.
+pub open spec fn load_probes_toy_step(m: Machine, w: u32) -> Stepped {
+    if w == probe_store_c(2) || w == add_c_c(2, 0) { calls(m) } else { probes_toy_step(m, w) }
+}
+
+/// The probes with no load: the load probe makes a system call, every other word as [`probes_toy_step`]. Only a store
+/// probes' meaning holds of it, so each load guard (`!store ==>`) carries weight.
+pub open spec fn store_probes_toy_step(m: Machine, w: u32) -> Stepped {
+    if w == probe_load_c(2, 0) { calls(m) } else { probes_toy_step(m, w) }
+}
+
 /// The words before a stack access through x23 (`mov x23, sp`; `movz x23, #8`, `add x23, sp, x23`) and before an
 /// access through x2 (`add x2, x2, #8`); the access (any other word) the model's.
 pub open spec fn via_toy_step(m: Machine, w: u32) -> Stepped {
@@ -305,6 +322,14 @@ proof fn moved_blocks_can_hold(a: Allowed)
             Desc::StackProbes { j: 0, c: 2, bytes: 1, store: false, bb: 4 }),
         meant(|m: Machine, w: u32| probes_toy_step(m, w), seq![0u32], a,
             Desc::StackProbes { j: 0, c: 2, bytes: 1, store: true, bb: 4 }),
+        meant(|m: Machine, w: u32| load_probes_toy_step(m, w), seq![0u32], a,
+            Desc::Probes { j: 0, c: 2, from: 3, off: 8, bytes: 1, store: false, bb: 4 }),
+        meant(|m: Machine, w: u32| store_probes_toy_step(m, w), seq![0u32], a,
+            Desc::Probes { j: 0, c: 2, from: 3, off: 8, bytes: 1, store: true, bb: 4 }),
+        meant(|m: Machine, w: u32| load_probes_toy_step(m, w), seq![0u32], a,
+            Desc::StackProbes { j: 0, c: 2, bytes: 1, store: false, bb: 4 }),
+        meant(|m: Machine, w: u32| store_probes_toy_step(m, w), seq![0u32], a,
+            Desc::StackProbes { j: 0, c: 2, bytes: 1, store: true, bb: 4 }),
         meant(|m: Machine, w: u32| via_toy_step(m, w), seq![STACK_TO_X23, VIA_X23], a,
             Desc::StackVia { j: 0, rt: 1, rt2: 31, bytes: 8, bb: 0, cut: 0 }),
         meant(|m: Machine, w: u32| via_toy_step(m, w), seq![0u32, 0u32, VIA_X23], a,
@@ -317,6 +342,12 @@ proof fn moved_blocks_can_hold(a: Allowed)
     lemma_model_mark_load_2(window_lo(), window_hi());
     lemma_model_probe_load_2_0(window_lo(), window_hi());
     lemma_model_probe_store_2(window_lo(), window_hi());
+    assert(probe_store_c(2) != movx_c(2, 8) && probe_store_c(2) != add_from_c(2, 3) && probe_store_c(2) != mov_c_sp(2)
+        && probe_store_c(2) != probe_load_c(2, 0)) by (compute);
+    assert(add_c_c(2, 0) != movx_c(2, 8) && add_c_c(2, 0) != add_from_c(2, 3) && add_c_c(2, 0) != mov_c_sp(2)
+        && add_c_c(2, 0) != probe_load_c(2, 0)) by (compute);
+    assert(probe_load_c(2, 0) != movx_c(2, 8) && probe_load_c(2, 0) != add_from_c(2, 3) && probe_load_c(2, 0) != mov_c_sp(2))
+        by (compute);
     lemma_model_via_x23(window_lo(), window_hi());
     lemma_model_shift_x2(window_lo(), window_hi());
     assert(seq![STACK_TO_X23, VIA_X23][1] == VIA_X23);
