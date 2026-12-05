@@ -39,6 +39,12 @@
 //! - a pair's offset below its base (imm7 signed): `ldp x1, x2, [x3, #-16]` in `touches` and [`pair_values`].
 //! - the register-only meanings' `rd` (compose.rs `keeps_but`, copy.rs `copied_means`): register_model.rs, where Arm's
 //!   model writes it.
+//!
+//! THE LOADED VALUES AND THE MARKS (run 28): [`pair_values`], [`pair_with_zero_values`] (`ldp x1, xzr, [x3, #16]!`)
+//! and [`single_values`] state what Arm's LDP and LDR load, through access_model.rs `lemma_pair_values` and
+//! `lemma_load_value`, which need access_shape's written-back-base condition register by register;
+//! [`store_of_base_values`] is the written-back store of its own base that access_shape lets in; [`pair_marks_agree`]
+//! checks the table's Read and Written marks of a pair load and a pair store against what their steps do.
 
 use super::*;
 use super::meaning::*;
@@ -185,6 +191,10 @@ pub open spec fn operands_of(w: u32) -> Seq<Operand> {
         pair_operands(true, Indexing::PostIndex)
     } else if w == 0xa9810be1 {
         pair_operands(false, Indexing::PreIndex)
+    } else if w == 0xa9c17c61 {
+        pair_operands(true, Indexing::PreIndex)
+    } else if w == 0xf8008c21 {
+        nine_bit_offset(RegisterWidth::Bits64, false, Indexing::PreIndex)
     } else if w == 0xf8408461 {
         nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex)
     } else if w == 0xf84086e2 {
@@ -261,13 +271,6 @@ proof fn lemma_decode_cut_byte_1()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x38614b02u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// cut_byte(1u32, 2u32, false): its operands in the table.
-proof fn lemma_operands_of_cut_byte_1()
-    ensures
-        operands_of(0x38614b02u32) == register_offset_operands(RegisterWidth::Bits32, true),
-{
 }
 
 /// cut_byte(1u32, 2u32, false): the operands the model reads, one operand at a time.
@@ -362,7 +365,7 @@ pub proof fn lemma_model_cut_byte_1(lo: int, hi: int)
         &&& !s.after.ended ==> s.after.x[2] < 256
     } by {
         lemma_decode_cut_byte_1();
-        lemma_operands_of_cut_byte_1();
+        assert(operands_of(0x38614b02u32) == register_offset_operands(RegisterWidth::Bits32, true));
         lemma_operands_read(m);
         lemma_operands_cut_byte_1(processor_at(m));
         lemma_access(lo, hi, m, 0x38614b02u32, register_offset_operands(RegisterWidth::Bits32, true), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(2u32, RegisterWidth::Bits32)], false, 24u32, Indexing::Offset, (m.x[1] as int % 0x1_0000_0000));
@@ -379,13 +382,6 @@ proof fn lemma_decode_cut_byte_23()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x38774b02u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// cut_byte(23u32, 2u32, false): its operands in the table.
-proof fn lemma_operands_of_cut_byte_23()
-    ensures
-        operands_of(0x38774b02u32) == register_offset_operands(RegisterWidth::Bits32, true),
-{
 }
 
 /// cut_byte(23u32, 2u32, false): the operands the model reads, one operand at a time.
@@ -480,7 +476,7 @@ pub proof fn lemma_model_cut_byte_23(lo: int, hi: int)
         &&& !s.after.ended ==> s.after.x[2] < 256
     } by {
         lemma_decode_cut_byte_23();
-        lemma_operands_of_cut_byte_23();
+        assert(operands_of(0x38774b02u32) == register_offset_operands(RegisterWidth::Bits32, true));
         lemma_operands_read(m);
         lemma_operands_cut_byte_23(processor_at(m));
         lemma_access(lo, hi, m, 0x38774b02u32, register_offset_operands(RegisterWidth::Bits32, true), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(2u32, RegisterWidth::Bits32)], false, 24u32, Indexing::Offset, (m.x[23] as int % 0x1_0000_0000));
@@ -497,13 +493,6 @@ proof fn lemma_decode_wide_word()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf94002e2u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// wide_word(2u32, false): its operands in the table.
-proof fn lemma_operands_of_wide_word()
-    ensures
-        operands_of(0xf94002e2u32) == unsigned_offset(RegisterWidth::Bits64, true, 3),
-{
 }
 
 /// wide_word(2u32, false): the operands the model reads, one operand at a time.
@@ -580,7 +569,7 @@ pub proof fn lemma_model_wide_word(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_wide_word();
-        lemma_operands_of_wide_word();
+        assert(operands_of(0xf94002e2u32) == unsigned_offset(RegisterWidth::Bits64, true, 3));
         lemma_operands_read(m);
         lemma_operands_wide_word(processor_at(m));
         lemma_access(lo, hi, m, 0xf94002e2u32, unsigned_offset(RegisterWidth::Bits64, true, 3), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(2u32, RegisterWidth::Bits64)], false, 23u32, Indexing::Offset, 0);
@@ -596,13 +585,6 @@ proof fn lemma_decode_indexed_8()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf8408ee2u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// indexed_word(2u32, false, true, 8): its operands in the table.
-proof fn lemma_operands_of_indexed_8()
-    ensures
-        operands_of(0xf8408ee2u32) == nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PreIndex),
-{
 }
 
 /// indexed_word(2u32, false, true, 8): the operands the model reads, one operand at a time.
@@ -681,7 +663,7 @@ pub proof fn lemma_model_indexed_8(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_indexed_8();
-        lemma_operands_of_indexed_8();
+        assert(operands_of(0xf8408ee2u32) == nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PreIndex));
         lemma_operands_read(m);
         lemma_operands_indexed_8(processor_at(m));
         lemma_access(lo, hi, m, 0xf8408ee2u32, nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PreIndex), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(2u32, RegisterWidth::Bits64)], false, 23u32, Indexing::PreIndex, 8);
@@ -697,13 +679,6 @@ proof fn lemma_decode_indexed_1()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf8401ee2u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// indexed_word(2u32, false, true, 1): its operands in the table.
-proof fn lemma_operands_of_indexed_1()
-    ensures
-        operands_of(0xf8401ee2u32) == nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PreIndex),
-{
 }
 
 /// indexed_word(2u32, false, true, 1): the operands the model reads, one operand at a time.
@@ -782,7 +757,7 @@ pub proof fn lemma_model_indexed_1(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_indexed_1();
-        lemma_operands_of_indexed_1();
+        assert(operands_of(0xf8401ee2u32) == nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PreIndex));
         lemma_operands_read(m);
         lemma_operands_indexed_1(processor_at(m));
         lemma_access(lo, hi, m, 0xf8401ee2u32, nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PreIndex), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(2u32, RegisterWidth::Bits64)], false, 23u32, Indexing::PreIndex, 1);
@@ -798,13 +773,6 @@ proof fn lemma_decode_probe_load_last()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x39401dffu32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// PROBE_LOAD_LAST: its operands in the table.
-proof fn lemma_operands_of_probe_load_last()
-    ensures
-        operands_of(0x39401dffu32) == unsigned_offset(RegisterWidth::Bits32, true, 0),
-{
 }
 
 /// PROBE_LOAD_LAST: the operands the model reads, one operand at a time.
@@ -881,7 +849,7 @@ pub proof fn lemma_model_probe_load_last(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_load_last();
-        lemma_operands_of_probe_load_last();
+        assert(operands_of(0x39401dffu32) == unsigned_offset(RegisterWidth::Bits32, true, 0));
         lemma_operands_read(m);
         lemma_operands_probe_load_last(processor_at(m));
         lemma_access(lo, hi, m, 0x39401dffu32, unsigned_offset(RegisterWidth::Bits32, true, 0), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(31u32, RegisterWidth::Bits32)], false, 15u32, Indexing::Offset, 7);
@@ -897,13 +865,6 @@ proof fn lemma_decode_mark_load_4()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x397ffc9fu32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// mark_load_c(4): its operands in the table.
-proof fn lemma_operands_of_mark_load_4()
-    ensures
-        operands_of(0x397ffc9fu32) == unsigned_offset(RegisterWidth::Bits32, true, 0),
-{
 }
 
 /// mark_load_c(4): the operands the model reads, one operand at a time.
@@ -980,7 +941,7 @@ pub proof fn lemma_model_mark_load_4(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_mark_load_4();
-        lemma_operands_of_mark_load_4();
+        assert(operands_of(0x397ffc9fu32) == unsigned_offset(RegisterWidth::Bits32, true, 0));
         lemma_operands_read(m);
         lemma_operands_mark_load_4(processor_at(m));
         lemma_access(lo, hi, m, 0x397ffc9fu32, unsigned_offset(RegisterWidth::Bits32, true, 0), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(31u32, RegisterWidth::Bits32)], false, 4u32, Indexing::Offset, 4095);
@@ -996,13 +957,6 @@ proof fn lemma_decode_probe_load_4_0()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x3940009fu32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// probe_load_c(4, 0): its operands in the table.
-proof fn lemma_operands_of_probe_load_4_0()
-    ensures
-        operands_of(0x3940009fu32) == unsigned_offset(RegisterWidth::Bits32, true, 0),
-{
 }
 
 /// probe_load_c(4, 0): the operands the model reads, one operand at a time.
@@ -1079,7 +1033,7 @@ pub proof fn lemma_model_probe_load_4_0(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_load_4_0();
-        lemma_operands_of_probe_load_4_0();
+        assert(operands_of(0x3940009fu32) == unsigned_offset(RegisterWidth::Bits32, true, 0));
         lemma_operands_read(m);
         lemma_operands_probe_load_4_0(processor_at(m));
         lemma_access(lo, hi, m, 0x3940009fu32, unsigned_offset(RegisterWidth::Bits32, true, 0), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(31u32, RegisterWidth::Bits32)], false, 4u32, Indexing::Offset, 0);
@@ -1095,13 +1049,6 @@ proof fn lemma_decode_probe_load_4_7()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x39401c9fu32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// probe_load_c(4, 7): its operands in the table.
-proof fn lemma_operands_of_probe_load_4_7()
-    ensures
-        operands_of(0x39401c9fu32) == unsigned_offset(RegisterWidth::Bits32, true, 0),
-{
 }
 
 /// probe_load_c(4, 7): the operands the model reads, one operand at a time.
@@ -1178,7 +1125,7 @@ pub proof fn lemma_model_probe_load_4_7(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_load_4_7();
-        lemma_operands_of_probe_load_4_7();
+        assert(operands_of(0x39401c9fu32) == unsigned_offset(RegisterWidth::Bits32, true, 0));
         lemma_operands_read(m);
         lemma_operands_probe_load_4_7(processor_at(m));
         lemma_access(lo, hi, m, 0x39401c9fu32, unsigned_offset(RegisterWidth::Bits32, true, 0), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(31u32, RegisterWidth::Bits32)], false, 4u32, Indexing::Offset, 7);
@@ -1194,13 +1141,6 @@ proof fn lemma_decode_ldrb_mark()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x397ffdffu32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// LDRB_MARK: its operands in the table.
-proof fn lemma_operands_of_ldrb_mark()
-    ensures
-        operands_of(0x397ffdffu32) == unsigned_offset(RegisterWidth::Bits32, true, 0),
-{
 }
 
 /// LDRB_MARK: the operands the model reads, one operand at a time.
@@ -1277,7 +1217,7 @@ pub proof fn lemma_model_ldrb_mark(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_ldrb_mark();
-        lemma_operands_of_ldrb_mark();
+        assert(operands_of(0x397ffdffu32) == unsigned_offset(RegisterWidth::Bits32, true, 0));
         lemma_operands_read(m);
         lemma_operands_ldrb_mark(processor_at(m));
         lemma_access(lo, hi, m, 0x397ffdffu32, unsigned_offset(RegisterWidth::Bits32, true, 0), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(31u32, RegisterWidth::Bits32)], false, 15u32, Indexing::Offset, 4095);
@@ -1293,13 +1233,6 @@ proof fn lemma_decode_probe_load_first()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x394001ffu32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// PROBE_LOAD_FIRST: its operands in the table.
-proof fn lemma_operands_of_probe_load_first()
-    ensures
-        operands_of(0x394001ffu32) == unsigned_offset(RegisterWidth::Bits32, true, 0),
-{
 }
 
 /// PROBE_LOAD_FIRST: the operands the model reads, one operand at a time.
@@ -1376,7 +1309,7 @@ pub proof fn lemma_model_probe_load_first(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_load_first();
-        lemma_operands_of_probe_load_first();
+        assert(operands_of(0x394001ffu32) == unsigned_offset(RegisterWidth::Bits32, true, 0));
         lemma_operands_read(m);
         lemma_operands_probe_load_first(processor_at(m));
         lemma_access(lo, hi, m, 0x394001ffu32, unsigned_offset(RegisterWidth::Bits32, true, 0), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(31u32, RegisterWidth::Bits32)], false, 15u32, Indexing::Offset, 0);
@@ -1392,13 +1325,6 @@ proof fn lemma_decode_probe_load_x23()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x394002ffu32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// PROBE_LOAD_X23: its operands in the table.
-proof fn lemma_operands_of_probe_load_x23()
-    ensures
-        operands_of(0x394002ffu32) == unsigned_offset(RegisterWidth::Bits32, true, 0),
-{
 }
 
 /// PROBE_LOAD_X23: the operands the model reads, one operand at a time.
@@ -1436,6 +1362,7 @@ proof fn lemma_offset_probe_load_x23(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0x394002ffu64 >> 10u64) & 0xfffu64 == 0u64) by (bit_vector);
     lemma_field(0x394002ffu32, 10, 12, 0xfff, 0);
+    lemma_no_operand(p, 0x394002ffu32, 1);
     assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
     assert(operands_addressed(p, 0x394002ffu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }], 1)
         == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 0))) by {
@@ -1475,7 +1402,7 @@ pub proof fn lemma_model_probe_load_x23(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_load_x23();
-        lemma_operands_of_probe_load_x23();
+        assert(operands_of(0x394002ffu32) == unsigned_offset(RegisterWidth::Bits32, true, 0));
         lemma_operands_read(m);
         lemma_operands_probe_load_x23(processor_at(m));
         lemma_access(lo, hi, m, 0x394002ffu32, unsigned_offset(RegisterWidth::Bits32, true, 0), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(31u32, RegisterWidth::Bits32)], false, 23u32, Indexing::Offset, 0);
@@ -1491,13 +1418,6 @@ proof fn lemma_decode_probe_load_x23_31()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x39407effu32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// PROBE_LOAD_X23_31: its operands in the table.
-proof fn lemma_operands_of_probe_load_x23_31()
-    ensures
-        operands_of(0x39407effu32) == unsigned_offset(RegisterWidth::Bits32, true, 0),
-{
 }
 
 /// PROBE_LOAD_X23_31: the operands the model reads, one operand at a time.
@@ -1574,7 +1494,7 @@ pub proof fn lemma_model_probe_load_x23_31(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_load_x23_31();
-        lemma_operands_of_probe_load_x23_31();
+        assert(operands_of(0x39407effu32) == unsigned_offset(RegisterWidth::Bits32, true, 0));
         lemma_operands_read(m);
         lemma_operands_probe_load_x23_31(processor_at(m));
         lemma_access(lo, hi, m, 0x39407effu32, unsigned_offset(RegisterWidth::Bits32, true, 0), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(31u32, RegisterWidth::Bits32)], false, 23u32, Indexing::Offset, 31);
@@ -1590,13 +1510,6 @@ proof fn lemma_decode_probe_sp()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xb94003ffu32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 4, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// PROBE_SP: its operands in the table.
-proof fn lemma_operands_of_probe_sp()
-    ensures
-        operands_of(0xb94003ffu32) == unsigned_offset(RegisterWidth::Bits32, true, 2),
-{
 }
 
 /// PROBE_SP: the operands the model reads, one operand at a time.
@@ -1673,7 +1586,7 @@ pub proof fn lemma_model_probe_sp(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_sp();
-        lemma_operands_of_probe_sp();
+        assert(operands_of(0xb94003ffu32) == unsigned_offset(RegisterWidth::Bits32, true, 2));
         lemma_operands_read(m);
         lemma_operands_probe_sp(processor_at(m));
         lemma_access(lo, hi, m, 0xb94003ffu32, unsigned_offset(RegisterWidth::Bits32, true, 2), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 4, alignment: Alignment::Unchecked }, seq![(31u32, RegisterWidth::Bits32)], false, 31u32, Indexing::Offset, 0);
@@ -1689,13 +1602,6 @@ proof fn lemma_decode_probe_sp_below()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xb85fc3ffu32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 4, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// PROBE_SP_BELOW: its operands in the table.
-proof fn lemma_operands_of_probe_sp_below()
-    ensures
-        operands_of(0xb85fc3ffu32) == nine_bit_offset(RegisterWidth::Bits32, true, Indexing::Offset),
-{
 }
 
 /// PROBE_SP_BELOW: the operands the model reads, one operand at a time.
@@ -1772,7 +1678,7 @@ pub proof fn lemma_model_probe_sp_below(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_sp_below();
-        lemma_operands_of_probe_sp_below();
+        assert(operands_of(0xb85fc3ffu32) == nine_bit_offset(RegisterWidth::Bits32, true, Indexing::Offset));
         lemma_operands_read(m);
         lemma_operands_probe_sp_below(processor_at(m));
         lemma_access(lo, hi, m, 0xb85fc3ffu32, nine_bit_offset(RegisterWidth::Bits32, true, Indexing::Offset), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 4, alignment: Alignment::Unchecked }, seq![(31u32, RegisterWidth::Bits32)], false, 31u32, Indexing::Offset, 18446744073709551612);
@@ -1789,13 +1695,6 @@ proof fn lemma_decode_str_x30_frame()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf9002f9eu32)) == Some(LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// STR_X30_FRAME: its operands in the table.
-proof fn lemma_operands_of_str_x30_frame()
-    ensures
-        operands_of(0xf9002f9eu32) == unsigned_offset(RegisterWidth::Bits64, false, 3),
-{
 }
 
 /// STR_X30_FRAME: the operands the model reads, one operand at a time.
@@ -1872,7 +1771,7 @@ pub proof fn lemma_model_str_x30_frame(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_str_x30_frame();
-        lemma_operands_of_str_x30_frame();
+        assert(operands_of(0xf9002f9eu32) == unsigned_offset(RegisterWidth::Bits64, false, 3));
         lemma_operands_read(m);
         lemma_operands_str_x30_frame(processor_at(m));
         lemma_access(lo, hi, m, 0xf9002f9eu32, unsigned_offset(RegisterWidth::Bits64, false, 3), LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked }, seq![(30u32, RegisterWidth::Bits64)], false, 28u32, Indexing::Offset, 88);
@@ -1888,13 +1787,6 @@ proof fn lemma_decode_quad_pair()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xad0007e0u32)) == Some(LoadStoreOperation { transfer: Transfer::Store, bytes: 16, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// quad_pair: its operands in the table.
-proof fn lemma_operands_of_quad_pair()
-    ensures
-        operands_of(0xad0007e0u32) == quad_pair_operands(false),
-{
 }
 
 /// quad_pair: the operands the model reads, one operand at a time.
@@ -1974,7 +1866,7 @@ pub proof fn lemma_model_quad_pair(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_quad_pair();
-        lemma_operands_of_quad_pair();
+        assert(operands_of(0xad0007e0u32) == quad_pair_operands(false));
         lemma_operands_read(m);
         lemma_operands_quad_pair(processor_at(m));
         lemma_access(lo, hi, m, 0xad0007e0u32, quad_pair_operands(false), LoadStoreOperation { transfer: Transfer::Store, bytes: 16, alignment: Alignment::Unchecked }, seq![(0u32, RegisterWidth::Bits64), (1u32, RegisterWidth::Bits64)], true, 31u32, Indexing::Offset, 0);
@@ -1990,13 +1882,6 @@ proof fn lemma_decode_probe_store()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x383f01ffu32)) == Some(LoadStoreOperation { transfer: Transfer::Atomic(AtomicOperation::Add), bytes: 1, alignment: Alignment::WithinSixteenBytes })) by (compute_only);
-}
-
-/// PROBE_STORE: its operands in the table.
-proof fn lemma_operands_of_probe_store()
-    ensures
-        operands_of(0x383f01ffu32) == atomic_operands(),
-{
 }
 
 /// PROBE_STORE: the operands the model reads, one operand at a time.
@@ -2052,7 +1937,7 @@ pub proof fn lemma_model_probe_store(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_store();
-        lemma_operands_of_probe_store();
+        assert(operands_of(0x383f01ffu32) == atomic_operands());
         lemma_operands_read(m);
         lemma_operands_probe_store(processor_at(m));
         lemma_access(lo, hi, m, 0x383f01ffu32, atomic_operands(), LoadStoreOperation { transfer: Transfer::Atomic(AtomicOperation::Add), bytes: 1, alignment: Alignment::WithinSixteenBytes }, seq![(31u32, RegisterWidth::Bits32), (31u32, RegisterWidth::Bits32)], false, 15u32, Indexing::Offset, 0);
@@ -2068,13 +1953,6 @@ proof fn lemma_decode_probe_store_x23()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x383f02ffu32)) == Some(LoadStoreOperation { transfer: Transfer::Atomic(AtomicOperation::Add), bytes: 1, alignment: Alignment::WithinSixteenBytes })) by (compute_only);
-}
-
-/// PROBE_STORE_X23: its operands in the table.
-proof fn lemma_operands_of_probe_store_x23()
-    ensures
-        operands_of(0x383f02ffu32) == atomic_operands(),
-{
 }
 
 /// PROBE_STORE_X23: the operands the model reads, one operand at a time.
@@ -2130,7 +2008,7 @@ pub proof fn lemma_model_probe_store_x23(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_store_x23();
-        lemma_operands_of_probe_store_x23();
+        assert(operands_of(0x383f02ffu32) == atomic_operands());
         lemma_operands_read(m);
         lemma_operands_probe_store_x23(processor_at(m));
         lemma_access(lo, hi, m, 0x383f02ffu32, atomic_operands(), LoadStoreOperation { transfer: Transfer::Atomic(AtomicOperation::Add), bytes: 1, alignment: Alignment::WithinSixteenBytes }, seq![(31u32, RegisterWidth::Bits32), (31u32, RegisterWidth::Bits32)], false, 23u32, Indexing::Offset, 0);
@@ -2146,13 +2024,6 @@ proof fn lemma_decode_probe_store_4()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x383f009fu32)) == Some(LoadStoreOperation { transfer: Transfer::Atomic(AtomicOperation::Add), bytes: 1, alignment: Alignment::WithinSixteenBytes })) by (compute_only);
-}
-
-/// probe_store_c(4): its operands in the table.
-proof fn lemma_operands_of_probe_store_4()
-    ensures
-        operands_of(0x383f009fu32) == atomic_operands(),
-{
 }
 
 /// probe_store_c(4): the operands the model reads, one operand at a time.
@@ -2208,7 +2079,7 @@ pub proof fn lemma_model_probe_store_4(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_store_4();
-        lemma_operands_of_probe_store_4();
+        assert(operands_of(0x383f009fu32) == atomic_operands());
         lemma_operands_read(m);
         lemma_operands_probe_store_4(processor_at(m));
         lemma_access(lo, hi, m, 0x383f009fu32, atomic_operands(), LoadStoreOperation { transfer: Transfer::Atomic(AtomicOperation::Add), bytes: 1, alignment: Alignment::WithinSixteenBytes }, seq![(31u32, RegisterWidth::Bits32), (31u32, RegisterWidth::Bits32)], false, 4u32, Indexing::Offset, 0);
@@ -2224,13 +2095,6 @@ proof fn lemma_decode_cut_byte_store()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x38214b02u32)) == Some(LoadStoreOperation { transfer: Transfer::Store, bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// cut_byte(1u32, 2u32, true): its operands in the table.
-proof fn lemma_operands_of_cut_byte_store()
-    ensures
-        operands_of(0x38214b02u32) == register_offset_operands(RegisterWidth::Bits32, false),
-{
 }
 
 /// cut_byte(1u32, 2u32, true): the operands the model reads, one operand at a time.
@@ -2323,7 +2187,7 @@ pub proof fn lemma_model_cut_byte_store(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_cut_byte_store();
-        lemma_operands_of_cut_byte_store();
+        assert(operands_of(0x38214b02u32) == register_offset_operands(RegisterWidth::Bits32, false));
         lemma_operands_read(m);
         lemma_operands_cut_byte_store(processor_at(m));
         lemma_access(lo, hi, m, 0x38214b02u32, register_offset_operands(RegisterWidth::Bits32, false), LoadStoreOperation { transfer: Transfer::Store, bytes: 1, alignment: Alignment::Unchecked }, seq![(2u32, RegisterWidth::Bits32)], false, 24u32, Indexing::Offset, (m.x[1] as int % 0x1_0000_0000));
@@ -2340,13 +2204,6 @@ proof fn lemma_decode_cut_byte_23_store()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x38374b02u32)) == Some(LoadStoreOperation { transfer: Transfer::Store, bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// cut_byte(23u32, 2u32, true): its operands in the table.
-proof fn lemma_operands_of_cut_byte_23_store()
-    ensures
-        operands_of(0x38374b02u32) == register_offset_operands(RegisterWidth::Bits32, false),
-{
 }
 
 /// cut_byte(23u32, 2u32, true): the operands the model reads, one operand at a time.
@@ -2439,7 +2296,7 @@ pub proof fn lemma_model_cut_byte_23_store(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_cut_byte_23_store();
-        lemma_operands_of_cut_byte_23_store();
+        assert(operands_of(0x38374b02u32) == register_offset_operands(RegisterWidth::Bits32, false));
         lemma_operands_read(m);
         lemma_operands_cut_byte_23_store(processor_at(m));
         lemma_access(lo, hi, m, 0x38374b02u32, register_offset_operands(RegisterWidth::Bits32, false), LoadStoreOperation { transfer: Transfer::Store, bytes: 1, alignment: Alignment::Unchecked }, seq![(2u32, RegisterWidth::Bits32)], false, 24u32, Indexing::Offset, (m.x[23] as int % 0x1_0000_0000));
@@ -2456,13 +2313,6 @@ proof fn lemma_decode_wide_word_store()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf90002e2u32)) == Some(LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// wide_word(2u32, true): its operands in the table.
-proof fn lemma_operands_of_wide_word_store()
-    ensures
-        operands_of(0xf90002e2u32) == unsigned_offset(RegisterWidth::Bits64, false, 3),
-{
 }
 
 /// wide_word(2u32, true): the operands the model reads, one operand at a time.
@@ -2539,7 +2389,7 @@ pub proof fn lemma_model_wide_word_store(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_wide_word_store();
-        lemma_operands_of_wide_word_store();
+        assert(operands_of(0xf90002e2u32) == unsigned_offset(RegisterWidth::Bits64, false, 3));
         lemma_operands_read(m);
         lemma_operands_wide_word_store(processor_at(m));
         lemma_access(lo, hi, m, 0xf90002e2u32, unsigned_offset(RegisterWidth::Bits64, false, 3), LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked }, seq![(2u32, RegisterWidth::Bits64)], false, 23u32, Indexing::Offset, 0);
@@ -2555,13 +2405,6 @@ proof fn lemma_decode_indexed_8_store()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf8008ee2u32)) == Some(LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// indexed_word(2u32, true, true, 8): its operands in the table.
-proof fn lemma_operands_of_indexed_8_store()
-    ensures
-        operands_of(0xf8008ee2u32) == nine_bit_offset(RegisterWidth::Bits64, false, Indexing::PreIndex),
-{
 }
 
 /// indexed_word(2u32, true, true, 8): the operands the model reads, one operand at a time.
@@ -2640,7 +2483,7 @@ pub proof fn lemma_model_indexed_8_store(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_indexed_8_store();
-        lemma_operands_of_indexed_8_store();
+        assert(operands_of(0xf8008ee2u32) == nine_bit_offset(RegisterWidth::Bits64, false, Indexing::PreIndex));
         lemma_operands_read(m);
         lemma_operands_indexed_8_store(processor_at(m));
         lemma_access(lo, hi, m, 0xf8008ee2u32, nine_bit_offset(RegisterWidth::Bits64, false, Indexing::PreIndex), LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked }, seq![(2u32, RegisterWidth::Bits64)], false, 23u32, Indexing::PreIndex, 8);
@@ -2656,13 +2499,6 @@ proof fn lemma_decode_indexed_1_store()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf8001ee2u32)) == Some(LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// indexed_word(2u32, true, true, 1): its operands in the table.
-proof fn lemma_operands_of_indexed_1_store()
-    ensures
-        operands_of(0xf8001ee2u32) == nine_bit_offset(RegisterWidth::Bits64, false, Indexing::PreIndex),
-{
 }
 
 /// indexed_word(2u32, true, true, 1): the operands the model reads, one operand at a time.
@@ -2741,7 +2577,7 @@ pub proof fn lemma_model_indexed_1_store(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_indexed_1_store();
-        lemma_operands_of_indexed_1_store();
+        assert(operands_of(0xf8001ee2u32) == nine_bit_offset(RegisterWidth::Bits64, false, Indexing::PreIndex));
         lemma_operands_read(m);
         lemma_operands_indexed_1_store(processor_at(m));
         lemma_access(lo, hi, m, 0xf8001ee2u32, nine_bit_offset(RegisterWidth::Bits64, false, Indexing::PreIndex), LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked }, seq![(2u32, RegisterWidth::Bits64)], false, 23u32, Indexing::PreIndex, 1);
@@ -2757,13 +2593,6 @@ proof fn lemma_decode_through()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf9400441u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// through: its operands in the table.
-proof fn lemma_operands_of_through()
-    ensures
-        operands_of(0xf9400441u32) == unsigned_offset(RegisterWidth::Bits64, true, 3),
-{
 }
 
 /// through: the operands the model reads, one operand at a time.
@@ -2840,7 +2669,7 @@ pub proof fn lemma_model_through(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_through();
-        lemma_operands_of_through();
+        assert(operands_of(0xf9400441u32) == unsigned_offset(RegisterWidth::Bits64, true, 3));
         lemma_operands_read(m);
         lemma_operands_through(processor_at(m));
         lemma_access(lo, hi, m, 0xf9400441u32, unsigned_offset(RegisterWidth::Bits64, true, 3), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64)], false, 2u32, Indexing::Offset, 8);
@@ -2856,13 +2685,6 @@ proof fn lemma_decode_own()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xb8614864u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 4, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// own: its operands in the table.
-proof fn lemma_operands_of_own()
-    ensures
-        operands_of(0xb8614864u32) == register_offset_operands(RegisterWidth::Bits32, true),
-{
 }
 
 /// own: the operands the model reads, one operand at a time.
@@ -2955,7 +2777,7 @@ pub proof fn lemma_model_own(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_own();
-        lemma_operands_of_own();
+        assert(operands_of(0xb8614864u32) == register_offset_operands(RegisterWidth::Bits32, true));
         lemma_operands_read(m);
         lemma_operands_own(processor_at(m));
         lemma_access(lo, hi, m, 0xb8614864u32, register_offset_operands(RegisterWidth::Bits32, true), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 4, alignment: Alignment::Unchecked }, seq![(4u32, RegisterWidth::Bits32)], false, 3u32, Indexing::Offset, (m.x[1] as int % 0x1_0000_0000));
@@ -2972,13 +2794,6 @@ proof fn lemma_decode_stack_8()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf94007e1u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// stack_8: its operands in the table.
-proof fn lemma_operands_of_stack_8()
-    ensures
-        operands_of(0xf94007e1u32) == unsigned_offset(RegisterWidth::Bits64, true, 3),
-{
 }
 
 /// stack_8: the operands the model reads, one operand at a time.
@@ -3055,7 +2870,7 @@ pub proof fn lemma_model_stack_8(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_stack_8();
-        lemma_operands_of_stack_8();
+        assert(operands_of(0xf94007e1u32) == unsigned_offset(RegisterWidth::Bits64, true, 3));
         lemma_operands_read(m);
         lemma_operands_stack_8(processor_at(m));
         lemma_access(lo, hi, m, 0xf94007e1u32, unsigned_offset(RegisterWidth::Bits64, true, 3), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64)], false, 31u32, Indexing::Offset, 8);
@@ -3071,13 +2886,6 @@ proof fn lemma_decode_stack_post()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf84107e1u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// stack_post: its operands in the table.
-proof fn lemma_operands_of_stack_post()
-    ensures
-        operands_of(0xf84107e1u32) == nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex),
-{
 }
 
 /// stack_post: the operands the model reads, one operand at a time.
@@ -3154,7 +2962,7 @@ pub proof fn lemma_model_stack_post(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_stack_post();
-        lemma_operands_of_stack_post();
+        assert(operands_of(0xf84107e1u32) == nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex));
         lemma_operands_read(m);
         lemma_operands_stack_post(processor_at(m));
         lemma_access(lo, hi, m, 0xf84107e1u32, nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64)], false, 31u32, Indexing::PostIndex, 16);
@@ -3170,13 +2978,6 @@ proof fn lemma_decode_via_x23()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf94002e1u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// via_x23: its operands in the table.
-proof fn lemma_operands_of_via_x23()
-    ensures
-        operands_of(0xf94002e1u32) == unsigned_offset(RegisterWidth::Bits64, true, 3),
-{
 }
 
 /// via_x23: the operands the model reads, one operand at a time.
@@ -3253,7 +3054,7 @@ pub proof fn lemma_model_via_x23(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_via_x23();
-        lemma_operands_of_via_x23();
+        assert(operands_of(0xf94002e1u32) == unsigned_offset(RegisterWidth::Bits64, true, 3));
         lemma_operands_read(m);
         lemma_operands_via_x23(processor_at(m));
         lemma_access(lo, hi, m, 0xf94002e1u32, unsigned_offset(RegisterWidth::Bits64, true, 3), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64)], false, 23u32, Indexing::Offset, 0);
@@ -3269,13 +3070,6 @@ proof fn lemma_decode_shift_x2()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf9400041u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// shift_x2: its operands in the table.
-proof fn lemma_operands_of_shift_x2()
-    ensures
-        operands_of(0xf9400041u32) == unsigned_offset(RegisterWidth::Bits64, true, 3),
-{
 }
 
 /// shift_x2: the operands the model reads, one operand at a time.
@@ -3352,7 +3146,7 @@ pub proof fn lemma_model_shift_x2(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_shift_x2();
-        lemma_operands_of_shift_x2();
+        assert(operands_of(0xf9400041u32) == unsigned_offset(RegisterWidth::Bits64, true, 3));
         lemma_operands_read(m);
         lemma_operands_shift_x2(processor_at(m));
         lemma_access(lo, hi, m, 0xf9400041u32, unsigned_offset(RegisterWidth::Bits64, true, 3), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64)], false, 2u32, Indexing::Offset, 0);
@@ -3368,13 +3162,6 @@ proof fn lemma_decode_switch_byte()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x38614862u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// switch_byte: its operands in the table.
-proof fn lemma_operands_of_switch_byte()
-    ensures
-        operands_of(0x38614862u32) == register_offset_operands(RegisterWidth::Bits32, true),
-{
 }
 
 /// switch_byte: the operands the model reads, one operand at a time.
@@ -3469,7 +3256,7 @@ pub proof fn lemma_model_switch_byte(lo: int, hi: int)
         &&& !s.after.ended ==> s.after.x[2] < 256
     } by {
         lemma_decode_switch_byte();
-        lemma_operands_of_switch_byte();
+        assert(operands_of(0x38614862u32) == register_offset_operands(RegisterWidth::Bits32, true));
         lemma_operands_read(m);
         lemma_operands_switch_byte(processor_at(m));
         lemma_access(lo, hi, m, 0x38614862u32, register_offset_operands(RegisterWidth::Bits32, true), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(2u32, RegisterWidth::Bits32)], false, 3u32, Indexing::Offset, (m.x[1] as int % 0x1_0000_0000));
@@ -3486,13 +3273,6 @@ proof fn lemma_decode_mark_load_2()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x397ffc5fu32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// mark_load_c(2): its operands in the table.
-proof fn lemma_operands_of_mark_load_2()
-    ensures
-        operands_of(0x397ffc5fu32) == unsigned_offset(RegisterWidth::Bits32, true, 0),
-{
 }
 
 /// mark_load_c(2): the operands the model reads, one operand at a time.
@@ -3569,7 +3349,7 @@ pub proof fn lemma_model_mark_load_2(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_mark_load_2();
-        lemma_operands_of_mark_load_2();
+        assert(operands_of(0x397ffc5fu32) == unsigned_offset(RegisterWidth::Bits32, true, 0));
         lemma_operands_read(m);
         lemma_operands_mark_load_2(processor_at(m));
         lemma_access(lo, hi, m, 0x397ffc5fu32, unsigned_offset(RegisterWidth::Bits32, true, 0), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(31u32, RegisterWidth::Bits32)], false, 2u32, Indexing::Offset, 4095);
@@ -3585,13 +3365,6 @@ proof fn lemma_decode_probe_load_2_0()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x3940005fu32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// probe_load_c(2, 0): its operands in the table.
-proof fn lemma_operands_of_probe_load_2_0()
-    ensures
-        operands_of(0x3940005fu32) == unsigned_offset(RegisterWidth::Bits32, true, 0),
-{
 }
 
 /// probe_load_c(2, 0): the operands the model reads, one operand at a time.
@@ -3668,7 +3441,7 @@ pub proof fn lemma_model_probe_load_2_0(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_load_2_0();
-        lemma_operands_of_probe_load_2_0();
+        assert(operands_of(0x3940005fu32) == unsigned_offset(RegisterWidth::Bits32, true, 0));
         lemma_operands_read(m);
         lemma_operands_probe_load_2_0(processor_at(m));
         lemma_access(lo, hi, m, 0x3940005fu32, unsigned_offset(RegisterWidth::Bits32, true, 0), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 1, alignment: Alignment::Unchecked }, seq![(31u32, RegisterWidth::Bits32)], false, 2u32, Indexing::Offset, 0);
@@ -3684,13 +3457,6 @@ proof fn lemma_decode_probe_store_2()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0x383f005fu32)) == Some(LoadStoreOperation { transfer: Transfer::Atomic(AtomicOperation::Add), bytes: 1, alignment: Alignment::WithinSixteenBytes })) by (compute_only);
-}
-
-/// probe_store_c(2): its operands in the table.
-proof fn lemma_operands_of_probe_store_2()
-    ensures
-        operands_of(0x383f005fu32) == atomic_operands(),
-{
 }
 
 /// probe_store_c(2): the operands the model reads, one operand at a time.
@@ -3746,7 +3512,7 @@ pub proof fn lemma_model_probe_store_2(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_probe_store_2();
-        lemma_operands_of_probe_store_2();
+        assert(operands_of(0x383f005fu32) == atomic_operands());
         lemma_operands_read(m);
         lemma_operands_probe_store_2(processor_at(m));
         lemma_access(lo, hi, m, 0x383f005fu32, atomic_operands(), LoadStoreOperation { transfer: Transfer::Atomic(AtomicOperation::Add), bytes: 1, alignment: Alignment::WithinSixteenBytes }, seq![(31u32, RegisterWidth::Bits32), (31u32, RegisterWidth::Bits32)], false, 2u32, Indexing::Offset, 0);
@@ -3762,13 +3528,6 @@ proof fn lemma_decode_frame_16()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf9400b81u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// frame_16: its operands in the table.
-proof fn lemma_operands_of_frame_16()
-    ensures
-        operands_of(0xf9400b81u32) == unsigned_offset(RegisterWidth::Bits64, true, 3),
-{
 }
 
 /// frame_16: the operands the model reads, one operand at a time.
@@ -3845,7 +3604,7 @@ pub proof fn lemma_model_frame_16(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_frame_16();
-        lemma_operands_of_frame_16();
+        assert(operands_of(0xf9400b81u32) == unsigned_offset(RegisterWidth::Bits64, true, 3));
         lemma_operands_read(m);
         lemma_operands_frame_16(processor_at(m));
         lemma_access(lo, hi, m, 0xf9400b81u32, unsigned_offset(RegisterWidth::Bits64, true, 3), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64)], false, 28u32, Indexing::Offset, 16);
@@ -3861,13 +3620,6 @@ proof fn lemma_decode_pair_x3()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xa9410861u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// pair_x3: its operands in the table.
-proof fn lemma_operands_of_pair_x3()
-    ensures
-        operands_of(0xa9410861u32) == pair_operands(true, Indexing::Offset),
-{
 }
 
 /// pair_x3: the operands the model reads, one operand at a time.
@@ -3947,7 +3699,7 @@ pub proof fn lemma_model_pair_x3(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_pair_x3();
-        lemma_operands_of_pair_x3();
+        assert(operands_of(0xa9410861u32) == pair_operands(true, Indexing::Offset));
         lemma_operands_read(m);
         lemma_operands_pair_x3(processor_at(m));
         lemma_access(lo, hi, m, 0xa9410861u32, pair_operands(true, Indexing::Offset), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, 3u32, Indexing::Offset, 16);
@@ -3963,13 +3715,6 @@ proof fn lemma_decode_pair_x3_pre()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xa9c10861u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// pair_x3_pre: its operands in the table.
-proof fn lemma_operands_of_pair_x3_pre()
-    ensures
-        operands_of(0xa9c10861u32) == pair_operands(true, Indexing::PreIndex),
-{
 }
 
 /// pair_x3_pre: the operands the model reads, one operand at a time.
@@ -4051,7 +3796,7 @@ pub proof fn lemma_model_pair_x3_pre(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_pair_x3_pre();
-        lemma_operands_of_pair_x3_pre();
+        assert(operands_of(0xa9c10861u32) == pair_operands(true, Indexing::PreIndex));
         lemma_operands_read(m);
         lemma_operands_pair_x3_pre(processor_at(m));
         lemma_access(lo, hi, m, 0xa9c10861u32, pair_operands(true, Indexing::PreIndex), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, 3u32, Indexing::PreIndex, 16);
@@ -4067,13 +3812,6 @@ proof fn lemma_decode_pair_x3_post()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xa8c10861u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// pair_x3_post: its operands in the table.
-proof fn lemma_operands_of_pair_x3_post()
-    ensures
-        operands_of(0xa8c10861u32) == pair_operands(true, Indexing::PostIndex),
-{
 }
 
 /// pair_x3_post: the operands the model reads, one operand at a time.
@@ -4155,7 +3893,7 @@ pub proof fn lemma_model_pair_x3_post(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_pair_x3_post();
-        lemma_operands_of_pair_x3_post();
+        assert(operands_of(0xa8c10861u32) == pair_operands(true, Indexing::PostIndex));
         lemma_operands_read(m);
         lemma_operands_pair_x3_post(processor_at(m));
         lemma_access(lo, hi, m, 0xa8c10861u32, pair_operands(true, Indexing::PostIndex), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, 3u32, Indexing::PostIndex, 16);
@@ -4171,13 +3909,6 @@ proof fn lemma_decode_pair_x3_below()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xa97f0861u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// pair_x3_below: its operands in the table.
-proof fn lemma_operands_of_pair_x3_below()
-    ensures
-        operands_of(0xa97f0861u32) == pair_operands(true, Indexing::Offset),
-{
 }
 
 /// pair_x3_below: the operands the model reads, one operand at a time.
@@ -4257,7 +3988,7 @@ pub proof fn lemma_model_pair_x3_below(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_pair_x3_below();
-        lemma_operands_of_pair_x3_below();
+        assert(operands_of(0xa97f0861u32) == pair_operands(true, Indexing::Offset));
         lemma_operands_read(m);
         lemma_operands_pair_x3_below(processor_at(m));
         lemma_access(lo, hi, m, 0xa97f0861u32, pair_operands(true, Indexing::Offset), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, 3u32, Indexing::Offset, 18446744073709551600);
@@ -4274,13 +4005,6 @@ proof fn lemma_decode_pair_x23()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xa9410ae1u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// pair_x23: its operands in the table.
-proof fn lemma_operands_of_pair_x23()
-    ensures
-        operands_of(0xa9410ae1u32) == pair_operands(true, Indexing::Offset),
-{
 }
 
 /// pair_x23: the operands the model reads, one operand at a time.
@@ -4360,7 +4084,7 @@ pub proof fn lemma_model_pair_x23(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_pair_x23();
-        lemma_operands_of_pair_x23();
+        assert(operands_of(0xa9410ae1u32) == pair_operands(true, Indexing::Offset));
         lemma_operands_read(m);
         lemma_operands_pair_x23(processor_at(m));
         lemma_access(lo, hi, m, 0xa9410ae1u32, pair_operands(true, Indexing::Offset), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, 23u32, Indexing::Offset, 16);
@@ -4376,13 +4100,6 @@ proof fn lemma_decode_pair_x23_pre()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xa9c10ae1u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// pair_x23_pre: its operands in the table.
-proof fn lemma_operands_of_pair_x23_pre()
-    ensures
-        operands_of(0xa9c10ae1u32) == pair_operands(true, Indexing::PreIndex),
-{
 }
 
 /// pair_x23_pre: the operands the model reads, one operand at a time.
@@ -4464,7 +4181,7 @@ pub proof fn lemma_model_pair_x23_pre(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_pair_x23_pre();
-        lemma_operands_of_pair_x23_pre();
+        assert(operands_of(0xa9c10ae1u32) == pair_operands(true, Indexing::PreIndex));
         lemma_operands_read(m);
         lemma_operands_pair_x23_pre(processor_at(m));
         lemma_access(lo, hi, m, 0xa9c10ae1u32, pair_operands(true, Indexing::PreIndex), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, 23u32, Indexing::PreIndex, 16);
@@ -4480,13 +4197,6 @@ proof fn lemma_decode_pair_x23_post()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xa8c10ae1u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// pair_x23_post: its operands in the table.
-proof fn lemma_operands_of_pair_x23_post()
-    ensures
-        operands_of(0xa8c10ae1u32) == pair_operands(true, Indexing::PostIndex),
-{
 }
 
 /// pair_x23_post: the operands the model reads, one operand at a time.
@@ -4568,7 +4278,7 @@ pub proof fn lemma_model_pair_x23_post(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_pair_x23_post();
-        lemma_operands_of_pair_x23_post();
+        assert(operands_of(0xa8c10ae1u32) == pair_operands(true, Indexing::PostIndex));
         lemma_operands_read(m);
         lemma_operands_pair_x23_post(processor_at(m));
         lemma_access(lo, hi, m, 0xa8c10ae1u32, pair_operands(true, Indexing::PostIndex), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, 23u32, Indexing::PostIndex, 16);
@@ -4584,13 +4294,6 @@ proof fn lemma_decode_pair_sp()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xa9410be1u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// pair_sp: its operands in the table.
-proof fn lemma_operands_of_pair_sp()
-    ensures
-        operands_of(0xa9410be1u32) == pair_operands(true, Indexing::Offset),
-{
 }
 
 /// pair_sp: the operands the model reads, one operand at a time.
@@ -4670,7 +4373,7 @@ pub proof fn lemma_model_pair_sp(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_pair_sp();
-        lemma_operands_of_pair_sp();
+        assert(operands_of(0xa9410be1u32) == pair_operands(true, Indexing::Offset));
         lemma_operands_read(m);
         lemma_operands_pair_sp(processor_at(m));
         lemma_access(lo, hi, m, 0xa9410be1u32, pair_operands(true, Indexing::Offset), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, 31u32, Indexing::Offset, 16);
@@ -4686,13 +4389,6 @@ proof fn lemma_decode_pair_sp_pre()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xa9c10be1u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// pair_sp_pre: its operands in the table.
-proof fn lemma_operands_of_pair_sp_pre()
-    ensures
-        operands_of(0xa9c10be1u32) == pair_operands(true, Indexing::PreIndex),
-{
 }
 
 /// pair_sp_pre: the operands the model reads, one operand at a time.
@@ -4772,7 +4468,7 @@ pub proof fn lemma_model_pair_sp_pre(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_pair_sp_pre();
-        lemma_operands_of_pair_sp_pre();
+        assert(operands_of(0xa9c10be1u32) == pair_operands(true, Indexing::PreIndex));
         lemma_operands_read(m);
         lemma_operands_pair_sp_pre(processor_at(m));
         lemma_access(lo, hi, m, 0xa9c10be1u32, pair_operands(true, Indexing::PreIndex), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, 31u32, Indexing::PreIndex, 16);
@@ -4788,13 +4484,6 @@ proof fn lemma_decode_pair_sp_post()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xa8c10be1u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// pair_sp_post: its operands in the table.
-proof fn lemma_operands_of_pair_sp_post()
-    ensures
-        operands_of(0xa8c10be1u32) == pair_operands(true, Indexing::PostIndex),
-{
 }
 
 /// pair_sp_post: the operands the model reads, one operand at a time.
@@ -4874,7 +4563,7 @@ pub proof fn lemma_model_pair_sp_post(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_pair_sp_post();
-        lemma_operands_of_pair_sp_post();
+        assert(operands_of(0xa8c10be1u32) == pair_operands(true, Indexing::PostIndex));
         lemma_operands_read(m);
         lemma_operands_pair_sp_post(processor_at(m));
         lemma_access(lo, hi, m, 0xa8c10be1u32, pair_operands(true, Indexing::PostIndex), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, 31u32, Indexing::PostIndex, 16);
@@ -4890,13 +4579,6 @@ proof fn lemma_decode_pair_sp_pre_store()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xa9810be1u32)) == Some(LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// pair_sp_pre_store: its operands in the table.
-proof fn lemma_operands_of_pair_sp_pre_store()
-    ensures
-        operands_of(0xa9810be1u32) == pair_operands(false, Indexing::PreIndex),
-{
 }
 
 /// pair_sp_pre_store: the operands the model reads, one operand at a time.
@@ -4976,11 +4658,202 @@ pub proof fn lemma_model_pair_sp_pre_store(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_pair_sp_pre_store();
-        lemma_operands_of_pair_sp_pre_store();
+        assert(operands_of(0xa9810be1u32) == pair_operands(false, Indexing::PreIndex));
         lemma_operands_read(m);
         lemma_operands_pair_sp_pre_store(processor_at(m));
         lemma_access(lo, hi, m, 0xa9810be1u32, pair_operands(false, Indexing::PreIndex), LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, 31u32, Indexing::PreIndex, 16);
         vstd::arithmetic::div_mod::lemma_small_mod(m.sp as nat, two_to_64() as nat);
+        vstd::arithmetic::div_mod::lemma_small_mod(m.sp as nat, two_to_64() as nat);
+    }
+}
+
+/// pair_x3_pre_xzr: Arm's decode.
+proof fn lemma_decode_pair_x3_pre_xzr()
+    ensures
+        decoded_load_store(word_bits(0xa9c17c61u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }),
+{
+    reveal(decoded_load_store);
+    assert(decoded_load_store(word_bits(0xa9c17c61u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
+}
+
+/// pair_x3_pre_xzr: the operands the model reads, one operand at a time.
+proof fn lemma_operands_pair_x3_pre_xzr(p: Processor<Infallible>)
+    ensures
+        operands_addressed(p, 0xa9c17c61u32, pair_operands(true, Indexing::PreIndex), 8)
+            == Some((seq![(1u32, RegisterWidth::Bits64), (31u32, RegisterWidth::Bits64)], false, Some((3u32, Indexing::PreIndex)), 16)),
+{
+    vstd::bits::lemma_low_bits_mask_values();
+    assert((0xa9c17c61u64 >> 0u64) & 0x1fu64 == 1u64) by (bit_vector);
+    lemma_field(0xa9c17c61u32, 0, 5, 0x1f, 1);
+    assert((0xa9c17c61u64 >> 10u64) & 0x1fu64 == 31u64) by (bit_vector);
+    lemma_field(0xa9c17c61u32, 10, 5, 0x1f, 31);
+    assert((0xa9c17c61u64 >> 5u64) & 0x1fu64 == 3u64) by (bit_vector);
+    lemma_field(0xa9c17c61u32, 5, 5, 0x1f, 3);
+    assert((0xa9c17c61u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
+    lemma_field(0xa9c17c61u32, 15, 7, 0x7f, 2);
+    let ops = pair_operands(true, Indexing::PreIndex);
+    lemma_no_operand(p, 0xa9c17c61u32, 8);
+    lemma_push_operand(p, 0xa9c17c61u32, Seq::<Operand>::empty(), ops[0], 8);
+    lemma_push_operand(p, 0xa9c17c61u32, Seq::<Operand>::empty().push(ops[0]), ops[1], 8);
+    lemma_push_operand(p, 0xa9c17c61u32, Seq::<Operand>::empty().push(ops[0]).push(ops[1]), ops[2], 8);
+    assert(ops =~= Seq::<Operand>::empty().push(ops[0]).push(ops[1]).push(ops[2]).push(ops[3]));
+    assert(ops.drop_last() =~= Seq::<Operand>::empty().push(ops[0]).push(ops[1]).push(ops[2]));
+    assert(ops[3] == Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 });
+    lemma_offset_pair_x3_pre_xzr(p);
+    lemma_last_operand(p, 0xa9c17c61u32, Seq::<Operand>::empty().push(ops[0]).push(ops[1]).push(ops[2]), ops[3], 8);
+}
+
+/// pair_x3_pre_xzr: its offset, read alone.
+proof fn lemma_offset_pair_x3_pre_xzr(p: Processor<Infallible>)
+    ensures
+        operands_addressed(p, 0xa9c17c61u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
+            == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16)),
+{
+    vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::power2::lemma2_to64_rest();
+    vstd::bits::lemma_low_bits_mask_values();
+    assert((0xa9c17c61u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
+    lemma_field(0xa9c17c61u32, 15, 7, 0x7f, 2);
+    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
+    assert(operands_addressed(p, 0xa9c17c61u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
+        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
+        reveal_with_fuel(operands_addressed, 2);
+    }
+}
+
+/// THE MODEL AT pair_x3_pre_xzr, in the window from `lo` up to `hi`.
+pub proof fn lemma_model_pair_x3_pre_xzr(lo: int, hi: int)
+    requires
+        0 <= lo,
+        hi <= 0x1_0000_0000_0000,
+    ensures
+        forall|m: Machine| m.x.len() == 31 ==> {
+            let s = #[trigger] model_access(lo, hi, m, 0xa9c17c61u32);
+            &&& s.accesses == seq![((m.x[3] + 16) % two_to_64(), 16nat)]
+            &&& !s.system_call && s.after.unlisted == m.unlisted && s.after.x.len() == 31
+            &&& forall|r: int| 0 <= r < 31 && r != 1 && r != 31 && r != 3 ==> s.after.x[r] == m.x[r]
+            &&& s.after.ended || s.after.pc == (m.pc + 4) as u64
+            &&& s.after.ended ==> s.after == Machine { ended: true, ..m }
+            &&& (m.x[3] + 16) % two_to_64() + 16 <= 0x100_0000_0000_0000 ==> (s.after.ended == !(lo <= (m.x[3] + 16) % two_to_64() && (m.x[3] + 16) % two_to_64() + 16 <= hi))
+            &&& s.after.sp == m.sp
+            &&& s.after.ended || s.after.x[3] as int == (m.x[3] + 16) % two_to_64()
+            &&& (m.x[3] + 0) % two_to_64() == m.x[3] as int
+            &&& (m.sp + 0) % two_to_64() == m.sp as int
+        },
+{
+    assert forall|m: Machine| m.x.len() == 31 implies {
+        let s = #[trigger] model_access(lo, hi, m, 0xa9c17c61u32);
+        &&& s.accesses == seq![((m.x[3] + 16) % two_to_64(), 16nat)]
+        &&& !s.system_call && s.after.unlisted == m.unlisted && s.after.x.len() == 31
+        &&& forall|r: int| 0 <= r < 31 && r != 1 && r != 31 && r != 3 ==> s.after.x[r] == m.x[r]
+        &&& s.after.ended || s.after.pc == (m.pc + 4) as u64
+        &&& s.after.ended ==> s.after == Machine { ended: true, ..m }
+        &&& (m.x[3] + 16) % two_to_64() + 16 <= 0x100_0000_0000_0000 ==> (s.after.ended == !(lo <= (m.x[3] + 16) % two_to_64() && (m.x[3] + 16) % two_to_64() + 16 <= hi))
+        &&& s.after.sp == m.sp
+        &&& s.after.ended || s.after.x[3] as int == (m.x[3] + 16) % two_to_64()
+        &&& (m.x[3] + 0) % two_to_64() == m.x[3] as int
+        &&& (m.sp + 0) % two_to_64() == m.sp as int
+    } by {
+        lemma_decode_pair_x3_pre_xzr();
+        assert(operands_of(0xa9c17c61u32) == pair_operands(true, Indexing::PreIndex));
+        lemma_operands_read(m);
+        lemma_operands_pair_x3_pre_xzr(processor_at(m));
+        lemma_access(lo, hi, m, 0xa9c17c61u32, pair_operands(true, Indexing::PreIndex), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (31u32, RegisterWidth::Bits64)], false, 3u32, Indexing::PreIndex, 16);
+        vstd::arithmetic::div_mod::lemma_small_mod(m.x[3] as nat, two_to_64() as nat);
+        vstd::arithmetic::div_mod::lemma_small_mod(m.sp as nat, two_to_64() as nat);
+    }
+}
+
+/// store_of_base: Arm's decode.
+proof fn lemma_decode_store_of_base()
+    ensures
+        decoded_load_store(word_bits(0xf8008c21u32)) == Some(LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked }),
+{
+    reveal(decoded_load_store);
+    assert(decoded_load_store(word_bits(0xf8008c21u32)) == Some(LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
+}
+
+/// store_of_base: the operands the model reads, one operand at a time.
+proof fn lemma_operands_store_of_base(p: Processor<Infallible>)
+    ensures
+        operands_addressed(p, 0xf8008c21u32, nine_bit_offset(RegisterWidth::Bits64, false, Indexing::PreIndex), 8)
+            == Some((seq![(1u32, RegisterWidth::Bits64)], false, Some((1u32, Indexing::PreIndex)), 8)),
+{
+    vstd::bits::lemma_low_bits_mask_values();
+    assert((0xf8008c21u64 >> 0u64) & 0x1fu64 == 1u64) by (bit_vector);
+    lemma_field(0xf8008c21u32, 0, 5, 0x1f, 1);
+    assert((0xf8008c21u64 >> 5u64) & 0x1fu64 == 1u64) by (bit_vector);
+    lemma_field(0xf8008c21u32, 5, 5, 0x1f, 1);
+    assert((0xf8008c21u64 >> 12u64) & 0x1ffu64 == 8u64) by (bit_vector);
+    lemma_field(0xf8008c21u32, 12, 9, 0x1ff, 8);
+    let ops = nine_bit_offset(RegisterWidth::Bits64, false, Indexing::PreIndex);
+    lemma_no_operand(p, 0xf8008c21u32, 8);
+    lemma_push_operand(p, 0xf8008c21u32, Seq::<Operand>::empty(), ops[0], 8);
+    lemma_push_operand(p, 0xf8008c21u32, Seq::<Operand>::empty().push(ops[0]), ops[1], 8);
+    assert(ops =~= Seq::<Operand>::empty().push(ops[0]).push(ops[1]).push(ops[2]));
+    assert(ops.drop_last() =~= Seq::<Operand>::empty().push(ops[0]).push(ops[1]));
+    assert(ops[2] == Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 });
+    lemma_offset_store_of_base(p);
+    lemma_last_operand(p, 0xf8008c21u32, Seq::<Operand>::empty().push(ops[0]).push(ops[1]), ops[2], 8);
+}
+
+/// store_of_base: its offset, read alone.
+proof fn lemma_offset_store_of_base(p: Processor<Infallible>)
+    ensures
+        operands_addressed(p, 0xf8008c21u32, seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }], 8)
+            == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 8)),
+{
+    vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::power2::lemma2_to64_rest();
+    vstd::bits::lemma_low_bits_mask_values();
+    assert((0xf8008c21u64 >> 12u64) & 0x1ffu64 == 8u64) by (bit_vector);
+    lemma_field(0xf8008c21u32, 12, 9, 0x1ff, 8);
+    assert(seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
+    assert(operands_addressed(p, 0xf8008c21u32, seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }], 8)
+        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 8))) by {
+        reveal_with_fuel(operands_addressed, 2);
+    }
+}
+
+/// THE MODEL AT store_of_base, in the window from `lo` up to `hi`.
+pub proof fn lemma_model_store_of_base(lo: int, hi: int)
+    requires
+        0 <= lo,
+        hi <= 0x1_0000_0000_0000,
+    ensures
+        forall|m: Machine| m.x.len() == 31 ==> {
+            let s = #[trigger] model_access(lo, hi, m, 0xf8008c21u32);
+            &&& s.accesses == seq![((m.x[1] + 8) % two_to_64(), 8nat)]
+            &&& !s.system_call && s.after.unlisted == m.unlisted && s.after.x.len() == 31
+            &&& forall|r: int| 0 <= r < 31 && r != 1 ==> s.after.x[r] == m.x[r]
+            &&& s.after.ended || s.after.pc == (m.pc + 4) as u64
+            &&& s.after.ended ==> s.after == Machine { ended: true, ..m }
+            &&& (m.x[1] + 8) % two_to_64() + 8 <= 0x100_0000_0000_0000 ==> (s.after.ended == !(lo <= (m.x[1] + 8) % two_to_64() && (m.x[1] + 8) % two_to_64() + 8 <= hi))
+            &&& s.after.sp == m.sp
+            &&& s.after.ended || s.after.x[1] as int == (m.x[1] + 8) % two_to_64()
+            &&& (m.x[1] + 0) % two_to_64() == m.x[1] as int
+            &&& (m.sp + 0) % two_to_64() == m.sp as int
+        },
+{
+    assert forall|m: Machine| m.x.len() == 31 implies {
+        let s = #[trigger] model_access(lo, hi, m, 0xf8008c21u32);
+        &&& s.accesses == seq![((m.x[1] + 8) % two_to_64(), 8nat)]
+        &&& !s.system_call && s.after.unlisted == m.unlisted && s.after.x.len() == 31
+        &&& forall|r: int| 0 <= r < 31 && r != 1 ==> s.after.x[r] == m.x[r]
+        &&& s.after.ended || s.after.pc == (m.pc + 4) as u64
+        &&& s.after.ended ==> s.after == Machine { ended: true, ..m }
+        &&& (m.x[1] + 8) % two_to_64() + 8 <= 0x100_0000_0000_0000 ==> (s.after.ended == !(lo <= (m.x[1] + 8) % two_to_64() && (m.x[1] + 8) % two_to_64() + 8 <= hi))
+        &&& s.after.sp == m.sp
+        &&& s.after.ended || s.after.x[1] as int == (m.x[1] + 8) % two_to_64()
+        &&& (m.x[1] + 0) % two_to_64() == m.x[1] as int
+        &&& (m.sp + 0) % two_to_64() == m.sp as int
+    } by {
+        lemma_decode_store_of_base();
+        assert(operands_of(0xf8008c21u32) == nine_bit_offset(RegisterWidth::Bits64, false, Indexing::PreIndex));
+        lemma_operands_read(m);
+        lemma_operands_store_of_base(processor_at(m));
+        lemma_access(lo, hi, m, 0xf8008c21u32, nine_bit_offset(RegisterWidth::Bits64, false, Indexing::PreIndex), LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64)], false, 1u32, Indexing::PreIndex, 8);
+        vstd::arithmetic::div_mod::lemma_small_mod(m.x[1] as nat, two_to_64() as nat);
         vstd::arithmetic::div_mod::lemma_small_mod(m.sp as nat, two_to_64() as nat);
     }
 }
@@ -4992,13 +4865,6 @@ proof fn lemma_decode_ldr_x3_post()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf8408461u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// ldr_x3_post: its operands in the table.
-proof fn lemma_operands_of_ldr_x3_post()
-    ensures
-        operands_of(0xf8408461u32) == nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex),
-{
 }
 
 /// ldr_x3_post: the operands the model reads, one operand at a time.
@@ -5077,7 +4943,7 @@ pub proof fn lemma_model_ldr_x3_post(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_ldr_x3_post();
-        lemma_operands_of_ldr_x3_post();
+        assert(operands_of(0xf8408461u32) == nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex));
         lemma_operands_read(m);
         lemma_operands_ldr_x3_post(processor_at(m));
         lemma_access(lo, hi, m, 0xf8408461u32, nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64)], false, 3u32, Indexing::PostIndex, 8);
@@ -5093,13 +4959,6 @@ proof fn lemma_decode_ldr_x23_post()
 {
     reveal(decoded_load_store);
     assert(decoded_load_store(word_bits(0xf84086e2u32)) == Some(LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
-}
-
-/// ldr_x23_post: its operands in the table.
-proof fn lemma_operands_of_ldr_x23_post()
-    ensures
-        operands_of(0xf84086e2u32) == nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex),
-{
 }
 
 /// ldr_x23_post: the operands the model reads, one operand at a time.
@@ -5178,7 +5037,7 @@ pub proof fn lemma_model_ldr_x23_post(lo: int, hi: int)
         &&& (m.sp + 0) % two_to_64() == m.sp as int
     } by {
         lemma_decode_ldr_x23_post();
-        lemma_operands_of_ldr_x23_post();
+        assert(operands_of(0xf84086e2u32) == nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex));
         lemma_operands_read(m);
         lemma_operands_ldr_x23_post(processor_at(m));
         lemma_access(lo, hi, m, 0xf84086e2u32, nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex), LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked }, seq![(2u32, RegisterWidth::Bits64)], false, 23u32, Indexing::PostIndex, 8);
@@ -5207,6 +5066,8 @@ pub const PAIR_SP: u32 = 0xa9410be1;
 pub const PAIR_SP_PRE: u32 = 0xa9c10be1;
 pub const PAIR_SP_POST: u32 = 0xa8c10be1;
 pub const PAIR_SP_PRE_STORE: u32 = 0xa9810be1;
+pub const PAIR_X3_PRE_XZR: u32 = 0xa9c17c61;
+pub const STORE_OF_BASE: u32 = 0xf8008c21;
 pub const LDR_X3_POST: u32 = 0xf8408461;
 pub const LDR_X23_POST: u32 = 0xf84086e2;
 
@@ -5833,6 +5694,32 @@ proof fn both_ways_pair_sp_pre_store()
     assert(machine_at(0x200001000).x[0] == 0x200001000u64 && machine_at(0x300001000).x[0] == 0x300001000u64);
 }
 
+/// PAIR_X3_PRE_XZR BOTH WAYS: with every register 0x200001000 the access completes and the run goes on; with every
+/// register 0x300001000 it ends the run.
+proof fn both_ways_pair_x3_pre_xzr()
+    ensures
+        !model_access(window_lo(), window_hi(), machine_at(0x200001000), 0xa9c17c61u32).after.ended,
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), 0xa9c17c61u32).after.pc == 0x1004,
+        model_access(window_lo(), window_hi(), machine_at(0x300001000), 0xa9c17c61u32).after.ended,
+{
+    lemma_model_pair_x3_pre_xzr(window_lo(), window_hi());
+    assert(machine_at(0x200001000).x.len() == 31 && machine_at(0x300001000).x.len() == 31);
+    assert(machine_at(0x200001000).x[3] == 0x200001000u64 && machine_at(0x300001000).x[3] == 0x300001000u64);
+}
+
+/// STORE_OF_BASE BOTH WAYS: with every register 0x200001000 the access completes and the run goes on; with every
+/// register 0x300001000 it ends the run.
+proof fn both_ways_store_of_base()
+    ensures
+        !model_access(window_lo(), window_hi(), machine_at(0x200001000), 0xf8008c21u32).after.ended,
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), 0xf8008c21u32).after.pc == 0x1004,
+        model_access(window_lo(), window_hi(), machine_at(0x300001000), 0xf8008c21u32).after.ended,
+{
+    lemma_model_store_of_base(window_lo(), window_hi());
+    assert(machine_at(0x200001000).x.len() == 31 && machine_at(0x300001000).x.len() == 31);
+    assert(machine_at(0x200001000).x[1] == 0x200001000u64 && machine_at(0x300001000).x[1] == 0x300001000u64);
+}
+
 /// LDR_X3_POST BOTH WAYS: with every register 0x200001000 the access completes and the run goes on; with every
 /// register 0x300001000 it ends the run.
 proof fn both_ways_ldr_x3_post()
@@ -6045,57 +5932,64 @@ proof fn the_model_meets_goes_on(lo: int, hi: int)
 }
 
 
-/// Every general register an operand list marks Read keeps its value over the step: the mark agrees with what Arm's
-/// pseudocode does (the model reads no mark of a load or store, so only a witness like this one reaches it).
-pub open spec fn read_marks_kept(ops: Seq<Operand>, w: u32, before: Machine, after: Machine) -> bool {
-    forall|i: int| 0 <= i < ops.len() ==> match #[trigger] ops[i] {
-        Operand::GeneralPurposeRegister { number, access: OperandAccess::Read, .. } =>
-            number.value(w) < 31 ==> after.x[number.value(w) as int] == before.x[number.value(w) as int],
+/// One operand's mark agrees with Arm's pseudocode: a general register it marks Read keeps its value over the step, and
+/// one it marks Written is one the instruction writes (`written`, from Arm's text). The model reads no mark of a load
+/// or store, so only a witness like the one below reaches them.
+pub open spec fn mark_agrees(o: Operand, w: u32, before: Machine, after: Machine, written: Set<int>) -> bool {
+    match o {
+        Operand::GeneralPurposeRegister { number, access, .. } =>
+            (access == OperandAccess::Read && number.value(w) < 31 ==> after.x[number.value(w) as int] == before.x[number.value(w) as int])
+            && (access == OperandAccess::Written ==> written.contains(number.value(w) as int)),
         _ => true,
     }
 }
 
-/// THE PAIRS' MARKS AGREE WITH THEIR STEPS: `ldp x1, x2, [x3, #16]!` marks no register Read that it writes, and `stp x1,
-/// x2, [sp, #16]!` keeps both registers it marks Read.
+/// Every operand's mark agrees.
+pub open spec fn marks_agree(ops: Seq<Operand>, w: u32, before: Machine, after: Machine, written: Set<int>) -> bool {
+    forall|i: int| 0 <= i < ops.len() ==> mark_agrees(#[trigger] ops[i], w, before, after, written)
+}
+
+/// THE PAIRS' MARKS IN THE TABLE AGREE WITH THEIR STEPS: `ldp x1, x2, [x3, #16]!` writes x1 and x2 (Arm ARM, LDP) and
+/// changes both, so it may mark neither Read; `stp x1, x2, [sp, #16]!` writes no general register (Arm ARM, STP) and
+/// keeps both, so it may mark neither Written.
 proof fn pair_marks_agree()
     ensures
-        read_marks_kept(pair_operands(true, Indexing::PreIndex), PAIR_X3_PRE, machine_at(0x200001000),
-            model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_X3_PRE).after),
-        read_marks_kept(pair_operands(false, Indexing::PreIndex), PAIR_SP_PRE_STORE, machine_at(0x200001000),
-            model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_SP_PRE_STORE).after),
+        marks_agree(operands_of(PAIR_X3_PRE), PAIR_X3_PRE, machine_at(0x200001000),
+            model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_X3_PRE).after, set![1int, 2int]),
+        marks_agree(operands_of(PAIR_SP_PRE_STORE), PAIR_SP_PRE_STORE, machine_at(0x200001000),
+            model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_SP_PRE_STORE).after, Set::<int>::empty()),
 {
     let m = machine_at(0x200001000);
-    assert(m.x.len() == 31);
-    lemma_model_pair_x3_pre(window_lo(), window_hi());
-    lemma_model_pair_sp_pre_store(window_lo(), window_hi());
     pair_values();
-    let load = pair_operands(true, Indexing::PreIndex);
+    store_pair_values();
     let after = model_access(window_lo(), window_hi(), m, PAIR_X3_PRE).after;
+    let kept = model_access(window_lo(), window_hi(), m, PAIR_SP_PRE_STORE).after;
+    assert(m.x[1] == 0x200001000u64 && m.x[2] == 0x200001000u64);
+    assert(after.x[1] == 0x1716151413121110u64 && after.x[2] == 0x1f1e1d1c1b1a1918u64);
+    assert(kept.x[1] == 0x200001000u64 && kept.x[2] == 0x200001000u64);
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa9c10861u64 >> 0u64) & 0x1fu64 == 1u64) by (bit_vector);
     lemma_field(0xa9c10861u32, 0, 5, 0x1f, 1);
     assert((0xa9c10861u64 >> 10u64) & 0x1fu64 == 2u64) by (bit_vector);
     lemma_field(0xa9c10861u32, 10, 5, 0x1f, 2);
-    assert(after.x[1] == 0x1716151413121110u64 && after.x[2] == 0x1f1e1d1c1b1a1918u64);
-    assert forall|i: int| 0 <= i < load.len() implies match #[trigger] load[i] {
-        Operand::GeneralPurposeRegister { number, access: OperandAccess::Read, .. } =>
-            number.value(PAIR_X3_PRE) < 31 ==> after.x[number.value(PAIR_X3_PRE) as int] == m.x[number.value(PAIR_X3_PRE) as int],
-        _ => true,
-    } by {
-        lemma_access_words();
+    assert((0xa9810be1u64 >> 0u64) & 0x1fu64 == 1u64) by (bit_vector);
+    lemma_field(0xa9810be1u32, 0, 5, 0x1f, 1);
+    assert((0xa9810be1u64 >> 10u64) & 0x1fu64 == 2u64) by (bit_vector);
+    lemma_field(0xa9810be1u32, 10, 5, 0x1f, 2);
+    let load = operands_of(PAIR_X3_PRE);
+    let store = operands_of(PAIR_SP_PRE_STORE);
+    assert forall|i: int| 0 <= i < load.len() implies mark_agrees(#[trigger] load[i], PAIR_X3_PRE, m, after, set![1int, 2int]) by {
+        if i == 0 {
+            assert(mark_agrees(load[0], PAIR_X3_PRE, m, after, set![1int, 2int]));
+        } else if i == 1 {
+            assert(mark_agrees(load[1], PAIR_X3_PRE, m, after, set![1int, 2int]));
+        }
     }
-    let store = pair_operands(false, Indexing::PreIndex);
-    let kept = model_access(window_lo(), window_hi(), m, PAIR_SP_PRE_STORE).after;
-    assert forall|i: int| 0 <= i < store.len() implies match #[trigger] store[i] {
-        Operand::GeneralPurposeRegister { number, access: OperandAccess::Read, .. } =>
-            number.value(PAIR_SP_PRE_STORE) < 31 ==> kept.x[number.value(PAIR_SP_PRE_STORE) as int] == m.x[number.value(PAIR_SP_PRE_STORE) as int],
-        _ => true,
-    } by {
-        if store[i] is GeneralPurposeRegister {
-            let r = store[i]->GeneralPurposeRegister_number.value(PAIR_SP_PRE_STORE) as int;
-            if r < 31 {
-                assert(kept.x[r] == m.x[r]);
-            }
+    assert forall|i: int| 0 <= i < store.len() implies mark_agrees(#[trigger] store[i], PAIR_SP_PRE_STORE, m, kept, Set::<int>::empty()) by {
+        if i == 0 {
+            assert(mark_agrees(store[0], PAIR_SP_PRE_STORE, m, kept, Set::<int>::empty()));
+        } else if i == 1 {
+            assert(mark_agrees(store[1], PAIR_SP_PRE_STORE, m, kept, Set::<int>::empty()));
         }
     }
 }
@@ -6149,28 +6043,90 @@ proof fn pair_values()
     let p = processor_at(m);
     lemma_operands_read(m);
     lemma_decode_pair_x3_pre();
-    lemma_operands_of_pair_x3_pre();
+    assert(operands_of(PAIR_X3_PRE) == pair_operands(true, Indexing::PreIndex));
     lemma_operands_pair_x3_pre(p);
     lemma_pair_values(window_lo(), window_hi(), m, PAIR_X3_PRE, pair_operands(true, Indexing::PreIndex),
         LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked },
         seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], 3u32, Indexing::PreIndex, 16);
     lemma_decode_pair_x23_post();
-    lemma_operands_of_pair_x23_post();
+    assert(operands_of(PAIR_X23_POST) == pair_operands(true, Indexing::PostIndex));
     lemma_operands_pair_x23_post(p);
     lemma_pair_values(window_lo(), window_hi(), m, PAIR_X23_POST, pair_operands(true, Indexing::PostIndex),
         LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked },
         seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], 23u32, Indexing::PostIndex, 16);
     lemma_decode_pair_sp_pre();
-    lemma_operands_of_pair_sp_pre();
+    assert(operands_of(PAIR_SP_PRE) == pair_operands(true, Indexing::PreIndex));
     lemma_operands_pair_sp_pre(p);
     lemma_pair_values(window_lo(), window_hi(), m, PAIR_SP_PRE, pair_operands(true, Indexing::PreIndex),
         LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked },
         seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], 31u32, Indexing::PreIndex, 16);
     lemma_decode_pair_x3_below();
-    lemma_operands_of_pair_x3_below();
+    assert(operands_of(PAIR_X3_BELOW) == pair_operands(true, Indexing::Offset));
     lemma_operands_pair_x3_below(p);
     lemma_pair_values(window_lo(), window_hi(), m, PAIR_X3_BELOW, pair_operands(true, Indexing::Offset),
         LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked },
         seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], 3u32, Indexing::Offset, 18446744073709551600);
+}
+
+/// A STORE OF ITS WRITTEN-BACK BASE (Arm ARM, STR (immediate), pre-index, Rt is Rn: Unpredictable_WBOVERLAPST, which
+/// access_model.rs `access_shape` lets in): with every register 0x2_0000_1000, `str x1, [x1, #8]!` touches the eight
+/// bytes from 0x2_0000_1008, writes x1 back as 0x2_0000_1008 and keeps x2 and the stack pointer: the model's no-choice
+/// outcome, the original value stored.
+proof fn store_of_base_values()
+    ensures
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), STORE_OF_BASE).accesses == seq![(0x200001008int, 8nat)],
+        !model_access(window_lo(), window_hi(), machine_at(0x200001000), STORE_OF_BASE).after.ended,
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), STORE_OF_BASE).after.x[1] == 0x200001008u64,
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), STORE_OF_BASE).after.x[2] == 0x200001000u64,
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), STORE_OF_BASE).after.sp == 0x200001000u64,
+{
+    let m = machine_at(0x200001000);
+    assert(m.x.len() == 31 && m.x[1] == 0x200001000u64 && m.x[2] == 0x200001000u64 && m.sp == 0x200001000u64);
+    lemma_model_store_of_base(window_lo(), window_hi());
+}
+
+/// A PAIR LOAD INTO THE ZERO REGISTER (Arm ARM, LDP: Rt2 31 is XZR, its value dropped): with every register
+/// 0x2_0000_1000, `ldp x1, xzr, [x3, #16]!` loads x1 from the eight bytes at 0x2_0000_1010, writes x3 back as
+/// 0x2_0000_1010 and keeps x2.
+proof fn pair_with_zero_values()
+    ensures
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_X3_PRE_XZR).after.x[1] == 0x1716151413121110u64,
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_X3_PRE_XZR).after.x[3] == 0x200001010u64,
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_X3_PRE_XZR).after.x[2] == 0x200001000u64,
+{
+    let m = machine_at(0x200001000);
+    assert(m.x.len() == 31 && m.x[2] == 0x200001000u64 && m.x[3] == 0x200001000u64);
+    lemma_model_pair_x3_pre_xzr(window_lo(), window_hi());
+    assert(little_endian(window_bytes(0x200001010, 8)) == 0x1716151413121110) by (compute);
+    let p = processor_at(m);
+    lemma_operands_read(m);
+    lemma_decode_pair_x3_pre_xzr();
+    assert(operands_of(PAIR_X3_PRE_XZR) == pair_operands(true, Indexing::PreIndex));
+    lemma_operands_pair_x3_pre_xzr(p);
+    lemma_pair_values(window_lo(), window_hi(), m, PAIR_X3_PRE_XZR, pair_operands(true, Indexing::PreIndex),
+        LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked },
+        seq![(1u32, RegisterWidth::Bits64), (31u32, RegisterWidth::Bits64)], 3u32, Indexing::PreIndex, 16);
+}
+
+/// A SINGLE LOAD'S VALUE (Arm ARM, LDR (immediate), post-index): with every register 0x2_0000_1000, `ldr x1, [x3], #8`
+/// loads x1 from the eight bytes at 0x2_0000_1000 (each byte its address's low eight bits, read little-endian) and
+/// writes x3 back as 0x2_0000_1008.
+proof fn single_values()
+    ensures
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), LDR_X3_POST).after.x[1] == 0x0706050403020100u64,
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), LDR_X3_POST).after.x[3] == 0x200001008u64,
+{
+    let m = machine_at(0x200001000);
+    assert(m.x.len() == 31 && m.x[3] == 0x200001000u64);
+    lemma_model_ldr_x3_post(window_lo(), window_hi());
+    assert(little_endian(window_bytes(0x200001000, 8)) == 0x0706050403020100) by (compute);
+    let p = processor_at(m);
+    lemma_operands_read(m);
+    lemma_decode_ldr_x3_post();
+    assert(operands_of(LDR_X3_POST) == nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex));
+    lemma_operands_ldr_x3_post(p);
+    lemma_load_value(window_lo(), window_hi(), m, LDR_X3_POST, nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex),
+        LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment: Alignment::Unchecked },
+        seq![(1u32, RegisterWidth::Bits64)], 3u32, Indexing::PostIndex, 8);
 }
 } // verus!
