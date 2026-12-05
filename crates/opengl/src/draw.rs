@@ -6,21 +6,26 @@ use std::collections::{HashMap, VecDeque};
 use std::ffi::c_uint;
 
 use wcontainers_gpu::{
-    AddedBinding, AddressMode, BindingEntry, BindingResource, BlendDesc, BlendFactor, BorderColor,
-    BufferDesc, BufferRange, BufferUsage, CountedDraw, CullMode, DOMAIN_PATCHES_BINDING,
-    DOMAIN_POINTS_BINDING, DrawCall, DrawRange, FORMAT_FACTS, FanOrLoop, Features, FillMode,
-    Filter, Format, FormatKind, FormatUse, FrontFace, Gpu, HELPER_SET, HelperSlot, HelperValue,
-    INDEX_FORMATS, IndexBinding, IndexFormat, IndexSource, Interpolation, LinkedValues,
-    MAX_BINDING_SETS, MAX_VERTEX_STREAMS, MapIntent, Object, OcclusionCounter, PassTracker,
-    Program, ProvokingVertex, RasterDesc, ReadSource, ReflectedBinding, Reflection, RingKind,
-    SLOT_KINDS, STORAGE_WORD, SamplerDesc, ScissorRect, ShaderModule, ShaderStage, SlotKind,
-    SlowPath, SourceStage, StageExtras, StageSet, StepMode, Topology, VariantFlags, VariantKey,
-    VertexBinding, VertexFormat, VertexLayoutDesc, Viewport, WriteMode, helper_binding,
+    FanOrLoop, Gpu, IndexSource, MAX_BINDING_SETS, MAX_VERTEX_STREAMS, Object, RingKind,
+    STORAGE_WORD, caps::Features, caps::FormatUse, draw::DrawCall, draw::DrawRange,
+    draw::IndexBinding, draw::ScissorRect, draw::VertexBinding, draw::Viewport,
+    format::FORMAT_FACTS, format::Format, format::FormatKind, occlusion::CountedDraw,
+    occlusion::OcclusionCounter, passes::PassTracker, reflect::AddedBinding,
+    reflect::DOMAIN_PATCHES_BINDING, reflect::DOMAIN_POINTS_BINDING, reflect::HELPER_SET,
+    reflect::HelperSlot, reflect::HelperValue, reflect::Interpolation, reflect::LinkedValues,
+    reflect::ReflectedBinding, reflect::Reflection, reflect::SLOT_KINDS, reflect::SlotKind,
+    reflect::SourceStage, reflect::StageExtras, reflect::VariantFlags, reflect::VariantKey,
+    resource::AddressMode, resource::BindingEntry, resource::BindingResource,
+    resource::BorderColor, resource::BufferDesc, resource::BufferRange, resource::BufferUsage,
+    resource::Filter, resource::MapIntent, resource::ReadSource, resource::SamplerDesc,
+    resource::WriteMode, shader::Program, shader::ShaderModule, shader::ShaderStage,
+    shader::StageSet, slow::SlowPath, state::BlendDesc, state::BlendFactor, state::CullMode,
+    state::FillMode, state::FrontFace, state::INDEX_FORMATS, state::IndexFormat,
+    state::ProvokingVertex, state::RasterDesc, state::StepMode, state::Topology,
+    state::VertexFormat, state::VertexLayoutDesc,
 };
 use wcontainers_nir::direct::Tessellator;
-use wcontainers_nir::mesa::{
-    Assembled, NearestSampler, Nir, PositionTransform, TextureSwizzle, Wrap,
-};
+use wcontainers_nir::mesa::{Assembled, NearestSampler, PositionTransform, TextureSwizzle, Wrap};
 use wcontainers_shaders::Converted;
 use wcontainers_shaders::front::cut_scissors;
 use wcontainers_shaders::stage::{
@@ -33,7 +38,7 @@ use crate::gallium::*;
 use crate::packed::Packed;
 use crate::resource::Resource;
 use crate::screen::Screen;
-use crate::state::{self, Shader, Stage, refuse, refused};
+use crate::state::{self, Nir, Shader, Stage, refuse, refused};
 use crate::view::{FETCHED_UNIT, IDENTITY, Images, View};
 use crate::{indices, outputs, query, stream};
 
@@ -944,7 +949,7 @@ fn convert<B: Gpu>(
 /// runs, made here. Its outputs are written as the fragment program interpolates them.
 fn convert_geometry<B: Gpu>(
     backend: &mut B,
-    nir: &mut wcontainers_nir::mesa::Nir,
+    nir: &mut Nir,
     bindings: Vec<ReflectedBinding>,
     variant: &Variant,
     key: &[u8; wcontainers_shaders::cache::KEY_BYTES],
@@ -1012,7 +1017,7 @@ fn convert_geometry<B: Gpu>(
 /// A tessellation control program through route B in the stage helper's compute form, for input
 /// patches of `variant.points_in` control points and its evaluation program's tessellator.
 fn convert_control<B: Gpu>(
-    nir: &mut wcontainers_nir::mesa::Nir,
+    nir: &mut Nir,
     bindings: Vec<ReflectedBinding>,
     variant: &Variant,
     key: &[u8; wcontainers_shaders::cache::KEY_BYTES],
@@ -1061,7 +1066,7 @@ fn convert_control<B: Gpu>(
 /// the fragment program interpolates them; with the tessellator it declares.
 fn convert_evaluation<B: Gpu>(
     backend: &mut B,
-    nir: &mut wcontainers_nir::mesa::Nir,
+    nir: &mut Nir,
     bindings: Vec<ReflectedBinding>,
     variant: &Variant,
     key: &[u8; wcontainers_shaders::cache::KEY_BYTES],
@@ -1603,7 +1608,9 @@ fn helper_set<B: Gpu>(
         .iter()
         .zip(offsets)
         .map(|((stage, bytes), offset)| BindingEntry {
-            binding: helper_binding(stage.nir().shader_stage()),
+            binding: wcontainers_gpu::shader::ShaderStage::helper_binding(
+                stage.nir().shader_stage(),
+            ),
             stages: stage_visibility(*stage, vertex_visible),
             resource: BindingResource::UniformBuffer(BufferRange {
                 buffer: &ring,
@@ -3165,7 +3172,7 @@ fn passthrough_helper_size<B: Gpu>(built: &Built<B>) -> Result<u32, String> {
         .and_then(|c| c.modules.get(PASSTHROUGH_MODULE))
         .ok_or("a geometry program without its pass-through")?
         .module;
-    let binding = helper_binding(ShaderStage::Vertex);
+    let binding = wcontainers_gpu::shader::ShaderStage::helper_binding(ShaderStage::Vertex);
     Ok(module
         .global_variables
         .iter()
@@ -3423,7 +3430,7 @@ fn squares_for<B: Gpu>(
                 slot.insert(None);
                 return Ok(None);
             }
-            let largest = crate::screen::largest_point_size(backend.caps());
+            let largest = crate::caps::largest_point_size(backend.caps());
             let square = if sized { &copy } else { &vs.nir }.point_square(at, largest);
             let Some(mut nir) = square else {
                 return refused(format_args!(
@@ -3469,7 +3476,7 @@ fn squares_for<B: Gpu>(
     if !made.sized && raster.point_size <= ONE_PIXEL {
         return Ok(None);
     }
-    if !crate::screen::point_coordinate_passes(&backend.caps().limits, at) {
+    if !crate::caps::point_coordinate_passes(&backend.caps().limits, at) {
         return refused(format_args!(
             "points drawn as squares passing gl_PointCoord at location {at}, past the host's"
         ));
@@ -3500,7 +3507,7 @@ fn geometry_squares_for<B: Gpu>(
         return Ok(None);
     }
     let at = gs.nir.generic_end().max(fs.nir.generic_end());
-    let block = crate::screen::uniform_blocks(backend.caps());
+    let block = crate::caps::uniform_blocks(backend.caps());
     let made = match programs.squares.entry((gs.id, at)) {
         Entry::Occupied(made) => made.into_mut(),
         Entry::Vacant(slot) => {
@@ -3511,7 +3518,7 @@ fn geometry_squares_for<B: Gpu>(
                 slot.insert(None);
                 return Ok(None);
             }
-            let largest = crate::screen::largest_point_size(backend.caps());
+            let largest = crate::caps::largest_point_size(backend.caps());
             let geometry = match gs.nir.geometry_squares(at, largest, block) {
                 Some(nir) => Some(Shader {
                     stage: Stage::Geometry,
@@ -3541,7 +3548,7 @@ fn geometry_squares_for<B: Gpu>(
     if !made.sized && raster.point_size <= ONE_PIXEL {
         return Ok(None);
     }
-    if !crate::screen::point_coordinate_passes(&backend.caps().limits, at) {
+    if !crate::caps::point_coordinate_passes(&backend.caps().limits, at) {
         return refused(format_args!(
             "points drawn as squares passing gl_PointCoord at location {at}, past the host's"
         ));

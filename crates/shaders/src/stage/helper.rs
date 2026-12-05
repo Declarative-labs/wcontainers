@@ -14,10 +14,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::mem::{offset_of, size_of};
 use wcontainers_gpu::{
-    BindingEntry, BindingResource, BufferDesc, BufferRange, BufferUsage, DispatchCall,
-    DispatchGroups, DrawRange, Gpu, GpuError, IndexFormat, MAX_BINDING_SETS, MapIntent, Program,
-    ProvokingVertex, RingKind, ShaderModule, SlowPath, StageExtras, StageSet, StageValue, StepMode,
-    SystemValue, Topology, VertexAttribute, VertexFormat, VertexLayoutDesc, VertexStream, Viewport,
+    Gpu, MAX_BINDING_SETS, RingKind, draw::DispatchCall, draw::DispatchGroups, draw::DrawRange,
+    draw::Viewport, error::GpuError, reflect::StageExtras, reflect::StageValue,
+    reflect::SystemValue, resource::BindingEntry, resource::BindingResource, resource::BufferDesc,
+    resource::BufferRange, resource::BufferUsage, resource::MapIntent, shader::Program,
+    shader::ShaderModule, shader::StageSet, slow::SlowPath, state::IndexFormat,
+    state::ProvokingVertex, state::StepMode, state::Topology, state::VertexAttribute,
+    state::VertexFormat, state::VertexLayoutDesc, state::VertexStream,
 };
 
 /// The API's primitive topology, adjacency included (it reaches only the geometry stage).
@@ -165,7 +168,7 @@ pub struct FinalDraw<B: Gpu> {
 /// past the tessellator's index header), as an indexed indirect draw
 /// whose arguments are at offset 0 of `arguments` ([`FinalDraw::count`] is the most indices it can
 /// draw). The domain program reads `patches` and `points`, bound read-only at
-/// [`wcontainers_gpu::DOMAIN_PATCHES_BINDING`] and [`wcontainers_gpu::DOMAIN_POINTS_BINDING`] in its
+/// [`wcontainers_gpu::reflect::DOMAIN_PATCHES_BINDING`] and [`wcontainers_gpu::reflect::DOMAIN_POINTS_BINDING`] in its
 /// helper set.
 #[derive(Debug)]
 pub struct TessellatedDraw<B: Gpu> {
@@ -245,6 +248,9 @@ struct Domain<B: Gpu> {
     /// Words per record it writes.
     words: u32,
     records: Option<Owned<B>>,
+    /// The tessellator's point total, copied for the dispatch to read at `INDICES_BINDING`
+    /// ([`word::LISTED_TOTAL`]).
+    total: Option<Owned<B>>,
 }
 
 /// The cull program and where the records hold what it reads.
@@ -751,7 +757,7 @@ impl<B: Gpu> Stages<B> {
     pub fn antialiased_lines(
         backend: &mut B,
         vertex: &Converted,
-        pixel: &wcontainers_gpu::VariantKey,
+        pixel: &wcontainers_gpu::reflect::VariantKey,
     ) -> Result<Self, StageError> {
         let programs = super::line_programs(vertex, pixel)?;
         let shader = backend.create_shader(&programs.records)?;
@@ -802,7 +808,7 @@ impl<B: Gpu> Stages<B> {
     pub fn primitive_numbered(
         backend: &mut B,
         vertex: &Converted,
-        pixel: &wcontainers_gpu::VariantKey,
+        pixel: &wcontainers_gpu::reflect::VariantKey,
     ) -> Result<Self, StageError> {
         let programs = super::primitive_programs(vertex, pixel)?;
         let shader = backend.create_shader(&programs.compute)?;
@@ -921,6 +927,7 @@ impl<B: Gpu> Stages<B> {
                     program,
                     words: c.words,
                     records: None,
+                    total: None,
                 };
                 cull = Some(c);
                 (None, Some(domain), None)
@@ -961,6 +968,7 @@ impl<B: Gpu> Stages<B> {
                     program,
                     words: super::record_words(super::read_slots(&read, distances)),
                     records: None,
+                    total: None,
                 };
                 (geometry, Some(domain), stream)
             }
@@ -1023,8 +1031,8 @@ impl<B: Gpu> Stages<B> {
         }
         if let Some(d) = self.domain {
             backend.destroy(Object::Program(d.program));
-            if let Some(r) = d.records {
-                backend.destroy(Object::Buffer(r.buffer));
+            for owned in [d.records, d.total].into_iter().flatten() {
+                backend.destroy(Object::Buffer(owned.buffer));
             }
         }
         if let Some(s) = self.stream {
@@ -1054,7 +1062,7 @@ impl<B: Gpu> Stages<B> {
     /// Gives the final draw's flat values from the vertex `api` names of each primitive the geometry
     /// or tessellation stage makes (a strip's triangle `i` has vertices `i` to `i + 2` in the strip's
     /// order, the tessellator's are as it lists them), for a final draw that takes them from `drawn`
-    /// (its [`wcontainers_gpu::RasterDesc::provoking`]). Where the two differ each primitive is
+    /// (its [`wcontainers_gpu::state::RasterDesc::provoking`]). Where the two differ each primitive is
     /// listed turned, its winding kept and a line reversed, and a geometry stage's strips are drawn as
     /// lists ([`SlowPath::ProvokingRewrite`]). Stream output keeps a geometry stage's order and
     /// takes the tessellator's turned one, the list it reads. Both start as
@@ -1709,25 +1717,33 @@ impl<B: Gpu> Stages<B> {
             };
             u32::try_from(words).map_err(|_| GpuError::OutOfMemory)?;
             grow(backend, &mut d.records, words * u64::from(WORD), usage)?;
+            let usage = BufferUsage::STORAGE | BufferUsage::COPY_DST;
+            grow(backend, &mut d.total, UNUSED_RANGE_BYTES, usage)?;
         }
         if let (Some(d), Some(later), Some(h), Some((points, _, _))) =
             (&self.domain, later, &self.hull, listed)
         {
             let bytes = u64::from(points) * u64::from(d.words) * u64::from(WORD);
             let out = &d.records.as_ref().unwrap().buffer;
-            let (_, tess_points, _) = h.tessellator.owned();
+            let (counts, tess_points, _) = h.tessellator.owned();
             let patches = &h.patches.as_ref().unwrap();
-            let at = ring_values(backend, &after_bytes)?;
+            // The dispatch covers the most points the patches can make; those past the
+            // tessellator's total end before the program runs.
+            let total = &d
+                .total
+                .as_ref()
+                .ok_or(GpuError::Invalid("the domain stage's point total"))?
+                .buffer;
+            let word_bytes = u64::from(WORD);
+            let total_at = u64::from(tess::POINT_TOTAL) * word_bytes;
+            backend.copy_buffer(&counts.buffer, total_at, total, 0, word_bytes);
+            let mut domain_values = after;
+            domain_values[word::LISTED_TOTAL as usize] = 1;
+            let domain_bytes = words_as_bytes(&domain_values);
+            let at = ring_values(backend, &domain_bytes)?;
             let set = backend.create_binding_set(&[
-                values_entry(&at, &after_bytes),
-                BindingEntry {
-                    binding: INDICES_BINDING,
-                    stages: StageSet::COMPUTE,
-                    resource: BindingResource::StorageBuffer {
-                        range: self.unused_range(0),
-                        writable: false,
-                    },
-                },
+                values_entry(&at, &domain_bytes),
+                storage(INDICES_BINDING, total, UNUSED_RANGE_BYTES, false),
                 storage(VERTICES_BINDING, out, bytes, true),
                 storage(PATCHES_BINDING, &patches.buffer, patches.size, false),
                 storage(POINTS_BINDING, &tess_points.buffer, tess_points.size, false),
@@ -2253,7 +2269,7 @@ fn geometry_parts<B: Gpu>(
             .reflection
             .inputs
             .iter()
-            .any(|v| v.system == Some(wcontainers_gpu::SystemValue::PrimitiveId)),
+            .any(|v| v.system == Some(wcontainers_gpu::reflect::SystemValue::PrimitiveId)),
     })
 }
 
@@ -2465,3 +2481,6 @@ pub(super) fn grow<B: Gpu>(
     *owned = Some(Owned { buffer, size });
     Ok(())
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;

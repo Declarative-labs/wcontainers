@@ -1,0 +1,420 @@
+//! What the back end declares of formats, limits and its adapter.
+//!
+//! What the back end declares of each format, its limits and its adapter, stated from WebGPU's
+//! format table, the adapter's own report and the Vulkan loader's rules.
+//!
+//! The format table: WebGPU's "Texture Format Capabilities" (https://www.w3.org/TR/webgpu/,
+//! section 26.1), on a device made without `texture-adapter-specific-format-features`, so that
+//! only what WebGPU guarantees counts, and without the optional features named in each case.
+//! Then the back end's own rules on top: converted formats (packed.rs) keep what their held
+//! format has of sampling, filtering, copying out and (where drawn into) drawing, blending and
+//! resolving; BC formats held decoded keep sampling, filtering and copying out; a float format
+//! WebGPU does not resolve is resolved by a draw where it is drawn into multisampled.
+//!
+//! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
+
+use super::draw;
+
+use wcontainers_gpu::{Gpu, caps::FormatUse, format::Format};
+use wcontainers_gpu_webgpu::WebGpu;
+
+fn backends() -> wgpu::Backends {
+    match std::env::var("WEBGPU_API").as_deref() {
+        Ok("dx12") => wgpu::Backends::DX12,
+        Ok("vulkan") => wgpu::Backends::VULKAN,
+        Ok("metal") => wgpu::Backends::METAL,
+        _ => wgpu::Backends::PRIMARY,
+    }
+}
+
+/// A device with only WebGPU's guaranteed format features.
+///
+/// The device made without the adapter's own format features, BC, `bgra8unorm` storage and the
+/// float32 filtering and blending features.
+fn guaranteed() -> WebGpu {
+    let without = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+        .union(wgpu::Features::TEXTURE_COMPRESSION_BC)
+        .union(wgpu::Features::BGRA8UNORM_STORAGE)
+        .union(wgpu::Features::FLOAT32_FILTERABLE)
+        .union(wgpu::Features::FLOAT32_BLENDABLE);
+    pollster::block_on(draw::device_without(&draw::instance(backends()), without))
+        .expect("a GPU adapter")
+        .0
+}
+
+/// Formats declare WebGPU's guarantees and the back end's additions.
+///
+/// Each format's uses, sample counts (a bit a count) and the WebGPU usages its textures are made
+/// with, on a device with only WebGPU's guarantees.
+#[test]
+fn formats_declare_what_webgpu_guarantees_and_the_back_end_adds() {
+    use FormatUse as U;
+    let b = guaranteed();
+    let colour = U::SAMPLE | U::FILTER | U::RENDER | U::BLEND | U::RESOLVE | U::COPY_OUT;
+    let storage = U::STORAGE_READ | U::STORAGE_WRITE;
+    let kept = U::SAMPLE | U::FILTER | U::COPY_OUT;
+    let w = wgpu::TextureUsages::TEXTURE_BINDING;
+    let copies = wgpu::TextureUsages::COPY_SRC.union(wgpu::TextureUsages::COPY_DST);
+    let render = wgpu::TextureUsages::RENDER_ATTACHMENT;
+    // wgpu lets every format drawn into also be a transient attachment; converted formats take
+    // only drawing into from their held format.
+    let drawn = render | wgpu::TextureUsages::TRANSIENT_ATTACHMENT;
+    let store = wgpu::TextureUsages::STORAGE_BINDING;
+    let one_and_four = 1 | 4;
+    // (format, uses, samples, usages its textures are made with; None where not stated).
+    let rows: [(Format, FormatUse, u8, Option<wgpu::TextureUsages>); 12] = [
+        (
+            Format::Rgba8Unorm,
+            colour | storage | U::PRESENT,
+            one_and_four,
+            Some(w | copies | drawn | store),
+        ),
+        // Integers neither filter, blend nor resolve.
+        (
+            Format::Rgba8Uint,
+            U::SAMPLE | U::RENDER | storage | U::COPY_OUT,
+            one_and_four,
+            Some(w | copies | drawn | store),
+        ),
+        // Unfilterable without float32-filterable; WebGPU does not resolve it, a draw does.
+        (
+            Format::R32Float,
+            U::SAMPLE | U::RENDER | U::RESOLVE | storage | U::COPY_OUT,
+            one_and_four,
+            None,
+        ),
+        // Not multisampled, so never resolved.
+        (
+            Format::Rgba32Float,
+            U::SAMPLE | U::RENDER | storage | U::COPY_OUT,
+            1,
+            None,
+        ),
+        // Depth: never filtered. WebGPU never copies `depth24plus`; the back end reads it back
+        // by a draw, and wgpu's table makes every format with copies.
+        (
+            Format::Depth24Plus,
+            U::SAMPLE | U::DEPTH_STENCIL | U::COPY_OUT,
+            one_and_four,
+            Some(w | copies | drawn),
+        ),
+        (
+            Format::Depth32Float,
+            U::SAMPLE | U::DEPTH_STENCIL | U::COPY_OUT,
+            one_and_four,
+            None,
+        ),
+        // Stored into only with bgra8unorm-storage.
+        (
+            Format::Bgra8Unorm,
+            colour | U::PRESENT,
+            one_and_four,
+            Some(w | copies | drawn),
+        ),
+        // Converted and drawn into: rgba8unorm's colour uses.
+        (
+            Format::B5g6r5Unorm,
+            colour,
+            one_and_four,
+            Some(w | copies | render),
+        ),
+        // Converted, drawn into and stored into: also rgba8unorm's storage.
+        (
+            Format::A8Unorm,
+            colour | storage,
+            one_and_four,
+            Some(w | copies | render | store),
+        ),
+        // Converted, only sampled: rgba32float's sampling and copying, one sample.
+        (
+            Format::Rgb32Float,
+            U::SAMPLE | U::COPY_OUT,
+            1,
+            Some(w | copies),
+        ),
+        // Held decoded: rgba8unorm's and rgba16float's sampling, filtering and copying.
+        (Format::Bc1RgbaUnorm, kept, 1, Some(w | copies)),
+        (Format::Bc6hRgbUfloat, kept, 1, Some(w | copies)),
+    ];
+    let caps = b.caps();
+    let mut differ = Vec::new();
+    for (format, uses, samples, usages) in rows {
+        let i = format as usize;
+        let got = (caps.formats.uses[i], caps.formats.samples[i]);
+        if got != (uses, samples) {
+            differ.push(format!("{format:?}: {got:?}, stated {:?}", (uses, samples)));
+        }
+        if usages.is_some_and(|u| u != b.usages[i]) {
+            differ.push(format!("{format:?}: {:?}, stated {usages:?}", b.usages[i]));
+        }
+    }
+    assert!(differ.is_empty(), "{differ:#?}");
+}
+
+/// 32-bit floats filter and blend only with their device features.
+///
+/// 32-bit floats filter and blend only on a device with float32-filterable and float32-blendable,
+/// whatever the adapter's own format features say.
+///
+/// On a device made with the adapter's own format features: without the two features, `r32float`
+/// and `rgba32float` neither filter nor blend; with them (where the adapter has them), both do.
+#[test]
+fn float32_filters_and_blends_only_with_its_features() {
+    let floats = wgpu::Features::FLOAT32_FILTERABLE.union(wgpu::Features::FLOAT32_BLENDABLE);
+    let both = FormatUse::FILTER | FormatUse::BLEND;
+    for (without, has) in [(floats, false), (wgpu::Features::empty(), true)] {
+        let b = pollster::block_on(draw::device_without(&draw::instance(backends()), without))
+            .expect("a GPU adapter")
+            .0;
+        if has && !b.device.features().contains(floats) {
+            eprintln!("the adapter lacks the float32 features: nothing more to check");
+            continue;
+        }
+        for format in [Format::R32Float, Format::Rgba32Float] {
+            let uses = b.caps().formats.uses[format as usize];
+            let want = if has { both } else { FormatUse::empty() };
+            assert_eq!(
+                uses.intersection(both),
+                want,
+                "{format:?} with the features {has}"
+            );
+        }
+    }
+}
+
+/// `bgra8unorm` takes storage only with its device feature.
+///
+/// `bgra8unorm` is stored into only on a device with bgra8unorm-storage, whatever the adapter's
+/// own format features say.
+#[test]
+fn bgra8unorm_is_stored_into_only_with_its_feature() {
+    let storage = FormatUse::STORAGE_READ | FormatUse::STORAGE_WRITE;
+    let feature = wgpu::Features::BGRA8UNORM_STORAGE;
+    for (without, has) in [(feature, false), (wgpu::Features::empty(), true)] {
+        let b = pollster::block_on(draw::device_without(&draw::instance(backends()), without))
+            .expect("a GPU adapter")
+            .0;
+        if has && !b.device.features().contains(feature) {
+            eprintln!("the adapter lacks bgra8unorm-storage: nothing more to check");
+            continue;
+        }
+        let i = Format::Bgra8Unorm as usize;
+        let uses = b.caps().formats.uses[i];
+        assert_eq!(
+            uses.contains(FormatUse::STORAGE_WRITE),
+            has,
+            "with it {has}"
+        );
+        assert_eq!(uses.intersects(storage), has, "any storage, with it {has}");
+        assert_eq!(
+            b.usages[i].contains(wgpu::TextureUsages::STORAGE_BINDING),
+            has,
+            "made with storage, with it {has}"
+        );
+    }
+}
+
+/// The device takes the adapter's highest limits, and says a CPU adapter is software.
+///
+/// Stated from the adapter's own report through wgpu, which shares no code with the back end.
+#[test]
+fn the_device_takes_the_adapters_limits_and_kind() {
+    let instance = draw::instance(backends());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..Default::default()
+    }))
+    .expect("an adapter");
+    let (want, info) = (adapter.limits(), adapter.get_info());
+    let b = guaranteed();
+    let l = &b.caps().limits;
+    assert_eq!(
+        [
+            l.max_texture_2d,
+            l.max_texture_3d,
+            l.max_texture_layers,
+            l.color_bytes_per_sample,
+            l.compute_workgroup_storage,
+        ],
+        [
+            want.max_texture_dimension_2d,
+            want.max_texture_dimension_3d,
+            want.max_texture_array_layers,
+            want.max_color_attachment_bytes_per_sample,
+            want.max_compute_workgroup_storage_size,
+        ]
+    );
+    assert_eq!(l.max_buffer_size, want.max_buffer_size);
+    assert_eq!(
+        b.caps().adapter.software,
+        info.device_type == wgpu::DeviceType::Cpu
+    );
+}
+
+/// The variable marking the child run of [`lavapipe_is_taken_only_where_the_loader_names_it`].
+const CHILD: &str = "WEBGPU_LAVAPIPE_CHILD";
+
+/// Lavapipe is taken only where the Vulkan loader's variables name it as the only driver.
+///
+/// On a run with lavapipe named alone (the build machines), the test runs itself again with the
+/// same manifest given to the loader as an added driver (`VK_ADD_DRIVER_FILES`) and neither
+/// `VK_DRIVER_FILES` nor `VK_ICD_FILENAMES`: the loader still finds lavapipe, and the back end
+/// must refuse it, as it refuses any CPU adapter it was not told to take. Elsewhere it says so
+/// and checks nothing.
+#[test]
+fn lavapipe_is_taken_only_where_the_loader_names_it() {
+    let config = wcontainers_gpu_webgpu::WebGpuConfig {
+        backends: wgpu::Backends::VULKAN,
+        lavapipe: true,
+        software: false,
+        required: wgpu::Features::empty(),
+        without: wgpu::Features::empty(),
+    };
+    if std::env::var_os(CHILD).is_some() {
+        let made = <WebGpu as wcontainers_gpu::StandaloneGpu>::new(config);
+        println!(
+            "CHILD-ANSWER {}",
+            if made.is_ok() { "taken" } else { "refused" }
+        );
+        return;
+    }
+    let named = ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"]
+        .iter()
+        .find_map(|v| {
+            std::env::var(v)
+                .ok()
+                .filter(|f| f.contains(crate::LAVAPIPE_MANIFEST))
+        });
+    let Some(manifest) = named else {
+        eprintln!("lavapipe is not named here: nothing to check");
+        return;
+    };
+    let run = |extra: &[(&str, &str)], remove: bool| {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child.args([
+            "--exact",
+            "unit_tests::format_caps::lavapipe_is_taken_only_where_the_loader_names_it",
+            "--nocapture",
+        ]);
+        child.env(CHILD, "1");
+        if remove {
+            child
+                .env_remove("VK_DRIVER_FILES")
+                .env_remove("VK_ICD_FILENAMES");
+        }
+        for (k, v) in extra {
+            child.env(k, v);
+        }
+        let out = child.output().expect("the test runs itself");
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        text.lines()
+            .find_map(|l| l.strip_prefix("CHILD-ANSWER "))
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("no answer: {text}"))
+    };
+    assert_eq!(run(&[], false), "taken", "named alone");
+    assert_eq!(
+        run(&[("VK_ADD_DRIVER_FILES", &manifest)], true),
+        "refused",
+        "only added"
+    );
+}
+
+/// Textures are made with the WebGPU usages their uses need.
+///
+/// Each texture is made with the WebGPU usages its own uses ask, the copies its format allows,
+/// and what the back end's slow paths need of it.
+///
+/// Read backs and ordered writes copy every texture its format lets copy; a converted format is
+/// drawn into and sampled by the copies between it and a buffer; depth and stencil are read back
+/// by a draw sampling them and written by a draw into them; a multisampled texture of a float
+/// format WebGPU does not resolve (`r32float` on a device without float32 resolves) is sampled
+/// by the draw that resolves it, and no other multisampled texture is.
+#[test]
+fn textures_are_made_with_the_usages_their_uses_need() {
+    use wcontainers_gpu::resource::{TextureDesc, TextureDimension, TextureUsage as T};
+    use wgpu::TextureUsages as W;
+    let mut b = guaranteed();
+    let copies = W::COPY_SRC | W::COPY_DST;
+    let rows: [(Format, u32, T, W); 9] = [
+        (
+            Format::Rgba8Unorm,
+            1,
+            T::SAMPLE,
+            W::TEXTURE_BINDING | copies,
+        ),
+        (
+            Format::Rgba8Unorm,
+            4,
+            T::RENDER,
+            W::RENDER_ATTACHMENT | copies,
+        ),
+        (
+            Format::Rgba8Uint,
+            4,
+            T::RENDER,
+            W::RENDER_ATTACHMENT | copies,
+        ),
+        (
+            Format::R32Float,
+            1,
+            T::RENDER,
+            W::RENDER_ATTACHMENT | copies,
+        ),
+        (
+            Format::R32Float,
+            4,
+            T::RENDER,
+            W::RENDER_ATTACHMENT | W::TEXTURE_BINDING | copies,
+        ),
+        (
+            Format::B5g6r5Unorm,
+            1,
+            T::SAMPLE,
+            W::TEXTURE_BINDING | W::RENDER_ATTACHMENT | copies,
+        ),
+        (
+            Format::Depth32Float,
+            1,
+            T::COPY_SRC,
+            W::TEXTURE_BINDING | copies,
+        ),
+        (
+            Format::Depth24Plus,
+            1,
+            T::COPY_DST,
+            W::RENDER_ATTACHMENT | copies,
+        ),
+        (
+            Format::Bc1RgbaUnorm,
+            1,
+            T::SAMPLE,
+            W::TEXTURE_BINDING | copies,
+        ),
+    ];
+    let mut differ = Vec::new();
+    for (format, samples, usage, want) in rows {
+        let t = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format,
+                width: 4,
+                height: 4,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples,
+                usage,
+                cube: false,
+                reinterpret: false,
+            })
+            .unwrap();
+        let got = crate::texture_of(&b, &t).unwrap().raw().usage();
+        if got != want {
+            differ.push(format!(
+                "{format:?} x{samples} {usage:?}: {got:?}, stated {want:?}"
+            ));
+        }
+    }
+    assert!(differ.is_empty(), "{differ:#?}");
+    assert_eq!(b.status(), wcontainers_gpu::error::DeviceStatus::Ok);
+}

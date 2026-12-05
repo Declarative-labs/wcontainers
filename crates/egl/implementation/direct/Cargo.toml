@@ -18,11 +18,7 @@ wcontainers-egl = { path = "../.." }
 # Loads the EGL library from the folder the caller names (ISC licence; already in the lock through khronos-egl).
 libloading = "0.8.9"
 
-# A C boundary: its own table only so that unsafe code is denied, not forbidden, each use marked with its reason;
-# every other line is the workspace's ([workspace.lints] of the root manifest).
+# An outside API's direct crate: it denies unsafe code, so that each use is marked with the registry fact it rests on.
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
-
-[lints.clippy]
-type_complexity = "allow"

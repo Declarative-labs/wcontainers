@@ -1,0 +1,312 @@
+//! The bind group layout a program's reads make.
+//!
+//! The bind group layout a program's reads make: one kind a slot, write-only storage textures,
+//! and samplers paired with unfilterable textures in any texture slot.
+//!
+//! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
+
+use super::draw;
+
+use wcontainers_gpu::{
+    Gpu, MAX_BINDING_SETS,
+    draw::{
+        ColorAttachment, DispatchCall, DispatchGroups, DrawCall, DrawRange, LoadOp, PassDesc,
+        StoreOp,
+    },
+    error::{DeviceStatus, LossReason},
+    format::Format,
+    resource::{
+        AddressMode, BindingEntry, BindingResource, BorderColor, Extent, Filter, Origin,
+        ReadSource, SamplerDesc, TextureRegion, TextureUsage, WriteMode,
+    },
+    shader::{Program, ShaderStage, StageSet},
+    state::Topology,
+};
+use wcontainers_gpu_webgpu::WebGpu;
+
+type B = WebGpu;
+
+fn backends() -> wgpu::Backends {
+    match std::env::var("WEBGPU_API").as_deref() {
+        Ok("dx12") => wgpu::Backends::DX12,
+        Ok("vulkan") => wgpu::Backends::VULKAN,
+        Ok("metal") => wgpu::Backends::METAL,
+        _ => wgpu::Backends::PRIMARY,
+    }
+}
+
+fn device_without(without: wgpu::Features) -> B {
+    pollster::block_on(draw::device_without(&draw::instance(backends()), without))
+        .expect("a GPU adapter")
+        .0
+}
+
+/// A draw with every block plain, its program `program`, into `view`, with set 0 `set`.
+fn draw_once(
+    b: &mut B,
+    program: &<B as Gpu>::Program,
+    view: &<B as Gpu>::TextureView,
+    set: Option<&<B as Gpu>::BindingSet>,
+) {
+    let blend = b.create_blend(&draw::opaque()).unwrap();
+    let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+    let raster = b.create_raster(&draw::solid()).unwrap();
+    let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    pass.colors[0] = Some(ColorAttachment {
+        view,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Clear([0; 4]),
+        store: StoreOp::Store,
+    });
+    b.begin_pass(&pass);
+    b.draw(&DrawCall {
+        program,
+        blend: &blend,
+        depth_stencil: &depth_stencil,
+        raster: &raster,
+        vertex_layout: &layout,
+        bindings: [set, None, None, None],
+        vertex_buffers: &[],
+        index: None,
+        topology: Topology::TriangleList,
+        restart: false,
+        viewports: &[],
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: DrawRange::Vertices {
+            first: 0,
+            count: 3,
+            first_instance: 0,
+            instances: 1,
+        },
+    });
+    b.end_pass();
+    b.submit();
+}
+
+/// The texels of a 2 by 2 texture, RGBA8 or R32 bytes, rows packed.
+fn read(b: &mut B, texture: &<B as Gpu>::Texture, bytes: usize) -> Vec<u8> {
+    let source = ReadSource::Texture {
+        region: TextureRegion {
+            texture,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        extent: Extent {
+            width: 2,
+            height: 2,
+            depth_or_layers: 1,
+        },
+    };
+    let rb = b.read_back(&source).unwrap();
+    b.submit();
+    b.wait_read(&rb);
+    let mut out = vec![0; bytes];
+    b.finish_read(rb, &mut out);
+    out
+}
+
+/// One slot bound as two kinds by two stages fails the device.
+///
+/// The vertex stage reads slot 32 of set 0 as a texture. A fragment stage reading it as a
+/// texture too draws; one reading it as a uniform buffer fails the device.
+#[test]
+fn two_stages_binding_one_slot_as_different_kinds_fail_the_device() {
+    for (what, fragment_kind, taken) in [
+        ("one kind", "var t2: texture_2d<f32>", true),
+        ("two kinds", "var<uniform> t2: vec4f", false),
+    ] {
+        let mut b = device_without(wgpu::Features::empty());
+        let vs_source = "
+@group(0) @binding(32) var t: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4f(p * 4.0 - 1.0, textureLoad(t, vec2i(0, 0), 0).x * 0.0, 1.0);
+}
+";
+        let use_it = if taken {
+            "textureLoad(t2, vec2i(0, 0), 0)"
+        } else {
+            "t2"
+        };
+        let ps_source = format!(
+            "@group(0) @binding(32) {fragment_kind};\n@fragment fn ps() -> @location(0) vec4f {{ return {use_it}; }}\n"
+        );
+        let vs = draw::shader(&mut b, vs_source, "vs", ShaderStage::Vertex).unwrap();
+        let ps = draw::shader(&mut b, &ps_source, "ps", ShaderStage::Fragment).unwrap();
+        let program = b
+            .create_program(&Program::Render {
+                vertex: &vs,
+                fragment: Some(&ps),
+            })
+            .unwrap();
+        let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_SRC;
+        let (_, view) = draw::texture_2d(&mut b, Format::Rgba8Unorm, 2, 2, usage).unwrap();
+        let (_, sampled) = draw::texture_2d(&mut b, Format::Rgba8Unorm, 1, 1, usage).unwrap();
+        let set = b
+            .create_binding_set(&[BindingEntry {
+                binding: 32,
+                stages: StageSet::VERTEX | StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&sampled),
+            }])
+            .unwrap();
+        let made = b.counters().pipelines;
+        draw_once(&mut b, &program, &view, Some(&set));
+        let want = if taken {
+            DeviceStatus::Ok
+        } else {
+            DeviceStatus::Lost(LossReason::Error)
+        };
+        assert_eq!(b.status(), want, "{what}");
+        // Refused before a pipeline is made; taken, one is.
+        assert_eq!(
+            b.counters().pipelines - made,
+            u64::from(taken),
+            "{what}: pipelines"
+        );
+    }
+}
+
+/// A store-only storage texture is bound write-only.
+///
+/// A storage texture a program only stores into is bound write-only, so a format WebGPU does not
+/// read and write in one program (`rgba8unorm`) takes it.
+///
+/// A dispatch of 2 by 2 invocations stores (x + 1, y + 1, 7, 255) / 255 at each texel.
+#[test]
+fn a_store_only_storage_texture_is_bound_write_only() {
+    let mut b = device_without(wgpu::Features::empty());
+    let usage = TextureUsage::STORAGE | TextureUsage::COPY_SRC;
+    let (t, view) = draw::texture_2d(&mut b, Format::Rgba8Unorm, 2, 2, usage).unwrap();
+    let source = "
+@group(0) @binding(32) var t: texture_storage_2d<rgba8unorm, write>;
+@compute @workgroup_size(2, 2) fn go(@builtin(local_invocation_id) id: vec3u) {
+    textureStore(t, id.xy, vec4f(f32(id.x + 1u), f32(id.y + 1u), 7.0, 255.0) / 255.0);
+}
+";
+    let s = draw::shader(&mut b, source, "go", ShaderStage::Compute).unwrap();
+    let p = b.create_program(&Program::Compute(&s)).unwrap();
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 32,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::StorageTexture {
+                view: &view,
+                writable: true,
+            },
+        }])
+        .unwrap();
+    let mut bindings = [None; MAX_BINDING_SETS];
+    bindings[0] = Some(&set);
+    b.dispatch(&DispatchCall {
+        program: &p,
+        bindings,
+        immediates: &[],
+        groups: DispatchGroups::Direct([1, 1, 1]),
+    })
+    .unwrap();
+    let got = read(&mut b, &t, 16);
+    assert_eq!(
+        got,
+        [1, 1, 7, 255, 2, 1, 7, 255, 1, 2, 7, 255, 2, 2, 7, 255]
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A sampler with an unfilterable texture in a later slot is non-filtering.
+///
+/// A sampler paired with an unfilterable texture in the second texture slot is bound
+/// non-filtering, so the draw is taken and reads the texel.
+///
+/// On a device without float32 filtering: an `r32float` texture holding 0.75 at slot 33 (the
+/// second texture slot), sampled at its texel through a nearest sampler at slot 16, drawn into an
+/// `r32float` target: every texel 0.75. A filterable `rgba8unorm` texture sits at slot 32.
+#[test]
+fn a_sampler_with_an_unfilterable_texture_in_a_later_slot_is_non_filtering() {
+    let mut b = device_without(wgpu::Features::FLOAT32_FILTERABLE);
+    let source = "
+@group(0) @binding(32) var a: texture_2d<f32>;
+@group(0) @binding(33) var t: texture_2d<f32>;
+@group(0) @binding(16) var s: sampler;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4f(p * 4.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn ps() -> @location(0) vec4f {
+    return vec4f(textureSampleLevel(t, s, vec2f(0.5), 0.0).x + textureLoad(a, vec2i(0), 0).x, 0.0, 0.0, 1.0);
+}
+";
+    let program = draw::program(&mut b, source).unwrap();
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let (a, a_view) = draw::texture_2d(&mut b, Format::Rgba8Unorm, 1, 1, usage).unwrap();
+    let (t, t_view) = draw::texture_2d(&mut b, Format::R32Float, 1, 1, usage).unwrap();
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    let at = |texture| TextureRegion {
+        texture,
+        mip: 0,
+        layer: 0,
+        origin: Origin::default(),
+        stencil: false,
+    };
+    b.write_texture(&at(&a), one, &[0; 4], 4, 1, WriteMode::Ordered);
+    b.write_texture(
+        &at(&t),
+        one,
+        &0.75f32.to_le_bytes(),
+        4,
+        1,
+        WriteMode::Ordered,
+    );
+    let sampler = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0, 0],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .unwrap();
+    let set = b
+        .create_binding_set(&[
+            BindingEntry {
+                binding: 32,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&a_view),
+            },
+            BindingEntry {
+                binding: 33,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&t_view),
+            },
+            BindingEntry {
+                binding: 16,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Sampler(&sampler),
+            },
+        ])
+        .unwrap();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let (target, view) = draw::texture_2d(&mut b, Format::R32Float, 2, 2, usage).unwrap();
+    draw_once(&mut b, &program, &view, Some(&set));
+    let got = read(&mut b, &target, 16);
+    assert_eq!(got, 0.75f32.to_le_bytes().repeat(4));
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}

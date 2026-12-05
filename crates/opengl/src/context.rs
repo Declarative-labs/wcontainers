@@ -5,9 +5,10 @@ use std::ffi::{c_uint, c_void};
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use wcontainers_gpu::{
-    ClearValue, ColorTarget, DeviceStatus, EmptyPass, FORMAT_FACTS, Gpu, MAX_COLOR_TARGETS, Object,
-    PassTargets, PassTracker, ScissorRect, Target, TextureDesc, TextureDimension, TextureViewDesc,
-    ViewDimension,
+    ClearValue, Gpu, MAX_COLOR_TARGETS, Object, draw::EmptyPass, draw::ScissorRect,
+    error::DeviceStatus, format::FORMAT_FACTS, passes::ColorTarget, passes::PassTargets,
+    passes::PassTracker, passes::Target, resource::TextureDesc, resource::TextureDimension,
+    resource::TextureViewDesc, resource::ViewDimension,
 };
 
 use crate::draw::Programs;
@@ -106,7 +107,7 @@ pub struct Context<B: Gpu> {
     pub running: Option<*mut pipe_query>,
     /// The exact sample counts of counted occlusion queries, one running at a time, and whether
     /// it counts the next draw (not while st/mesa draws for itself).
-    pub counter: wcontainers_gpu::OcclusionCounter<B>,
+    pub counter: wcontainers_gpu::occlusion::OcclusionCounter<B>,
     pub counts_samples: bool,
     /// Queries ended whose counts are not yet read back: their reads start at the next flush, so
     /// that a finished context has every answer.
@@ -161,7 +162,7 @@ pub unsafe extern "C" fn context_create<B: crate::device::HostWindows>(
             blit_bytes: Vec::new(),
             queries: query::Sets::default(),
             running: None,
-            counter: wcontainers_gpu::OcclusionCounter::default(),
+            counter: wcontainers_gpu::occlusion::OcclusionCounter::default(),
             counts_samples: false,
             unread: Vec::new(),
             counting: Vec::new(),
@@ -191,14 +192,7 @@ fn fill<B: crate::device::HostWindows>(c: &mut pipe_context) {
     c.draw_vbo = Some(draw::draw_vbo::<B>);
     c.blit = Some(blit::blit::<B>);
     c.flush = Some(flush::<B>);
-    c.clear = Some(clear::<B>);
-    c.clear_render_target = Some(clear_render_target::<B>);
-    c.clear_depth_stencil = Some(clear_depth_stencil::<B>);
-    c.set_framebuffer_state = Some(set_framebuffer_state::<B>);
-    c.texture_barrier = Some(texture_barrier::<B>);
-    c.memory_barrier = Some(texture_barrier::<B>);
     c.launch_grid = Some(crate::compute::launch_grid::<B>);
-    c.flush_resource = Some(flush_resource);
     c.create_query = Some(query::create_query::<B>);
     c.destroy_query = Some(query::destroy_query::<B>);
     c.begin_query = Some(query::begin_query::<B>);
@@ -207,7 +201,6 @@ fn fill<B: crate::device::HostWindows>(c: &mut pipe_context) {
     c.set_active_query_state = Some(query::set_active_query_state::<B>);
     c.get_timestamp = Some(query::get_timestamp::<B>);
     c.render_condition = Some(query::render_condition::<B>);
-    c.set_polygon_stipple = Some(set_polygon_stipple);
     c.create_stream_output_target = Some(stream::create_stream_output_target::<B>);
     c.stream_output_target_destroy = Some(stream::stream_output_target_destroy::<B>);
     c.set_stream_output_targets = Some(stream::set_stream_output_targets::<B>);
@@ -217,16 +210,11 @@ fn fill<B: crate::device::HostWindows>(c: &mut pipe_context) {
     c.sampler_view_destroy = Some(view::sampler_view_destroy::<B>);
     c.sampler_view_release = Some(view::sampler_view_release);
     c.resource_release = Some(resource::resource_release);
-    c.buffer_map = Some(resource::buffer_map::<B>);
-    c.buffer_unmap = Some(resource::buffer_unmap::<B>);
     // Mesa's transfer helper takes the maps of multisampled textures and gives the screen's own
     // maps the rest.
     c.texture_map = Some(u_transfer_helper_transfer_map);
     c.texture_unmap = Some(u_transfer_helper_transfer_unmap);
     c.transfer_flush_region = Some(u_transfer_helper_transfer_flush_region);
-    c.buffer_subdata = Some(resource::buffer_subdata::<B>);
-    c.texture_subdata = Some(resource::texture_subdata::<B>);
-    c.get_device_reset_status = Some(state::get_device_reset_status);
     state::fill::<B>(c);
 }
 
@@ -350,190 +338,12 @@ pub unsafe extern "C" fn fence_finish<B: Gpu>(
     })
 }
 
-/// The f32 bits of a depth value.
-fn depth_bits(depth: f64) -> u32 {
-    (depth as f32).to_bits()
-}
-
-/// The stencil bits of a clear value.
-fn stencil_bits(stencil: c_uint) -> u8 {
-    (stencil & c_uint::from(u8::MAX)) as u8
-}
-
-unsafe extern "C" fn clear<B: Gpu>(
-    pipe: *mut pipe_context,
-    buffers: c_uint,
-    _: u32,
-    _: u8,
-    scissor: *const pipe_scissor_state,
-    color: *const pipe_color_union,
-    depth: f64,
-    stencil: c_uint,
-) {
-    crate::state::guest_call(pipe, (), move || {
-        // SAFETY: Mesa passes this driver's context and a colour.
-        let (context, color) = unsafe { (Context::<B>::of(pipe), (*color).ui) };
-        if !query::condition_holds(context) {
-            return;
-        }
-        if !scissor.is_null() {
-            state::refuse(format_args!("a scissored clear (the screen reports none)"));
-        }
-        let mut backend = context.screen().backend();
-        let tracker = &mut context.tracker;
-        let state = &context.framebuffer.state;
-        let colors = usize::from(state.nr_cbufs);
-        let depth = (buffers & PIPE_CLEAR_DEPTH != 0).then(|| depth_bits(depth));
-        let stencil = (buffers & PIPE_CLEAR_STENCIL != 0).then(|| stencil_bits(stencil));
-        // A layered framebuffer is cleared on every layer, a layer at a time.
-        let layers = layers(state);
-        let set = tracker.targets().cloned();
-        let mut made = Vec::new();
-        let mut done = Ok(());
-        for layer in 0..layers {
-            if layer > 0 {
-                let mut twins = Vec::new();
-                let (targets, views, _) = layer_targets(&mut *backend, state, layer, &mut twins);
-                if !twins.is_empty() {
-                    crate::state::refuse(format_args!(
-                        "a clear of a layered target drawn through a twin (not built)"
-                    ));
-                }
-                made.extend(views);
-                done = done.and_then(|()| tracker.set_targets(&mut backend, targets));
-            }
-            for target in 0..colors {
-                if buffers & (PIPE_CLEAR_COLOR0 << target) != 0 {
-                    done = done.and_then(|()| tracker.clear_color(&mut backend, target, color));
-                }
-            }
-            if depth.is_some() || stencil.is_some() {
-                done =
-                    done.and_then(|()| tracker.clear_depth_stencil(&mut backend, depth, stencil));
-            }
-        }
-        if layers > 1 {
-            if let Some(set) = set {
-                done = done.and_then(|()| tracker.set_targets(&mut backend, set));
-            }
-            for view in made {
-                backend.destroy(Object::TextureView(view));
-            }
-        }
-        if let Err(error) = done {
-            state::refuse(format_args!("a clear: {error:?}"));
-        }
-        if let Err(error) = context
-            .framebuffer
-            .copy_back_twins(&mut context.tracker, &mut backend)
-        {
-            state::refuse(format_args!("a clear: {error}"));
-        }
-    })
-}
-
-/// Clears a rectangle of one surface, outside any pass.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "one clear of Gallium's, unpacked"
-)]
-fn clear_surface<B: Gpu>(
-    context: &mut Context<B>,
-    surface: &pipe_surface,
-    value: ClearValue,
-    x: c_uint,
-    y: c_uint,
-    width: c_uint,
-    height: c_uint,
-) {
-    let mut guard = context.screen().backend();
-    let backend = &mut *guard;
-    let made = context
-        .tracker
-        .close(backend)
-        .and_then(|()| surface_view::<B>(backend, surface, surface.first_layer()).ok_or(NO_VIEW));
-    let result = made.and_then(|(view, format)| {
-        let rect = ScissorRect {
-            x,
-            y,
-            width,
-            height,
-        };
-        let cleared = backend.clear_rects(&view, format, value, &[rect]);
-        backend.destroy(Object::TextureView(view));
-        cleared
-    });
-    if let Err(error) = result {
-        state::refuse(format_args!("a clear: {error:?}"));
-    }
-}
-
-/// Why a surface had no view.
-const NO_VIEW: wcontainers_gpu::GpuError =
-    wcontainers_gpu::GpuError::Invalid("a surface of no texture or of a format the device lacks");
-
-#[allow(clippy::too_many_arguments, reason = "Gallium's signature")]
-unsafe extern "C" fn clear_render_target<B: Gpu>(
-    pipe: *mut pipe_context,
-    surface: *mut pipe_surface,
-    color: *const pipe_color_union,
-    x: c_uint,
-    y: c_uint,
-    width: c_uint,
-    height: c_uint,
-    conditional: bool,
-) {
-    crate::state::guest_call(pipe, (), move || {
-        // SAFETY: Mesa passes this driver's context, a surface and a colour.
-        let (context, surface, color) = unsafe { (Context::<B>::of(pipe), &*surface, (*color).ui) };
-        if conditional && !query::condition_holds(context) {
-            return;
-        }
-        clear_surface(
-            context,
-            surface,
-            ClearValue::Color(color),
-            x,
-            y,
-            width,
-            height,
-        );
-    })
-}
-
-#[allow(clippy::too_many_arguments, reason = "Gallium's signature")]
-unsafe extern "C" fn clear_depth_stencil<B: Gpu>(
-    pipe: *mut pipe_context,
-    surface: *mut pipe_surface,
-    flags: c_uint,
-    depth: f64,
-    stencil: c_uint,
-    x: c_uint,
-    y: c_uint,
-    width: c_uint,
-    height: c_uint,
-    conditional: bool,
-) {
-    crate::state::guest_call(pipe, (), move || {
-        // SAFETY: Mesa passes this driver's context and a surface.
-        let (context, surface) = unsafe { (Context::<B>::of(pipe), &*surface) };
-        if conditional && !query::condition_holds(context) {
-            return;
-        }
-        let value = ClearValue::DepthStencil {
-            depth: (flags & PIPE_CLEAR_DEPTH != 0).then(|| depth_bits(depth)),
-            stencil: (flags & PIPE_CLEAR_STENCIL != 0).then(|| stencil_bits(stencil)),
-        };
-        clear_surface(context, surface, value, x, y, width, height);
-    })
-}
-
 /// A view to draw into of layer `layer` of one surface's texture, with the format it is seen in.
 pub fn surface_view<B: Gpu>(
     backend: &mut B,
     surface: &pipe_surface,
     layer: u32,
-) -> Option<(B::TextureView, wcontainers_gpu::Format)> {
+) -> Option<(B::TextureView, wcontainers_gpu::format::Format)> {
     if surface.texture.is_null() {
         return None;
     }
@@ -572,12 +382,16 @@ pub fn surface_view<B: Gpu>(
 
 /// Whether a colour target in `format` of a texture `desc` describes is drawn into through a twin:
 /// the host views a texture only in its own format or its sRGB twin unless it reinterprets.
-fn through_twin<B: Gpu>(backend: &B, format: wcontainers_gpu::Format, desc: &TextureDesc) -> bool {
+fn through_twin<B: Gpu>(
+    backend: &B,
+    format: wcontainers_gpu::format::Format,
+    desc: &TextureDesc,
+) -> bool {
     let reinterprets = desc.reinterpret
         && backend
             .caps()
             .features
-            .contains(wcontainers_gpu::Features::FORMAT_REINTERPRET);
+            .contains(wcontainers_gpu::caps::Features::FORMAT_REINTERPRET);
     let colour = !FORMAT_FACTS[format as usize].depth_stencil
         && !FORMAT_FACTS[desc.format as usize].depth_stencil;
     colour
@@ -708,70 +522,6 @@ pub fn layers(state: &pipe_framebuffer_state) -> u32 {
         .unwrap_or_else(|| u32::from(state.layers))
         .max(1)
 }
-
-unsafe extern "C" fn set_framebuffer_state<B: Gpu>(
-    pipe: *mut pipe_context,
-    state: *const pipe_framebuffer_state,
-) {
-    crate::state::guest_call(pipe, (), move || {
-        // SAFETY: Mesa passes this driver's context and a framebuffer.
-        let (context, mut state) = unsafe { (Context::<B>::of(pipe), *state) };
-        for surface in surfaces(&mut state) {
-            let texture = std::mem::replace(&mut surface.texture, std::ptr::null_mut());
-            // SAFETY: the surfaces' textures are live; the copy takes its own references.
-            unsafe { resource::reference(&mut surface.texture, texture) };
-        }
-        let old = std::mem::replace(&mut context.framebuffer.state, state);
-        let screen = context.screen();
-        let mut guard = screen.backend();
-        let backend = &mut *guard;
-        // The old twins were copied back after their work.
-        for twin in std::mem::take(&mut context.framebuffer.twins) {
-            twin.release(|object| backend.destroy(object));
-        }
-        let mut twins = Vec::new();
-        let (targets, views, samples) = layer_targets(backend, &state, 0, &mut twins);
-        context.framebuffer.samples = samples;
-        context.framebuffer.twins = twins;
-        if let Err(error) = context
-            .framebuffer
-            .copy_into_twins(&mut context.tracker, backend)
-        {
-            state::refuse(format_args!("framebuffer: {error}"));
-        }
-        if let Err(error) = context.tracker.set_targets(backend, targets) {
-            state::refuse(format_args!("framebuffer: {error:?}"));
-        }
-        drop(guard);
-        for view in std::mem::replace(&mut context.framebuffer.views, views) {
-            screen.retire(Object::TextureView(view));
-        }
-        let mut old = old;
-        for surface in surfaces(&mut old) {
-            // SAFETY: the old copy held a reference on each texture.
-            unsafe { resource::release(surface.texture) };
-        }
-    })
-}
-
-/// Later draws see what earlier ones wrote, to targets or storage: the open pass ends (the host
-/// orders passes and dispatches after the ones before).
-unsafe extern "C" fn texture_barrier<B: Gpu>(pipe: *mut pipe_context, _: c_uint) {
-    crate::state::guest_call(pipe, (), move || {
-        // SAFETY: Mesa passes this driver's context.
-        let context = unsafe { Context::<B>::of(pipe) };
-        let mut backend = context.screen().backend();
-        if let Err(error) = context.tracker.close(&mut backend) {
-            state::refuse(format_args!("closing a pass: {error:?}"));
-        }
-    })
-}
-
-/// A resource about to be shown or shared needs nothing more: every write is already ordered.
-extern "C" fn flush_resource(_: *mut pipe_context, _: *mut pipe_resource) {}
-
-/// The stipple pattern applies only to a rasterizer state that stipples, which is refused by name.
-extern "C" fn set_polygon_stipple(_: *mut pipe_context, _: *const pipe_poly_stipple) {}
 
 /// The stage slot a Gallium stage's state is kept in, for the stages the driver takes.
 pub fn stage(stage: mesa_shader_stage) -> Option<Stage> {

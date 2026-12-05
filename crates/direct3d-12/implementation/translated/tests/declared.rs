@@ -11,7 +11,7 @@ use std::fmt::Write;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use wcontainers_direct3d_12_translated::dxbc::{self, TypedView};
-use wcontainers_gpu::SlotKind;
+use wcontainers_gpu::reflect::SlotKind;
 
 /// The folders of containers, relative to the repository's crates folder.
 const CORPORA: [&str; 3] = [

@@ -2649,6 +2649,7 @@ impl<'a, W: Write> Writer<'a, W> {
                 let workaround_lod_with_grad = ((dim == crate::ImageDimension::Cube && !arrayed)
                     || (dim == crate::ImageDimension::D2 && arrayed))
                     && level == crate::SampleLevel::Zero
+                    && gather.is_none()
                     && matches!(class, crate::ImageClass::Depth { .. })
                     && !self.features.contains(Features::TEXTURE_SHADOW_LOD);
 

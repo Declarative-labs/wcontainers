@@ -2,7 +2,9 @@
 //! check what a front asked for. Read backs answer zeros. Used until the interface track's recording
 //! back end is on the shared branch.
 
-use wcontainers_gpu::*;
+use wcontainers_gpu::{
+    caps::*, draw::*, error::*, format::*, helpers::*, resource::*, shader::*, slow::*, state::*, *,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Id(pub u32);
@@ -119,7 +121,7 @@ impl Recorder {
         Recorder {
             calls: Vec::new(),
             caps: webgpu_like_caps(),
-            slow: wcontainers_gpu::NO_SLOW_PATHS,
+            slow: wcontainers_gpu::slow::NO_SLOW_PATHS,
             helpers: Helpers::default(),
             next: 0,
             fences: 0,
@@ -371,5 +373,44 @@ impl Gpu for Recorder {
     fn present(&mut self, surface: &Id) -> Result<(), GpuError> {
         self.calls.push(format!("present {}", surface.0));
         Ok(())
+    }
+
+    fn dispatch(&mut self, call: &DispatchCall<'_, Self>) -> Result<(), GpuError> {
+        let _ = call;
+        Err(GpuError::Absent(Features::COMPUTE))
+    }
+
+    fn capture_vertices(
+        &mut self,
+        call: &DrawCall<'_, Self>,
+        targets: CaptureTargets<'_, Self>,
+        rasterize: bool,
+    ) -> Result<(), GpuError> {
+        let _ = (call, targets, rasterize);
+        Err(GpuError::Absent(Features::TRANSFORM_FEEDBACK))
+    }
+
+    fn create_resource_table(&mut self, size: u32) -> Result<Self::ResourceTable, GpuError> {
+        let _ = size;
+        Err(GpuError::Absent(Features::RESOURCE_TABLES))
+    }
+
+    fn write_resource_table(
+        &mut self,
+        table: &Self::ResourceTable,
+        first: u32,
+        entries: &[BindingEntry<'_, Self>],
+    ) -> Result<(), GpuError> {
+        let _ = (table, first, entries);
+        Err(GpuError::Absent(Features::RESOURCE_TABLES))
+    }
+
+    fn write_timestamp(&mut self, set: &Self::QuerySet, index: u32) -> Result<(), GpuError> {
+        let _ = (set, index);
+        Err(GpuError::Absent(Features::TIMESTAMPS))
+    }
+
+    fn timestamps_disjoint(&mut self) -> Result<bool, GpuError> {
+        Err(GpuError::Absent(Features::TIMESTAMPS))
     }
 }

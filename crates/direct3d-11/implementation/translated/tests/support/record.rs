@@ -7,7 +7,9 @@ use std::fmt::Write;
 
 use wcontainers_direct3d_11_translated::format::row_bytes;
 use wcontainers_direct3d_11_translated::required::SAMPLE_COUNTS;
-use wcontainers_gpu::*;
+use wcontainers_gpu::{
+    caps::*, draw::*, error::*, format::*, helpers::*, resource::*, shader::*, slow::*, state::*, *,
+};
 
 /// The recording back end's handles: a number per object.
 pub type Id = u32;
@@ -128,7 +130,7 @@ impl Recorder {
                     ..Default::default()
                 },
             },
-            slow: wcontainers_gpu::NO_SLOW_PATHS,
+            slow: wcontainers_gpu::slow::NO_SLOW_PATHS,
             helpers: Helpers::default(),
             next: 0,
             log: Vec::new(),
@@ -773,5 +775,39 @@ impl Gpu for Recorder {
     fn present(&mut self, surface: &Id) -> Result<(), GpuError> {
         self.record(format!("present {surface}"));
         Ok(())
+    }
+
+    fn capture_vertices(
+        &mut self,
+        call: &DrawCall<'_, Self>,
+        targets: CaptureTargets<'_, Self>,
+        rasterize: bool,
+    ) -> Result<(), GpuError> {
+        let _ = (call, targets, rasterize);
+        Err(GpuError::Absent(Features::TRANSFORM_FEEDBACK))
+    }
+
+    fn create_resource_table(&mut self, size: u32) -> Result<Self::ResourceTable, GpuError> {
+        let _ = size;
+        Err(GpuError::Absent(Features::RESOURCE_TABLES))
+    }
+
+    fn write_resource_table(
+        &mut self,
+        table: &Self::ResourceTable,
+        first: u32,
+        entries: &[BindingEntry<'_, Self>],
+    ) -> Result<(), GpuError> {
+        let _ = (table, first, entries);
+        Err(GpuError::Absent(Features::RESOURCE_TABLES))
+    }
+
+    fn write_timestamp(&mut self, set: &Self::QuerySet, index: u32) -> Result<(), GpuError> {
+        let _ = (set, index);
+        Err(GpuError::Absent(Features::TIMESTAMPS))
+    }
+
+    fn timestamps_disjoint(&mut self) -> Result<bool, GpuError> {
+        Err(GpuError::Absent(Features::TIMESTAMPS))
     }
 }

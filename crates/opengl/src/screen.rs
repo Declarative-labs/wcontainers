@@ -5,8 +5,9 @@ use std::ffi::{CString, c_char, c_int, c_uint};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use wcontainers_gpu::{
-    Caps, DeviceStatus, Features, Format, FormatUse, Gpu, Object, SLOT_KINDS, SLOW_PATH_REASONS,
-    SLOW_PATHS, SlotKind, TEXEL_BUFFER_TEXTURE_WIDTH,
+    Gpu, Object, caps::Caps, caps::Features, caps::FormatUse, error::DeviceStatus, format::Format,
+    reflect::SLOT_KINDS, reflect::SlotKind, reflect::TEXEL_BUFFER_TEXTURE_WIDTH,
+    slow::SLOW_PATH_REASONS, slow::SLOW_PATHS,
 };
 use wcontainers_shaders::stage::STREAM_BUFFERS;
 
@@ -103,7 +104,7 @@ pub fn whole<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Warns once of each slow path the first time it is taken, on the process's error output.
-fn warn_slow_paths<B: Gpu>(backend: &mut B) {
+pub(crate) fn warn_slow_paths<B: Gpu>(backend: &mut B) {
     for path in backend.take_slow_path_warnings() {
         eprintln!(
             "{}: slow path: {}",
@@ -114,7 +115,7 @@ fn warn_slow_paths<B: Gpu>(backend: &mut B) {
 }
 
 /// Every slow path the screen's device took, with how many times, for the end of its life.
-fn slow_path_counts<B: Gpu>(backend: &mut B) -> Vec<(&'static str, u64)> {
+pub(crate) fn slow_path_counts<B: Gpu>(backend: &mut B) -> Vec<(&'static str, u64)> {
     let paths = backend.slow_paths();
     SLOW_PATHS
         .iter()
@@ -218,7 +219,7 @@ const GL_3_2_PASSED_COMPONENTS: c_uint = 128;
 
 /// The core profile's GLSL version: 3.30's where the passed values meet OpenGL 3.2's minimums,
 /// otherwise OpenGL 3.1's, so that no version is reported whose minimums are not met.
-pub(crate) fn glsl_version(limits: &wcontainers_gpu::Limits) -> c_uint {
+pub(crate) fn glsl_version(limits: &wcontainers_gpu::caps::Limits) -> c_uint {
     if passed_values(limits) * naga::VectorSize::Quad as c_uint >= GL_3_2_PASSED_COMPONENTS {
         GLSL_VERSION
     } else {
@@ -245,7 +246,7 @@ const PASS_THROUGH_INPUTS: c_uint = 2;
 /// The values a vertex, geometry or evaluation program may pass on: what the host passes between
 /// stages, and what the stage helper's pass-through vertex program, which draws a geometry or
 /// evaluation program's output and points as squares, takes as vertex inputs beside its own.
-fn passed_values(limits: &wcontainers_gpu::Limits) -> c_uint {
+fn passed_values(limits: &wcontainers_gpu::caps::Limits) -> c_uint {
     limits
         .inter_stage_slots
         .min(limits.vertex_attributes.saturating_sub(PASS_THROUGH_INPUTS))
@@ -253,7 +254,7 @@ fn passed_values(limits: &wcontainers_gpu::Limits) -> c_uint {
 
 /// Whether points drawn as squares can pass `gl_PointCoord` at location `at`: between stages, and
 /// to the pass-through vertex program beside its position.
-pub(crate) fn point_coordinate_passes(limits: &wcontainers_gpu::Limits, at: u32) -> bool {
+pub(crate) fn point_coordinate_passes(limits: &wcontainers_gpu::caps::Limits, at: u32) -> bool {
     at < limits.inter_stage_slots && at + PASS_THROUGH_INPUTS <= limits.vertex_attributes
 }
 
@@ -543,11 +544,6 @@ pub fn screen<B: HostWindows>(backend: B, gpu: CString) -> *mut pipe_screen {
         name: gpu,
         windows: Mutex::new(HashMap::new()),
         transfers: Box::new(u_transfer_vtbl {
-            resource_create: Some(crate::resource::resource_create::<B>),
-            resource_destroy: Some(crate::resource::resource_destroy::<B>),
-            transfer_map: Some(crate::resource::texture_map::<B>),
-            transfer_flush_region: Some(crate::resource::transfer_flush_region::<B>),
-            transfer_unmap: Some(crate::resource::texture_unmap::<B>),
             ..Default::default()
         }),
     });
@@ -564,8 +560,6 @@ pub fn screen<B: HostWindows>(backend: B, gpu: CString) -> *mut pipe_screen {
     base.get_device_vendor = Some(device_name::<B>);
     base.is_format_supported = Some(is_format_supported::<B>);
     base.context_create = Some(crate::context::context_create::<B>);
-    base.resource_create = Some(crate::resource::resource_create::<B>);
-    base.resource_destroy = Some(crate::resource::resource_destroy::<B>);
     base.fence_reference = Some(crate::context::fence_reference::<B>);
     base.fence_finish = Some(crate::context::fence_finish::<B>);
     base.flush_frontbuffer = Some(crate::present::flush_frontbuffer::<B>);
@@ -599,8 +593,8 @@ pub extern "C" fn wcontainers_screen_create() -> *mut pipe_screen {
 
 #[cfg(test)]
 mod tests {
-    use wcontainers_gpu::{Gpu, SlowPath};
-    use wcontainers_gpu_test::Recorder;
+    use wcontainers_gpu::{Gpu, StandaloneGpu, slow::SlowPath};
+    use wcontainers_gpu_recording::{Recorder, RecorderConfig};
 
     use super::*;
 
@@ -615,13 +609,12 @@ mod tests {
     const INTER_STAGE_SLOTS_FOR_32_VALUES: u32 = 32;
 
     fn caps_with(inter_stage_slots: u32, vertex_attributes: u32, clamp: bool) -> Caps {
-        Recorder::with_caps(|caps| {
-            caps.limits.inter_stage_slots = inter_stage_slots;
-            caps.limits.vertex_attributes = vertex_attributes;
-            caps.features.set(Features::DEPTH_BIAS_CLAMP, clamp);
-        })
-        .caps()
-        .clone()
+        let Ok(recorder) = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None });
+        let mut caps = recorder.caps().clone();
+        caps.limits.inter_stage_slots = inter_stage_slots;
+        caps.limits.vertex_attributes = vertex_attributes;
+        caps.features.set(Features::DEPTH_BIAS_CLAMP, clamp);
+        caps
     }
 
     fn filled(ours: &Caps) -> pipe_caps {
@@ -702,7 +695,8 @@ mod tests {
     #[test]
     fn each_slow_path_taken_is_warned_once_and_counted_every_time() {
         const FANS: u64 = 2;
-        let mut backend = Recorder::with_caps(|_| {});
+        let mut backend =
+            <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None }).expect("a recorder");
         assert!(slow_path_counts(&mut backend).is_empty());
         for _ in 0..FANS {
             backend.record_slow_path(SlowPath::FanConverted);

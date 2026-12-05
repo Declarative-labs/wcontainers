@@ -11,7 +11,7 @@ use wcontainers_direct3d_12_translated::root::{
 use wcontainers_direct3d_12_translated::state::*;
 use wcontainers_direct3d_12_translated::{Device, Error, GraphicsPipelineDesc, PipelineId, ResourceId};
 use wcontainers_directx_graphics_infrastructure::dxgi;
-use wcontainers_gpu::{ColorWrites, Gpu};
+use wcontainers_gpu::{Gpu, state::ColorWrites};
 
 pub const VS: &[u8] =
     include_bytes!("../../../../../graphics-test/shaders/dxil/triangle.vs.dxil");

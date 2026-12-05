@@ -19,9 +19,19 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use wcontainers_gpu::{Format, ReflectedBinding, SLOT_KINDS, SlotKind, VariantKey};
+use wcontainers_gpu::{
+    format::Format, reflect::ReflectedBinding, reflect::SLOT_KINDS, reflect::SlotKind,
+    reflect::VariantKey,
+};
 use wcontainers_nir::direct::{Rewrites, Routed};
-use wcontainers_nir::mesa::{Nir, Stage};
+use wcontainers_nir::mesa::{DrawSettings, Stage};
+
+/// A program read from SPIR-V, owned by Mesa's compiler through our bridge.
+type SpirvProgram = wcontainers_nir::mesa::SpirvProgram<wcontainers_mesa_compiler_direct::Bridge>;
+/// One stage of a GLSL program as the OpenGL driver receives it, owned the same way.
+type GlslStage = wcontainers_nir::mesa::GlslStage<wcontainers_mesa_compiler_direct::Bridge>;
+/// A GLSL stage's program as received.
+type Received = wcontainers_nir::mesa::Received<wcontainers_mesa_compiler_direct::Bridge>;
 
 /// The corpus's shader files.
 const SPIRV_EXTENSION: &str = "spv";
@@ -39,10 +49,10 @@ const REFERENCE_CRASHED: &str = "the reference crashed";
 /// How many of a crashed child's last lines of errors its reason keeps.
 const CRASH_LINES: usize = 3;
 
-/// The candidate routes of plan 15.3, by name in the results.
-pub const ROUTE_ZINK: &str = "zink-spirv-naga";
+/// The route of plan 15.3 the corpus measures (route B), by name in the results. Candidate A (Zink's SPIR-V writer
+/// read back by naga) went with the Mesa compiler trait's `spirv_common_to_spirv`, which no Mesa driver calls.
 pub const ROUTE_DIRECT: &str = "nir-naga";
-pub const ROUTES: [&str; 2] = [ROUTE_ZINK, ROUTE_DIRECT];
+pub const ROUTES: [&str; 1] = [ROUTE_DIRECT];
 /// A route's outcome while it runs, replaced by the crash's reason if the child dies in it.
 const IN_ROUTE: &str = "in the route";
 /// The same while the converted shader is held to the reference.
@@ -57,14 +67,12 @@ const SHADERS: &str = "WC_NIR_SHADERS";
 const JOBS: &str = "WC_NIR_JOBS";
 /// The input sets of each run when `WC_NIR_INPUT_SETS` is unset.
 const DEFAULT_INPUT_SETS: u32 = 64;
-/// A folder for each route's intermediate form, for diagnosis.
-const DUMP: &str = "WC_NIR_DUMP";
 /// Lavapipe's worker threads, none: every run in the child's own thread, so a program whose
 /// invocations race gives the same result each time.
 const DRIVER_THREADS_VARIABLE: &str = "LP_NUM_THREADS";
 const NO_DRIVER_THREADS: &str = "0";
 /// The folder of the Vulkan CTS's `alpha_to_one` programs (`corpus/cts-programs`): each fragment
-/// program goes through `Nir::alpha_to_one` before the routes, and is held by G10's CTS cases, not
+/// program is read with Vulkan's `alphaToOne` made in it (`SpirvProgram::read`) before the routes, and is held by G10's CTS cases, not
 /// by lavapipe, which does not run the `demote_samples` the step makes.
 const ALPHA_TO_ONE_FOLDER: &str = "alpha_to_one";
 const HELD_BY_CTS: &str = "held by G10's CTS cases: lavapipe does not run demote_samples";
@@ -466,10 +474,10 @@ fn shader(file: &Path, route: &str) -> ShaderResult {
         return result;
     };
     result.stage = Some(format!("{:?}", entry.model));
-    let stage = match entry.model {
-        spirv::ExecutionModel::Vertex => Stage::Vertex,
-        spirv::ExecutionModel::Fragment => Stage::Fragment,
-        spirv::ExecutionModel::GLCompute => Stage::Compute,
+    let (stage, compared) = match entry.model {
+        spirv::ExecutionModel::Vertex => (Stage::Vertex, lavapipe::Stage::Vertex),
+        spirv::ExecutionModel::Fragment => (Stage::Fragment, lavapipe::Stage::Fragment),
+        spirv::ExecutionModel::GLCompute => (Stage::Compute, lavapipe::Stage::Compute),
         other => {
             result.refused = Some(format!("stage {other:?} is not in the common form"));
             return result;
@@ -484,13 +492,8 @@ fn shader(file: &Path, route: &str) -> ShaderResult {
             .parent()
             .and_then(Path::file_name)
             .is_some_and(|f| f == ALPHA_TO_ONE_FOLDER);
-    let nir = match Nir::from_spirv(&words, stage, &entry.name) {
-        Ok(mut nir) => {
-            if alpha_to_one {
-                nir.alpha_to_one();
-            }
-            nir
-        }
+    let nir = match SpirvProgram::read(&words, stage, &entry.name, alpha_to_one) {
+        Ok(nir) => nir,
         Err(e) => {
             result.refused = Some(e.to_string());
             return result;
@@ -506,12 +509,8 @@ fn shader(file: &Path, route: &str) -> ShaderResult {
         },
     );
     match route {
-        ROUTE_ZINK | ROUTE_DIRECT => {
-            let (mut route, converted) = if route == ROUTE_ZINK {
-                zink_route(nir, stage, file)
-            } else {
-                direct_route(nir, stage)
-            };
+        ROUTE_DIRECT => {
+            let (mut route, converted) = direct_route(nir, stage);
             if converted.is_some() && alpha_to_one {
                 route.outcome = Outcome::Compared(Verdict::NotRun(HELD_BY_CTS.into()));
             } else if let Some((module, reflection)) = converted {
@@ -528,15 +527,10 @@ fn shader(file: &Path, route: &str) -> ShaderResult {
                     seed: knob(SEED).unwrap_or(DEFAULT_SEED),
                     input_sets: knob(INPUT_SETS).unwrap_or(DEFAULT_INPUT_SETS),
                 };
-                let stage = match stage {
-                    Stage::Vertex => lavapipe::Stage::Vertex,
-                    Stage::Fragment => lavapipe::Stage::Fragment,
-                    Stage::Compute => lavapipe::Stage::Compute,
-                };
                 route.outcome = Outcome::Compared(compare::compare(
                     &words,
                     &entry.name,
-                    stage,
+                    compared,
                     &module,
                     &reflection,
                     options,
@@ -552,35 +546,67 @@ fn shader(file: &Path, route: &str) -> ShaderResult {
 /// Candidate B: the common form's step, then NIR read straight into naga and validated; with the
 /// shaders crate's rewrites (15.4) where the module needs them, each storage image without a
 /// format bound as a view of its kind (`bound_views`), as a driver names the bound view. The cache
-/// key, which both candidates take from the same NIR, is made outside the time measured, as
-/// candidate A's is.
+/// key is made outside the time measured.
 fn direct_route(
-    mut nir: Nir,
+    nir: SpirvProgram,
     stage: Stage,
 ) -> (RouteResult, Option<(naga::Module, Vec<ReflectedBinding>)>) {
     let key = nir.key();
     let started = Instant::now();
     let converted = key.and_then(|key| {
-        let reflection = nir.to_common_form(stage)?;
-        let routed = wcontainers_nir::direct::route(&mut nir)?;
-        let arrays = routed.module.global_variables.iter().any(|(_, g)| {
-            matches!(
-                routed.module.types[g.ty].inner,
-                TypeInner::BindingArray { .. }
-            )
-        });
-        if routed.rewrites == Rewrites::default() && !arrays {
-            wcontainers_nir::spirv::validate(&routed.module)?;
-            return Ok((routed.module, reflection));
-        }
-        let variant = VariantKey {
-            storage_formats: bound_views(&routed),
-            ..VariantKey::default()
-        };
-        let (module, rewritten) =
-            wcontainers_nir::direct::rewrite(routed, reflection, &variant, &key)?;
-        Ok((module.module, rewritten.bindings))
+        let (common, reflection) = nir.to_common_form(stage)?;
+        direct_module(common.flatten()?, reflection, &key)
     });
+    direct_result(converted, started)
+}
+
+/// Candidate B on a GLSL stage as the OpenGL driver takes it: its steps at the stage's creation, a
+/// draw's variant for single-sampled targets (its key and the common form), then as
+/// [`direct_route`]. The key is made inside the time measured: the variant takes it.
+fn glsl_direct_route(
+    received: Received,
+    stage: Stage,
+) -> (RouteResult, Option<(naga::Module, Vec<ReflectedBinding>)>) {
+    let started = Instant::now();
+    let converted = received.prepare().and_then(|prepared| {
+        let drawn = prepared
+            .variant(&DrawSettings::default(), &[], &[])?
+            .flatten(0)?;
+        direct_module(drawn.flat, drawn.bindings, &drawn.key)
+    });
+    direct_result(converted, started)
+}
+
+/// Route B's module of the flat form, through the shaders crate's rewrites where it needs them.
+fn direct_module(
+    flat: wcontainers_mesa_compiler::Flat,
+    reflection: Vec<ReflectedBinding>,
+    key: &[u8; blake3::OUT_LEN],
+) -> Result<(naga::Module, Vec<ReflectedBinding>), wcontainers_nir::ConvertError> {
+    let routed = wcontainers_nir::direct::route(flat)?;
+    let arrays = routed.module.global_variables.iter().any(|(_, g)| {
+        matches!(
+            routed.module.types[g.ty].inner,
+            TypeInner::BindingArray { .. }
+        )
+    });
+    if routed.rewrites == Rewrites::default() && !arrays {
+        wcontainers_nir::spirv::validate(&routed.module)?;
+        return Ok((routed.module, reflection));
+    }
+    let variant = VariantKey {
+        storage_formats: bound_views(&routed),
+        ..VariantKey::default()
+    };
+    let (module, rewritten) = wcontainers_nir::direct::rewrite(routed, reflection, &variant, key)?;
+    Ok((module.module, rewritten.bindings))
+}
+
+/// Route B's result, timed from `started`.
+fn direct_result(
+    converted: Result<(naga::Module, Vec<ReflectedBinding>), wcontainers_nir::ConvertError>,
+    started: Instant,
+) -> (RouteResult, Option<(naga::Module, Vec<ReflectedBinding>)>) {
     let convert_ns = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
     match converted {
         Ok(c) => (
@@ -654,47 +680,6 @@ fn bound_views(routed: &Routed) -> Vec<(u32, Format)> {
         .collect()
 }
 
-/// Candidate A: the binding rule, Zink's SPIR-V, naga's reader and validation. With `WC_NIR_DUMP` set, Zink's SPIR-V
-/// is also written there (outside the time measured), under the shader's own path.
-fn zink_route(
-    mut nir: Nir,
-    stage: Stage,
-    file: &Path,
-) -> (RouteResult, Option<(naga::Module, Vec<ReflectedBinding>)>) {
-    let started = Instant::now();
-    let reflection = nir.to_common_form(stage);
-    let words = reflection.clone().and_then(|_| nir.into_spirv());
-    let mut elapsed = started.elapsed();
-    if let (Some(dir), Ok(words)) = (std::env::var_os(DUMP), &words) {
-        let relative: PathBuf = file
-            .components()
-            .filter(|c| matches!(c, std::path::Component::Normal(_)))
-            .collect();
-        let path = Path::new(&dir).join(relative);
-        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-        std::fs::create_dir_all(path.parent().expect("a file has a folder"))
-            .expect("the dump folder takes the file");
-        std::fs::write(&path, bytes).expect("the dump folder takes the file");
-    }
-    let started = Instant::now();
-    let converted = words.and_then(|words| wcontainers_nir::spirv::read(&words));
-    elapsed += started.elapsed();
-    let convert_ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
-    let mut result = RouteResult {
-        route: ROUTE_ZINK.into(),
-        outcome: Outcome::Failed(IN_ROUTE.into()),
-        convert_ns,
-        inputs_seed: None,
-    };
-    match (converted, reflection) {
-        (Ok((module, _)), Ok(reflection)) => (result, Some((module, reflection))),
-        (Err(e), _) | (_, Err(e)) => {
-            result.outcome = Outcome::Failed(e.to_string());
-            (result, None)
-        }
-    }
-}
-
 /// A GLSL program (a piglit test, a bgfx shader, a dEQP case or a Godot variant): its stages through Mesa's compiler, each through the route; a
 /// compute program dispatched, a vertex and fragment program drawn, held to llvmpipe.
 fn glsl_program(file: &Path, route: &str) -> ShaderResult {
@@ -730,7 +715,7 @@ fn glsl_program(file: &Path, route: &str) -> ShaderResult {
             .join(STAGE_JOINER),
     );
     let given: Vec<(Stage, &str)> = sources.iter().map(|(s, t)| (*s, t.as_str())).collect();
-    let stages = match Nir::from_glsl(&given) {
+    let stages = match GlslStage::compile(&given) {
         Ok(s) => s,
         Err(e) => {
             result.refused = Some(e.to_string());
@@ -755,8 +740,7 @@ fn glsl_program(file: &Path, route: &str) -> ShaderResult {
     let mut converted = Vec::new();
     for stage in stages {
         let (one, module) = match route {
-            ROUTE_ZINK => zink_route(stage.nir, stage.stage, file),
-            ROUTE_DIRECT => direct_route(stage.nir, stage.stage),
+            ROUTE_DIRECT => glsl_direct_route(stage.received, stage.stage),
             other => panic!("no route named {other}"),
         };
         taken.convert_ns += one.convert_ns;
@@ -786,7 +770,7 @@ fn glsl_program(file: &Path, route: &str) -> ShaderResult {
         ([(Stage::Compute, names, (module, reflection))], [(_, source)]) => {
             glsl::compare_compute(source, names, module, reflection, options)
         }
-        _ => drawn_comparison(&sources, route, file, options),
+        _ => drawn_comparison(&sources, options),
     });
     result.routes.push(taken);
     result
@@ -794,27 +778,19 @@ fn glsl_program(file: &Path, route: &str) -> ShaderResult {
 
 /// A GLSL program's vertex and fragment stages drawn (`glsl::drawn_program`), the drawn program
 /// through the same route, held to llvmpipe.
-fn drawn_comparison(
-    sources: &[(Stage, String)],
-    route: &str,
-    file: &Path,
-    options: CompareOptions,
-) -> Verdict {
+fn drawn_comparison(sources: &[(Stage, String)], options: CompareOptions) -> Verdict {
     let drawn = match glsl::drawn_program(sources) {
         Ok(d) => d,
         Err(e) => return Verdict::NotRun(e),
     };
     let given: Vec<(Stage, &str)> = drawn.iter().map(|(s, t)| (*s, t.as_str())).collect();
-    let stages = match Nir::from_glsl(&given) {
+    let stages = match GlslStage::compile(&given) {
         Ok(s) => s,
         Err(e) => return Verdict::NotRun(format!("the drawn program: {e}")),
     };
     let mut routed = Vec::new();
     for stage in stages {
-        let (one, module) = match route {
-            ROUTE_ZINK => zink_route(stage.nir, stage.stage, file),
-            _ => direct_route(stage.nir, stage.stage),
-        };
+        let (one, module) = glsl_direct_route(stage.received, stage.stage);
         match module {
             Some(m) => routed.push((stage.stage, stage.names, m)),
             None => {

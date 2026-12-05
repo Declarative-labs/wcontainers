@@ -10,8 +10,8 @@ use wcontainers_direct3d_12_translated::state::{
     CULL_MODE_NONE, FILL_MODE_SOLID, Raster, TOPOLOGY_TYPE_TRIANGLE,
 };
 use wcontainers_directx_graphics_infrastructure::dxgi;
-use wcontainers_gpu::{DeviceStatus, Features, Gpu, SlowPath};
-use wcontainers_gpu_webgpu::WebGpu;
+use wcontainers_gpu::{Gpu, StandaloneGpu, caps::Features, error::DeviceStatus, slow::SlowPath};
+use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 
 /// The rig's shaders passing a three-component position and a colour.
 const COLOR_VS: &[u8] =
@@ -31,27 +31,17 @@ fn webgpu_without(hidden: wgpu::Features) -> WebGpu {
         Ok("metal") => wgpu::Backends::METAL,
         _ => wgpu::Backends::PRIMARY,
     };
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = backends;
-    desc.flags |= WebGpu::INSTANCE_FLAGS;
-    let instance = wgpu::Instance::new(desc);
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        ..Default::default()
-    }))
+    // No CPU adapter: lavapipe is not taken, as no other is.
+    let b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
+        backends,
+        lavapipe: false,
+        software: false,
+        required: wgpu::Features::empty(),
+        without: hidden,
+    })
     .expect("a GPU adapter");
-    let info = adapter.get_info();
-    assert_ne!(
-        info.device_type,
-        wgpu::DeviceType::Cpu,
-        "{} is not a GPU",
-        info.name
-    );
-    eprintln!("adapter: {} ({:?})", info.name, info.backend);
-    let mut desc = WebGpu::device_descriptor(&adapter);
-    desc.required_features.remove(hidden);
-    let (device, queue) = pollster::block_on(adapter.request_device(&desc)).unwrap();
-    WebGpu::new(&adapter, device, queue)
+    eprintln!("adapter: {}", b.caps().adapter.name);
+    b
 }
 
 /// The rig's allowance for `name` among the Direct3D 12 references: the largest channel difference
@@ -364,7 +354,7 @@ fn clamp_scene(
         FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT, RootSignatureDesc, VERSION_1_0, serialize,
     };
     use wcontainers_direct3d_12_translated::state::*;
-    use wcontainers_gpu::ColorWrites;
+    use wcontainers_gpu::state::ColorWrites;
     use windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST;
 
     // A vertex at (x, y, z) / w, then its colour.
