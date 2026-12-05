@@ -86,10 +86,7 @@ fn read_word<W: Wasmtime>(wasmtime: &W, memory: &W::HostMemory, at: u64) -> u64 
     u64::from_le_bytes(word)
 }
 
-fn write_word<W: Wasmtime>(wasmtime: &W, memory: &W::HostMemory, at: u64, value: u64)
-where
-    W::Bytes: VolatileBytesMut,
-{
+fn write_word<W: Wasmtime>(wasmtime: &W, memory: &W::HostMemory, at: u64, value: u64) {
     let mut bytes = wasmtime
         .host_memory_bytes(memory, at..at + size_of::<u64>() as u64)
         .expect("offsets inside the memory");
@@ -101,10 +98,7 @@ where
 }
 
 /// Checks that a host memory shows its file's bytes, both ways, and lends nothing past its length or for reversed offsets.
-pub fn host_memory_shows_its_file<W: Wasmtime>(wasmtime: W)
-where
-    W::Bytes: VolatileBytesMut,
-{
+pub fn host_memory_shows_its_file<W: Wasmtime>(wasmtime: W) {
     let length = PAGES * page();
     let file = sealed_file(length);
     let at = page() as u64;
@@ -151,10 +145,7 @@ where
 }
 
 /// Checks that a file mapped into two memories shows each one's writes in the other.
-pub fn map_file_shares_pages_between_memories<W: Wasmtime>(wasmtime: W)
-where
-    W::Bytes: VolatileBytesMut,
-{
+pub fn map_file_shares_pages_between_memories<W: Wasmtime>(wasmtime: W) {
     let length = PAGES * page();
     let (first_file, second_file) = (sealed_file(length), sealed_file(length));
     let guard = GUARD_PAGES * page();
@@ -233,7 +224,10 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
         (length - page..length + page, u64::MIN),
         (MISALIGNMENT..page, u64::MIN),
         (u64::MIN..page, MISALIGNMENT),
+        (u64::MIN..MISALIGNMENT, u64::MIN),
+        (u64::MIN..page + MISALIGNMENT, u64::MIN),
         (0..page, length),
+        (0..page, u64::MAX - (page - 1)),
         (page..page, u64::MIN),
         (2 * page..page, u64::MIN),
     ] {
@@ -251,10 +245,7 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
 }
 
 /// Checks that a store's memory over a host memory is that memory: guest loads and stores meet the bytes lent.
-pub fn store_memory_is_the_host_memory<W: Wasmtime>(wasmtime: W)
-where
-    W::Bytes: VolatileBytesMut,
-{
+pub fn store_memory_is_the_host_memory<W: Wasmtime>(wasmtime: W) {
     let engine = Engine::new(&store_config(&wasmtime)).expect("an engine");
     let wasm_pages = WASM_PAGES;
     let length = usize::try_from(WASM_PAGE_BYTES).expect("a page fits") * wasm_pages;
@@ -320,11 +311,51 @@ pub fn store_memory_of_no_maximum_is_refused<W: Wasmtime>(wasmtime: W) {
     );
 }
 
+/// Checks that a store's memory is refused to an engine whose reservation or guard passes its host memory's.
+///
+/// wasmtime leaves out the bounds checks that the engine's reservation and guard cover.
+///
+/// <https://docs.rs/wasmtime/latest/wasmtime/trait.MemoryCreator.html#tymethod.new_memory>
+pub fn store_memory_past_its_host_memory_is_refused<W: Wasmtime>(wasmtime: W) {
+    let length = usize::try_from(WASM_PAGE_BYTES).expect("a page fits") * WASM_PAGES;
+    let file = sealed_file(length);
+    let memory = wasmtime
+        .new_host_memory(file.as_fd(), length, STORE_GUARD_BYTES as usize)
+        .expect("a host memory");
+    let ty = MemoryType::new64(WASM_PAGES as u64, Some(WASM_PAGES as u64));
+    for (reservation, guard, fits) in [
+        (STORE_RESERVATION_BYTES, STORE_GUARD_BYTES, true),
+        (
+            STORE_RESERVATION_BYTES + WASM_PAGE_BYTES,
+            STORE_GUARD_BYTES,
+            false,
+        ),
+        (
+            STORE_RESERVATION_BYTES,
+            STORE_GUARD_BYTES + WASM_PAGE_BYTES,
+            false,
+        ),
+    ] {
+        let mut config = Config::new();
+        config
+            .wasm_memory64(true)
+            .memory_may_move(false)
+            .memory_reservation(reservation)
+            .memory_guard_size(guard);
+        wasmtime.with_host_memory(&mut config);
+        let engine = Engine::new(&config).expect("an engine");
+        let mut store = Store::new(&engine, ());
+        assert_eq!(
+            wasmtime.new_memory(&mut store, ty.clone(), &memory).is_ok(),
+            fits,
+            "an engine reserving {reservation:#x} with a guard of {guard:#x} over a host memory of {length:#x} with a \
+             guard of {STORE_GUARD_BYTES:#x}"
+        );
+    }
+}
+
 /// Checks that a store's memory refused to an engine that makes its own memories leaves the host memory to no later memory.
-pub fn refused_store_memory_leaves_its_host_memory_to_no_other<W: Wasmtime>(wasmtime: W)
-where
-    W::Bytes: VolatileBytesMut,
-{
+pub fn refused_store_memory_leaves_its_host_memory_to_no_other<W: Wasmtime>(wasmtime: W) {
     let length = usize::try_from(WASM_PAGE_BYTES).expect("a page fits") * WASM_PAGES;
     let file = sealed_file(length);
     let memory = wasmtime
@@ -597,6 +628,11 @@ macro_rules! tests {
         #[test]
         fn store_memory_of_no_maximum_is_refused() {
             $crate::store_memory_of_no_maximum_is_refused($wasmtime);
+        }
+
+        #[test]
+        fn store_memory_past_its_host_memory_is_refused() {
+            $crate::store_memory_past_its_host_memory_is_refused($wasmtime);
         }
 
         #[test]
