@@ -1,12 +1,19 @@
 //! The front through Direct3D 11's generated traits, on the recording back end: `D3D11CreateDevice`'s checks and the
 //! device it makes, buffers made, mapped, updated and copied, each answer as Microsoft documents it; every other method
 //! refuses; the generated conformance suite drives every method.
+//!
+//! A refused call is made both ways in: through the traits, and on the front's `Device` directly, as directx/src/com
+//! calls it (its COM methods read the program's pointers and call the same `Device` method); each way gives the one
+//! answer the API documents.
 
 #[allow(dead_code)]
 #[path = "support/record.rs"]
 mod record;
 
 use record::Recorder;
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use wcontainers_component_object_model::constants::{E_INVALIDARG, E_NOTIMPL};
 use wcontainers_component_object_model::structures::{HResult, Hmodule};
@@ -21,10 +28,16 @@ use wcontainers_direct3d_11::structures::{Box as BoxDesc, BufferDesc, Subresourc
 use wcontainers_direct3d_11::{Buffer as _, DeviceChild as _, Direct3D11, Resource as _, ResourceRef};
 use wcontainers_direct3d_11::{Device as _, DeviceContext as _};
 use wcontainers_direct3d_11_served::{Served, ServedBuffer, ServedDevice, ServedDeviceContext};
-use wcontainers_direct3d_11_translated::served::{MappedBytes, Translated, device_arguments};
+use wcontainers_direct3d_11_translated::desc::{BufferDesc as FrontDesc, map};
+use wcontainers_direct3d_11_translated::object::{Buffer as FrontBuffer, Resource};
+use wcontainers_direct3d_11_translated::served::{MappedBytes, NO_VIDEO, NOT_HARDWARE, Translated, device_arguments};
+use wcontainers_direct3d_11_translated::{Device as Front, Error, warn_once, warned};
 use wcontainers_direct3d_common::enumerations::{
-    D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_SOFTWARE, D3D_DRIVER_TYPE_UNKNOWN,
-    D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_11_0, DriverType, FeatureLevel,
+    D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_SOFTWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP,
+    D3D_FEATURE_LEVEL_1_0_CORE, D3D_FEATURE_LEVEL_1_0_GENERIC, D3D_FEATURE_LEVEL_9_1, D3D_FEATURE_LEVEL_9_2,
+    D3D_FEATURE_LEVEL_9_3, D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_11_0,
+    D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_12_0, D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_2, DriverType,
+    FeatureLevel,
 };
 use wcontainers_directx_graphics_infrastructure_interface::structures::SampleDesc;
 use wcontainers_directx_graphics_infrastructure_interface::constants::{
@@ -102,6 +115,8 @@ fn the_arguments_direct3d_refuses_are_refused_before_anything_is_made() {
     assert_eq!(asked(false, hardware, SOFTWARE, none, None, D3D11_SDK_VERSION), Err(E_INVALIDARG));
     assert_eq!(asked(false, D3D_DRIVER_TYPE_SOFTWARE, Hmodule::default(), none, None, D3D11_SDK_VERSION), Err(E_INVALIDARG));
     assert_eq!(asked(false, hardware, Hmodule::default(), none, None, D3D11_SDK_VERSION + 1), Err(E_INVALIDARG));
+    assert_eq!(asked(false, hardware, Hmodule::default(), none, None, D3D11_SDK_VERSION - 1), Err(E_INVALIDARG));
+    assert_eq!(asked(false, hardware, Hmodule::default(), none, None, 0), Err(E_INVALIDARG));
     assert_eq!(asked(false, hardware, Hmodule::default(), none, Some(&[NO_LEVEL]), D3D11_SDK_VERSION), Err(E_INVALIDARG));
     // A driver other than the hardware one, the debug layer and video are not served.
     assert_eq!(asked(false, D3D_DRIVER_TYPE_WARP, Hmodule::default(), none, None, D3D11_SDK_VERSION), Err(DXGI_ERROR_UNSUPPORTED));
@@ -266,35 +281,79 @@ const SERVED: [&str; 13] = [
     "ID3D11Resource::GetType",
 ];
 
-/// Whether an answer holds nothing: no result, no object, false, empty, or zeros only.
+/// The methods of the device, context and buffer the suite cannot call on this front, sorted.
+const UNCALLABLE: [&str; 20] = [
+    "ID3D11DeviceContext1::ClearView on DeviceContext",
+    "ID3D11DeviceContext1::DiscardView on DeviceContext",
+    "ID3D11DeviceContext1::DiscardView1 on DeviceContext",
+    "ID3D11DeviceContext1::SwapDeviceContextState on DeviceContext",
+    "ID3D11DeviceContext1::UpdateSubresource1 on DeviceContext",
+    "ID3D11DeviceContext4::Signal on DeviceContext",
+    "ID3D11DeviceContext4::Wait on DeviceContext",
+    "ID3D11DeviceContext::Begin on DeviceContext",
+    "ID3D11DeviceContext::ClearDepthStencilView on DeviceContext",
+    "ID3D11DeviceContext::ClearRenderTargetView on DeviceContext",
+    "ID3D11DeviceContext::ClearUnorderedAccessViewFloat on DeviceContext",
+    "ID3D11DeviceContext::ClearUnorderedAccessViewUint on DeviceContext",
+    "ID3D11DeviceContext::CopyStructureCount on DeviceContext",
+    "ID3D11DeviceContext::End on DeviceContext",
+    "ID3D11DeviceContext::ExecuteCommandList on DeviceContext",
+    "ID3D11DeviceContext::GenerateMips on DeviceContext",
+    "ID3D11DeviceContext::GetData on DeviceContext",
+    "ID3D11DeviceContext::Map on DeviceContext",
+    "ID3D11DeviceContext::Unmap on DeviceContext",
+    "ID3D11DeviceContext::UpdateSubresource on DeviceContext",
+];
+
+/// Whether an answer holds nothing, as the served crate's refusals answer: nothing, no result, no object, false, zeros
+/// only, and no list of objects but an empty one (a list of none is one element or more).
 fn holds_nothing(answer: &str) -> bool {
-    answer == "()"
-        || answer == "None"
-        || answer == "false"
-        || !answer.chars().any(|c| c.is_ascii_digit() && c != '0') && !answer.contains("true") && !answer.starts_with("Ok(") && !answer.starts_with("Some(")
+    let no_value = !answer.chars().any(|c| c.is_ascii_digit() && c != '0');
+    let no_object = !answer.contains("Some(") && !answer.contains("an object") && !answer.starts_with("Ok(");
+    let no_list_of_none = !answer.contains("[None");
+    answer == "nothing" || no_value && !answer.contains("true") && no_object && no_list_of_none
 }
 
 #[test]
-fn every_method_not_served_refuses_on_every_object_made() {
-    // The suite writes an HRESULT in hexadecimal.
-    let refused = format!("Err({:#x})", E_NOTIMPL.0.cast_unsigned());
-    let answers = wcontainers_direct3d_11_conformance::answers_of(api());
+fn every_method_not_served_refuses_on_the_device_context_and_buffer_made() {
+    // The suite writes an HRESULT in hexadecimal where the answer holds an object, as its Debug form where not.
+    let refused = [format!("Err({:#x})", E_NOTIMPL.0.cast_unsigned()), format!("Err({E_NOTIMPL:?})")];
+    let answers = wcontainers_direct3d_11_conformance::every_answer_of(api());
+    // The kinds this front makes; every method of each is called but one that takes an object of a kind no front of
+    // ours makes (its type has no value, so no program can call it either), and none panics.
+    let made = ["Device", "DeviceContext", "Buffer"];
+    let mut asked = [0_usize; 3];
+    let mut uncallable = Vec::new();
     for line in &answers {
-        // A method of a kind never made is not called (every_method_answers counts that none panicked).
-        let Some((place, answer)) = line.split_once(" -> ") else {
-            assert!(line.ends_with(": not called, or panicked"), "{line}");
+        assert!(!line.ends_with(": panicked"), "{line}");
+        if let Some(place) = line.strip_suffix(": not called, for want of an object") {
+            if place.split_once(" on ").is_some_and(|(_, kind)| made.contains(&kind)) {
+                uncallable.push(place);
+            }
             continue;
-        };
-        if SERVED.contains(&place) {
+        }
+        let (place, answer) = line.split_once(" -> ").unwrap_or_else(|| panic!("{line}"));
+        let (method, kind) = place.split_once(" on ").unwrap_or((place, ""));
+        if let Some(at) = made.iter().position(|made| *made == kind) {
+            asked[at] += 1;
+        }
+        if SERVED.contains(&method) {
             continue;
         }
         // A method with a status refuses with E_NOTIMPL; any other answers nothing.
-        let refuses = if answer.starts_with("Err(") { answer == refused } else { holds_nothing(answer) };
+        let refuses = if answer.starts_with("Err(") || answer.starts_with("Ok(") { refused.iter().any(|refused| answer == refused) } else { holds_nothing(answer) };
         assert!(refuses, "{line}");
     }
-    // The suite's own arguments to D3D11CreateDevice are ones Direct3D refuses, so it makes no device of ours: it reaches
-    // the exports alone.
-    assert!(answers.iter().any(|line| line.starts_with("D3D11CreateDeviceAndSwapChain -> ")), "{answers:?}");
+    println!("METHODS CALLED on the device {}, its context {}, a buffer {}: {}", asked[0], asked[1], asked[2], asked.iter().sum::<usize>());
+    println!("METHODS NOT CALLABLE on them, an argument's kind never made: {} {uncallable:?}", uncallable.len());
+    // The methods of these kinds that take an object of a kind this front does not make yet (the metadata's signatures: a
+    // fence, a context state, a query, a view, a command list), or that the suite calls on a texture (its arguments name
+    // the 2D texture it makes, src/api.rs SUITE_ARGUMENTS).
+    uncallable.sort_unstable();
+    assert_eq!(uncallable, UNCALLABLE);
+    assert!(asked.iter().all(|count| *count > 0), "{asked:?}");
+    // The suite's own D3D11CreateDevice made the device: it answered.
+    assert!(answers.iter().any(|line| line.starts_with("D3D11CreateDevice -> Ok(")), "{answers:?}");
 }
 
 wcontainers_direct3d_11_conformance::tests!(api());
@@ -380,4 +439,286 @@ fn a_buffers_one_subresource_and_first_row_alone_are_updated_and_copied() {
     assert_eq!(read(&context, &target), vec![0; 16]);
     copy(0, 0, 0, 0);
     assert_eq!(read(&context, &target), counting(16));
+}
+
+/// The front alone, at 11_0, as directx/src/com makes it.
+fn front() -> Front<Recorder> {
+    Front::new(Recorder::new(None), &[D3D_FEATURE_LEVEL_11_0.0.cast_unsigned()]).expect("a front at 11_0")
+}
+
+/// A description in the front's terms, field by field (D3D11_BUFFER_DESC's own numbers).
+fn front_desc(desc: &BufferDesc) -> FrontDesc {
+    FrontDesc {
+        byte_width: desc.byte_width,
+        usage: desc.usage.0.cast_unsigned(),
+        bind_flags: desc.bind_flags,
+        cpu_access_flags: desc.cpu_access_flags,
+        misc_flags: desc.misc_flags,
+        structure_byte_stride: desc.structure_byte_stride,
+    }
+}
+
+/// What a buffer of the front holds: copied into a staging buffer, mapped for reading.
+fn front_read(front: &mut Front<Recorder>, buffer: &Rc<FrontBuffer<Recorder>>) -> Vec<u8> {
+    let staging = Resource::Buffer(front.create_buffer(&front_desc(&staging(buffer.desc.byte_width)), None).expect("a staging buffer"));
+    front.copy_resource(&staging, &Resource::Buffer(Rc::clone(buffer))).expect("a copy of one size");
+    let mapped = front.map(&staging, 0, map::READ, 0).expect("a staging buffer maps for reading");
+    let held = mapped.data.iter().map(Cell::get).collect();
+    front.unmap(&staging, 0);
+    held
+}
+
+/// What a buffer made through the traits holds: copied into a staging buffer, mapped for reading.
+fn read_copy(device: &ServedDevice<Translated<Recorder>>, context: &ServedDeviceContext<Translated<Recorder>>, buffer: &ServedBuffer<Translated<Recorder>>) -> Vec<u8> {
+    let staging = device.create_buffer(&staging(buffer.get_desc().byte_width), None).expect("a staging buffer");
+    context.copy_resource(ResourceRef::Buffer(&staging), ResourceRef::Buffer(buffer));
+    read(context, &staging)
+}
+
+/// Whether a front call answered `E_INVALIDARG`.
+fn invalid<T>(answer: Result<T, Error>) -> bool {
+    matches!(answer, Err(Error::InvalidArg(_)))
+}
+
+#[test]
+fn an_update_of_a_buffers_subresource_1_leaves_it_as_it_was() {
+    // A buffer is a single subresource (Microsoft's Subresources page): UpdateSubresource of subresource 1 names none, and
+    // the buffer keeps its bytes; of subresource 0, the bytes are written.
+    let default = desc(16, D3D11_USAGE_DEFAULT, 0);
+    let (device, _, context) = at_11_0();
+    let target = device.create_buffer(&default, Some(&initial(counting(16)))).expect("a buffer");
+    context.update_subresource(ResourceRef::Buffer(&target), 1, None, &[0xee; 16], 0, 0);
+    assert_eq!(read_copy(&device, &context, &target), counting(16));
+    context.update_subresource(ResourceRef::Buffer(&target), 0, None, &[0xee; 16], 0, 0);
+    assert_eq!(read_copy(&device, &context, &target), vec![0xee; 16]);
+    let mut front = front();
+    let made = front.create_buffer(&front_desc(&default), Some(&counting(16))).expect("a buffer");
+    let resource = Resource::Buffer(Rc::clone(&made));
+    assert!(invalid(front.update_subresource(&resource, 1, None, &[0xee; 16], 0, 0)));
+    assert_eq!(front_read(&mut front, &made), counting(16));
+    assert_eq!(front.update_subresource(&resource, 0, None, &[0xee; 16], 0, 0), Ok(()));
+    assert_eq!(front_read(&mut front, &made), vec![0xee; 16]);
+}
+
+#[test]
+fn an_update_given_fewer_bytes_than_its_region_writes_nothing() {
+    // UpdateSubresource reads the region's bytes of the program's data (its page); fewer is no update.
+    let default = desc(16, D3D11_USAGE_DEFAULT, 0);
+    let (device, _, context) = at_11_0();
+    let target = device.create_buffer(&default, Some(&initial(counting(16)))).expect("a buffer");
+    let region = BoxDesc { left: 4, top: 0, front: 0, right: 8, bottom: 1, back: 1 };
+    context.update_subresource(ResourceRef::Buffer(&target), 0, Some(&region), &[0xee; 3], 0, 0);
+    assert_eq!(read_copy(&device, &context, &target), counting(16));
+    let mut front = front();
+    let made = front.create_buffer(&front_desc(&default), Some(&counting(16))).expect("a buffer");
+    let resource = Resource::Buffer(Rc::clone(&made));
+    let front_region = wcontainers_direct3d_11_translated::desc::Box3 { left: 4, top: 0, front: 0, right: 8, bottom: 1, back: 1 };
+    assert_eq!(wcontainers_direct3d_11_translated::update_length(&resource, 0, Some(&front_region), 0, 0), Some(4));
+    assert_eq!(wcontainers_direct3d_11_translated::update_length(&resource, 0, None, 0, 0), Some(16));
+    assert!(invalid(front.update_subresource(&resource, 0, Some(&front_region), &[0xee; 3], 0, 0)));
+    assert_eq!(front_read(&mut front, &made), counting(16));
+}
+
+#[test]
+fn every_feature_level_d3d11createdevice_names_is_taken_and_no_other() {
+    // D3D_FEATURE_LEVEL's page: D3D11CreateDevice takes each of these levels in its list (1_0_CORE for compute alone);
+    // 1_0_GENERIC is for Direct3D 12's compute-only devices, and a number no header names is no level.
+    let rows = [
+        (D3D_FEATURE_LEVEL_1_0_CORE, true),
+        (D3D_FEATURE_LEVEL_9_1, true),
+        (D3D_FEATURE_LEVEL_9_2, true),
+        (D3D_FEATURE_LEVEL_9_3, true),
+        (D3D_FEATURE_LEVEL_10_0, true),
+        (D3D_FEATURE_LEVEL_10_1, true),
+        (D3D_FEATURE_LEVEL_11_0, true),
+        (D3D_FEATURE_LEVEL_11_1, true),
+        (D3D_FEATURE_LEVEL_12_0, true),
+        (D3D_FEATURE_LEVEL_12_1, true),
+        (D3D_FEATURE_LEVEL_12_2, true),
+        (D3D_FEATURE_LEVEL_1_0_GENERIC, false),
+        (NO_LEVEL, false),
+    ];
+    for (level, named) in rows {
+        let answer = device_arguments(false, D3D_DRIVER_TYPE_HARDWARE, Hmodule::default(), CreateDeviceFlag::default(), Some(&[level]), D3D11_SDK_VERSION);
+        let wanted = if named { Ok(vec![level.0.cast_unsigned()]) } else { Err(E_INVALIDARG) };
+        assert_eq!(answer, wanted, "{level:?}");
+    }
+}
+
+#[test]
+fn an_sdk_version_other_than_the_headers_makes_no_device() {
+    // D3D11CreateDevice's page: SDKVersion is D3D11_SDK_VERSION.
+    let api = api();
+    for version in [0, D3D11_SDK_VERSION - 1, D3D11_SDK_VERSION + 1] {
+        let answer = api.create_device(None, D3D_DRIVER_TYPE_HARDWARE, Hmodule::default(), CreateDeviceFlag::default(), &[D3D_FEATURE_LEVEL_11_0], version);
+        assert_eq!(answer.err(), Some(E_INVALIDARG), "{version}");
+    }
+}
+
+#[test]
+fn a_map_of_a_buffer_answers_its_width_as_both_pitches() {
+    // D3D11_MAPPED_SUBRESOURCE's page: RowPitch and DepthPitch are the width, or physical size, of the data: of a buffer,
+    // its byte width.
+    let (device, _, context) = at_11_0();
+    let buffer = device.create_buffer(&staging(24), None).expect("a staging buffer");
+    let mapped = context.map(ResourceRef::Buffer(&buffer), 0, D3D11_MAP_READ, 0).expect("a staging buffer maps for reading");
+    assert_eq!((mapped.row_pitch, mapped.depth_pitch, mapped.data.len()), (24, 24, 24));
+    context.unmap(ResourceRef::Buffer(&buffer), 0);
+    let mut front = front();
+    let made = Resource::Buffer(front.create_buffer(&front_desc(&staging(24)), None).expect("a staging buffer"));
+    let mapped = front.map(&made, 0, map::READ, 0).expect("a staging buffer maps for reading");
+    assert_eq!((mapped.row_pitch, mapped.depth_pitch, mapped.data.len()), (24, 24, 24));
+    front.unmap(&made, 0);
+}
+
+#[test]
+fn a_structured_buffers_width_is_a_whole_number_of_its_stride() {
+    // D3D11_BUFFER_DESC's page: StructureByteStride is the size of each element of a structured buffer, so its ByteWidth is
+    // a whole number of elements; CreateBuffer refuses another with E_INVALIDARG.
+    let structured = |byte_width, structure_byte_stride| BufferDesc {
+        byte_width,
+        usage: D3D11_USAGE_DEFAULT,
+        bind_flags: wcontainers_direct3d_11::enumerations::D3D11_BIND_SHADER_RESOURCE.0.cast_unsigned(),
+        cpu_access_flags: 0,
+        misc_flags: wcontainers_direct3d_11::enumerations::D3D11_RESOURCE_MISC_BUFFER_STRUCTURED.0.cast_unsigned(),
+        structure_byte_stride,
+    };
+    let (right, wrong) = (structured(16, 4), structured(12, 8));
+    let (device, _, _) = at_11_0();
+    let made = device.create_buffer(&right, None).expect("a structured buffer of four elements");
+    assert_eq!(made.get_desc(), right);
+    assert_eq!(device.create_buffer(&wrong, None).err(), Some(E_INVALIDARG));
+    let mut front = front();
+    assert!(front.create_buffer(&front_desc(&right), None).is_ok());
+    assert!(invalid(front.create_buffer(&front_desc(&wrong), None)));
+}
+
+#[test]
+fn a_map_and_an_unmap_of_a_buffers_subresource_1_name_no_subresource() {
+    // Map's page: a subresource the resource lacks is E_INVALIDARG. Unmap's: it ends the Map of the subresource it names,
+    // so an Unmap of subresource 1 leaves the Map of subresource 0 open, and the bytes written after it still go in.
+    let (device, _, context) = at_11_0();
+    let buffer = device.create_buffer(&staging(16), Some(&initial(vec![0; 16]))).expect("a staging buffer");
+    assert_eq!(context.map(ResourceRef::Buffer(&buffer), 1, D3D11_MAP_WRITE, 0).err(), Some(E_INVALIDARG));
+    let mut mapped = context.map(ResourceRef::Buffer(&buffer), 0, D3D11_MAP_WRITE, 0).expect("a staging buffer maps for writing");
+    assert_eq!(mapped.data.write_at(0, &[0xa1]), 1);
+    context.unmap(ResourceRef::Buffer(&buffer), 1);
+    assert_eq!(mapped.data.write_at(1, &[0xa2]), 1);
+    context.unmap(ResourceRef::Buffer(&buffer), 0);
+    let mut wanted = vec![0; 16];
+    wanted[..2].copy_from_slice(&[0xa1, 0xa2]);
+    assert_eq!(read(&context, &buffer), wanted);
+    let mut front = front();
+    let made = front.create_buffer(&front_desc(&staging(16)), Some(&[0; 16])).expect("a staging buffer");
+    let resource = Resource::Buffer(Rc::clone(&made));
+    assert!(invalid(front.map(&resource, 1, map::WRITE, 0)));
+    let mapped = front.map(&resource, 0, map::WRITE, 0).expect("a staging buffer maps for writing");
+    mapped.data[0].set(0xa1);
+    front.unmap(&resource, 1);
+    mapped.data[1].set(0xa2);
+    front.unmap(&resource, 0);
+    assert_eq!(front_read(&mut front, &made), wanted);
+}
+
+#[test]
+fn a_map_names_a_kind_and_flags_d3d11_map_and_d3d11_map_flag_name() {
+    // Map's page: MapType is a D3D11_MAP (1 to 5) and MapFlags holds D3D11_MAP_FLAG_DO_NOT_WAIT alone; another is
+    // E_INVALIDARG.
+    let flag = wcontainers_direct3d_11::enumerations::D3D11_MAP_FLAG_DO_NOT_WAIT.0.cast_unsigned();
+    let (device, _, context) = at_11_0();
+    let buffer = device.create_buffer(&staging(16), None).expect("a staging buffer");
+    let mut front = front();
+    let made = Resource::Buffer(front.create_buffer(&front_desc(&staging(16)), None).expect("a staging buffer"));
+    for (kind, flags) in [(0, 0), (6, 0), (map::READ, 1), (map::READ, flag + 1), (map::READ, flag << 1)] {
+        let served = context.map(ResourceRef::Buffer(&buffer), 0, wcontainers_direct3d_11::enumerations::Map(kind.cast_signed()), flags);
+        assert_eq!(served.err(), Some(E_INVALIDARG), "{kind} {flags:#x}");
+        assert!(invalid(front.map(&made, 0, kind, flags)), "{kind} {flags:#x}");
+    }
+    assert!(front.map(&made, 0, map::READ, flag).is_ok());
+    front.unmap(&made, 0);
+}
+
+#[test]
+fn a_buffer_the_cpu_only_reads_is_not_mapped_for_writing_either_way() {
+    // Map's page: a map for writing needs D3D11_CPU_ACCESS_WRITE.
+    let read_only = desc(16, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ.0.cast_unsigned());
+    let (device, _, context) = at_11_0();
+    let buffer = device.create_buffer(&read_only, None).expect("a staging buffer");
+    assert_eq!(context.map(ResourceRef::Buffer(&buffer), 0, D3D11_MAP_WRITE, 0).err(), Some(E_INVALIDARG));
+    let mut front = front();
+    let made = Resource::Buffer(front.create_buffer(&front_desc(&read_only), None).expect("a staging buffer"));
+    assert!(invalid(front.map(&made, 0, map::WRITE, 0)));
+}
+
+#[test]
+fn initial_data_shorter_than_the_buffer_is_invalid_either_way() {
+    // CreateBuffer's page: the initial data holds the buffer's bytes.
+    let mut front = front();
+    assert!(invalid(front.create_buffer(&front_desc(&staging(16)), Some(&counting(15)))));
+    let (device, _, _) = at_11_0();
+    assert_eq!(device.create_buffer(&staging(16), Some(&initial(counting(15)))).err(), Some(E_INVALIDARG));
+}
+
+#[test]
+fn a_copy_names_a_buffers_one_subresource_and_first_row_either_way() {
+    // A buffer is one subresource, one row and one slice (Subresources; CopySubresourceRegion's page: DstY and DstZ are
+    // zero for one dimension); another is no copy.
+    let mut front = front();
+    let source = Resource::Buffer(front.create_buffer(&front_desc(&staging(16)), Some(&counting(16))).expect("a staging buffer"));
+    let made = front.create_buffer(&front_desc(&staging(16)), Some(&[0; 16])).expect("a staging buffer");
+    let target = Resource::Buffer(Rc::clone(&made));
+    let whole = wcontainers_direct3d_11_translated::desc::Box3 { left: 0, top: 0, front: 0, right: 16, bottom: 1, back: 1 };
+    for (dst_subresource, at, src_subresource) in [(1, [0, 0, 0], 0), (0, [0, 1, 0], 0), (0, [0, 0, 1], 0), (0, [0, 0, 0], 1)] {
+        assert!(invalid(front.copy_subresource_region(&target, dst_subresource, at, &source, src_subresource, Some(&whole))));
+    }
+    assert_eq!(front_read(&mut front, &made), vec![0; 16]);
+    assert_eq!(front.copy_subresource_region(&target, 0, [0; 3], &source, 0, Some(&whole)), Ok(()));
+    assert_eq!(front_read(&mut front, &made), counting(16));
+}
+
+#[test]
+fn a_copy_past_a_buffers_end_is_dropped_up_to_the_edge_of_u32() {
+    // CopySubresourceRegion's page: the region at DstX lies in the destination, or the copy is dropped; DstX plus the
+    // region's width past what a u32 holds is past it too. 12 is the last place 4 bytes fit in 16.
+    let four = BoxDesc { left: 0, top: 0, front: 0, right: 4, bottom: 1, back: 1 };
+    let past = [13, u32::MAX - 3, u32::MAX - 2, u32::MAX];
+    let mut wanted = vec![0; 16];
+    wanted[12..].copy_from_slice(&counting(4));
+    let (device, _, context) = at_11_0();
+    let source = device.create_buffer(&staging(16), Some(&initial(counting(16)))).expect("a staging buffer");
+    let target = device.create_buffer(&staging(16), Some(&initial(vec![0; 16]))).expect("a staging buffer");
+    for x in past {
+        context.copy_subresource_region(ResourceRef::Buffer(&target), 0, x, 0, 0, ResourceRef::Buffer(&source), 0, Some(&four));
+    }
+    assert_eq!(read(&context, &target), vec![0; 16]);
+    context.copy_subresource_region(ResourceRef::Buffer(&target), 0, 12, 0, 0, ResourceRef::Buffer(&source), 0, Some(&four));
+    assert_eq!(read(&context, &target), wanted);
+    let mut front = front();
+    let from = Resource::Buffer(front.create_buffer(&front_desc(&staging(16)), Some(&counting(16))).expect("a staging buffer"));
+    let made = front.create_buffer(&front_desc(&staging(16)), Some(&[0; 16])).expect("a staging buffer");
+    let to = Resource::Buffer(Rc::clone(&made));
+    let front_four = wcontainers_direct3d_11_translated::desc::Box3 { left: 0, top: 0, front: 0, right: 4, bottom: 1, back: 1 };
+    for x in past {
+        assert_eq!(front.copy_subresource_region(&to, 0, [x, 0, 0], &from, 0, Some(&front_four)), Ok(()), "{x}");
+    }
+    assert_eq!(front_read(&mut front, &made), vec![0; 16]);
+    assert_eq!(front.copy_subresource_region(&to, 0, [12, 0, 0], &from, 0, Some(&front_four)), Ok(()));
+    assert_eq!(front_read(&mut front, &made), wanted);
+}
+
+#[test]
+fn a_driver_or_video_not_served_is_warned_of_once() {
+    // Each is answered every time, and warned of on standard error the first time only.
+    let none = CreateDeviceFlag::default();
+    for _ in 0..2 {
+        assert_eq!(device_arguments(false, D3D_DRIVER_TYPE_WARP, Hmodule::default(), none, None, D3D11_SDK_VERSION), Err(DXGI_ERROR_UNSUPPORTED));
+        assert_eq!(device_arguments(false, D3D_DRIVER_TYPE_HARDWARE, Hmodule::default(), D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION), Err(DXGI_ERROR_UNSUPPORTED));
+    }
+    assert!(warned(NOT_HARDWARE) && warned(NO_VIDEO));
+    assert!(!warn_once(NOT_HARDWARE) && !warn_once(NO_VIDEO));
+    let own = "a warning of this test's own";
+    assert!(!warned(own));
+    assert!(warn_once(own));
+    assert!(warned(own));
+    assert!(!warn_once(own));
 }
