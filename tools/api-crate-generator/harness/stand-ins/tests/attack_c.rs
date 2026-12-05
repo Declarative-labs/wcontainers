@@ -50,17 +50,30 @@ fn a_stale_pointer_finds_nothing_for_the_quarantine() {
     assert_eq!(found, [0, 0], "a stale pointer found an object within the quarantine");
 }
 
+/// attack.c's answer for a Release that never ran (`NOT_RELEASED`).
+const NOT_RELEASED: u32 = 0xdead;
+
+/// What a release attack reports when the glue keeps Direct3D's rules: SetPrivateDataInterface answers S_OK to the
+/// attachment and to its clearing, takes a reference of the owner when it is attached and lets it go when it is cleared
+/// (ID3D11DeviceChild::SetPrivateDataInterface), so the owner is left with its own one; the owner's Release of the
+/// buffer's last reference answers 0 (IUnknown::Release answers the new count), made by the owner inside the call, or
+/// by the other thread while the owner waits for it, which the owner sees when its wait ends.
+fn released(inside: u32, other: u32) -> Option<(i32, String)> {
+    Some((0, format!("attached 0x00000000, cleared 0x00000000, owner references 1, owner still owns no, owner released to {inside}, other thread released to {other}, owner saw after its wait {other}")))
+}
+
 #[test]
 fn a_release_of_the_last_reference_inside_a_call_on_the_same_object() {
-    let returned: Vec<bool> = each_target(Attack::ReleaseInsideCall).iter().map(Option::is_some).collect();
-    assert_eq!(returned, [true, true], "hung for 10 s");
+    let outcomes = each_target(Attack::ReleaseInsideCall);
+    assert_eq!(outcomes, [released(0, NOT_RELEASED), released(0, NOT_RELEASED)], "front, then pass-through");
 }
 
 #[test]
 fn a_release_of_the_last_reference_from_another_thread_during_a_call() {
+    // (The owner waits for the other thread's release with no limit: a glue that held a lock across the owner's
+    // Release would hang here, which the 10 s limit reports as none.)
     let outcomes = each_target(Attack::ReleaseFromOtherThread);
-    let returned: Vec<bool> = outcomes.iter().map(Option::is_some).collect();
-    assert_eq!(returned, [true, true], "hung for 10 s");
+    assert_eq!(outcomes, [released(NOT_RELEASED, 0), released(NOT_RELEASED, 0)], "front, then pass-through");
 }
 
 #[test]

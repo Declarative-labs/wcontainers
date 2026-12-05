@@ -107,12 +107,6 @@ void fake_observed(Observed *out) {
     pthread_mutex_unlock(&observed_lock);
 }
 
-/* check-2: when set, the context holds a reference to each bound vertex buffer, as Microsoft documents for
-   IASetVertexBuffers ("The method will hold a reference to the interfaces passed in"), and releases the one a slot
-   held before, inside the call. */
-static atomic_int holds_bound;
-void fake_set_holds_bound(int holds) { atomic_store(&holds_bound, holds); }
-
 /* The device's recursive lock around its immediate context. The runtime takes it once ID3D11Multithread protection is
    on; the fake takes it always, and records the protection, which a test reads. */
 static void enter(void *context) { pthread_mutex_lock(&((Context *)context)->lock); }
@@ -536,13 +530,10 @@ static void context_ia_set_vertex_buffers(void *this, uint32_t start, uint32_t c
     if (start + count > VERTEX_SLOTS) return;
     enter(this);
     for (uint32_t slot = 0; slot < count; slot++) {
-        void *now = buffers ? buffers[slot] : NULL, *before = context->bound[start + slot];
-        if (atomic_load(&holds_bound) && now) AddRef(now);
+        void *now = buffers ? buffers[slot] : NULL;
         context->bound[start + slot] = now;
         context->strides[start + slot] = strides ? strides[slot] : 0;
         context->offsets[start + slot] = offsets ? offsets[slot] : 0;
-        /* Inside the call, under the lock: a release that calls back re-enters on this thread. */
-        if (atomic_load(&holds_bound) && before) Release(before);
     }
     leave(this);
 }

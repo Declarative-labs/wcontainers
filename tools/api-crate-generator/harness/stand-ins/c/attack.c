@@ -113,7 +113,15 @@ typedef struct {
     void *owned;
     int other_thread;
     atomic_int signal; /* 1: release now, 2: released */
+    /* What the owner's own Release of the buffer returned (inside the call), what the other thread's returned, and what
+       the owner saw of the other thread's after its wait (NOT_RELEASED where none ran). */
+    uint32_t released_to;
+    atomic_uint other_released_to;
+    uint32_t seen_after_wait;
 } Owner;
+
+/* A Release's answer no release gives here: the release it stands for never ran. */
+#define NOT_RELEASED 0xdead
 
 static HRESULT owner_query_interface(void *this, const GUID *iid, void **out) {
     if (!guid_equal(iid, &IID_IUnknown)) {
@@ -127,14 +135,10 @@ static HRESULT owner_query_interface(void *this, const GUID *iid, void **out) {
 
 static uint32_t owner_add_ref(void *this) { return atomic_fetch_add(&((Owner *)this)->references, 1) + 1; }
 
-/* Waits up to two seconds for the signal to reach `value`. */
-static int wait_for(atomic_int *signal, int value) {
+/* Waits for the signal to reach `value`, with no limit: the test's own time limit ends a wait that never ends. */
+static void wait_for(atomic_int *signal, int value) {
     struct timespec pause = {0, 1000000};
-    for (int tries = 0; tries < 2000; tries++) {
-        if (atomic_load(signal) >= value) return 1;
-        nanosleep(&pause, NULL);
-    }
-    return 0;
+    while (atomic_load(signal) < value) nanosleep(&pause, NULL);
 }
 
 static uint32_t owner_release(void *this) {
@@ -146,8 +150,9 @@ static uint32_t owner_release(void *this) {
         if (owner->other_thread) {
             atomic_store(&owner->signal, 1);
             wait_for(&owner->signal, 2);
+            owner->seen_after_wait = atomic_load(&owner->other_released_to);
         } else {
-            Release(owned);
+            owner->released_to = Release(owned);
         }
     }
     return count;
@@ -158,12 +163,12 @@ static Entry owner_table[3] = {(Entry)owner_query_interface, (Entry)owner_add_re
 typedef struct {
     Owner *owner;
     void *buffer;
-    uint32_t released_to;
 } Releaser;
 
 static void *release_when_signaled(void *argument) {
     Releaser *releaser = argument;
-    if (wait_for(&releaser->owner->signal, 1)) releaser->released_to = Release(releaser->buffer);
+    wait_for(&releaser->owner->signal, 1);
+    atomic_store(&releaser->owner->other_released_to, Release(releaser->buffer));
     atomic_store(&releaser->owner->signal, 2);
     return NULL;
 }
@@ -173,18 +178,19 @@ static int release_inside(CreateDevice create, int other_thread, char *out, size
     if (make_device(create, &device, &context) != S_OK) return -1;
     CreateBuffer(device, &SMALL, NULL, &buffer);
     static const GUID key = {0x5eed0009, 1, 2, {3, 3, 3, 3, 3, 3, 3, 3}};
-    Owner owner = {owner_table, 1, NULL, other_thread, 0};
+    Owner owner = {owner_table, 1, NULL, other_thread, 0, NOT_RELEASED, NOT_RELEASED, NOT_RELEASED};
     HRESULT attached = SetPrivateDataInterface(buffer, &key, &owner);
     owner.owned = buffer; /* the game's only reference now lives in the owner */
-    Releaser releaser = {&owner, buffer, 0xdead};
+    Releaser releaser = {&owner, buffer};
     pthread_t thread;
     if (other_thread) pthread_create(&thread, NULL, release_when_signaled, &releaser);
     HRESULT cleared = SetPrivateDataInterface(buffer, &key, NULL);
     if (other_thread) pthread_join(thread, NULL);
     snprintf(out, capacity,
-             "attached 0x%08x, cleared 0x%08x, owner references %u, owner still owns %s, other thread released to %u",
+             "attached 0x%08x, cleared 0x%08x, owner references %u, owner still owns %s, owner released to %u, other "
+             "thread released to %u, owner saw after its wait %u",
              (uint32_t)attached, (uint32_t)cleared, atomic_load(&owner.references), owner.owned ? "yes" : "no",
-             releaser.released_to);
+             owner.released_to, atomic_load(&owner.other_released_to), owner.seen_after_wait);
     Release(context);
     Release(device);
     return 0;

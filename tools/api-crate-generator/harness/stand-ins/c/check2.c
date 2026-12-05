@@ -141,6 +141,8 @@ typedef struct {
     void *buffer;
     void *context;
     atomic_uint draws;
+    /* What its AddRef's Release of the buffer returned (0xdead where it made none). */
+    uint32_t released_to;
 } Meddler;
 
 static HRESULT meddler_query_interface(void *this, const GUID *iid, void **out) {
@@ -159,7 +161,7 @@ static uint32_t meddler_add_ref(void *this) {
     void *buffer = meddler->buffer;
     if (buffer) {
         meddler->buffer = NULL;
-        Release(buffer);
+        meddler->released_to = Release(buffer);
     }
     return count;
 }
@@ -180,14 +182,17 @@ int check2_callbacks(CreateDevice create, char *out, size_t capacity) {
     void *device = NULL, *context = NULL, *buffer = NULL;
     if (make_device(create, &device, &context) != S_OK) return -1;
     CreateBuffer(device, &SMALL, NULL, &buffer);
-    Meddler meddler = {meddler_table, 1, buffer, context, 0};
+    Meddler meddler = {meddler_table, 1, buffer, context, 0, 0xdead};
     HRESULT attached = SetPrivateDataInterface(buffer, &KEY, &meddler);
     void *const sentinel = (void *)(uintptr_t)0x5e5e5e50, *got = sentinel;
     GetDevice(buffer, &got); /* the buffer is gone: the program's bug */
     meddler.context = NULL;
-    snprintf(out, capacity, "attached 0x%08x; meddler references %u, draws from its Release %u; GetDevice on the "
-             "dead buffer %s", (uint32_t)attached, atomic_load(&meddler.references), atomic_load(&meddler.draws),
-             got == sentinel ? "wrote nothing" : "wrote a device");
+    /* Whether its Release ran with the context while the buffer died (how many times is the system's own: COM fixes
+       only that each reference taken is given back). */
+    snprintf(out, capacity, "attached 0x%08x; meddler references %u, its AddRef released the buffer to %u, its Release "
+             "drew %s; GetDevice on the dead buffer %s", (uint32_t)attached, atomic_load(&meddler.references),
+             meddler.released_to, atomic_load(&meddler.draws) > 0 ? "yes" : "no",
+             got == sentinel ? "wrote nothing" : got == NULL ? "wrote null" : "wrote a device");
     if (got && got != sentinel) Release(got);
     release_all(context, device, NULL);
     return 0;
