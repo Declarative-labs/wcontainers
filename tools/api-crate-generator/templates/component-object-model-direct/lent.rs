@@ -237,21 +237,19 @@ impl Shadow {
     }
 
     /// Copies the bytes in from `source` by one `read` into a buffer of ours, and the whole buffer in after it: bytes
-    /// the source did not give are the buffer's zeros or what the source left in it, never an earlier lending's. When
-    /// the allocator cannot give the buffer, the bytes are cleared instead and the source is not asked.
+    /// the source did not give are the buffer's zeros or what the source left in it, never an earlier lending's. The
+    /// buffer comes from Rust's allocator, which ends the process when it cannot give it, as any `Vec` does: it is no
+    /// longer than the block this shadow already holds.
     pub fn fill_from(&mut self, source: &impl VolatileBytes) {
-        let Some(mut bytes) = buffer(self.length()) else {
-            self.clear();
-            return;
-        };
+        let mut bytes = vec![u8::MIN; self.length()];
         source.read(&mut bytes);
         self.1.write_at(u64::MIN, &bytes);
     }
 
-    /// Copies the bytes the C side left out by one `write` of `target`, from a buffer of ours; nothing when the allocator
-    /// cannot give the buffer.
+    /// Copies the bytes the C side left out by one `write` of `target`, from a buffer of ours (from Rust's allocator,
+    /// as `fill_from`'s).
     pub fn empty_into(&self, target: &mut impl VolatileBytesMut) {
-        let Some(mut bytes) = buffer(self.length()) else { return };
+        let mut bytes = vec![u8::MIN; self.length()];
         self.1.read_at(u64::MIN, &mut bytes);
         target.write(&bytes);
     }
@@ -269,18 +267,6 @@ impl Shadow {
             }
             at += written as u64;
         }
-    }
-
-    /// Copies the bytes in from `bytes`, as many as both hold, and returns how many.
-    pub fn fill(&mut self, bytes: &[u8]) -> usize {
-        self.1.write_at(u64::MIN, bytes)
-    }
-
-    /// Returns a copy of the bytes the C side left, or none when the allocator cannot give it.
-    pub fn contents(&self) -> Option<Vec<u8>> {
-        let mut bytes = buffer(self.length())?;
-        self.1.read_at(u64::MIN, &mut bytes);
-        Some(bytes)
     }
 }
 

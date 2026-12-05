@@ -2,16 +2,18 @@
 //! called back through the calling glue as if it were the system's library. Every call crosses the C ABI twice;
 //! the test checks the answers, COM's identity rules (a child's device, the immediate context and a swap chain's
 //! buffer are the objects first handed out, not new ones), the exception lines (initial data copied at the length the
-//! description gives, memory lent by Map written back at Unmap and revoked after it, a bound object, a foreign
-//! `IUnknown`, multithread protection, a refused module handle) and that every object is released at the end.
+//! description gives, memory lent by Map written back at Unmap and revoked after it, never showing an earlier lending's
+//! bytes through a short read or a long discarding Map, a Mapped shorter than the description refused, a bound object,
+//! a foreign `IUnknown`, multithread protection, a refused module handle), that a failed call leaves the caller's bytes
+//! as they were, and that every object is released at the end.
 
 #![allow(unused_variables, reason = "the toy ignores most of what it is given")]
 
 use std::hash::{Hash, Hasher};
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use wcontainers_component_object_model::constants::{E_INVALIDARG, E_NOTIMPL};
+use wcontainers_component_object_model::constants::{E_FAIL, E_INVALIDARG, E_NOTIMPL};
 use wcontainers_component_object_model::structures::{Guid, HResult, Hmodule, Hwnd};
 use wcontainers_direct3d_11 as d3d11;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, QueryKind, ResourceDimension, Usage};
@@ -42,8 +44,20 @@ static CREATED: AtomicU32 = AtomicU32::new(0);
 static INITIAL: Mutex<Vec<Vec<usize>>> = Mutex::new(Vec::new());
 /// An event query's data, a BOOL: the size the glue derives from the query's kind (lengths.rs `data_size_of_query`).
 const QUERY_DATA: [u8; 4] = [1, 2, 3, 4];
+/// What an earlier lending left in a block of the glue's: a byte no later lending may show.
+const EARLIER: u8 = 0xee;
 /// DXGI_FORMAT_R8G8B8A8_UNORM: four bytes a texel.
 const RGBA: Format = Format(28);
+/// The toy's Unmaps.
+static UNMAPPED: AtomicU32 = AtomicU32::new(0);
+/// Whether the toy's GetData writes the caller's bytes and then fails.
+static DATA_FAILS: AtomicBool = AtomicBool::new(false);
+/// Whether the toy's GetData writes only the first half of the caller's bytes.
+static DATA_SHORT: AtomicBool = AtomicBool::new(false);
+/// The toy's GetData calls given no bytes.
+static DATA_NONE: AtomicU32 = AtomicU32::new(0);
+/// The lie the toy's next Map tells about the bytes it lends.
+static LIE: Mutex<Lie> = Mutex::new(Lie { short_read: None, length: None });
 
 /// One toy object alive: counted while it lives.
 struct Live;
@@ -104,12 +118,19 @@ impl Hash for Toy {
     }
 }
 
-/// A resource's bytes, lent by Map: the toy's own storage, behind its lock.
-struct Shared(Arc<Mutex<Vec<u8>>>);
+/// A lie a lying implementation's Mapped tells: a read that gives at most this many bytes, a length other than its own.
+#[derive(Clone, Copy)]
+struct Lie {
+    short_read: Option<usize>,
+    length: Option<u64>,
+}
+
+/// A resource's bytes, lent by Map: the toy's own storage, behind its lock, and the lie it tells about them.
+struct Shared(Arc<Mutex<Vec<u8>>>, Lie);
 
 impl VolatileBytes for Shared {
     fn len(&self) -> u64 {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64
+        self.1.length.unwrap_or_else(|| self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64)
     }
 
     /// None when any byte would lie past the end, even for no bytes past it.
@@ -122,7 +143,7 @@ impl VolatileBytes for Shared {
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let held = &self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get(start..)) else { return usize::MIN };
-        let count = into.len().min(rest.len());
+        let count = into.len().min(rest.len()).min(self.1.short_read.unwrap_or(usize::MAX));
         into[..count].copy_from_slice(&rest[..count]);
         count
     }
@@ -354,17 +375,27 @@ impl d3d11::DeviceContext for Toy {
         // its shape from its own state.
         let (ResourceRef::Buffer(object) | ResourceRef::Texture2D(object)) = resource;
         let (bytes, row_pitch) = (Arc::clone(&object.0.bytes), object.0.texture.map_or(0, |desc| desc.width * 4));
-        Ok(MappedSubresource { data: Shared(bytes), row_pitch, depth_pitch: 0 })
+        let lie = *LIE.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(MappedSubresource { data: Shared(bytes, lie), row_pitch, depth_pitch: 0 })
     }
-    fn unmap(&self, resource: ResourceRef<'_, ToyApi>, subresource: u32) {}
+    fn unmap(&self, resource: ResourceRef<'_, ToyApi>, subresource: u32) {
+        UNMAPPED.fetch_add(1, Ordering::SeqCst);
+    }
     fn ia_set_vertex_buffers(&self, start_slot: u32, vertex_buffers: &[Option<&Toy>], strides: &[u32], offsets: &[u32]) {}
     fn begin(&self, async_: AsynchronousRef<'_, ToyApi>) {
         BEGUN.fetch_add(1, Ordering::SeqCst);
     }
     fn end(&self, async_: AsynchronousRef<'_, ToyApi>) {}
     fn get_data(&self, async_: AsynchronousRef<'_, ToyApi>, data: Option<&mut impl VolatileBytesMut>, get_data_flags: u32) -> Result<(), HResult> {
+        if data.is_none() {
+            DATA_NONE.fetch_add(1, Ordering::SeqCst);
+        }
         if let Some(data) = data {
-            data.write(&QUERY_DATA);
+            let half = if DATA_SHORT.load(Ordering::SeqCst) { QUERY_DATA.len() / 2 } else { QUERY_DATA.len() };
+            data.write(&QUERY_DATA[..half]);
+        }
+        if DATA_FAILS.load(Ordering::SeqCst) {
+            return Err(E_FAIL);
         }
         Ok(())
     }
@@ -422,7 +453,7 @@ impl VolatileBytesMut for Bytes {
 mod shared_conformance {
     use std::sync::{Arc, Mutex};
 
-    wcontainers_volatile_bytes_conformance::tests!(super::Shared(Arc::new(Mutex::new(vec![0; 64]))));
+    wcontainers_volatile_bytes_conformance::tests!(super::Shared(Arc::new(Mutex::new(vec![0; 64])), super::Lie { short_read: None, length: None }));
 }
 
 mod bytes_conformance {
@@ -463,6 +494,22 @@ fn the_toy_through_both_glues() {
     let mut bytes = Bytes(vec![0; QUERY_DATA.len()]);
     context.get_data(AsynchronousRef::Query(&query), Some(&mut bytes), 0).expect("query data");
     assert_eq!(bytes.0, QUERY_DATA.to_vec(), "bytes written through the caller's buffer");
+    // A call that fails writes nothing to the caller's bytes, whatever the implementation wrote to the glue's.
+    DATA_FAILS.store(true, Ordering::SeqCst);
+    let mut kept = Bytes(vec![0xab; QUERY_DATA.len()]);
+    assert_eq!(context.get_data(AsynchronousRef::Query(&query), Some(&mut kept), 0).err(), Some(E_FAIL), "the failure crossed back");
+    assert_eq!(kept.0, vec![0xab; QUERY_DATA.len()], "a failed call left the caller's bytes as they were");
+    DATA_FAILS.store(false, Ordering::SeqCst);
+    // An implementation that writes fewer bytes than it was lent: the caller gets those, then the zeros of the glue's
+    // buffer, which the caller's bytes are written from whole.
+    DATA_SHORT.store(true, Ordering::SeqCst);
+    let mut part = Bytes(vec![0xab; QUERY_DATA.len()]);
+    context.get_data(AsynchronousRef::Query(&query), Some(&mut part), 0).expect("query data, half written");
+    assert_eq!(part.0, vec![1, 2, 0, 0], "the bytes written, then zeros");
+    DATA_SHORT.store(false, Ordering::SeqCst);
+    // No bytes: the implementation is given none (a null pointer and a size of zero), not an empty view.
+    context.get_data(AsynchronousRef::Query(&query), None::<&mut Bytes>, 0).expect("query data into no bytes");
+    assert_eq!(DATA_NONE.load(Ordering::SeqCst), 1, "the implementation was given no bytes");
 
     // Initial data at the length the description gives, and memory lent by Map, both ways.
     let width = 16;
@@ -532,6 +579,47 @@ fn the_toy_through_both_glues() {
     assert_eq!(texture_mapped.data.len(), 64, "four rows at the pitch");
     context.unmap(ResourceRef::Texture2D(&texture), 0);
 
+    // Bytes of an earlier lending never reach a later one. A buffer longer than the 4096 bytes a clear writes at once; a
+    // Map for reading only whose bytes C overwrites leaves them in its block (never written back), and the next lending
+    // of that length is lent the same block again.
+    let long = 3 * 4096 + 100;
+    let long_desc = BufferDesc { byte_width: long, ..buffer_desc };
+    let held: Vec<u8> = (0..long).map(|at| u8::try_from(at % 251).unwrap_or(0) + 1).collect();
+    let long_buffer = device.create_buffer(&long_desc, Some(&SubresourceData { sys_mem: held.clone(), sys_mem_pitch: 0, sys_mem_slice_pitch: 0 })).expect("a long buffer");
+    let long = long as usize;
+    let leave_earlier = || {
+        let mut read_only = context.map(ResourceRef::Buffer(&long_buffer), 0, Map(1), 0).expect("a map for reading");
+        assert_eq!(read_only.data.write(&vec![EARLIER; long]), long);
+        context.unmap(ResourceRef::Buffer(&long_buffer), 0);
+    };
+    let seen = |lie: Lie, map: Map| {
+        leave_earlier();
+        *LIE.lock().unwrap_or_else(PoisonError::into_inner) = lie;
+        let mapped = context.map(ResourceRef::Buffer(&long_buffer), 0, map, 0).expect("a map");
+        *LIE.lock().unwrap_or_else(PoisonError::into_inner) = Lie { short_read: None, length: None };
+        let mut seen = vec![EARLIER; long];
+        assert_eq!(mapped.data.read(&mut seen), long);
+        context.unmap(ResourceRef::Buffer(&long_buffer), 0);
+        seen
+    };
+    assert_eq!(seen(Lie { short_read: None, length: None }, Map(1)), held, "an honest read lends the implementation's bytes");
+    // A Mapped whose read gives fewer bytes than asked: C sees those, then zeros.
+    let mut expected = vec![u8::MIN; long];
+    expected[..100].copy_from_slice(&held[..100]);
+    assert_eq!(seen(Lie { short_read: Some(100), length: None }, Map(1)), expected, "a short read shows zeros past it");
+    assert_eq!(seen(Lie { short_read: Some(0), length: None }, Map(1)), vec![u8::MIN; long], "a read of nothing shows zeros");
+    // A discarding Map: zeros, every byte of the 12,388.
+    assert_eq!(seen(Lie { short_read: None, length: None }, Map(4)), vec![u8::MIN; long], "a discarding Map lends zeros only");
+    assert_eq!(seen(Lie { short_read: None, length: None }, Map(1)), vec![u8::MIN; long], "the discarding Map's zeros went back at its Unmap");
+    // A Mapped shorter than the description: the Map is refused, the implementation's own Map ended by its Unmap, and
+    // the subresource can be mapped again.
+    *LIE.lock().unwrap_or_else(PoisonError::into_inner) = Lie { short_read: None, length: Some(long as u64 - 1) };
+    let unmapped = UNMAPPED.load(Ordering::SeqCst);
+    assert_eq!(context.map(ResourceRef::Buffer(&long_buffer), 0, Map(1), 0).err(), Some(E_FAIL), "no more is lent than the Mapped holds");
+    assert_eq!(UNMAPPED.load(Ordering::SeqCst), unmapped + 1, "the refused Map's lending was ended");
+    *LIE.lock().unwrap_or_else(PoisonError::into_inner) = Lie { short_read: None, length: None };
+    assert_eq!(seen(Lie { short_read: None, length: None }, Map(1)), vec![u8::MIN; long], "mapped again after the refusal");
+
     // An IUnknown in: one of ours is found as its kind.
     let private = Guid { data1: 1, data2: 2, data3: 3, data4: [4; 8] };
     query.set_private_data_interface(&private, Some(UnknownRef::Device(&device))).expect("private data");
@@ -550,6 +638,6 @@ fn the_toy_through_both_glues() {
     drop((back, swap_chain, swap_device, swap_context));
     // A view of lent memory holds the context and the resource until it goes.
     drop((mapped, again, read_again, discarded, last, texture_mapped));
-    drop((view, empty, texture, buffer, query, context, device));
+    drop((view, empty, texture, buffer, long_buffer, query, context, device));
     assert_eq!(LIVE.load(Ordering::SeqCst), 0, "every toy object is released when the last C reference goes");
 }
