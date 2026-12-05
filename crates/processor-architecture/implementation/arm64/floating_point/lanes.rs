@@ -302,7 +302,11 @@ fn compute(
                     context,
                 );
             }
-            if context.flags & INEXACT != 0 { rounded | 1 } else { rounded }
+            if context.flags & INEXACT != 0 {
+                rounded | 1
+            } else {
+                rounded
+            }
         }
     }
 }
@@ -471,11 +475,11 @@ fn estimate_reciprocal_square_root(bits: u64, precision: Precision, context: &mu
     }
     let (mut fraction, mut exponent) = to_double_fraction(bits, precision);
     if exponent == 0 {
-        while fraction >> (DOUBLE_FRACTION_BITS - 1) == 0 {
-            fraction = (fraction << 1) & low_ones(DOUBLE_FRACTION_BITS);
-            exponent -= 1;
-        }
-        fraction = (fraction << 1) & low_ones(DOUBLE_FRACTION_BITS);
+        // Arm's loop shifts the fraction left until its top bit is set, lowering the exponent each time, then once more:
+        // as many places as the zeros above the top set bit of the 52, and one.
+        let places = fraction.leading_zeros() - (u64::BITS - DOUBLE_FRACTION_BITS);
+        exponent -= i64::from(places);
+        fraction = (fraction << (places + 1)) & low_ones(DOUBLE_FRACTION_BITS);
     }
     let scaled = if (exponent & 1 == 1) != crate::planted::is(3036) {
         (1 << 7) + (fraction >> (DOUBLE_FRACTION_BITS - 7))
@@ -516,7 +520,7 @@ fn to_lane_integer(
     };
     let magnitude = i128::try_from(magnitude).unwrap_or(i128::MAX);
     let value = if sign { -magnitude } else { magnitude };
-    if value < minimum || value > maximum {
+    if !(minimum..=maximum).contains(&value) {
         if !crate::planted::is(3037) {
             context.raise(INVALID_OPERATION);
         }
@@ -540,15 +544,11 @@ fn from_lane_integer(
 ) -> u64 {
     let value = value & low_ones(bits);
     let negative = !unsigned && !crate::planted::is(3038) && (value >> (bits - 1)) & 1 != 0;
+    // The negation of a value with its top bit set is never zero: the least, 1 << (bits - 1), is its own negation.
     let magnitude = if negative {
         value.wrapping_neg() & low_ones(bits)
     } else {
         value
-    };
-    let magnitude = if negative && magnitude == 0 {
-        1 << (bits - 1)
-    } else {
-        magnitude
     };
     if magnitude == 0 {
         return precision.to_zero(false);
@@ -665,32 +665,23 @@ pub fn convert_to_brain_float(bits: u64, fpcr: u64, flags: &mut u64) -> u64 {
     (single >> BRAIN_FLOAT_SHIFT) & low_ones(u16::BITS)
 }
 
-/// FPRoundBase of a nonzero real to a single's exponent range and BFloat16's fraction, the result as a single's bits.
+/// FPRoundBase of a nonzero single's value to a single's exponent range and BFloat16's fraction, the result as a
+/// single's bits. The single's fraction always loses its lowest 16 bits; FPCR.FZ has already made any subnormal single
+/// zero, so nothing here flushes; and a rounding past the largest single is always toward infinity, since only the
+/// modes that round toward that sign's infinity round a magnitude up.
 fn round_to_fraction_bits(value: Real, rounding: Rounding, context: &mut Context) -> u64 {
     let precision = Precision::Single;
     let dropped = precision.to_fraction_bits() - BRAIN_FLOAT_FRACTION_BITS;
     let top = (u128::BITS - 1 - value.significand.leading_zeros()) as i32 + value.exponent;
-    let minimum = precision.to_minimum_exponent();
-    if context.flushes(precision) && top < minimum {
-        context.raise(UNDERFLOW);
-        return precision.to_zero(value.sign);
-    }
-    let biased = (top - minimum + 1).max(0);
-    let scale = if biased == 0 { minimum } else { top };
-    let shift = scale - BRAIN_FLOAT_FRACTION_BITS as i32 - value.exponent;
-    let (mut mantissa, discarded, inexact) = if shift <= 0 {
-        (
-            value.significand << (-shift) as u32,
-            core::cmp::Ordering::Less,
-            value.sticky,
-        )
-    } else {
-        super::shift_right_rounding(value.significand, shift as u32, value.sticky)
-    };
+    let biased = (top - precision.to_minimum_exponent() + 1).max(0);
+    let (mut mantissa, discarded, inexact) =
+        super::shift_right_rounding(value.significand, dropped, value.sticky);
     if biased == 0 && inexact {
         context.raise(UNDERFLOW);
     }
     let mut biased = biased;
+    // A carry out of the kept bits makes a subnormal the least normal, or a normal the next binade; the field below
+    // keeps only the fraction's seven bits, which the carry leaves zero.
     if super::rounds_up(rounding, value.sign, mantissa & 1 != 0, discarded, inexact) {
         mantissa += 1;
         if mantissa == 1 << BRAIN_FLOAT_FRACTION_BITS {
@@ -698,24 +689,13 @@ fn round_to_fraction_bits(value: Real, rounding: Rounding, context: &mut Context
         }
         if mantissa == 1 << (BRAIN_FLOAT_FRACTION_BITS + 1) {
             biased += 1;
-            mantissa >>= 1;
         }
     }
     let mut inexact = inexact;
     let result = if biased as u64 >= precision.to_exponent_ones() {
         context.raise(OVERFLOW);
         inexact = true;
-        let to_infinity = match rounding {
-            Rounding::TiesToEven | Rounding::TiesAway => true,
-            Rounding::TowardPlusInfinity => !value.sign,
-            Rounding::TowardMinusInfinity => value.sign,
-            Rounding::TowardZero => false,
-        };
-        if to_infinity {
-            precision.to_infinity(value.sign)
-        } else {
-            precision.to_maximum_normal(value.sign) & !low_ones(dropped)
-        }
+        precision.to_infinity(value.sign)
     } else {
         // The sign bit, the exponent field and the fraction, which share no bit.
         precision.to_zero(value.sign)
