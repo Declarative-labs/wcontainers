@@ -53,7 +53,7 @@ unsafe extern "C" {
     fn wc_caller_fence_life(address: usize);
     fn wc_caller_subdata(first: usize, second: usize) -> i32;
     fn wc_caller_scribble();
-    fn wc_caller_subdata_client(at: u32) -> u8;
+    fn wc_caller_subdata_client(into: *mut u8);
     fn wc_caller_mixed_view(address: usize) -> i32;
     fn wc_caller_context(address: usize) -> usize;
     fn wc_caller_context_destroy(context: usize);
@@ -1231,15 +1231,13 @@ fn scribbled_at() -> Vec<usize> {
 
 /// The client's bytes caller.c's `wc_caller_subdata` gives, as they are now.
 fn client_bytes() -> Vec<u8> {
-    (0..SUBDATA)
-        .map(|at| {
-            let at = u32::try_from(at).unwrap_or(u32::MAX);
-            #[expect(unsafe_code, reason = "caller.c: wc_caller_subdata_client reads one of its own static bytes (0 past them) and nothing of ours")]
-            // SAFETY: a plain call of our own C function.
-            let byte = unsafe { wc_caller_subdata_client(at) };
-            byte
-        })
-        .collect()
+    let mut bytes = vec![0_u8; SUBDATA];
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_subdata_client writes exactly WC_SUBDATA_BYTES (SUBDATA) bytes to the address it is given")]
+    // SAFETY: the address is of SUBDATA bytes of ours, borrowed for the call only.
+    unsafe {
+        wc_caller_subdata_client(bytes.as_mut_ptr());
+    }
+    bytes
 }
 
 /// The client's bytes changed as each method lent client bytes begins (caller.c's `wc_caller_scribble`).
