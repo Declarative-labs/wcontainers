@@ -59,7 +59,7 @@ use vstd::arithmetic::power2::pow2;
 use wcontainers_processor_architecture_arm64::load_store::{
     Alignment, AtomicOperation, LoadStoreOperation, Transfer, decoded_load_store, little_endian, operands_addressed,
 };
-use wcontainers_processor_architecture_arm64::operand::{Indexing, Operand, RegisterWidth, Signedness};
+use wcontainers_processor_architecture_arm64::operand::{Indexing, Operand, OperandAccess, RegisterWidth, Signedness};
 use super::process_compose::goes_on;
 
 verus! {
@@ -6044,6 +6044,61 @@ proof fn the_model_meets_goes_on(lo: int, hi: int)
     lemma_model_str_x30_frame(lo, hi);
 }
 
+
+/// Every general register an operand list marks Read keeps its value over the step: the mark agrees with what Arm's
+/// pseudocode does (the model reads no mark of a load or store, so only a witness like this one reaches it).
+pub open spec fn read_marks_kept(ops: Seq<Operand>, w: u32, before: Machine, after: Machine) -> bool {
+    forall|i: int| 0 <= i < ops.len() ==> match #[trigger] ops[i] {
+        Operand::GeneralPurposeRegister { number, access: OperandAccess::Read, .. } =>
+            number.value(w) < 31 ==> after.x[number.value(w) as int] == before.x[number.value(w) as int],
+        _ => true,
+    }
+}
+
+/// THE PAIRS' MARKS AGREE WITH THEIR STEPS: `ldp x1, x2, [x3, #16]!` marks no register Read that it writes, and `stp x1,
+/// x2, [sp, #16]!` keeps both registers it marks Read.
+proof fn pair_marks_agree()
+    ensures
+        read_marks_kept(pair_operands(true, Indexing::PreIndex), PAIR_X3_PRE, machine_at(0x200001000),
+            model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_X3_PRE).after),
+        read_marks_kept(pair_operands(false, Indexing::PreIndex), PAIR_SP_PRE_STORE, machine_at(0x200001000),
+            model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_SP_PRE_STORE).after),
+{
+    let m = machine_at(0x200001000);
+    assert(m.x.len() == 31);
+    lemma_model_pair_x3_pre(window_lo(), window_hi());
+    lemma_model_pair_sp_pre_store(window_lo(), window_hi());
+    pair_values();
+    let load = pair_operands(true, Indexing::PreIndex);
+    let after = model_access(window_lo(), window_hi(), m, PAIR_X3_PRE).after;
+    vstd::bits::lemma_low_bits_mask_values();
+    assert((0xa9c10861u64 >> 0u64) & 0x1fu64 == 1u64) by (bit_vector);
+    lemma_field(0xa9c10861u32, 0, 5, 0x1f, 1);
+    assert((0xa9c10861u64 >> 10u64) & 0x1fu64 == 2u64) by (bit_vector);
+    lemma_field(0xa9c10861u32, 10, 5, 0x1f, 2);
+    assert(after.x[1] == 0x1716151413121110u64 && after.x[2] == 0x1f1e1d1c1b1a1918u64);
+    assert forall|i: int| 0 <= i < load.len() implies match #[trigger] load[i] {
+        Operand::GeneralPurposeRegister { number, access: OperandAccess::Read, .. } =>
+            number.value(PAIR_X3_PRE) < 31 ==> after.x[number.value(PAIR_X3_PRE) as int] == m.x[number.value(PAIR_X3_PRE) as int],
+        _ => true,
+    } by {
+        lemma_access_words();
+    }
+    let store = pair_operands(false, Indexing::PreIndex);
+    let kept = model_access(window_lo(), window_hi(), m, PAIR_SP_PRE_STORE).after;
+    assert forall|i: int| 0 <= i < store.len() implies match #[trigger] store[i] {
+        Operand::GeneralPurposeRegister { number, access: OperandAccess::Read, .. } =>
+            number.value(PAIR_SP_PRE_STORE) < 31 ==> kept.x[number.value(PAIR_SP_PRE_STORE) as int] == m.x[number.value(PAIR_SP_PRE_STORE) as int],
+        _ => true,
+    } by {
+        if store[i] is GeneralPurposeRegister {
+            let r = store[i]->GeneralPurposeRegister_number.value(PAIR_SP_PRE_STORE) as int;
+            if r < 31 {
+                assert(kept.x[r] == m.x[r]);
+            }
+        }
+    }
+}
 
 /// THE STORE PAIR'S VALUES (Arm ARM, STP, pre-index): with every register 0x2_0000_1000, `stp x1, x2, [sp, #16]!`
 /// touches the 16 bytes from 0x2_0000_1010, writes the stack pointer back as 0x2_0000_1010 and keeps x1 and x2.
