@@ -1464,8 +1464,9 @@ impl Gpu for Recorder {
                 ));
             }
             // Without TEXTURE_VIEWS: views to draw into of one level and one layer or all layers,
-            // and views of all layers in the texture's own dimension.
-            let all_layers = desc.base_layer == 0 && desc.layer_count == layers(&t.desc);
+            // and views of all layers in the texture's own dimension. A view's range lies inside
+            // its texture (checked above), so one of all its layers starts at layer 0.
+            let all_layers = desc.layer_count == layers(&t.desc);
             let to_draw = desc.mip_count == 1 && (desc.layer_count == 1 || all_layers);
             if !self.caps.features.contains(Features::TEXTURE_VIEWS)
                 && !to_draw
@@ -1859,9 +1860,10 @@ impl Gpu for Recorder {
                 if let BindingResource::Texture(v) = e.resource
                     && !has.contains(Features::TEXTURE_VIEWS)
                     && view_obj(self, *v).is_ok_and(|v| {
+                        // A view's range lies inside its texture: one from a later layer than 0 has
+                        // fewer than all its layers.
                         texture_obj(self, v.texture).is_ok_and(|t| {
                             v.desc.dimension != t.desc.own_view()
-                                || v.desc.base_layer != 0
                                 || v.desc.layer_count != layers(&t.desc)
                         })
                     })

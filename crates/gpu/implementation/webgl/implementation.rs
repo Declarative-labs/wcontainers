@@ -4265,10 +4265,9 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                         TextureDimension::D3 => 1,
                         _ => t.depth_or_layers,
                     };
-                    if v.desc.dimension != t.own_view()
-                        || v.desc.base_layer != 0
-                        || v.desc.layer_count != layers
-                    {
+                    // A view's range lies inside its texture: one from a later layer than 0 has
+                    // fewer than all its layers.
+                    if v.desc.dimension != t.own_view() || v.desc.layer_count != layers {
                         return Err(GpuError::Absent(Features::TEXTURE_VIEWS));
                     }
                     Bound::Texture(v)
@@ -5891,8 +5890,9 @@ fn make_view<O: OpenGlEs>(
     let t = &texture.desc;
     let three_d = t.dimension == TextureDimension::D3;
     let to_draw = desc.mip_count == 1 && (desc.layer_count == 1 || three_d);
+    // A view's range lies inside its texture (the interface's rule), so one of all its layers
+    // starts at layer 0.
     let whole = desc.dimension == t.own_view()
-        && desc.base_layer == 0
         && desc.layer_count == if three_d { 1 } else { t.depth_or_layers };
     if !to_draw && !whole {
         return Err(GpuError::Absent(Features::TEXTURE_VIEWS));
