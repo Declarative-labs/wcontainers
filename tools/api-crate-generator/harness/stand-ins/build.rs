@@ -14,7 +14,9 @@ fn main() {
         .flag("-D_POSIX_C_SOURCE=200809L")
         .opt_level(2);
     if std::env::var_os("STAND_INS_ASAN").is_some() {
-        build.flag("-fsanitize=address").flag("-fno-omit-frame-pointer").flag("-fno-sanitize=undefined");
+        // (Each global's sanitizer record kept whatever the linker strips: GNU ld cannot link the records clang links to
+        // their globals' sections, "undefined reference to `no symbol'", measured on ARM64.)
+        build.flag("-fsanitize=address").flag("-fno-omit-frame-pointer").flag("-fno-sanitize=undefined").flag("-fno-sanitize-address-globals-dead-stripping");
     }
     build.compile("stand_ins");
     println!("cargo:rerun-if-changed=c");
