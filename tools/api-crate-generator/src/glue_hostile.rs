@@ -165,13 +165,25 @@ fn wait_at_gate() {
     BLOCKED.fetch_sub(1, Ordering::SeqCst);
 }
 
+/// Re-entries run, and re-entering lies told inside a re-entry already (which run none).
+static REENTERED: AtomicU64 = AtomicU64::new(0);
+static NESTED: AtomicU64 = AtomicU64::new(0);
+
+/// Returns how many re-entering lies were met since the process started: each runs the re-entry, or is told inside one
+/// and runs none.
+pub fn reentries_met() -> u64 {
+    REENTERED.load(Ordering::SeqCst) + NESTED.load(Ordering::SeqCst)
+}
+
 /// Runs the re-entry once on this thread, never inside another.
 fn reenter() {
     if INSIDE.with(Cell::get) {
+        NESTED.fetch_add(1, Ordering::SeqCst);
         return;
     }
     let reentry = REENTRY.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let Some(reentry) = reentry else { return };
+    REENTERED.fetch_add(1, Ordering::SeqCst);
     struct Leave;
     impl Drop for Leave {
         fn drop(&mut self) {

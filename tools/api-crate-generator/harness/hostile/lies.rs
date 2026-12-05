@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Once};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -32,10 +33,26 @@ const SDK_VERSION: u32 = 7;
 /// D3D11_MAP_READ, WRITE, READ_WRITE and WRITE_DISCARD.
 const MAP_TYPES: [Map; 4] = [Map(1), Map(2), Map(3), Map(4)];
 
-/// The lies panic thousands of times: the default hook would print each.
+/// Panics of the lies (by their messages: the implementation's and the caller's bytes') since the process started.
+static LIE_PANICS: AtomicU64 = AtomicU64::new(0);
+
+/// The lies panic thousands of times: the default hook would print each. The hook counts the lies' own panics.
 fn quiet() {
     static ONCE: Once = Once::new();
-    ONCE.call_once(|| std::panic::set_hook(Box::new(|_| {})));
+    ONCE.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            let payload = info.payload();
+            let text = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or_default();
+            if text.starts_with("the hostile implementation panics in") || text.starts_with("the caller's lying bytes panic") {
+                LIE_PANICS.fetch_add(1, Ordering::SeqCst);
+            }
+        }));
+    });
+}
+
+/// How many lies panicked since the process started.
+fn lie_panics() -> u64 {
+    LIE_PANICS.load(Ordering::SeqCst)
 }
 
 /// Ends the process with `LIE HANG` when `body` takes longer than `limit`: a hang must not pass for a slow run.
@@ -192,9 +209,15 @@ fn the_callers_bytes_panic_at_each_call() {
     quiet();
     let before = hostile::live();
     let objects = world();
-    for at in 0..4 {
+    // The calling glue asks each caller's bytes twice: `len`, then `write` (src/trust.rs).
+    for at in 0..2 {
+        let (told, panics) = (hostile::lies_told(), lie_panics());
         let driven = within("a drive with panicking bytes", OTHERS_WITHIN, || drive(&objects, &|| LyingBytes::lying(Way::Panic, at)));
         show(&format!("caller's bytes, panic at call {at}"), driven);
+        // Every lie told panicked, once.
+        let told = hostile::lies_told() - told;
+        assert!(told > 0, "no bytes lied at call {at}");
+        assert_eq!(lie_panics() - panics, told, "caller's bytes, panic at call {at}: panics against lies told");
     }
     drop(objects);
     settle("caller's bytes, panic", before);
@@ -210,9 +233,15 @@ fn the_callers_bytes_reenter_the_glue() {
     hostile::on_reentry(Some(Arc::new(move || {
         let _ = drive(&inner, &honest);
     })));
-    for at in 0..3 {
+    // The calling glue asks each caller's bytes twice: `len`, then `write` (src/trust.rs).
+    for at in 0..2 {
+        let (told, met) = (hostile::lies_told(), hostile::reentries_met());
         let driven = within("a drive with re-entering bytes", OTHERS_WITHIN * 5, || drive(&shared, &|| LyingBytes::lying(Way::Reenter, at)));
         show(&format!("caller's bytes, re-enter at call {at}"), driven);
+        // Every lie told re-entered, or was told inside a re-entry.
+        let told = hostile::lies_told() - told;
+        assert!(told > 0, "no bytes lied at call {at}");
+        assert_eq!(hostile::reentries_met() - met, told, "caller's bytes, re-enter at call {at}: re-entries against lies told");
     }
     hostile::on_reentry(None);
     drop(shared);
@@ -236,6 +265,8 @@ fn the_callers_bytes_never_return() {
             },
         );
         println!("LIE caller's bytes, never return at call {at}: blocked {met} times, every other drive ended (longest {longest:?})");
+        // The drive's bytes blocked: its first block was met.
+        assert!(met > 0, "caller's bytes, never return at call {at}: no call blocked");
     }
     settle("caller's bytes, never return", before);
 }
@@ -251,8 +282,11 @@ fn the_implementations_methods_panic() {
     let mut panicked = 0;
     for when in &whens {
         plan(Site::Method, Way::Panic, *when);
+        let panics = lie_panics();
         let objects = world();
         let driven = within("a drive with panicking methods", OTHERS_WITHIN, || drive(&objects, &honest));
+        // Every lie told panicked, once.
+        assert_eq!(lie_panics() - panics, hostile::lies_told(), "{when:?}: panics against lies told");
         panicked += hostile::lies_told();
         drop(objects);
         let _ = driven;
@@ -280,8 +314,11 @@ fn the_implementations_methods_reenter_the_glue() {
             let objects = world();
             let _ = drive(&objects, &honest);
         })));
+        let met = hostile::reentries_met();
         let objects = world();
         let _ = within("a drive with re-entering methods", OTHERS_WITHIN * 10, || drive(&objects, &honest));
+        // Every lie told re-entered, or was told inside a re-entry.
+        assert_eq!(hostile::reentries_met() - met, hostile::lies_told(), "{when:?}: re-entries against lies told");
         told += hostile::lies_told();
         drop(objects);
     }
@@ -321,6 +358,8 @@ fn the_implementations_methods_never_return() {
                 let _ = drive(&objects, &honest);
             },
         );
+        // The one lie told (the call `at`) blocked.
+        assert_eq!(blocked as u64, hostile::lies_told(), "a block at call {at}: blocks met against lies told");
         met += blocked;
         longest = longest.max(took);
     }
