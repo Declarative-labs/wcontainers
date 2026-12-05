@@ -718,7 +718,7 @@ pub open spec fn keeps_but(step: spec_fn(Machine, u32) -> Stepped, word: u32, rd
         &&& s.accesses.len() == 0 && !s.system_call && !s.after.ended
         &&& s.after.unlisted == m.unlisted && s.after.pc == (m.pc + 4) as u64
         &&& s.after.x.len() == 31
-        &&& forall|r: int| 0 <= r < 31 && r != rd ==> s.after.x[r] == m.x[r]
+        &&& forall|r: int| r != rd ==> s.after.x[r] == m.x[r]
         &&& !sp ==> s.after.sp == m.sp
     }
 }
