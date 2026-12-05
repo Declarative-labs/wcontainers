@@ -121,7 +121,7 @@ impl Wasmtime for DirectWasmtime {
         length: usize,
         guard: usize,
     ) -> Result<DirectHostMemory, Errno> {
-        // A length of no bytes is refused by mmap(2) with `EINVAL` when the file is mapped over it.
+        // mmap(2) refuses a length of no bytes with `EINVAL`.
         let page = rustix::param::page_size();
         if !length.is_multiple_of(page) || !guard.is_multiple_of(page) {
             return Err(Errno::INVAL);
@@ -139,8 +139,7 @@ impl Wasmtime for DirectWasmtime {
         file: BorrowedFd<'_>,
         offset: u64,
     ) -> Result<(), Errno> {
-        // A start or an offset that is not whole pages, or no bytes, is refused by mmap(2) with `EINVAL`; the end is
-        // checked here since mmap(2) would round it up to a page.
+        // mmap(2) refuses a start or offset that is not whole pages, or no bytes, with `EINVAL`, but rounds the end up.
         if !addresses
             .end
             .is_multiple_of(rustix::param::page_size() as u64)
