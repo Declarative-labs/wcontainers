@@ -35,6 +35,8 @@ pub(crate) struct Counters {
     pub(crate) pipeline_binds: u64,
     /// Bind groups made.
     pub(crate) bind_groups: u64,
+    /// Bind groups a set had for a layout, checked again because the bind epoch moved.
+    pub(crate) group_rechecks: u64,
     /// Bind group layouts made.
     pub(crate) group_layouts: u64,
     /// Buffers given fresh storage by a `Discard` write.
@@ -712,6 +714,9 @@ fn set_group(
     {
         g.group.used.set(now);
         return Ok(g.clone());
+    }
+    if found.is_some() {
+        gpu.counters.group_rechecks += 1;
     }
     let (key, dynamic) = set.group_key(gl)?;
     if let Some(g) = found

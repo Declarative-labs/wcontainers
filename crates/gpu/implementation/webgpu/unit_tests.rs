@@ -83,6 +83,7 @@ mod query_layout;
 mod query_sets;
 mod refusals;
 mod resolve_places;
+mod route_choices;
 mod scenes;
 mod shadow_counts;
 mod staging;

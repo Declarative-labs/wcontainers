@@ -1564,11 +1564,12 @@ impl Gpu for WebGpu {
             usage.insert(allowed & wgpu::TextureUsages::RENDER_ATTACHMENT);
         }
         let srgb_twin = convert::srgb_twin(format);
-        // In the browser a resolve in the other twin is drawn from the samples, and so is every
-        // resolve of a format WebGPU does not resolve (`ResolveByDraw`).
         if desc.samples > 1
-            && (cfg!(target_arch = "wasm32") && srgb_twin.is_some()
-                || self.resolved_by_draw[desc.format as usize])
+            && resolve_draws_from_samples(
+                cfg!(target_arch = "wasm32"),
+                srgb_twin.is_some(),
+                self.resolved_by_draw[desc.format as usize],
+            )
         {
             usage.insert(allowed & wgpu::TextureUsages::TEXTURE_BINDING);
         }
@@ -1924,8 +1925,8 @@ impl Gpu for WebGpu {
     }
 
     fn destroy(&mut self, object: Object<Self>) {
-        let (serial, recording) = (self.serial, self.encoder.is_some());
-        let pending = |used_in: u64| used_in == serial && recording;
+        let serial = self.serial;
+        let pending = |used_in: u64| used_in == serial;
         // What the handle names leaves the table; work already recorded keeps its own hold on it.
         match object {
             Object::Buffer(b) => {
@@ -2573,6 +2574,13 @@ fn block_until(gpu: &mut WebGpu, done: impl Fn() -> bool, index: Option<wgpu::Su
     wait::until(&gpu.device, index, || {
         done() || lost.lock().unwrap().is_some()
     });
+}
+
+/// Whether a multisampled texture's resolve is drawn from its samples, so they are bound: in the
+/// browser (`browser`) a resolve in the other sRGB twin (`twin`, where the format has one), and
+/// anywhere a format WebGPU does not resolve (`unresolved`, `ResolveByDraw`).
+fn resolve_draws_from_samples(browser: bool, twin: bool, unresolved: bool) -> bool {
+    browser && twin || unresolved
 }
 
 /// Whether a format has stencil (true) or is a depth format.

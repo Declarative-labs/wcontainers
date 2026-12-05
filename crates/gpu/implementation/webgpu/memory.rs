@@ -494,9 +494,10 @@ fn staging(gpu: &mut WebGpu, data: &[u8]) -> (wgpu::Buffer, u64) {
 }
 
 /// Whether the encoder being recorded names this buffer, so a write from the queue would land
-/// before commands recorded ahead of it.
+/// before commands recorded ahead of it: it was used in this serial, whose commands only a submit,
+/// which moves to the next serial, takes.
 fn pending(gpu: &WebGpu, used_in: u64) -> bool {
-    used_in == gpu.serial && gpu.encoder.is_some()
+    used_in == gpu.serial
 }
 
 /// Gives a buffer fresh storage; the old storage is kept for the work already recorded with it.
@@ -809,7 +810,8 @@ pub(crate) fn write_texture_from_impl(
     let Some(t) = texture_of(gpu, region.texture) else {
         return gpu.fail(GpuError::GONE);
     };
-    if t.blocks.is_some() || t.held != t.desc.format {
+    // Decoded blocks and converted formats are both held in another format.
+    if t.held != t.desc.format {
         let mut bytes = vec![0; usize::try_from(data.len()).unwrap_or(usize::MAX)];
         let read = data.read(&mut bytes);
         bytes.truncate(read);
@@ -900,8 +902,13 @@ pub(crate) fn write_texels(
     let format = region_format(&t, region);
     let (row, rows) = row_bytes(format, extent.width, extent.height);
     let layers = extent.depth_or_layers;
-    if rows_span(row, rows, layers, row_pitch, rows_per_layer) > u128::from(src.len()) {
+    let span = rows_span(row, rows, layers, row_pitch, rows_per_layer);
+    if span > u128::from(src.len()) {
         gpu.fail("write_texture with fewer bytes than its extent");
+        return;
+    }
+    // An empty extent writes nothing (WebGPU would ask bytes for its rows all the same).
+    if span == 0 {
         return;
     }
     // A discard of a texture recorded work uses takes fresh storage, unless the open pass draws

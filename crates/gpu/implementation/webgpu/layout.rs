@@ -111,8 +111,10 @@ pub(crate) fn derive(
                             sample_type: match kind {
                                 ScalarKind::Sint => wgpu::TextureSampleType::Sint,
                                 ScalarKind::Uint => wgpu::TextureSampleType::Uint,
+                                // A multisampled texture is never sampled through a sampler
+                                // (WGSL only loads its samples), so `sampled` leaves it out.
                                 _ => wgpu::TextureSampleType::Float {
-                                    filterable: !multi && sampled(handle) && !unfilterable(handle),
+                                    filterable: sampled(handle) && !unfilterable(handle),
                                 },
                             },
                             view_dimension,

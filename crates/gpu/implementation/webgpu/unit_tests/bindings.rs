@@ -77,7 +77,9 @@ fn unorm(c: [u8; 4]) -> Vec<u8> {
 
 /// Twenty draws, each after a `Discard` of the constant buffer they read (Direct3D 11's
 /// `Map(WRITE_DISCARD)` per draw): one bind group, no renames, and each pixel its own draw's
-/// colour.
+/// colour. Each write moves the buffer to a new slice of the same arena buffer, read at a dynamic
+/// offset, so no bind group is checked again (the bind epoch moves only for new storage, or for a
+/// buffer bound at a static offset).
 #[test]
 fn constants_rewritten_per_draw_make_no_bind_group_per_draw() {
     const DRAWS: u32 = 20;
@@ -98,12 +100,44 @@ fn constants_rewritten_per_draw_make_no_bind_group_per_draw() {
     let want: Vec<u8> = (0..DRAWS).flat_map(color_of).collect();
     assert_eq!(got, want, "a draw read another draw's constants");
     assert_eq!(c.bind_groups - before.bind_groups, 1, "one bind group");
+    assert_eq!(
+        c.group_rechecks - before.group_rechecks,
+        0,
+        "bind groups checked again"
+    );
     assert_eq!(c.renames - before.renames, 0, "no renames");
     assert_eq!(
         c.slices - before.slices,
         u64::from(DRAWS - 1),
         "every write after the first draw moves to a new slice"
     );
+}
+
+/// A buffer given new storage moves the bind epoch: the next draw checks its set's bind group
+/// again and makes one naming the new storage.
+///
+/// A constant buffer written rarely has storage of its own, which a `Discard` behind recorded work
+/// renames. Two draws, the second after such a write: one rename, one bind group checked again, one
+/// bind group more, and each pixel its own draw's colour.
+#[test]
+fn a_renamed_buffers_bind_group_is_checked_again_and_made_anew() {
+    let mut b = device();
+    let k = kit(&mut b, Format::Rgba8Unorm, 2, &draw::opaque());
+    let ub = constants(&mut b, 16, MapIntent::Rarely);
+    let s = set(&mut b, &ub, 0);
+    b.write_buffer(&ub, 0, &unorm(color_of(0)), WriteMode::Discard);
+    begin(&mut b, &k, [0.0; 4]);
+    draw_at(&mut b, &k, &s, Some(0));
+    let before = *b.counters();
+    b.write_buffer(&ub, 0, &unorm(color_of(1)), WriteMode::Discard);
+    draw_at(&mut b, &k, &s, Some(1));
+    let got = finish(&mut b, &k, 4);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    let c = *b.counters();
+    assert_eq!(got, [color_of(0), color_of(1)].concat());
+    assert_eq!(c.renames - before.renames, 1, "renames");
+    assert_eq!(c.group_rechecks - before.group_rechecks, 1, "checked again");
+    assert_eq!(c.bind_groups - before.bind_groups, 1, "bind groups made");
 }
 
 /// Constants made as the Direct3D 11 front makes them, rewritten per draw, make no bind group per

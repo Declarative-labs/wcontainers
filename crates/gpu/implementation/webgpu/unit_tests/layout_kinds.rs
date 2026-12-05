@@ -310,3 +310,88 @@ fn a_sampler_with_an_unfilterable_texture_in_a_later_slot_is_non_filtering() {
     assert_eq!(got, 0.75f32.to_le_bytes().repeat(4));
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A sampler paired only with filterable textures is filtering, though another sampler of the
+/// program pairs with an unfilterable one.
+///
+/// On a device without float32 filtering: sampler 16 samples an `r32float` texture (unfilterable,
+/// so non-filtering), and sampler 17, a linear one, samples an `rgba8unorm` texture. Only the
+/// sampler paired with the unfilterable texture is non-filtering, so the linear sampler is taken in
+/// its slot and the draw reads both: 0.75 from the `r32float` texel plus 0 from the `rgba8unorm`
+/// one, in every texel of an `r32float` target.
+#[test]
+fn a_sampler_paired_only_with_filterable_textures_is_filtering() {
+    let mut b = device_without(wgpu::Features::FLOAT32_FILTERABLE);
+    let source = "
+@group(0) @binding(32) var a: texture_2d<f32>;
+@group(0) @binding(33) var t: texture_2d<f32>;
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(17) var linear: sampler;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4f(p * 4.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn ps() -> @location(0) vec4f {
+    return vec4f(textureSampleLevel(t, s, vec2f(0.5), 0.0).x + textureSampleLevel(a, linear, vec2f(0.5), 0.0).x, 0.0, 0.0, 1.0);
+}
+";
+    let program = draw::program(&mut b, source).unwrap();
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let (a, a_view) = draw::texture_2d(&mut b, Format::Rgba8Unorm, 1, 1, usage).unwrap();
+    let (t, t_view) = draw::texture_2d(&mut b, Format::R32Float, 1, 1, usage).unwrap();
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    let at = |texture| TextureRegion {
+        texture,
+        mip: 0,
+        layer: 0,
+        origin: Origin::default(),
+        stencil: false,
+    };
+    b.write_texture(&at(&a), one, &[0; 4], 4, 1, WriteMode::Ordered);
+    b.write_texture(
+        &at(&t),
+        one,
+        &0.75f32.to_le_bytes(),
+        4,
+        1,
+        WriteMode::Ordered,
+    );
+    let sampler = |b: &mut B, filter| {
+        b.create_sampler(&SamplerDesc {
+            min: filter,
+            mag: filter,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0, 0],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .unwrap()
+    };
+    let nearest = sampler(&mut b, Filter::Nearest);
+    let linear = sampler(&mut b, Filter::Linear);
+    let entry = |binding, resource| BindingEntry {
+        binding,
+        stages: StageSet::FRAGMENT,
+        resource,
+    };
+    let set = b
+        .create_binding_set(&[
+            entry(32, BindingResource::Texture(&a_view)),
+            entry(33, BindingResource::Texture(&t_view)),
+            entry(16, BindingResource::Sampler(&nearest)),
+            entry(17, BindingResource::Sampler(&linear)),
+        ])
+        .unwrap();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let (target, view) = draw::texture_2d(&mut b, Format::R32Float, 2, 2, usage).unwrap();
+    draw_once(&mut b, &program, &view, Some(&set));
+    let got = read(&mut b, &target, 16);
+    assert_eq!(got, 0.75f32.to_le_bytes().repeat(4));
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
