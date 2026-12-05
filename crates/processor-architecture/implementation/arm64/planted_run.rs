@@ -1258,7 +1258,10 @@ fn each_planted_memory_tagging_bug_does_what_it_says() {
                 "x" => DataAccess::Forbidden,
                 _ => panic!("no access {access}"),
             };
-            (u64::from_str_radix(address, 16).expect("hexadecimal"), access)
+            (
+                u64::from_str_radix(address, 16).expect("hexadecimal"),
+                access,
+            )
         })
         .collect();
     let lines: Vec<&str> = lines.collect();
@@ -1296,7 +1299,9 @@ fn each_planted_memory_tagging_bug_does_what_it_says() {
                 DocumentedInstruction::new(bug.instruction).expect("documented"),
             ),
             _ => {
-                let [stack_pointer, fault_address, across] = choices.split(',').collect::<Vec<_>>()[..] else {
+                let [stack_pointer, fault_address, across] =
+                    choices.split(',').collect::<Vec<_>>()[..]
+                else {
                     panic!("three choices: {choices}")
                 };
                 assert_eq!(across, "across=-", "{number}");
@@ -1332,7 +1337,8 @@ fn each_planted_memory_tagging_bug_does_what_it_says() {
             for token in changes.split(' ').filter(|token| *token != "none") {
                 match token.strip_prefix("abort=") {
                     Some(abort) => {
-                        let [status, access, address] = abort.split(',').collect::<Vec<_>>()[..] else {
+                        let [status, access, address] = abort.split(',').collect::<Vec<_>>()[..]
+                        else {
                             panic!("status, access and address: {token}")
                         };
                         expected.program_counter = CODE;
@@ -1384,7 +1390,11 @@ fn each_planted_memory_tagging_bug_does_what_it_says() {
                 memory_mutations: memory,
             };
             let Ok(after) = behavior.simulate_state(state);
-            assert_eq!(after.memory_mutations.len(), written, "{number}: no planted case writes");
+            assert_eq!(
+                after.memory_mutations.len(),
+                written,
+                "{number}: no planted case writes"
+            );
             after.processor.processor
         };
         planted::plant(planted::NONE);
