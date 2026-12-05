@@ -136,7 +136,7 @@ fn each_count_instruction_gives_arms_state() {
         failures.len(),
         failures[..failures.len().min(12)].join("\n")
     );
-    assert_eq!((checked, undefined), (4326, 59));
+    assert_eq!((checked, undefined), (4998, 59));
     for instruction in LISTED_INSTRUCTIONS {
         if to_count_instruction(instruction).is_some() {
             assert!(
