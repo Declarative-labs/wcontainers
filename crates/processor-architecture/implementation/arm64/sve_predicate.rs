@@ -652,7 +652,9 @@ pub(crate) fn simulate_predicate<LevelSpecific>(
                 PredicateLogic::ExclusiveOr => mask & (first ^ second),
                 PredicateLogic::NotOr => mask & !(first | second),
                 PredicateLogic::NotAnd => mask & !(first & second),
-                PredicateLogic::Select => (mask & first) | (!mask & second),
+                // The second with the bits the mask sets taken from the first: written so that no other operator
+                // gives the same value, as `|` and `^` would over the two disjoint halves.
+                PredicateLogic::Select => second ^ (mask & (first ^ second)),
             };
             write_predicate(processor, PD4, word, result);
             sets_flags.then(|| test_predicate(mask, result, BYTE))
