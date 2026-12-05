@@ -54,6 +54,7 @@ unsafe extern "C" {
     fn wc_caller_fences(first: usize, second: usize) -> i32;
     fn wc_caller_fence_life(address: usize);
     fn wc_caller_subdata(first: usize, second: usize) -> i32;
+    fn wc_caller_texture_subdata(first: usize, second: usize) -> i32;
     fn wc_caller_scribble();
     fn wc_caller_subdata_client(into: *mut u8);
     fn wc_caller_mixed_view(address: usize) -> i32;
@@ -2593,6 +2594,98 @@ fn subdata_run(run: &str) -> Option<Result<(), String>> {
     })())
 }
 
+/// The texture_subdata calls caller.c's `wc_caller_texture_subdata` makes that reach the first screen's implementation:
+/// (the resource by number, the level and the map flags past `TOP_BIT_32 + PAST_16_BITS`, the box's width, height and
+/// depth from x 1, y 2 and z 3, the client's bytes lent, the stride, the layer stride).
+///
+/// Each length is what Mesa's own texture_subdata reads (util_copy_box from u_transfer.c:103): the layers less one times
+/// the layer stride, the rows of blocks less one times the stride, and one row of blocks; RGBA8 is 4 bytes a texel,
+/// DXT1 8 bytes a block of 4 by 4, R8 a byte (u_format.yaml). A box of no width, height or depth reads none.
+const TEXTURE_SET: [(usize, u32, (i32, i32, i16), core::ops::Range<usize>, u32, u64); 14] = [
+    (0, 1, (2, 2, 2), 0..60, 12, 40),
+    (0, 3, (1, 1, 1), 4..8, 100, 1000),
+    (0, 5, (3, 1, 1), 8..20, 0, 0),
+    (0, 7, (1, 2, 1), 16..28, 8, 0),
+    (0, 9, (4, 2, 1), 20..40, 4, 0),
+    (0, 11, (1, 1, 2), 40..48, 0, 4),
+    (1, 13, (5, 5, 1), 0..48, 32, 0),
+    (1, 15, (4, 4, 1), 48..56, 0, 0),
+    (2, 25, (1, 1, 1), 60..61, 0, 0),
+    (2, 27, (2, 1, 1), 61..63, 0, 0),
+    (0, 29, (1, 1, 1), 63..67, 0, (1 << 32) + 5),
+    (0, 17, (0, 2, 1), 0..0, 4, 4),
+    (0, 19, (2, 0, 1), 0..0, 4, 4),
+    (0, 21, (2, 1, 0), 0..0, 4, 4),
+];
+
+/// Texture data set from client bytes reaches the implementation as given, the bytes the box reaches copied exactly.
+///
+/// One texel, a row, rows and layers apart by their strides (overlapping too), blocks of a compressed format, and none
+/// where the box has no width, height or depth. No resource, no box, a length with no bytes, a negative size, a stride
+/// past INT32_MAX, lengths that wrap, a resource of a format Mesa does not describe, another screen's resource and
+/// C's copy refused reach
+/// nothing; a panic stays in Rust; the client's bytes changing as the implementation is called do not reach it. Each run
+/// a process of its own.
+#[test]
+fn texture_data_set_from_client_bytes() {
+    panicking_runs(&["texture subdata".to_string(), "panicking texture subdata".to_string(), "scribbled texture subdata".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs a texture subdata run in the process `one_panicking_run` makes for it; None for a run of another name.
+///
+/// `panicking texture subdata`: the implementation panics at the first. `scribbled texture subdata`: the client's bytes
+/// change as each call is served (`scribble`); C copied the first call's bytes before, and copies the later calls' from
+/// the changed bytes.
+fn texture_subdata_run(run: &str) -> Option<Result<(), String>> {
+    let (panicking, scribbled) = match run {
+        "texture subdata" => (false, false),
+        "panicking texture subdata" => (true, false),
+        "scribbled texture subdata" => (false, true),
+        _ => return None,
+    };
+    Some((|| -> Result<(), String> {
+        use wcontainers_gallium::values::MapFlags;
+        // (The first is the call after the context and the four resources.)
+        let set = SCREEN_MADE.len() + 5;
+        let first = if panicking {
+            Recording::panicking(set, set + 1, Drops::Quiet)
+        } else if scribbled {
+            Recording::answering(Answers { during: Some(scribble), ..Answers::default() })
+        } else {
+            Recording::new()
+        };
+        let second = Recording::new();
+        let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+        let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+        let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_texture_subdata takes the two addresses serve returned (serve.c's live struct pipe_screen), sets texture data of the first's resources and the second's, and destroys both")]
+        // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+        let status = unsafe { wc_caller_texture_subdata(one, two) };
+        same(status, 0, "C's status")?;
+        let top = TOP_BIT_32 + PAST_16_BITS;
+        let bytes: Vec<u8> = (0..SUBDATA).map(|at| u8::try_from((at * 7 + 3) % 256).unwrap_or(u8::MAX)).collect();
+        let expected: Vec<String> = TEXTURE_SET
+            .iter()
+            .enumerate()
+            .map(|(at, (resource, level, (width, height, depth), reach, stride, layer_stride))| {
+                let resource = wcontainers_gallium_recording::Object::new("Resource", *resource);
+                let area = wcontainers_gallium::PipeBox { x: 1, width: *width, y: 2, height: *height, z: 3, depth: *depth };
+                let data = if scribbled && at > 0 { vec![SCRIBBLED; reach.len()] } else { bytes.get(reach.clone()).map(<[u8]>::to_vec).unwrap_or_default() };
+                format!("texture_subdata arg1 {resource:?} level {} usage {:?} arg4 {area:?} data {data:?} stride {stride} layer_stride {layer_stride}", top + level, MapFlags(top + level + 1))
+            })
+            .collect();
+        let texture_calls = |log: &wcontainers_gallium_recording::Log| log.calls().into_iter().filter(|call| call.starts_with("texture_subdata ")).collect::<Vec<_>>();
+        same(texture_calls(&first_log), expected, "the first screen's texture data set")?;
+        same(texture_calls(&second_log), Vec::<String>::new(), "the second screen's texture data set")?;
+        // (The hook runs as each call reaching the implementation begins, given the calls recorded before it.)
+        let hooked: Vec<usize> = if scribbled { (set..set + TEXTURE_SET.len()).collect() } else { Vec::new() };
+        same(scribbled_at(), hooked, "the calls the hook ran at, by the calls recorded before each")?;
+        same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
+        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
+}
+
 /// The byte caller.c's `wc_caller_scribble` writes over each of the client's bytes.
 const SCRIBBLED: u8 = 0xee;
 
@@ -3809,7 +3902,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {

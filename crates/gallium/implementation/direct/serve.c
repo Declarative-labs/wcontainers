@@ -12,6 +12,7 @@
 #include "pipe/p_state.h"
 #include "compiler/nir/nir.h"
 #include "util/ralloc.h"
+#include "util/format/u_format.h"
 
 #include "flat.h"
 
@@ -198,6 +199,7 @@ struct wc_table {
     void (*fence_reference)(uintptr_t screen, uintptr_t context, uintptr_t fence);
     uint8_t (*fence_finish)(uintptr_t screen, uintptr_t context, uintptr_t fence, uint64_t timeout);
     void (*flush_frontbuffer)(uintptr_t screen, uintptr_t context, uintptr_t ctx, uintptr_t resource, uint32_t level, uint32_t layer, uint64_t winsys_drawable_handle, const struct wc_flat_pipe_box *subbox, uintptr_t nboxes);
+    void (*texture_subdata)(uintptr_t screen, uintptr_t context, uintptr_t resource, uint32_t level, uint32_t usage, struct wc_flat_pipe_box area, const uint8_t *data, uintptr_t data_length, uint32_t stride, uint64_t layer_stride);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -364,6 +366,7 @@ static void wc_flush(struct pipe_context *pipe, struct pipe_fence_handle **fence
 static void wc_fence_reference(struct pipe_screen *screen, struct pipe_fence_handle **ptr, struct pipe_fence_handle *fence);
 static bool wc_fence_finish(struct pipe_screen *screen, struct pipe_context *ctx, struct pipe_fence_handle *fence, uint64_t timeout);
 static void wc_flush_frontbuffer(struct pipe_screen *screen, struct pipe_context *ctx, struct pipe_resource *resource, unsigned level, unsigned layer, void *winsys_drawable_handle, unsigned nboxes, struct pipe_box *subbox);
+static void wc_texture_subdata(struct pipe_context *pipe, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *area, const void *data, unsigned stride, uintptr_t layer_stride);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
 static void wc_resource_reference(struct pipe_resource *object)
@@ -1185,6 +1188,40 @@ static void wc_flush_frontbuffer(struct pipe_screen *screen, struct pipe_context
     free(copied_subbox);
 }
 
+static void wc_texture_subdata(struct pipe_context *pipe, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *area, const void *data, unsigned stride, uintptr_t layer_stride)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!resource || !area)
+        return;
+    struct wc_flat_pipe_box flat_area;
+    wc_flat_pipe_box_from(area, &flat_area);
+    if ((unsigned)resource->format >= PIPE_FORMAT_COUNT)
+        return;
+    const struct util_format_description *data_format = util_format_description(resource->format);
+    if (flat_area.width < 0 || flat_area.height < 0 || flat_area.depth < 0 || stride > INT32_MAX)
+        return;
+    _Static_assert(SIZE_MAX >= UINT64_MAX, "a length of 64 bits fits a size_t");
+    uint64_t data_length = 0;
+    if (flat_area.width && flat_area.height && flat_area.depth) {
+        const uint64_t across = ((uint64_t)flat_area.width + data_format->block.width - 1) / data_format->block.width * (data_format->block.bits / 8);
+        const uint64_t rows = ((uint64_t)flat_area.height + data_format->block.height - 1) / data_format->block.height;
+        if (__builtin_mul_overflow((uint64_t)flat_area.depth - 1, (uint64_t)layer_stride, &data_length) || __builtin_add_overflow(data_length, (rows - 1) * (uint64_t)stride, &data_length) ||
+            __builtin_add_overflow(data_length, across, &data_length))
+            return;
+    }
+    if (data_length && !data)
+        return;
+    uint8_t *copied_data = NULL;
+    if (data_length) {
+        copied_data = wc_calloc((size_t)data_length, 1);
+        if (!copied_data)
+            return;
+        memcpy(copied_data, data, (size_t)data_length);
+    }
+    c->screen->table->texture_subdata(c->screen->key, c->key, ((struct wc_resource *)resource)->key, level, (uint32_t)usage, flat_area, copied_data, (uintptr_t)data_length, (uint32_t)stride, (uint64_t)layer_stride);
+    free(copied_data);
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -1254,6 +1291,7 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->get_query_result = wc_get_query_result;
     pipe->render_condition = wc_render_condition;
     pipe->flush = wc_flush;
+    pipe->texture_subdata = wc_texture_subdata;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)

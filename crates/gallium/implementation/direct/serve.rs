@@ -206,6 +206,8 @@ pub struct Table {
     fence_finish: extern "C" fn(usize, usize, usize, u64) -> u8,
     /// `pipe_screen.flush_frontbuffer`.
     flush_frontbuffer: extern "C" fn(usize, usize, usize, usize, u32, u32, u64, *const FlatPipeBox, usize),
+    /// `pipe_context.texture_subdata`.
+    texture_subdata: extern "C" fn(usize, usize, usize, u32, u32, FlatPipeBox, *const u8, usize, u32, u64),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -360,6 +362,7 @@ impl<G: Servable> Served<G> {
             fence_reference: fence_reference::<G>,
             fence_finish: fence_finish::<G>,
             flush_frontbuffer: flush_frontbuffer::<G>,
+            texture_subdata: texture_subdata::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -1373,6 +1376,21 @@ extern "C" fn flush_frontbuffer<G: Servable>(screen: usize, _context: usize, ctx
         let held = Held::<G>::new();
         let subbox: Vec<_> = subbox.iter().map(|element| element.owned(&held)).collect();
         served.screen.flush_frontbuffer(ctx.as_deref().map(Shield::get), resource.get(), level, layer, winsys_drawable_handle, &subbox);
+    })
+}
+
+/// Mesa's `pipe_context.texture_subdata`, from its trampoline in serve.c.
+extern "C" fn texture_subdata<G: Servable>(screen: usize, context: usize, resource: usize, level: u32, usage: u32, area: FlatPipeBox, data: *const u8, data_length: usize, stride: u32, layer_stride: u64) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(resource) = served.resources.get(resource) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_texture_subdata passes its own copy of the client's data, data_length of them (the reach of the box), written, freed only after this entry returns and written by nothing else meanwhile; none (and 0) where the box reads none")]
+        // SAFETY: the pointer and the length are those of serve.c's copy, live for this call; none is not read.
+        let data: &[u8] = if data_length == 0 { &[] } else { unsafe { core::slice::from_raw_parts(data, data_length) } };
+        let held = Held::<G>::new();
+        let area = area.owned(&held);
+        context.texture_subdata(resource.get(), level, values::MapFlags(usage), &area, data, stride, layer_stride);
     })
 }
 
@@ -2575,6 +2593,43 @@ mod tests {
         let expected = [
             format!("buffer_subdata arg1 {object:?} usage {:?} offset 2147549186 data {bytes:?}", wcontainers_gallium::values::MapFlags(0x8001_0001)),
             format!("buffer_subdata arg1 {object:?} usage {:?} offset 4 data []", wcontainers_gallium::values::MapFlags(3)),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// `texture_subdata` refuses each key not held, and lends the bytes it is given with the box and both strides.
+    ///
+    /// A screen not served, a context not held and a resource not held; with every key held the implementation receives
+    /// the box and the bytes lent (C reckons their length), none where the length is 0 (the address then never read).
+    #[test]
+    fn texture_subdata_refuses_each_key_not_held() {
+        use crate::flat::{FlatPipeBox, FlatResourceTemplate};
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let resource = resource_create::<Recording>(key, 0, FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(context != 0 && resource != 0, "a context and a resource made");
+        let made = log.calls().len();
+        let bytes = [9_u8, 8, 7, 0x80, 0xff];
+        let area = FlatPipeBox { x: -70_001, width: 70_002, y: -70_003, height: 70_004, z: -300, depth: 301 };
+        let set = |screen: usize, through: usize, resource: usize, data: &[u8]| super::texture_subdata::<Recording>(screen, through, resource, 0x8001_0001, 0x8001_0002, area, data.as_ptr(), data.len(), 0x8001_0003, 0x8001_0002_8003_0004);
+        set(NEVER_HANDED_OUT, context, resource, &bytes);
+        set(key, NEVER_HANDED_OUT, resource, &bytes);
+        set(key, context, NEVER_HANDED_OUT, &bytes);
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        set(key, context, resource, &bytes);
+        set(key, context, resource, &[]);
+        let object = wcontainers_gallium_recording::Object::new("Resource", 0);
+        let given = wcontainers_gallium::PipeBox { x: -70_001, width: 70_002, y: -70_003, height: 70_004, z: -300, depth: 301 };
+        let usage = wcontainers_gallium::values::MapFlags(0x8001_0002);
+        let expected = [
+            format!("texture_subdata arg1 {object:?} level 2147549185 usage {usage:?} arg4 {given:?} data {bytes:?} stride 2147549187 layer_stride 9223653522569101316"),
+            format!("texture_subdata arg1 {object:?} level 2147549185 usage {usage:?} arg4 {given:?} data [] stride 2147549187 layer_stride 9223653522569101316"),
         ];
         assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
         assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");

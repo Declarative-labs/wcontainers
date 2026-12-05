@@ -48,6 +48,7 @@ void wc_caller_query_life(uintptr_t address);
 int wc_caller_fences(uintptr_t first, uintptr_t second);
 void wc_caller_fence_life(uintptr_t address);
 int wc_caller_subdata(uintptr_t first, uintptr_t second);
+int wc_caller_texture_subdata(uintptr_t first, uintptr_t second);
 void wc_caller_scribble(void);
 void wc_caller_subdata_client(uint8_t *into);
 void wc_gallium_refuse_allocation(int64_t count);
@@ -1448,10 +1449,10 @@ void wc_caller_subdata_client(uint8_t *into)
 }
 
 /* Data of the first screen's resource set from client bytes (WC_SUBDATA_BYTES of them, byte i being i * 7 + 3) and
- * from none (a length of 0, with no address and with one), then from the one byte at 1 and the two bytes at 2; then as
- * Mesa never would: a length with no bytes, no
- * resource, the second screen's resource, and the allocation of C's copy refused (each reaching nothing). 0 when every
- * object was made, else 2; the resources are let go of and both screens destroyed. */
+ * from none (a length of 0, with no address and with one), then from the one byte at 1 and the two bytes at 2; then
+ * as Mesa never would: a length with no bytes, no resource, the second screen's resource, and the allocation of C's
+ * copy refused (each reaching nothing). 0 when every object was made, else 2; the resources are let go of and both
+ * screens destroyed. */
 int wc_caller_subdata(uintptr_t first, uintptr_t second)
 {
     struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
@@ -1484,6 +1485,133 @@ int wc_caller_subdata(uintptr_t first, uintptr_t second)
         resource_let_go(two, other);
     if (a)
         resource_let_go(one, a);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
+    return status;
+}
+
+/* A box from x 1, y 2 and z 3, of the size given. */
+static void texture_box(struct pipe_box *area, int width, int height, int depth)
+{
+    memset(area, 0, sizeof *area);
+    area->x = 1;
+    area->y = 2;
+    area->z = 3;
+    area->width = width;
+    area->height = height;
+    area->depth = (int16_t)depth;
+}
+
+/* Texture data of the first screen's resources set from the client bytes wc_caller_subdata gives (byte i being i * 7
+ * + 3, set here again), each call's length the reach of its box (tests/served.rs's `TEXTURE_SET` states each): an
+ * RGBA8 texture (4 bytes a texel), a DXT1 one (8 bytes a block of 4 by 4) and an R8 one (a byte a texel), at levels
+ * and with map flags of their own. Then as Mesa never would: no resource, no box, a length with no bytes, a negative
+ * width, height or depth, a stride past INT32_MAX, lengths that wrap, a resource of a format Mesa does not describe
+ * (PIPE_FORMAT_COUNT), the second screen's resource, and the allocation of C's copy refused (each reaching nothing).
+ * 0 when every object was made, else 2; the resources are let go of and both screens destroyed. */
+int wc_caller_texture_subdata(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    templat.format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    struct pipe_resource *rgba = one->resource_create(one, &templat);
+    templat.format = PIPE_FORMAT_DXT1_RGB;
+    struct pipe_resource *blocks = one->resource_create(one, &templat);
+    templat.format = PIPE_FORMAT_R8_UNORM;
+    struct pipe_resource *narrow = one->resource_create(one, &templat);
+    templat.format = PIPE_FORMAT_COUNT;
+    struct pipe_resource *undescribed = one->resource_create(one, &templat);
+    templat.format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    if (!ctx || !rgba || !blocks || !narrow || !undescribed || !other) {
+        status = 2;
+    } else {
+        uint8_t *bytes = wc_subdata_client;
+        for (unsigned i = 0; i < WC_SUBDATA_BYTES; i++)
+            bytes[i] = (uint8_t)(i * 7 + 3);
+        const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
+        struct pipe_box area;
+        /* Two layers of two rows of two texels: 40 + 12 + 8 bytes. */
+        texture_box(&area, 2, 2, 2);
+        ctx->texture_subdata(ctx, rgba, top + 1, top + 2, &area, bytes, 12, 40);
+        /* One texel: 4 bytes, whatever the strides. */
+        texture_box(&area, 1, 1, 1);
+        ctx->texture_subdata(ctx, rgba, top + 3, top + 4, &area, bytes + 4, 100, 1000);
+        /* A row of three: 12 bytes. Two rows of one, 8 apart: 12 bytes. Two rows of four, 4 apart (overlapping): 20. */
+        texture_box(&area, 3, 1, 1);
+        ctx->texture_subdata(ctx, rgba, top + 5, top + 6, &area, bytes + 8, 0, 0);
+        texture_box(&area, 1, 2, 1);
+        ctx->texture_subdata(ctx, rgba, top + 7, top + 8, &area, bytes + 16, 8, 0);
+        texture_box(&area, 4, 2, 1);
+        ctx->texture_subdata(ctx, rgba, top + 9, top + 10, &area, bytes + 20, 4, 0);
+        /* Two layers of one texel, 4 apart: 8 bytes. */
+        texture_box(&area, 1, 1, 2);
+        ctx->texture_subdata(ctx, rgba, top + 11, top + 12, &area, bytes + 40, 0, 4);
+        /* DXT1: 5 by 5 texels are two rows of two blocks, 32 apart: 32 + 16 bytes. 4 by 4 is one block: 8 bytes. */
+        texture_box(&area, 5, 5, 1);
+        ctx->texture_subdata(ctx, blocks, top + 13, top + 14, &area, bytes, 32, 0);
+        texture_box(&area, 4, 4, 1);
+        ctx->texture_subdata(ctx, blocks, top + 15, top + 16, &area, bytes + 48, 0, 0);
+        /* R8: one texel is one byte, two are two. */
+        texture_box(&area, 1, 1, 1);
+        ctx->texture_subdata(ctx, narrow, top + 25, top + 26, &area, bytes + 60, 0, 0);
+        texture_box(&area, 2, 1, 1);
+        ctx->texture_subdata(ctx, narrow, top + 27, top + 28, &area, bytes + 61, 0, 0);
+        /* A layer stride past 32 bits (a uintptr_t), carried whole: one texel, 4 bytes. */
+        texture_box(&area, 1, 1, 1);
+        ctx->texture_subdata(ctx, rgba, top + 29, top + 30, &area, bytes + 63, 0, ((uintptr_t)1 << 32) + 5);
+        /* No width (of two rows), no height, no depth: no bytes, with no address and with one. */
+        texture_box(&area, 0, 2, 1);
+        ctx->texture_subdata(ctx, rgba, top + 17, top + 18, &area, NULL, 4, 4);
+        texture_box(&area, 2, 0, 1);
+        ctx->texture_subdata(ctx, rgba, top + 19, top + 20, &area, bytes, 4, 4);
+        texture_box(&area, 2, 1, 0);
+        ctx->texture_subdata(ctx, rgba, top + 21, top + 22, &area, bytes, 4, 4);
+        /* As Mesa never would. */
+        texture_box(&area, 1, 1, 1);
+        ctx->texture_subdata(ctx, NULL, top + 23, top + 24, &area, bytes, 4, 4);
+        ctx->texture_subdata(ctx, rgba, top + 23, top + 24, NULL, bytes, 4, 4);
+        ctx->texture_subdata(ctx, rgba, top + 23, top + 24, &area, NULL, 4, 4);
+        /* Negative sizes and a stride past INT32_MAX, each where its length reckoned without the refusal would be a few
+         * bytes (a DXT1 width or height of -1 rounds to no block; a depth of -1 times a layer stride of 0). */
+        texture_box(&area, -1, 4, 1);
+        ctx->texture_subdata(ctx, blocks, top + 23, top + 24, &area, bytes, 4, 4);
+        texture_box(&area, 4, -1, 1);
+        ctx->texture_subdata(ctx, blocks, top + 23, top + 24, &area, bytes, 0, 4);
+        texture_box(&area, 1, 1, -1);
+        ctx->texture_subdata(ctx, rgba, top + 23, top + 24, &area, bytes, 4, 0);
+        texture_box(&area, 1, 1, 1);
+        ctx->texture_subdata(ctx, rgba, top + 23, top + 24, &area, bytes, (unsigned)INT32_MAX + 1, 4);
+        /* Lengths that wrap 64 bits: at the layers (2 times 2^63), then adding the rows (2^64 - 1 and 4), then adding
+         * the row (2^64 - 1 and 4): each wrapped sum would be a few bytes. */
+        texture_box(&area, 1, 1, 3);
+        ctx->texture_subdata(ctx, rgba, top + 23, top + 24, &area, bytes, 4, (uintptr_t)1 << 63);
+        texture_box(&area, 1, 2, 2);
+        ctx->texture_subdata(ctx, rgba, top + 23, top + 24, &area, bytes, 4, UINTPTR_MAX);
+        texture_box(&area, 1, 1, 2);
+        ctx->texture_subdata(ctx, rgba, top + 23, top + 24, &area, bytes, 4, UINTPTR_MAX);
+        texture_box(&area, 1, 1, 1);
+        ctx->texture_subdata(ctx, undescribed, top + 23, top + 24, &area, bytes, 4, 4);
+        ctx->texture_subdata(ctx, other, top + 23, top + 24, &area, bytes, 4, 4);
+        wc_gallium_refuse_allocation(0);
+        ctx->texture_subdata(ctx, rgba, top + 23, top + 24, &area, bytes, 4, 4);
+        wc_gallium_refuse_allocation(-1);
+    }
+    if (other)
+        resource_let_go(two, other);
+    if (undescribed)
+        resource_let_go(one, undescribed);
+    if (narrow)
+        resource_let_go(one, narrow);
+    if (blocks)
+        resource_let_go(one, blocks);
+    if (rgba)
+        resource_let_go(one, rgba);
     if (ctx)
         ctx->destroy(ctx);
     two->destroy(two);
