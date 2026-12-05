@@ -20,6 +20,7 @@ naga = { workspace = true, features = ["spv-in"] }
 spirv = "0.4"
 wcontainers-gpu = { path = "../gpu" }
 wcontainers-shaders = { path = "../shaders" }
+zerocopy = { workspace = true }
 
 [dev-dependencies]
 ash = { version = "0.38", default-features = false, features = ["std", "debug"] }
