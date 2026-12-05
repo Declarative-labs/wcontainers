@@ -867,6 +867,7 @@ fn reference_steps_complete_an_add_at_the_next_word_and_return_from_svc_after_it
     // the syndrome's.
     for _ in 0..2 {
         assert!(crate::step::step_reference(
+            &[],
             &mut state.processor,
             &state.memory_mutations,
             &ADD_SVC_BR
@@ -887,6 +888,7 @@ fn a_completed_instruction_holds_no_exception_after_one_that_raised() {
     // ADD, then SVC, which raises; then BR X1 completes at X1, which ADD made 1.
     for _ in 0..3 {
         assert!(crate::step::step_reference(
+            &[],
             &mut state.processor,
             &state.memory_mutations,
             &ADD_SVC_BR
@@ -924,6 +926,7 @@ fn a_branch_to_a_misaligned_upper_address_raises_a_pc_alignment_fault_not_an_ins
     // BR completes at its target; the next fetch faults there and returns to it.
     for _ in 0..2 {
         assert!(crate::step::step_reference(
+            &[],
             &mut state.processor,
             &state.memory_mutations,
             &ADD_SVC_BR
@@ -1685,6 +1688,100 @@ fn an_optional_instruction_has_the_behavior_of_a_chip_without_its_feature() {
     let other = to_state(encode(Instruction::St64bv, &[]), READ_WRITE, READ_WRITE);
     let (after, _) = run(unimplemented(Instruction::St64bv), other);
     assert_eq!(after.exception, Some(Exception::UndefinedInstruction));
+}
+
+/// The step relation on a chip that lacks encodings, as Arm's decode has it: a chip without an instruction's feature
+/// runs a word of the hint space, and RPRFM, a PRFM of an operation PRFM leaves unallocated, as a hint that changes
+/// nothing, and any other as undefined; it has every encoding the lacking ones leave out.
+/// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/HINT--Hint-instruction-
+#[test]
+fn a_chip_that_lacks_an_encoding_runs_a_hint_as_nop_and_any_other_as_undefined() {
+    use Instruction as I;
+    let fixed =
+        |instruction: Instruction<Infallible>| instruction.to_record().expect("listed").fixed_bits;
+    let mut before = Processor {
+        program_counter: CODE,
+        ..ZERO_PROCESSOR
+    };
+    before.general_purpose_registers[1] = 5;
+    before.general_purpose_registers[2] = 7;
+    before.general_purpose_registers[30] = 0x1234_5678;
+    let step = |lacking: &[FixedBits], instruction, fields: &[(Field, u32)]| {
+        let mut processor = before.clone();
+        let word = encode(instruction, fields);
+        let stepped = crate::step::step_word(lacking, &mut processor, word, &[instruction]);
+        (stepped, processor)
+    };
+    let completed = Processor {
+        program_counter: CODE + 4,
+        ..before.clone()
+    };
+    let undefined = Processor {
+        exception: Some(Exception::UndefinedInstruction),
+        ..before.clone()
+    };
+    // PACIASP is in the hint space: without FEAT_PAuth, X30 keeps its value. RPRFM is a PRFM.
+    assert_eq!(
+        step(&[fixed(I::Paciasp)], I::Paciasp, &[]),
+        (true, completed.clone())
+    );
+    assert_eq!(
+        step(&[fixed(I::Rprfm)], I::Rprfm, &[]),
+        (true, completed.clone())
+    );
+    // ADD of 5 and 7: undefined without its encoding; 12 with every encoding, or without only another one.
+    let add: &[(Field, u32)] = &[(RD, 0), (RN, 1), (RM, 2)];
+    let mut added = completed.clone();
+    added.general_purpose_registers[0] = 12;
+    assert_eq!(
+        step(
+            &[fixed(I::AddShiftedRegister64)],
+            I::AddShiftedRegister64,
+            add
+        ),
+        (true, undefined.clone())
+    );
+    assert_eq!(
+        step(&[], I::AddShiftedRegister64, add),
+        (true, added.clone())
+    );
+    assert_eq!(
+        step(
+            &[fixed(I::SubShiftedRegister64)],
+            I::AddShiftedRegister64,
+            add
+        ),
+        (true, added)
+    );
+    // An encoding lacked anywhere in the list.
+    assert_eq!(
+        step(
+            &[
+                fixed(I::SubShiftedRegister64),
+                fixed(I::AddShiftedRegister64)
+            ],
+            I::AddShiftedRegister64,
+            add
+        ),
+        (true, undefined.clone())
+    );
+    // LD64B, whose step the relation does not state on a chip that has it, is undefined on one that lacks it.
+    assert_eq!(step(&[fixed(I::Ld64b)], I::Ld64b, &[]), (true, undefined));
+    assert_eq!(step(&[], I::Ld64b, &[]), (false, before.clone()));
+    for instruction in LISTED_INSTRUCTIONS {
+        let record = instruction.to_record().expect("listed");
+        // The relation's hint test is the list's.
+        assert_eq!(
+            crate::step::runs_as_hint_without_feature(instruction, record.fixed_bits),
+            instruction.is_executed_as_hint_without_feature(),
+            "{instruction:?}"
+        );
+        // No encoding a chip without it runs as a hint has an operand value the list marks unallocated, so whether a
+        // lacking encoding or an unallocated value is tested first changes no step.
+        if instruction.is_executed_as_hint_without_feature() {
+            assert!(record.reserved.is_empty(), "{instruction:?}");
+        }
+    }
 }
 
 /// The two laws a proof takes on trust for this architecture, `equality_is_identity` and `clone_is_identity`, on
@@ -3639,8 +3736,8 @@ fn sha512_instructions_hash_abc_to_its_fips_180_digest() {
 }
 
 /// Every known behavior of a listed instruction takes the step relation's own step as that instruction, so that the
-/// relation and the Simulator have one meaning; a behavior of a chip without the instruction takes none, since the
-/// relation states every listed instruction as implemented.
+/// relation and the Simulator have one meaning; a behavior of a chip without the instruction takes it on a chip that
+/// lacks its encoding instead.
 #[test]
 fn every_known_behavior_takes_the_step_relations_own_step_as_its_instruction() {
     let mut behaviors = 0;
@@ -3776,7 +3873,7 @@ fn a_word_of_an_encoding_inside_another_steps_as_the_inner_one() {
     before.program_counter = CODE;
     let step = |word: u32, table: &[Instruction<Infallible>]| {
         let mut processor = before.clone();
-        let stepped = crate::step::step_word(&mut processor, word, table);
+        let stepped = crate::step::step_word(&[], &mut processor, word, table);
         (stepped, processor)
     };
     // Each listed encoding holds the fixed bits of exactly the rows that take precedence over it, in the list's order.

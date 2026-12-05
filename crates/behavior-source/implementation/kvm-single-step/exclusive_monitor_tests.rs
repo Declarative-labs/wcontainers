@@ -194,6 +194,7 @@ fn the_monitor_the_step_relation_leaves_after_a_hint_is_what_a_store_exclusive_s
         let mut state = to_sequence(&[hint, BREAKPOINT], marked, marked);
         state.processor.exclusive_monitor = ExclusiveMonitor::Exclusive { address: marked };
         assert!(step_reference(
+            &[],
             &mut state.processor,
             &state.memory_mutations,
             &[instruction]

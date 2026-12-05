@@ -471,11 +471,40 @@ pub open spec fn completed<L>(processor: Processor<L>, effect: StatedEffect) -> 
     finished(monitor_set(processor, effect), effect.target)
 }
 
-/// Whether the processor goes from `before` to `after` by the listed instruction applied to the word: undefined where
-/// the word holds an operand value the list marks unallocated, else its stated effect; false where none is stated.
+/// The [hint space](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/HINT--Hint-instruction-),
+/// whose encodings a chip without their feature executes as HINT, changing nothing.
+pub const HINT_SPACE: FixedBits = FixedBits { mask: 0xFFFF_F01F, value: 0xD503_201F };
+
+/// Whether a chip lacks the encoding with these fixed bits: its features leave out every encoding of `lacking`, named by
+/// its fixed bits, and it has every other listed encoding.
+pub open spec fn lacks(lacking: Seq<FixedBits>, fixed: FixedBits) -> bool {
+    exists|index: int| 0 <= index < lacking.len() && #[trigger] lacking[index] == fixed
+}
+
+/// Whether a chip that lacks the instruction, whose encoding has these fixed bits, executes it as a hint that changes
+/// nothing: an encoding inside the hint space, or RPRFM, a PRFM of an operation PRFM leaves unallocated.
+pub open spec fn is_hint_without_feature(instruction: Instruction<Infallible>, fixed: FixedBits) -> bool {
+    instruction is Rprfm || (fixed.mask & HINT_SPACE.mask == HINT_SPACE.mask && fixed.value & HINT_SPACE.mask == HINT_SPACE.value)
+}
+
+/// Whether the processor goes from `before` to `after` by the listed instruction applied to the word, on a chip that
+/// lacks the encodings of `lacking`: where the chip lacks it, a hint that changes nothing or undefined; else undefined
+/// where the word holds an operand value the list marks unallocated, else its stated effect; false where none is stated.
 #[verifier::opaque]
-pub open spec fn is_applied<L>(instruction: Instruction<Infallible>, before: Processor<L>, word: u32, after: Processor<L>) -> bool {
-    if matches_any(listed_reserved(instruction), word) {
+pub open spec fn is_applied<L>(
+    lacking: Seq<FixedBits>,
+    instruction: Instruction<Infallible>,
+    before: Processor<L>,
+    word: u32,
+    after: Processor<L>,
+) -> bool {
+    if lacks(lacking, fixed_bits(instruction)) {
+        if is_hint_without_feature(instruction, fixed_bits(instruction)) {
+            after == finished(before, None)
+        } else {
+            after == raised(before, Exception::UndefinedInstruction)
+        }
+    } else if matches_any(listed_reserved(instruction), word) {
         after == raised(before, Exception::UndefinedInstruction)
     } else {
         match stated_effect(instruction, before, word) {
@@ -487,9 +516,10 @@ pub open spec fn is_applied<L>(instruction: Instruction<Infallible>, before: Pro
 }
 
 /// ONE GUEST INSTRUCTION: the processor and memory go from `before` to `after` by fetching the word at the program
-/// counter and applying a listed instruction it decodes as, or by raising the exception the fetch raises. Only stated
-/// instructions take a step, and none of them writes memory.
+/// counter and applying a listed instruction it decodes as, on a chip that lacks the encodings of `lacking`, or by
+/// raising the exception the fetch raises. Only stated instructions take a step, and none of them writes memory.
 pub open spec fn is_guest_step<L>(
+    lacking: Seq<FixedBits>,
     before: Processor<L>,
     memory: Memory<PagePermission>,
     after: Processor<L>,
@@ -498,21 +528,24 @@ pub open spec fn is_guest_step<L>(
     &&& after_memory == memory
     &&& match fetched(memory, before.program_counter) {
         Err(exception) => after == raised(before, exception),
-        Ok(word) => is_decoded_step(word, before, after),
+        Ok(word) => is_decoded_step(lacking, word, before, after),
     }
 }
 
-/// Whether the processor goes from `before` to `after` by a listed instruction the word decodes as.
-pub open spec fn is_decoded_step<L>(word: u32, before: Processor<L>, after: Processor<L>) -> bool {
-    exists|instruction: Instruction<Infallible>| #[trigger] decodes_as(word, instruction) && is_applied(instruction, before, word, after)
+/// Whether the processor goes from `before` to `after` by a listed instruction the word decodes as, on a chip that
+/// lacks the encodings of `lacking`.
+pub open spec fn is_decoded_step<L>(lacking: Seq<FixedBits>, word: u32, before: Processor<L>, after: Processor<L>) -> bool {
+    exists|instruction: Instruction<Infallible>| #[trigger] decodes_as(word, instruction) && is_applied(lacking, instruction, before, word, after)
 }
 
-/// Whether the relation states the listed instruction's step on the word: where the word holds an operand value the
-/// list marks unallocated, or where the instruction's effect is stated.
-pub open spec fn is_stated<L>(instruction: Instruction<Infallible>, before: Processor<L>, word: u32) -> bool {
+/// Whether the relation states the listed instruction's step on the word, on a chip that lacks the encodings of
+/// `lacking`: where the chip lacks it, where the word holds an operand value the list marks unallocated, or where the
+/// instruction's effect is stated.
+pub open spec fn is_stated<L>(lacking: Seq<FixedBits>, instruction: Instruction<Infallible>, before: Processor<L>, word: u32) -> bool {
     &&& !(instruction is MrsCtrEl0)
     &&& !(instruction is LevelSpecific)
-    &&& (matches_any(listed_reserved(instruction), word) || stated_effect(instruction, before, word) is Some)
+    &&& (lacks(lacking, fixed_bits(instruction)) || matches_any(listed_reserved(instruction), word)
+        || stated_effect(instruction, before, word) is Some)
 }
 
 /// The first instruction of the table from the index on that the word decodes as.
@@ -528,23 +561,25 @@ pub open spec fn first_decoded(table: Seq<Instruction<Infallible>>, word: u32, i
     }
 }
 
-/// Whether the relation states the step of the first instruction of the table the word decodes as.
-pub open spec fn is_stated_in<L>(table: Seq<Instruction<Infallible>>, word: u32, before: Processor<L>) -> bool {
+/// Whether the relation states the step of the first instruction of the table the word decodes as, on a chip that lacks
+/// the encodings of `lacking`.
+pub open spec fn is_stated_in<L>(lacking: Seq<FixedBits>, table: Seq<Instruction<Infallible>>, word: u32, before: Processor<L>) -> bool {
     match first_decoded(table, word, 0) {
-        Some(instruction) => is_stated(instruction, before, word),
+        Some(instruction) => is_stated(lacking, instruction, before, word),
         None => false,
     }
 }
 
 /// A guest step writes no memory: none of the stated instructions does.
 pub proof fn lemma_guest_step_keeps_memory<L>(
+    lacking: Seq<FixedBits>,
     before: Processor<L>,
     memory: Memory<PagePermission>,
     after: Processor<L>,
     after_memory: Memory<PagePermission>,
 )
     requires
-        is_guest_step(before, memory, after, after_memory),
+        is_guest_step(lacking, before, memory, after, after_memory),
     ensures
         after_memory == memory,
 {
@@ -570,6 +605,36 @@ pub fn matches_any_pattern(patterns: &[FixedBits], word: u32) -> (matching: bool
     false
 }
 
+/// Whether the chip lacks the encoding with these fixed bits, as `lacks` states.
+pub fn lacks_encoding(lacking: &[FixedBits], fixed: FixedBits) -> (lacked: bool)
+    ensures
+        lacked == lacks(lacking@, fixed),
+{
+    let mut index: usize = 0;
+    while index < lacking.len()
+        invariant
+            index <= lacking@.len(),
+            forall|earlier: int| 0 <= earlier < index ==> #[trigger] lacking@[earlier] != fixed,
+        decreases lacking@.len() - index,
+    {
+        if lacking[index].mask == fixed.mask && lacking[index].value == fixed.value {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+/// Whether a chip that lacks the instruction executes it as a hint that changes nothing, as `is_hint_without_feature`
+/// states.
+pub fn runs_as_hint_without_feature(instruction: Instruction<Infallible>, fixed: FixedBits) -> (hint: bool)
+    ensures
+        hint == is_hint_without_feature(instruction, fixed),
+{
+    matches!(instruction, Instruction::Rprfm)
+        || (fixed.mask & HINT_SPACE.mask == HINT_SPACE.mask && fixed.value & HINT_SPACE.mask == HINT_SPACE.value)
+}
+
 /// Raises the exception, as `raised` states. Every instruction the Simulator applies that raises one ends here.
 pub fn raise<LevelSpecific>(processor: &mut Processor<LevelSpecific>, exception: Exception)
     ensures
@@ -593,23 +658,35 @@ pub fn complete<LevelSpecific>(processor: &mut Processor<LevelSpecific>, target:
     processor.exception = None;
 }
 
-/// Applies the listed instruction to the word: undefined where the word holds an operand value the list marks
+/// Applies the listed instruction to the word on a chip that lacks the encodings of `lacking`: where the chip lacks it,
+/// a hint that changes nothing or undefined; else undefined where the word holds an operand value the list marks
 /// unallocated, else its stated effect; false, changing nothing, where the relation states no step. The step reference
 /// and the Simulator both take a listed instruction's step here, so the two have one meaning.
 pub fn apply_listed<LevelSpecific>(
+    lacking: &[FixedBits],
     instruction: Instruction<Infallible>,
     processor: &mut Processor<LevelSpecific>,
     word: u32,
 ) -> (stepped: bool)
     ensures
-        stepped == is_stated(instruction, *old(processor), word),
-        stepped ==> is_applied(instruction, *old(processor), word, *final(processor)),
+        stepped == is_stated(lacking@, instruction, *old(processor), word),
+        stepped ==> is_applied(lacking@, instruction, *old(processor), word, *final(processor)),
         !stepped ==> *final(processor) == *old(processor),
 {
     reveal(is_applied);
     let Some(encoding) = to_listed_encoding(instruction) else {
         return false;
     };
+    if lacks_encoding(lacking, encoding.fixed_bits) {
+        if (runs_as_hint_without_feature(instruction, encoding.fixed_bits) && !crate::planted::is(508))
+            || crate::planted::is(512)
+        {
+            complete(processor, None);
+        } else {
+            raise(processor, Exception::UndefinedInstruction);
+        }
+        return true;
+    }
     if matches_any_pattern(encoding.reserved, word) {
         raise(processor, Exception::UndefinedInstruction);
         return true;
@@ -627,9 +704,11 @@ pub fn apply_listed<LevelSpecific>(
     }
 }
 
-/// Takes one guest instruction with the first instruction of the table the word decodes as; false, changing nothing,
-/// where the word decodes as none of them or as one whose step is not stated.
+/// Takes one guest instruction with the first instruction of the table the word decodes as, on a chip that lacks the
+/// encodings of `lacking`; false, changing nothing, where the word decodes as none of them or as one whose step is not
+/// stated.
 pub fn step_reference<L, Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
+    lacking: &[FixedBits],
     processor: &mut Processor<L>,
     memory: &[MemoryDelta<'_, Architecture>],
     table: &[Instruction<Infallible>],
@@ -637,9 +716,9 @@ pub fn step_reference<L, Architecture: ProcessorArchitecture<PagePermission = Pa
     ensures
         stepped == match fetched(memory_of(memory@), old(processor).program_counter) {
             Err(_) => true,
-            Ok(word) => is_stated_in(table@, word, *old(processor)),
+            Ok(word) => is_stated_in(lacking@, table@, word, *old(processor)),
         },
-        stepped ==> is_guest_step(*old(processor), memory_of(memory@), *final(processor), memory_of(memory@)),
+        stepped ==> is_guest_step(lacking@, *old(processor), memory_of(memory@), *final(processor), memory_of(memory@)),
         !stepped ==> *final(processor) == *old(processor),
 {
     match fetch(memory, processor.program_counter) {
@@ -647,17 +726,22 @@ pub fn step_reference<L, Architecture: ProcessorArchitecture<PagePermission = Pa
             raise(processor, exception);
             true
         },
-        Ok(word) => step_word(processor, word, table),
+        Ok(word) => step_word(lacking, processor, word, table),
     }
 }
 
-/// Applies the first instruction of the table the fetched word decodes as; false, changing nothing, where it decodes as
-/// none of them or as one whose step is not stated. An executor that fetches through its own memory takes the rest of
-/// a guest step here.
-pub fn step_word<L>(processor: &mut Processor<L>, word: u32, table: &[Instruction<Infallible>]) -> (stepped: bool)
+/// Applies the first instruction of the table the fetched word decodes as, on a chip that lacks the encodings of
+/// `lacking`; false, changing nothing, where it decodes as none of them or as one whose step is not stated. An executor
+/// that fetches through its own memory takes the rest of a guest step here.
+pub fn step_word<L>(
+    lacking: &[FixedBits],
+    processor: &mut Processor<L>,
+    word: u32,
+    table: &[Instruction<Infallible>],
+) -> (stepped: bool)
     ensures
-        stepped == is_stated_in(table@, word, *old(processor)),
-        stepped ==> is_decoded_step(word, *old(processor), *final(processor)),
+        stepped == is_stated_in(lacking@, table@, word, *old(processor)),
+        stepped ==> is_decoded_step(lacking@, word, *old(processor), *final(processor)),
         !stepped ==> *final(processor) == *old(processor),
 {
     let mut index: usize = 0;
@@ -678,10 +762,10 @@ pub fn step_word<L>(processor: &mut Processor<L>, word: u32, table: &[Instructio
             continue;
         }
         let ghost before = *processor;
-        let stepped = apply_listed(instruction, processor, word);
+        let stepped = apply_listed(lacking, instruction, processor, word);
         proof {
             if stepped {
-                assert(decodes_as(word, instruction) && is_applied(instruction, before, word, *processor));
+                assert(decodes_as(word, instruction) && is_applied(lacking@, instruction, before, word, *processor));
             }
         }
         return stepped;

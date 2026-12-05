@@ -100,12 +100,20 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
         let mut undecided = None;
         let fetched = fetch(memory, processor.program_counter);
         // Where the step relation states this instruction's step on the word, its own step is the simulation: it raised
-        // or completed the instruction.
-        if let Ok(word) = fetched
-            && let Some(instruction) = self.to_implemented_instruction()
-            && apply_listed(instruction, processor, word)
-        {
-            return None;
+        // or completed the instruction. A behavior of a chip without the instruction is the relation's step on a chip
+        // that lacks its encoding; every other behavior's, on one that lacks none.
+        if let Ok(word) = fetched {
+            let stepped = match *self {
+                Self::Unimplemented(instruction) => instruction.to_record().is_some_and(|record| {
+                    apply_listed(&[record.fixed_bits], instruction, processor, word)
+                }),
+                _ => self
+                    .to_implemented_instruction()
+                    .is_some_and(|instruction| apply_listed(&[], instruction, processor, word)),
+            };
+            if stepped {
+                return None;
+            }
         }
         let outcome = match fetched {
             Err(exception) => Err(exception),
@@ -216,14 +224,11 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
                     trapped: None,
                     ..
                 } => simulate_scalable(processor, word, operation),
-                Self::Unimplemented(instruction)
-                    if instruction.is_executed_as_hint_without_feature()
-                        && !crate::planted::is(508) =>
-                {
-                    Ok(())
+                Self::Unimplemented(_) => {
+                    unreachable!(
+                        "the step relation steps every listed instruction on a chip that lacks it"
+                    )
                 }
-                Self::Unimplemented(_) if crate::planted::is(512) => Ok(()),
-                Self::Unimplemented(_) => Err(Exception::UndefinedInstruction),
                 Self::LevelSpecific(_) => {
                     unreachable!("`simulate` runs the level's own instructions")
                 }
@@ -246,8 +251,8 @@ vstd::prelude::verus! {
 
 impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
     /// The listed instruction a behavior is of, where the chip implements it: the one its listing names. None for an
-    /// instruction the chip lacks, whose words the step relation, which states every listed instruction as implemented,
-    /// does not describe, and for MRS of CTR_EL0 and the level's own instructions, which the list does not hold.
+    /// instruction the chip lacks, whose step `apply` takes on a chip that lacks its encoding, and for MRS of CTR_EL0
+    /// and the level's own instructions, which the list does not hold.
     pub(crate) open spec fn implemented_instruction(self) -> Option<Instruction<Infallible>> {
         match self {
             Self::Documented(documented) => Some(documented.listed()),

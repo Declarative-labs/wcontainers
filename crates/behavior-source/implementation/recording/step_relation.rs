@@ -113,7 +113,7 @@ pub fn check_recording(recording: &Recording) -> Stepped {
             };
         let mut processor = before.processor.clone();
         let alone = [instruction];
-        let is_stepped = step_reference(&mut processor, &before.memory_mutations, &alone);
+        let is_stepped = step_reference(&[], &mut processor, &before.memory_mutations, &alone);
         if agrees(&alone, to_reference_after(before, is_stepped, processor)) {
             let Some(class) = instruction.to_record().map(|record| record.class) else {
                 panic!("{instruction:?} is recorded but not listed");
@@ -122,6 +122,7 @@ pub fn check_recording(recording: &Recording) -> Stepped {
         }
         let mut processor = before.processor.clone();
         let is_stepped = step_reference(
+            &[],
             &mut processor,
             &before.memory_mutations,
             &LISTED_INSTRUCTIONS,
@@ -136,7 +137,7 @@ pub fn check_recording(recording: &Recording) -> Stepped {
         };
         let decoded = to_decoded(word);
         let mut processor = before.processor.clone();
-        let is_stepped = step_word(&mut processor, word, &[decoded]);
+        let is_stepped = step_word(&[], &mut processor, word, &[decoded]);
         stepped.by_decode += usize::from(agrees(
             &[decoded],
             to_reference_after(before, is_stepped, processor),
@@ -150,7 +151,7 @@ pub fn check_recording(recording: &Recording) -> Stepped {
                 continue;
             }
             let mut processor = before.processor.clone();
-            let is_stepped = step_word(&mut processor, word, &[other]);
+            let is_stepped = step_word(&[], &mut processor, word, &[other]);
             stepped.other_decodings += usize::from(agrees(
                 &[other],
                 to_reference_after(before, is_stepped, processor),
