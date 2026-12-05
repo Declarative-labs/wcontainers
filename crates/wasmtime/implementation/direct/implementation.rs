@@ -525,15 +525,15 @@ impl VolatileBytesMut for DirectBytes {
 #[cfg(test)]
 mod tests {
     use std::os::fd::{AsFd, OwnedFd};
-    use std::sync::Arc;
+    use std::sync::{Arc, PoisonError};
 
     use rustix::fs::{MemfdFlags, SealFlags};
-    use wasmtime::{LinearMemory, MemoryCreator, MemoryType};
+    use wasmtime::{Config, Engine, LinearMemory, MemoryCreator, MemoryType, Store};
     use wcontainers_wasmtime::Wasmtime;
 
     use super::{
-        DEFAULT_PAGE_SIZE_LOG2, DirectWasmtime, HostMemories, NEXT_HOST_MEMORY, Reservation,
-        StoreMemory,
+        DEFAULT_PAGE_SIZE_LOG2, DirectHostMemory, DirectWasmtime, HostMemories, NEXT_HOST_MEMORY,
+        Reservation, StoreMemory,
     };
 
     /// The name of the tests' memory files, which only debugging shows.
@@ -725,6 +725,46 @@ mod tests {
             .new_memory(one_page(), page, Some(page), None, page)
             .expect("the host memory");
         assert_eq!(made.as_ptr(), reservation.base(), "the host memory");
+    }
+
+    /// The engines of the module cache test, and the memories each asks for: two, so that a module is asked for again.
+    const ENGINES: usize = 2;
+    const ASKS: usize = 2;
+
+    #[test]
+    fn module_of_one_memory_is_compiled_once_for_each_engine() {
+        let wasmtime = DirectWasmtime::default();
+        let page = wasm_page() as u64;
+        let mut config = Config::new();
+        config
+            .wasm_memory64(true)
+            .memory_may_move(false)
+            .memory_reservation(page)
+            .memory_guard_size(page);
+        wasmtime.with_host_memory(&mut config);
+        for _ in 0..ENGINES {
+            let engine = Engine::new(&config).expect("an engine");
+            for _ in 0..ASKS {
+                let mut store = Store::new(&engine, ());
+                wasmtime
+                    .new_memory(
+                        &mut store,
+                        one_page(),
+                        &DirectHostMemory(host_reservation()),
+                    )
+                    .expect("a store memory");
+            }
+        }
+        assert_eq!(
+            wasmtime
+                .creator
+                .modules
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .len(),
+            ENGINES,
+            "the modules kept: one for each engine"
+        );
     }
 
     #[test]

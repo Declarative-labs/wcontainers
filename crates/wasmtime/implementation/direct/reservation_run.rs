@@ -29,6 +29,12 @@ const SMAPS: &str = "/proc/self/smaps";
 const FLAGS_KEY: &str = "VmFlags:";
 /// A mapping's permissions in [`MAPS`] when it allows nothing and is private, copied on write.
 const PRIVATE_NOTHING: &str = "---p";
+/// A mapping's permissions in [`MAPS`] when it is readable and writable and private.
+const PRIVATE_READ_WRITE: &str = "rw-p";
+/// A mapping's permissions in [`MAPS`] when it is readable and writable and shared.
+const SHARED_READ_WRITE: &str = "rw-s";
+/// The name of the permissions test's memory file.
+const PERMISSIONS_FILE_NAME: &str = "a host memory whose permissions are read";
 /// The name of the overflow test's memory file.
 const OVERFLOW_FILE_NAME: &str = "a host memory whose guard passes the address space";
 /// The flag of a mapping that reserves no swap space, which `MAP_NORESERVE` gives.
@@ -150,6 +156,35 @@ fn guard_is_private_and_reserves_no_swap() {
     drop(memory);
 }
 
+/// A host memory's bytes, and a file mapped over them, are readable, writable and shared with the file.
+#[test]
+fn host_memory_is_readable_writable_and_shared() {
+    let page = rustix::param::page_size();
+    let length = 2 * page;
+    let file = sealed_file(PERMISSIONS_FILE_NAME, length);
+    let wasmtime = DirectWasmtime::default();
+    let memory = wasmtime
+        .new_host_memory(file.as_fd(), length, page)
+        .expect("a host memory");
+    let addresses = page as u64..length as u64;
+    assert_eq!(
+        wasmtime.map_file(&memory, addresses, file.as_fd(), u64::MIN),
+        Ok(())
+    );
+    let maps = std::fs::read_to_string(MAPS).expect("the process's map");
+    let permissions: Vec<&str> = maps
+        .lines()
+        .filter(|line| line.contains(PERMISSIONS_FILE_NAME))
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .collect();
+    assert_eq!(
+        permissions,
+        [SHARED_READ_WRITE, SHARED_READ_WRITE],
+        "the permissions of the memory's mapping and of the file mapped over it"
+    );
+    drop(memory);
+}
+
 /// A guard that would take the reservation past the end of the address space is refused.
 #[test]
 fn guard_past_the_address_space_is_refused() {
@@ -264,6 +299,15 @@ fn own_memory_guard_is_the_engine_guard_after_its_reservation() {
     let base = memory.data_ptr(&store).addr() as u64;
     let opened_end = base + WEBASSEMBLY_PAGE_BYTES;
     let maps = std::fs::read_to_string(MAPS).expect("the process's map");
+    let opened = maps
+        .lines()
+        .find(|line| addresses(line).1 == opened_end)
+        .expect("a mapping ending after the opened page");
+    assert_eq!(
+        opened.split_whitespace().nth(1),
+        Some(PRIVATE_READ_WRITE),
+        "the opened page's permissions: {opened}"
+    );
     let closed = maps
         .lines()
         .find(|line| addresses(line).0 == opened_end)

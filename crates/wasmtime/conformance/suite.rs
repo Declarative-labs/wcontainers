@@ -67,6 +67,12 @@ const GROW: &str = "grow";
 const SIZE: &str = "size";
 const GROW_TYPE: u32 = u32::MIN;
 const SIZE_TYPE: u32 = GROW_TYPE + 1;
+/// The engines of the test of one memory type on several engines: two, so that one asks after another.
+const ENGINES: usize = 2;
+/// The log2 of the smallest page size a memory may declare: one byte.
+///
+/// <https://github.com/WebAssembly/custom-page-sizes/blob/main/proposals/custom-page-sizes/Overview.md>
+const BYTE_PAGE_SIZE_LOG2: u8 = 0;
 
 fn page() -> usize {
     rustix::param::page_size()
@@ -299,6 +305,65 @@ fn store_config<W: Wasmtime>(wasmtime: &W) -> Config {
     config
 }
 
+/// Checks that engines configured alike, asking one value for memories of one type, each get their own host memory.
+pub fn store_memory_is_made_for_each_engine<W: Wasmtime>(wasmtime: W) {
+    let length = usize::try_from(STORE_RESERVATION_BYTES).expect("a length fits");
+    let ty = MemoryType::new64(WASM_PAGES as u64, Some(WASM_PAGES as u64));
+    let at = page();
+    for engine in 0..ENGINES {
+        let file = sealed_file(length);
+        let memory = wasmtime
+            .new_host_memory(file.as_fd(), length, STORE_GUARD_BYTES as usize)
+            .expect("a host memory");
+        let mut store = Store::new(
+            &Engine::new(&store_config(&wasmtime)).expect("an engine"),
+            (),
+        );
+        let store_memory = wasmtime
+            .new_memory(&mut store, ty.clone(), &memory)
+            .unwrap_or_else(|error| panic!("engine {engine}'s store memory: {error}"));
+        store_memory
+            .write(&mut store, at, &WORD.to_le_bytes())
+            .expect("a write inside the memory");
+        assert_eq!(
+            read_word(&wasmtime, &memory, at as u64),
+            WORD,
+            "engine {engine}'s write, in its host memory"
+        );
+    }
+}
+
+/// Checks that a store's memory has the type asked for: of 32-bit and of 64-bit addresses, and of pages of one byte.
+pub fn store_memory_is_of_the_type_asked_for<W: Wasmtime>(wasmtime: W) {
+    let mut config = store_config(&wasmtime);
+    config.wasm_custom_page_sizes(true);
+    let engine = Engine::new(&config).expect("an engine");
+    let length = usize::try_from(STORE_RESERVATION_BYTES).expect("a length fits");
+    let pages = u32::try_from(WASM_PAGES).expect("the pages fit");
+    let byte_pages = MemoryType::builder()
+        .memory64(true)
+        .page_size_log2(BYTE_PAGE_SIZE_LOG2)
+        .min(STORE_RESERVATION_BYTES)
+        .max(Some(STORE_RESERVATION_BYTES))
+        .build()
+        .expect("a type of pages of one byte");
+    for ty in [
+        MemoryType::new(pages, Some(pages)),
+        MemoryType::new64(pages.into(), Some(pages.into())),
+        byte_pages,
+    ] {
+        let file = sealed_file(length);
+        let memory = wasmtime
+            .new_host_memory(file.as_fd(), length, STORE_GUARD_BYTES as usize)
+            .expect("a host memory");
+        let mut store = Store::new(&engine, ());
+        let store_memory = wasmtime
+            .new_memory(&mut store, ty.clone(), &memory)
+            .unwrap_or_else(|error| panic!("a store memory of {ty:?}: {error}"));
+        assert_eq!(store_memory.ty(&store), ty, "the store memory's type");
+    }
+}
+
 /// Checks that a memory whose type has no maximum is refused even when its minimum fits, since it could outgrow its host memory.
 pub fn store_memory_of_no_maximum_is_refused<W: Wasmtime>(wasmtime: W) {
     let engine = Engine::new(&store_config(&wasmtime)).expect("an engine");
@@ -519,6 +584,33 @@ pub fn trap_handler_is_lent_inside_the_call_only<W: Wasmtime>(wasmtime: W) {
     );
 }
 
+/// Checks that a call inside a call lends its own handler, and the outer call's handler again once it returns.
+pub fn trap_handler_of_an_outer_call_is_lent_again_after_an_inner_call<W: Wasmtime>(wasmtime: W) {
+    let mut outer = Counting::default();
+    let mut inner = Counting::default();
+    let lent = wasmtime.call_with_trap_handler(&mut outer, || {
+        let inside = wasmtime.call_with_trap_handler(&mut inner, || {
+            wasmtime.with_trap_handler(|handler| handler.handle_interrupt())
+        });
+        let after = wasmtime.with_trap_handler(|handler| handler.handle_interrupt());
+        (inside.is_some(), after.is_some())
+    });
+    assert_eq!(
+        lent,
+        (true, true),
+        "a handler was lent inside the inner call and after it"
+    );
+    assert_eq!(
+        (outer.interrupts, inner.interrupts),
+        (1, 1),
+        "the interrupts the outer and the inner handler were given"
+    );
+    assert!(
+        wasmtime.with_trap_handler(|_| ()).is_none(),
+        "a handler was lent after the outer call"
+    );
+}
+
 /// A handler that counts interrupts and ends everything else.
 #[derive(Default)]
 struct Counting {
@@ -624,6 +716,16 @@ macro_rules! tests {
         }
 
         #[test]
+        fn store_memory_is_made_for_each_engine() {
+            $crate::store_memory_is_made_for_each_engine($wasmtime);
+        }
+
+        #[test]
+        fn store_memory_is_of_the_type_asked_for() {
+            $crate::store_memory_is_of_the_type_asked_for($wasmtime);
+        }
+
+        #[test]
         fn store_memory_of_no_maximum_is_refused() {
             $crate::store_memory_of_no_maximum_is_refused($wasmtime);
         }
@@ -641,6 +743,11 @@ macro_rules! tests {
         #[test]
         fn trap_handler_is_lent_inside_the_call_only() {
             $crate::trap_handler_is_lent_inside_the_call_only($wasmtime);
+        }
+
+        #[test]
+        fn trap_handler_of_an_outer_call_is_lent_again_after_an_inner_call() {
+            $crate::trap_handler_of_an_outer_call_is_lent_again_after_an_inner_call($wasmtime);
         }
     };
 }

@@ -27,6 +27,10 @@ path = "copy_from_run.rs"
 name = "reservation"
 path = "reservation_run.rs"
 
+[[test]]
+name = "unmapping"
+path = "unmapping_run.rs"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 wcontainers-wasmtime = { path = "../.." }
 wasmtime = { version = "50.0.1", default-features = false, features = ["anyhow", "cranelift", "runtime", "std", "gc", "gc-drc", "threads", "parallel-compilation"] }
