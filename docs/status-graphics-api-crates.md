@@ -2317,3 +2317,31 @@ every track test, clippy, ASan with leaks, served x3: status 0. Plants, each alo
 22/22. U01 alone and with each recording plant: 8/8 caught. cargo-mutants on the generator's diff: 19 caught, 0 missed,
 2 unviable; registry.rs 16 caught, 0 missed, 18 unviable. Unsafe: gallium direct 113 -> 114 lines and marks (the test's
 reader of the client's bytes); the rest unchanged.
+
+## Run 36: the check of 28a88bfff did not hold; the EGL hold stated by the release's own text (2026-12-05, logs wcontainers-scratch/graphics-api-crates/r36/logs/, evidence graphics-api-crates/r36/)
+
+His main 158bf240f merged first (7f69d250a); volatile-bytes, channel and capability-table equal his main, so no local
+volatile-bytes patch is used any more.
+
+- The check's E01 (the hold of eglMakeCurrent never waiting) survived: the stand-in marked the hold ended whenever its
+  wait loop ended. Now the stand-in waits for the file `release` with no limit and logs `  held until` and the text
+  the test wrote in it, which only a hold the release ended can log. The test states the lines in order:
+  eglMakeCurrent, `  held until released by the test`, its answer, and only then eglDestroySurface. The check's X01
+  (destroy_surface taking the reading gate) is caught alone and with each of the hold's 8 plants.
+- The check's P11: caller.c's reader of the client's bytes had a branch no test reaches; it now copies all of them,
+  with no branch.
+- flush_frontbuffer's boxes: Mesa passes `nboxes` of them (p_screen.h:383 to 389, drisw.c:173); the trait took one
+  box and dropped the count. The rule for a box Mesa does not mark const is gone; the boxes are a counted list
+  (`subbox: &[PipeBox]`).
+- check-output.sh keeps only his pointer crate of volatile-bytes (his new reservation crate names crates not copied).
+
+MEASURED at 6afb07acb (jobs gac-y/20261205-011040-931319 and gac-yg/20261205-011133-978183, exit 0): REPORT SAME x3;
+every track test, clippy, ASan with leaks, served x3, ES arguments x3: status 0. Plants, each alone after an unplanted
+pass: hold 8/8, client copy 4/4, recording 7/7, hostile recordings 15/15, refusals 12/12, ES ways 12/12, the wrong
+context 1/1, run 34's subdata 22/22, boxes 2/2. X01 with each hold plant, 3 rounds: 8/8 each. U01 with each recording
+plant: 7/7. Unsafe lines and marks unchanged in every crate.
+
+Not built: the Direct3D 11 slice and glue sets do not compile on his main's VolatileBytes (`write`, `read_to`,
+`write_from` are no longer members; `read_array_at` is new). Their hook tests (the release attacks, the meddler's
+callbacks, the hostile lies) were made to state what their hooks did (evidence r36/d3d11-hooks.patch) but cannot run
+until that glue is moved onto his VolatileBytes.
