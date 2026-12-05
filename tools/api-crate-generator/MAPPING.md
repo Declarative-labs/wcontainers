@@ -15,7 +15,7 @@ Written by tools/api-crate-generator from src/mapping.rs; do not edit.
 | ValueOut | _Out_ pointer to a value -> the value, returned |
 | ObjectIn | interface pointer in -> &the object kind's associated type (Option for _opt_) |
 | BaseObjectIn | pointer to an interface several kinds derive from -> <Interface>Ref enum of those kinds |
-| UnknownIn | IUnknown pointer in -> UnknownRef enum: the API's kinds, or Unknown |
+| UnknownIn | IUnknown pointer in -> UnknownRef enum: the API's kinds, or a Foreign (any other COM object) |
 | ObjectOut | _COM_Outptr_ -> the owned object kind, returned; an _Out_ of an object not made -> Option |
 | BaseObjectOut | out pointer to a base interface -> <Interface>Object enum of the kinds, returned |
 | InterfaceById | REFIID riid + void** ppv -> &Guid in, the API's Object enum returned |
@@ -37,4 +37,5 @@ Written by tools/api-crate-generator from src/mapping.rs; do not edit.
 | ObjectField | interface pointer field -> Option<owned object kind>, the struct generic over the API |
 | UnionField | C union -> a struct of every member, each read from the same bytes |
 | LargeInteger | LARGE_INTEGER -> i64 |
+| ExceptionLine | a form the metadata alone does not describe -> as its exception line in src/api.rs says |
 | Unmapped | no row: written as &impl VolatileBytes (caller bytes) or Vec<u8>, and listed |

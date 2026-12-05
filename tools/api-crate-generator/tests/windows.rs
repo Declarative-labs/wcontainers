@@ -92,6 +92,10 @@ fn direct3d_11_written_as_held() {
         run(&[std::ffi::OsStr::new("generate"), winmd.as_os_str(), std::ffi::OsStr::new(set), written.as_os_str()]);
         let (count, hash) = hashed(&written.join("crates"));
         printed.push_str(&format!("{set}: {count} files, FNV-1a {hash:016x}\n"));
+        // The mapping rule it wrote is MAPPING.md as the repository holds it.
+        let mapping = std::fs::read_to_string(written.join("MAPPING.md")).unwrap_or_default();
+        let held = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("MAPPING.md")).unwrap_or_default();
+        assert!(mapping == held, "{set}: the mapping rule written differs from MAPPING.md; it wrote:\n{mapping}");
     }
     let expected = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("reports").join("direct3d-11-written.txt")).unwrap_or_default();
     assert!(printed == expected, "the Direct3D 11 sets differ from reports/direct3d-11-written.txt; they hash to:\n{printed}");
