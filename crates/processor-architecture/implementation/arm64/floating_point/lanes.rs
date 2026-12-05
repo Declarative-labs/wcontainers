@@ -87,7 +87,7 @@ pub fn compute_lane(
 const fn result_bits(operation: LaneOperation, precision: Precision) -> u32 {
     match operation {
         LaneOperation::ConvertTo(target) => target.to_bits(),
-        LaneOperation::ConvertToOdd => u32::BITS,
+        // FCVTXN's single is narrower than its double source, so the source's width keeps it whole.
         _ => precision.to_bits(),
     }
 }
@@ -240,7 +240,8 @@ fn compute(
             } else {
                 !exponent & precision.to_exponent_ones()
             };
-            sign | (exponent << fraction_bits)
+            // The sign bit and the exponent field, which share no bit.
+            sign + (exponent << fraction_bits)
         }
         LaneOperation::ToInteger {
             rounding: chosen,
@@ -284,41 +285,38 @@ fn compute(
                     context,
                 );
             }
-            // FPRound with FPRounding_ODD: toward zero, then the lowest bit set where anything was discarded.
-            let before = context.flags;
-            context.flags &= !INEXACT;
+            // FPRound with FPRounding_ODD: toward zero, then the lowest bit set where anything was discarded. Nothing
+            // before this rounding raises Inexact in the lane.
             let rounded = round(
                 Real::from_number(operand),
                 Precision::Single,
                 Rounding::TowardZero,
                 context,
             );
-            let inexact = context.flags & INEXACT != 0;
-            context.flags |= before;
             if crate::planted::is(3040) {
-                context.flags &= !INEXACT;
-                let nearest = round(
+                // Rounding to nearest raises what rounding toward zero raised, Inexact, Underflow and Overflow alike.
+                return round(
                     Real::from_number(operand),
                     Precision::Single,
                     Rounding::TiesToEven,
                     context,
                 );
-                context.flags |= before;
-                return nearest;
             }
-            if inexact { rounded | 1 } else { rounded }
+            if context.flags & INEXACT != 0 { rounded | 1 } else { rounded }
         }
     }
 }
 
 /// Two with the sign, as FPTwo gives it.
 fn to_two(sign: bool, precision: Precision) -> u64 {
-    precision.to_zero(sign) | ((precision.to_bias() as u64 + 1) << precision.to_fraction_bits())
+    // The sign bit and the exponent field, which share no bit.
+    precision.to_zero(sign) + ((precision.to_bias() as u64 + 1) << precision.to_fraction_bits())
 }
 
 /// One and a half, as FPOnePointFive gives it.
 fn to_one_point_five(precision: Precision) -> u64 {
-    ((precision.to_bias() as u64) << precision.to_fraction_bits()) | precision.to_quiet_bit()
+    // The exponent field and the fraction's top bit, which share no bit.
+    ((precision.to_bias() as u64) << precision.to_fraction_bits()) + precision.to_quiet_bit()
 }
 
 /// FPCompareEQ, FPCompareGE and FPCompareGT: a NaN compares false, raising Invalid Operation where it signals or the
@@ -347,7 +345,7 @@ fn compare_lane(
     let signaling = comparison != LaneComparison::Equal
         && !(crate::planted::is(3033) && comparison == LaneComparison::GreaterOrEqual);
     let flags = compare(first, second, signaling, context);
-    let equal = ConditionFlags::ZERO | ConditionFlags::CARRY;
+    let equal = ConditionFlags::ZERO.union(ConditionFlags::CARRY);
     match comparison {
         LaneComparison::Equal => flags == equal,
         LaneComparison::GreaterOrEqual | LaneComparison::AbsoluteGreaterOrEqual => {
@@ -386,10 +384,10 @@ pub fn estimate_reciprocal_square_root_fraction(a: u64) -> u64 {
     } else {
         ((a >> 1) << 1) * 2 + 2
     };
-    let mut b = 512;
-    while a * (b + 1) * (b + 1) < 1 << 28 {
-        b += 1;
-    }
+    // Arm's loop raises b from 512 while a * (b + 1)^2 < 2^28, so it ends at the largest b with a * b^2 < 2^28: the
+    // integer square root of 2^28 / a, since a * b^2 is never 2^28 (a is odd, or twice an odd number) and that root is
+    // at least 512 (a is at most 1022).
+    let b = ((1 << 28) / a).isqrt();
     b.div_ceil(2)
 }
 
@@ -439,20 +437,21 @@ fn estimate_reciprocal(bits: u64, precision: Precision, context: &mut Context) -
             fraction = (fraction << 1) & low_ones(DOUBLE_FRACTION_BITS);
         }
     }
-    let scaled = (1 << 8) | (fraction >> (DOUBLE_FRACTION_BITS - 8));
+    let scaled = (1 << 8) + (fraction >> (DOUBLE_FRACTION_BITS - 8));
     let mut result_exponent = 2 * i64::from(bias) - 1 - exponent;
     let estimate = estimate_reciprocal_fraction(scaled);
     let mut fraction = (estimate & 0xFF) << (DOUBLE_FRACTION_BITS - 8);
     if result_exponent == 0 {
-        fraction = (1 << (DOUBLE_FRACTION_BITS - 1)) | (fraction >> 1);
+        fraction = (1 << (DOUBLE_FRACTION_BITS - 1)) + (fraction >> 1);
     } else if result_exponent == -1 {
-        fraction = (1 << (DOUBLE_FRACTION_BITS - 2)) | (fraction >> 2);
+        fraction = (1 << (DOUBLE_FRACTION_BITS - 2)) + (fraction >> 2);
         result_exponent = 0;
     }
     let fraction_bits = precision.to_fraction_bits();
+    // The sign bit, the exponent field and the fraction, which share no bit.
     precision.to_zero(sign)
-        | ((result_exponent as u64 & precision.to_exponent_ones()) << fraction_bits)
-        | (fraction >> (DOUBLE_FRACTION_BITS - fraction_bits))
+        + ((result_exponent as u64 & precision.to_exponent_ones()) << fraction_bits)
+        + (fraction >> (DOUBLE_FRACTION_BITS - fraction_bits))
 }
 
 fn estimate_reciprocal_square_root(bits: u64, precision: Precision, context: &mut Context) -> u64 {
@@ -479,16 +478,17 @@ fn estimate_reciprocal_square_root(bits: u64, precision: Precision, context: &mu
         fraction = (fraction << 1) & low_ones(DOUBLE_FRACTION_BITS);
     }
     let scaled = if (exponent & 1 == 1) != crate::planted::is(3036) {
-        (1 << 7) | (fraction >> (DOUBLE_FRACTION_BITS - 7))
+        (1 << 7) + (fraction >> (DOUBLE_FRACTION_BITS - 7))
     } else {
-        (1 << 8) | (fraction >> (DOUBLE_FRACTION_BITS - 8))
+        (1 << 8) + (fraction >> (DOUBLE_FRACTION_BITS - 8))
     };
     let bias = i64::from(precision.to_bias());
     let result_exponent = (3 * bias - 1 - exponent).div_euclid(2);
     let estimate = estimate_reciprocal_square_root_fraction(scaled);
     let fraction_bits = precision.to_fraction_bits();
+    // The exponent field and the fraction, which share no bit.
     ((result_exponent as u64 & precision.to_exponent_ones()) << fraction_bits)
-        | ((estimate & 0xFF) << (fraction_bits - 8))
+        + ((estimate & 0xFF) << (fraction_bits - 8))
 }
 
 /// FPToFixed to an integer of `bits` bits, saturated with Invalid Operation.
@@ -717,9 +717,10 @@ fn round_to_fraction_bits(value: Real, rounding: Rounding, context: &mut Context
             precision.to_maximum_normal(value.sign) & !low_ones(dropped)
         }
     } else {
+        // The sign bit, the exponent field and the fraction, which share no bit.
         precision.to_zero(value.sign)
-            | ((biased as u64) << precision.to_fraction_bits())
-            | ((mantissa as u64 & low_ones(BRAIN_FLOAT_FRACTION_BITS)) << dropped)
+            + ((biased as u64) << precision.to_fraction_bits())
+            + ((mantissa as u64 & low_ones(BRAIN_FLOAT_FRACTION_BITS)) << dropped)
     };
     if inexact {
         context.raise(INEXACT);

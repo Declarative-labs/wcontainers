@@ -786,7 +786,13 @@ fn each_planted_vector_bug_does_what_it_says() {
             quad,
             [0, counting(0), counting(16)],
             lanes_of(|lane| 4 * lane + 1),
-            lanes_of(|lane| if lane < 8 { 4 * lane + 1 } else { 4 * lane - 31 }),
+            lanes_of(|lane| {
+                if lane < 8 {
+                    4 * lane + 1
+                } else {
+                    4 * lane - 31
+                }
+            }),
         ),
         // SMAXP of -128 and 1: 1; unsigned, 128.
         (
