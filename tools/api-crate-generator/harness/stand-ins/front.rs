@@ -193,7 +193,7 @@ object!(
 );
 
 /// The front's mapped bytes: memory of its own, which it reads back at Unmap.
-pub struct FrontMapped(Arc<Mutex<Vec<u8>>>);
+pub struct FrontMapped(pub(crate) Arc<Mutex<Vec<u8>>>);
 
 impl VolatileBytes for FrontMapped {
     fn len(&self) -> u64 {

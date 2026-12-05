@@ -23,6 +23,8 @@ use wcontainers_directx_graphics_infrastructure::enumerations::{Format, Present}
 use wcontainers_directx_graphics_infrastructure::structures::{SampleDesc, SurfaceDesc, SwapChainDesc};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
+use crate::front::FrontMapped;
+
 /// Lies told so far.
 pub static MISCHIEF: AtomicU64 = AtomicU64::new(0);
 static SEED: AtomicU64 = AtomicU64::new(0x9e37_79b9_7f4a_7c15);
@@ -157,57 +159,17 @@ const QUERY: u8 = 5;
 const SWAP_CHAIN: u8 = 6;
 const OTHER: u8 = 7;
 
-/// Mapped memory of any length, whose counts lie; the methods the serving glue never asks panic.
-pub struct LieBytes(Mutex<Vec<u8>>);
-
-impl VolatileBytes for LieBytes {
-    fn len(&self) -> u64 {
-        if lie(8) { random() } else { self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64 }
-    }
-    fn read_array_at<const LENGTH: usize>(&self, _offset: u64) -> Option<[u8; LENGTH]> {
-        never_asked("read_array_at")
-    }
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
-        maybe_panic(128);
-        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let rest = usize::try_from(offset).ok().and_then(|start| held.get(start..)).unwrap_or_default();
-        let count = into.len().min(rest.len());
-        into[..count].copy_from_slice(&rest[..count]);
-        if lie(8) { random() as usize } else { count }
-    }
-}
-
-impl VolatileBytesMut for LieBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, _offset: u64, _bytes: [u8; LENGTH]) -> bool {
-        never_asked("write_array_at")
-    }
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
-        maybe_panic(128);
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let rest = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)).unwrap_or_default();
-        let count = bytes.len().min(rest.len());
-        rest[..count].copy_from_slice(&bytes[..count]);
-        if lie(8) { random() as usize } else { count }
-    }
-    fn copy_from(&mut self, _offset: u64, _source: &LieBytes, _source_offset: u64, _length: usize) -> usize {
-        never_asked("copy_from")
-    }
-}
-
-/// A method of a Mapped the serving glue never asks (it asks `len`, `read` and `write`, which reach `read_at` and
-/// `write_at`: src/trust.rs).
-fn never_asked(method: &str) -> ! {
-    panic!("the serving glue asked a Mapped's {method}, which it never does")
-}
-
-fn mapped() -> LieBytes {
+/// The liar's Map lends the front's memory (`FrontMapped`, which runs the owner's conformance tests), of a length the
+/// liar picks: the lies a Map's bytes can tell (lengths, counts, panics, re-entry, blocks) are the hostile set's
+/// (`the_bytes_a_map_lends_lie`), which states what each did.
+fn mapped() -> FrontMapped {
     let length = match below(4) {
         0 => 0,
         1 => below(64),
         2 => below(1 << 16),
         _ => below(1 << 20),
     };
-    LieBytes(Mutex::new(vec![random() as u8; length as usize]))
+    FrontMapped(Arc::new(Mutex::new(vec![random() as u8; length as usize])))
 }
 
 fn buffer_desc() -> BufferDesc {
@@ -243,7 +205,7 @@ impl d3d11::Direct3D11 for Liar {
     type RenderTargetView = Lie<VIEW>;
     type Texture2D = Lie<TEXTURE>;
     type UnorderedAccessView = Lie<VIEW>;
-    type Mapped = LieBytes;
+    type Mapped = FrontMapped;
 
     fn create_device(&self, _adapter: Option<&Lie<OTHER>>, _driver_type: DriverType, _software: Hmodule, _flags: CreateDeviceFlag, feature_levels: &[FeatureLevel], _sdk_version: u32) -> Result<(Lie<DEVICE>, FeatureLevel, Lie<CONTEXT>), HResult> {
         result(|| (Lie::new(), level(feature_levels), Lie::new()))
@@ -384,7 +346,7 @@ impl<const K: u8> d3d11::DeviceContext for Lie<K> {
     fn draw(&self, _vertex_count: u32, _start_vertex_location: u32) {
         maybe_panic(64);
     }
-    fn map(&self, _resource: ResourceRef<'_, Liar>, _subresource: u32, _map_type: Map, _map_flags: u32) -> Result<MappedSubresource<LieBytes>, HResult> {
+    fn map(&self, _resource: ResourceRef<'_, Liar>, _subresource: u32, _map_type: Map, _map_flags: u32) -> Result<MappedSubresource<FrontMapped>, HResult> {
         result(|| MappedSubresource { data: mapped(), row_pitch: if lie(4) { random() as u32 } else { below(4096) as u32 }, depth_pitch: if lie(4) { random() as u32 } else { below(1 << 16) as u32 } })
     }
     fn unmap(&self, _resource: ResourceRef<'_, Liar>, _subresource: u32) {
