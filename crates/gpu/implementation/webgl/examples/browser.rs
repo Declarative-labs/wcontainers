@@ -233,6 +233,7 @@ suite!(
     clip_and_cull_distances,
     points_sized_by_the_program,
     broken_rules_lose_the_device,
+    multisampled_textures_that_break_a_rule_are_refused,
     stages_past_the_uniform_buffer_limit_are_refused,
 );
 
@@ -240,9 +241,10 @@ suite!(
 /// the list browser/suite-linux.mjs runs is the native run's (`conformance -- --list`), so a program missing
 /// here fails there.
 macro_rules! shared {
-    ($($program:ident),* $(,)?) => {
+    ($($program:ident),* $(,)?; made: $($made:ident),* $(,)?) => {
         const SHARED: &[(&str, fn())] = &[
             $((stringify!($program), || wcontainers_gpu_conformance::$program(host::make())),)*
+            $((stringify!($made), || wcontainers_gpu_conformance::$made(host::make)),)*
         ];
     };
 }
@@ -323,6 +325,9 @@ shared!(
     a_copy_within_one_subresource_moves_the_region,
     a_copy_within_one_3d_or_compressed_subresource_moves_the_region,
     a_copy_within_one_depth_or_stencil_subresource_moves_the_region,
+    copies_of_whole_rows_or_columns_of_depth_or_stencil_move_only_them,
+    copies_between_subresources_of_one_texture_take_no_detour,
+    mips_generated_for_some_layers_leave_the_others,
     typed_buffers_through_storage_read_their_views_place_and_length,
     typed_buffers_through_a_texture_lie_2048_elements_to_a_row,
     every_vertex_format_reads_its_element,
@@ -369,6 +374,9 @@ shared!(
     float_targets_drawn_with_every_kind_of_value_read_back_its_bits,
     typeless_group_copies_keep_every_bit,
     float_texels_written_read_back_with_every_bit,
+    // Each made on a device of its own per part, by `host::make`.
+    ;
+    made: captures_that_break_a_rule_are_refused,
 );
 
 thread_local! {

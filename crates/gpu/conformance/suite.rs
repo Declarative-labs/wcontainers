@@ -4466,6 +4466,189 @@ pub fn captures_write_location_outputs_packed_in_draw_order<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Where the back end captures, a capture that breaks one of its rules is refused as invalid
+/// ([`GpuError::Invalid`]), each rule alone on a device of its own: no targets; more targets than
+/// `capture_buffers` (a program with one more location output than that, one target each); more
+/// targets than outputs; a program with no location output; rasterising outside a pass; not
+/// rasterising inside one. The same capture keeping every rule writes each point's two outputs.
+pub fn captures_that_break_a_rule_are_refused<B: Gpu>(make: impl Fn() -> B) {
+    let mut b = make();
+    if !b.caps().features.contains(Features::TRANSFORM_FEEDBACK) {
+        return;
+    }
+    let max = b.caps().limits.capture_buffers;
+    let refused = |r: Result<(), GpuError>| matches!(r, Err(GpuError::Invalid(_)));
+    let cases = [
+        ("no targets", 2, 0, false, false),
+        (
+            "more targets than capture_buffers",
+            max + 1,
+            max + 1,
+            false,
+            false,
+        ),
+        ("no location output", 0, 1, false, false),
+        ("rasterising outside a pass", 2, 1, true, false),
+        ("not rasterising inside a pass", 2, 1, false, true),
+    ];
+    for (rule, outputs, targets, rasterize, in_pass) in cases {
+        let (r, _) = capture_case(&mut make(), outputs, targets, rasterize, in_pass);
+        assert!(refused(r), "{rule}: {r:?}");
+    }
+    if max >= 3 {
+        let (r, _) = capture_case(&mut make(), 2, 3, false, false);
+        assert!(refused(r), "more targets than outputs: {r:?}");
+    }
+    let (r, written) = capture_case(&mut b, 2, 1, false, false);
+    assert_eq!(r, Ok(()), "the rules kept");
+    assert_eq!(written, floats(&[0.0f32, 1.0].repeat(4)));
+    ok(&mut b);
+}
+
+/// One capture of [`captures_that_break_a_rule_are_refused`]: the quad's four corners as points, by a
+/// program writing `outputs` one-float location outputs (output i writes i), into `targets` buffers
+/// of 64 bytes, rasterising or not, inside a pass or not. Its answer, and the first 32 bytes of the
+/// first target after it.
+fn capture_case<B: Gpu>(
+    b: &mut B,
+    outputs: u32,
+    targets: u32,
+    rasterize: bool,
+    in_pass: bool,
+) -> (Result<(), GpuError>, Vec<u8>) {
+    let fields: String = (0..outputs)
+        .map(|i| format!(", @location({i}) o{i}: f32"))
+        .collect();
+    let writes: String = (0..outputs).map(|i| format!("v.o{i} = {i}.0; ")).collect();
+    let source = format!(
+        "struct V {{ @builtin(position) p: vec4<f32>{fields} }}
+        @vertex fn vs(@location(0) p: vec2<f32>) -> V {{
+            var v: V; v.p = vec4<f32>(p, 0.5, 1.0); {writes}return v;
+        }}"
+    );
+    let vb = buffer(b, 32, BufferUsage::VERTEX | BufferUsage::COPY_DST);
+    b.write_buffer(&vb, 0, &floats(&QUAD), WriteMode::Discard);
+    let usage = BufferUsage::CAPTURE | BufferUsage::COPY_SRC;
+    let made: Vec<B::Buffer> = (0..targets.max(1)).map(|_| buffer(b, 64, usage)).collect();
+    let ranges: Vec<BufferRange<'_, B>> = made[..targets as usize]
+        .iter()
+        .map(|buffer| BufferRange {
+            buffer,
+            offset: 0,
+            size: 64,
+        })
+        .collect();
+    let v = shader(b, &source, "vs", ShaderStage::Vertex);
+    let p = b
+        .create_program(&Program::Render {
+            vertex: &v,
+            fragment: None,
+        })
+        .expect("create_program");
+    let rs = raster(b, CullMode::None);
+    let vl = positions(b);
+    let bl = blend(b, opaque());
+    let ds = depth_test(b, None, false);
+    let vp = viewport(2, 2);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let call = DrawCall {
+        program: &p,
+        blend: &bl,
+        depth_stencil: &ds,
+        raster: &rs,
+        vertex_layout: &vl,
+        bindings: [None; MAX_BINDING_SETS],
+        vertex_buffers: &streams,
+        index: None,
+        topology: Topology::PointList,
+        restart: false,
+        viewports: &vp,
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: once(4),
+    };
+    let (_t, view) = rgba8_target(b, 2);
+    if in_pass {
+        b.begin_pass(&color_pass::<B>(&view, LoadOp::Clear([0; 4])));
+    }
+    let r = b.capture_vertices(&call, &ranges, rasterize);
+    if in_pass {
+        b.end_pass();
+    }
+    let written = match r {
+        Ok(()) => read_buffer(b, &made[0], 0, 32),
+        Err(_) => Vec::new(),
+    };
+    (r, written)
+}
+
+/// Copies between two subresources of one texture are not copies within one subresource: they
+/// move their texels and take no `CopyWithinTexture` detour. A 4 by 4 `rgba8unorm` texture of two
+/// layers and two levels: level 0's layer 0 into layer 1, layer 1 into layer 0 (2 by 2 regions,
+/// each from (0, 0) to (2, 2)), and layer 0 of level 0 into level 1.
+pub fn copies_between_subresources_of_one_texture_take_no_detour<B: Gpu>(mut b: B) {
+    needs(&b, Format::Rgba8Unorm, FormatUse::COPY_OUT);
+    let t = texture(
+        &mut b,
+        Format::Rgba8Unorm,
+        (4, 4),
+        2,
+        2,
+        TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+    );
+    let held = [pattern(64, 3), pattern(64, 101)];
+    for (layer, bytes) in held.iter().enumerate() {
+        b.write_texture(
+            &region(&t, 0, layer as u32, 0, 0),
+            extent(4, 4, 1),
+            bytes,
+            16,
+            4,
+            WriteMode::Ordered,
+        );
+    }
+    let before = b.slow_paths().counts[SlowPath::CopyWithinTexture as usize];
+    // (source layer, destination layer, destination level, destination origin)
+    for (from, to, mip, at) in [(0, 1, 0, 2), (1, 0, 0, 2), (0, 0, 1, 0)] {
+        b.copy_texture(
+            &region(&t, 0, from, 0, 0),
+            &region(&t, mip, to, at, at),
+            extent(2, 2, 1),
+        );
+    }
+    assert_eq!(
+        b.slow_paths().counts[SlowPath::CopyWithinTexture as usize],
+        before,
+        "a copy between subresources taken as one within a subresource"
+    );
+    // Texel (x, y) of a layer's level 0 is at 16 * y + 4 * x.
+    let texel = |bytes: &[u8], x: usize, y: usize| bytes[16 * y + 4 * x..][..4].to_vec();
+    // Layer 1 took layer 0's top left at (2, 2); then layer 0 took that layer 1's top left, which
+    // the first copy left as it was.
+    let mut layer1 = held[1].clone();
+    let mut layer0 = held[0].clone();
+    for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        layer1[16 * (y + 2) + 4 * (x + 2)..][..4].copy_from_slice(&texel(&held[0], x, y));
+        layer0[16 * (y + 2) + 4 * (x + 2)..][..4].copy_from_slice(&texel(&held[1], x, y));
+    }
+    let got = |b: &mut B, layer, mip, side| {
+        read_texture(b, region(&t, mip, layer, 0, 0), extent(side, side, 1), 4)
+    };
+    assert_eq!(got(&mut b, 1, 0, 4), layer1, "layer 1");
+    assert_eq!(got(&mut b, 0, 0, 4), layer0, "layer 0");
+    let level1: Vec<u8> = [(0, 0), (1, 0), (0, 1), (1, 1)]
+        .iter()
+        .flat_map(|&(x, y)| texel(&layer0, x, y))
+        .collect();
+    assert_eq!(got(&mut b, 0, 1, 2), level1, "level 1");
+    ok(&mut b);
+}
+
 /// A copy between two regions of one subresource that do not overlap, as Vulkan and OpenGL allow
 /// (a back end whose API refuses it copies through a buffer, `CopyWithinTexture`): the right half
 /// of a 4 by 2 texture takes the left half's texels, which stay.
@@ -10507,6 +10690,74 @@ pub fn generate_mips_fills_the_levels_each_call_names<B: Gpu>(mut b: B) {
     }
 }
 
+/// Mip levels generated for some layers leave the others' levels as they were. A 4 by 4
+/// `rgba8unorm` texture of two layers and three levels, level 0 of every layer one value (layer 0
+/// 200, layer 1 100) and every lower level 7: levels 1 and 2 generated for layer 1 alone become
+/// 100, layer 0's stay 7; then for layer 0 alone, they become 200 and layer 1's stay 100.
+pub fn mips_generated_for_some_layers_leave_the_others<B: Gpu>(mut b: B) {
+    needs(
+        &b,
+        Format::Rgba8Unorm,
+        FormatUse::RENDER | FormatUse::COPY_OUT,
+    );
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::Rgba8Unorm,
+        width: 4,
+        height: 4,
+        depth_or_layers: 2,
+        mip_levels: 3,
+        samples: 1,
+        usage: TextureUsage::RENDER
+            | TextureUsage::SAMPLE
+            | TextureUsage::COPY_SRC
+            | TextureUsage::COPY_DST,
+        cube: false,
+        reinterpret: false,
+    };
+    let t = b.create_texture(&desc).expect("create_texture");
+    for layer in 0..2u32 {
+        for mip in 0..3u32 {
+            let side = 4 >> mip;
+            let value = match (mip, layer) {
+                (0, 0) => 200,
+                (0, _) => 100,
+                _ => 7,
+            };
+            b.write_texture(
+                &region(&t, mip, layer, 0, 0),
+                extent(side, side, 1),
+                &vec![value; (4 * side * side) as usize],
+                4 * side,
+                side,
+                WriteMode::Ordered,
+            );
+        }
+    }
+    for (layers, levels) in [(1..2, [7u8, 100]), (0..1, [200, 100])] {
+        b.generate_mips(&t, &desc, Format::Rgba8Unorm, 1..3, layers.clone())
+            .expect("generate_mips");
+        for (layer, want) in [0u32, 1].into_iter().zip(levels) {
+            for level in [1u32, 2] {
+                let side = 4 >> level;
+                let got = read_texture(
+                    &mut b,
+                    region(&t, level, layer, 0, 0),
+                    extent(side, side, 1),
+                    4,
+                );
+                let texels = (side * side) as usize;
+                assert_eq!(
+                    got,
+                    vec![want; 4 * texels],
+                    "layer {layer} level {level} after layers {layers:?}"
+                );
+            }
+        }
+    }
+    ok(&mut b);
+}
+
 /// Draws with alpha to coverage on, then off, then on, into four samples, and states the resolved picture twice.
 pub fn each_draw_takes_its_own_alpha_to_coverage<B: Gpu>(mut b: B) {
     // Each draw takes its own blend block's alpha to coverage, which covers no sample at alpha 0 and every
@@ -12464,8 +12715,23 @@ macro_rules! tests {
         }
 
         #[test]
+        fn captures_that_break_a_rule_are_refused() {
+            $crate::captures_that_break_a_rule_are_refused(|| $value);
+        }
+
+        #[test]
         fn a_copy_within_one_subresource_moves_the_region() {
             $crate::a_copy_within_one_subresource_moves_the_region($value);
+        }
+
+        #[test]
+        fn copies_between_subresources_of_one_texture_take_no_detour() {
+            $crate::copies_between_subresources_of_one_texture_take_no_detour($value);
+        }
+
+        #[test]
+        fn mips_generated_for_some_layers_leave_the_others() {
+            $crate::mips_generated_for_some_layers_leave_the_others($value);
         }
 
         #[test]
