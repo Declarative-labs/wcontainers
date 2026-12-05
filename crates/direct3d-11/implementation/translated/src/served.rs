@@ -468,6 +468,9 @@ impl<B: Gpu + 'static> Translated<B> {
     }
 }
 
+/// A buffer's one subresource (Microsoft's Subresources page: a buffer is a single subresource).
+const BUFFER_SUBRESOURCE: u32 = 0;
+
 /// The number of the buffer a resource is, if it is one; textures are not served yet.
 fn buffer_of<B: Gpu + 'static>(resource: &ResourceRef<'_, Served<Translated<B>>>) -> Option<u64> {
     match resource {
@@ -633,7 +636,8 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         src_row_pitch: u32,
         src_depth_pitch: u32,
     ) {
-        let Some(buffer) = buffer_of(&dst_resource) else {
+        // An update of a buffer's subresource other than its one is invalid, and dropped.
+        let Some(buffer) = buffer_of(&dst_resource).filter(|_| dst_subresource == BUFFER_SUBRESOURCE) else {
             return;
         };
         let region = dst_box.map(front_box);
@@ -677,6 +681,11 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         src_subresource: u32,
         src_box: Option<&BoxDesc>,
     ) {
+        // A buffer has one subresource and is one row: another subresource, or a row or slice other than the first, is
+        // invalid and the copy is dropped (CopySubresourceRegion's page: DstY and DstZ are zero for one dimension).
+        if [dst_subresource, src_subresource, dst_y, dst_z] != [BUFFER_SUBRESOURCE; 4] {
+            return;
+        }
         let (Some(to), Some(from)) = (buffer_of(&dst_resource), buffer_of(&src_resource)) else {
             return;
         };

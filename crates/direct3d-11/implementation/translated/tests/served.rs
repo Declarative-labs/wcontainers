@@ -348,3 +348,31 @@ fn a_map_takes_only_the_flag_d3d11_map_flag_names() {
     assert!(context.map(ResourceRef::Buffer(&buffer), 0, D3D11_MAP_READ, flag).is_ok());
     context.unmap(ResourceRef::Buffer(&buffer), 0);
 }
+
+#[test]
+fn a_map_for_reading_needs_the_cpus_read_access() {
+    use wcontainers_direct3d_11::enumerations::D3D11_USAGE_DYNAMIC;
+    let (device, _, context) = at_11_0();
+    let written_only = device.create_buffer(&desc(16, D3D11_USAGE_DYNAMIC, D3D11_CPU_ACCESS_WRITE.0.cast_unsigned()), None).expect("a dynamic buffer");
+    assert_eq!(context.map(ResourceRef::Buffer(&written_only), 0, D3D11_MAP_READ, 0).err(), Some(E_INVALIDARG));
+}
+
+#[test]
+fn a_buffers_one_subresource_and_first_row_alone_are_updated_and_copied() {
+    let (device, _, context) = at_11_0();
+    let source = device.create_buffer(&staging(16), Some(&initial(counting(16)))).expect("a staging buffer");
+    let target = device.create_buffer(&staging(16), Some(&initial(vec![0; 16]))).expect("a staging buffer");
+    // Subresource 1 of a buffer is no subresource: the update is dropped.
+    context.update_subresource(ResourceRef::Buffer(&target), 1, None, &[0xee; 16], 0, 0);
+    let whole = BoxDesc { left: 0, top: 0, front: 0, right: 16, bottom: 1, back: 1 };
+    let copy = |dst_subresource, dst_y, dst_z, src_subresource| {
+        context.copy_subresource_region(ResourceRef::Buffer(&target), dst_subresource, 0, dst_y, dst_z, ResourceRef::Buffer(&source), src_subresource, Some(&whole));
+    };
+    copy(1, 0, 0, 0);
+    copy(0, 1, 0, 0);
+    copy(0, 0, 1, 0);
+    copy(0, 0, 0, 1);
+    assert_eq!(read(&context, &target), vec![0; 16]);
+    copy(0, 0, 0, 0);
+    assert_eq!(read(&context, &target), counting(16));
+}
