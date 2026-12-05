@@ -8,7 +8,32 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-04 evening: copies between views of guest memory (newest)
+## X2, 2026-12-05: every guard of the direct crate tested (newest)
+
+The check of run 61 found three guards with no test: `new_memory` refusing an engine reservation (C20) or guard (C21)
+larger than the host memory's, which the `MemoryCreator` SAFETY note relies on, and `map_file` refusing a part-page
+end (C14). His main `158bf240f` is merged (`aa0645391`); the three folders of his are byte-identical to it.
+
+- Conformance states each refusal: an engine reserving one page more, or with a guard one page larger, gets no
+  memory (the same host memory and type with the fitting engine does); `0..1`, `0..page+1` and an offset whose end
+  passes `u64::MAX` give `EINVAL`. The interface now promises the first two, and `type Bytes` requires
+  `VolatileBytesMut`, since every caller writes.
+- Every condition the file's SAFETY notes rely on is planted from the code (`condition_plants.py` in the run's
+  evidence): 21 terms, 21 plants, 21 caught (MEASURED at `9592b5779`). Not planted, with the reason: 2
+  `debug_assert`, 3 conversions that cannot fail on a 64-bit host, 2 patterns.
+- Checks whose removal nothing could see are gone and left to the kernel, as mmap(2) documents: a length of no bytes,
+  a start or an offset not whole pages (EINVAL). The range check is one function, `range`, shared by `map_file` and
+  `bytes`. `open` refuses a length past the reservation, which covers an own memory's growth.
+- Guards that wasmtime's calls never reach today (a store memory grown past its length; a memory of another type
+  while a host memory waits; an absent maximum or reservation) keep their checks and get unit tests that call the
+  creator and the memory directly.
+- New direct tests: the guard after a host memory is private and reserves no swap (`/proc/self/smaps`), so the
+  check's C23 and C24 are caught; an own memory grows only inside its reservation; an own memory larger than the
+  reservation is made whole; a guard past the address space is refused.
+- cargo-mutants 27.1.0 over the whole file: 82 mutants, 74 caught, 8 unviable, 0 missed. The check's plants: 23
+  apply and all are caught; C13, C15 and C16 name code that is gone.
+
+## X2, 2026-12-04 evening: copies between views of guest memory
 
 His main made `VolatileBytesMut::copy_from` required; `DirectBytes` and the executor's `WasmtimeBytes` had none, so
 the executor suite did not build (E0046). His main `6e3d8f3f3` now holds his implementations and is merged
