@@ -365,6 +365,10 @@ pub(super) struct Writer<'g, 'a> {
     /// While the conformance suite writes a call of its limit drive: the arguments at a glue's limit, by name, each an
     /// array (`true`: the one element the suite passes, `at` times) or a count (`false`: `at`).
     suite_limit: RefCell<Vec<(String, bool)>>,
+    /// While the hostile implementation writes the text of one list: the path of each field holding an object it named.
+    object_paths: RefCell<Vec<String>>,
+    /// Every list place of the hostile crate being written, with each path an object in it is held at (`OBJECT_PATHS`).
+    listed_paths: RefCell<Vec<(String, String)>>,
 }
 
 impl<'g, 'a> Writer<'g, 'a> {
@@ -389,6 +393,8 @@ impl<'g, 'a> Writer<'g, 'a> {
             union_tests: RefCell::new(Vec::new()),
             pointed_written: RefCell::new(BTreeSet::new()),
             suite_limit: RefCell::new(Vec::new()),
+            object_paths: RefCell::new(Vec::new()),
+            listed_paths: RefCell::new(Vec::new()),
         }
     }
 

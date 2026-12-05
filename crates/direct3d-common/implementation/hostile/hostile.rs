@@ -287,15 +287,69 @@ fn named(kind: &str, identity: u64) -> String {
     name
 }
 
+/// The path of an object that is a list's element itself, not a field of one.
+pub const ELEMENT: &str = "element";
+
+/// How many objects in lists reached the implementation, by place and by the path of the field holding each (`ELEMENT`, or
+/// the fields and union members from the element down, as `OBJECT_PATHS` names them).
+static OBJECTS_AT: Mutex<BTreeMap<(String, String), u64>> = Mutex::new(BTreeMap::new());
+
+/// Returns how many objects the lists passed to `place` held at `path` (an entry of `OBJECT_PATHS`) when they reached the
+/// implementation; none for a field left out.
+pub fn objects_reached_at(place: &str, path: &str) -> u64 {
+    OBJECTS_AT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&(place.to_string(), path.to_string()))
+        .copied()
+        .unwrap_or(0)
+}
+
+/// An object held by a field of a list's element, as the list's text shows it: `named`'s text, `~`, the field's path.
+#[allow(
+    dead_code,
+    reason = "a hostile implementation whose methods take no list of structures holding objects names none"
+)]
+fn named_at(path: &str, kind: &str, identity: u64) -> String {
+    let mut name = named(kind, identity);
+    name.push('~');
+    name.push_str(path);
+    name
+}
+
+/// The path each object named in `shown` is held at, in order: the text after its `~` (`named_at`), or `ELEMENT`.
+fn paths_named(shown: &str) -> Vec<String> {
+    shown
+        .split('#')
+        .skip(1)
+        .map(|after| {
+            let token: String = after
+                .chars()
+                .take_while(|c| {
+                    c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '@' | '.' | '~')
+                })
+                .collect();
+            token
+                .split_once('~')
+                .map_or_else(|| ELEMENT.to_string(), |(_, path)| path.to_string())
+        })
+        .collect()
+}
+
 /// Notes the objects of a list passed to `place` that reached the implementation, from `shown`, its text: each object
-/// named in it (`named`, which alone writes `#`); `none` (an object left out) counts none.
+/// named in it (`named` or `named_at`, which alone write `#`), by the path it is held at; `none` (an object left out)
+/// counts none.
 pub fn record_objects(place: &str, shown: &str) {
-    let count = shown.matches('#').count();
+    let paths = paths_named(shown);
     *OBJECTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .entry(place.to_string())
-        .or_default() += u64::try_from(count).unwrap_or(u64::MAX);
+        .or_default() += u64::try_from(paths.len()).unwrap_or(u64::MAX);
+    let mut at = OBJECTS_AT.lock().unwrap_or_else(PoisonError::into_inner);
+    for path in paths {
+        *at.entry((place.to_string(), path)).or_default() += 1;
+    }
 }
 
 #[cfg(test)]
@@ -316,7 +370,51 @@ fn a_list_counts_each_object_named_in_it_and_none_left_out() {
         &format!("{:?}", ["none".to_string()]),
     );
     assert_eq!(objects_reached("a list of four, two left out"), 2);
+    assert_eq!(
+        objects_reached_at("a list of four, two left out", ELEMENT),
+        2
+    );
     assert_eq!(objects_reached("a place no list reached"), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn a_list_of_structures_counts_each_object_by_the_field_holding_it() {
+    let first = format!(
+        "Barrier {{ which: Pair(Both {{ before: {}, after: none }}) }}",
+        named_at("which.Pair.before", "api::Kind", 3)
+    );
+    let second = format!(
+        "Barrier {{ which: Pair(Both {{ before: {}, after: {} }}) }}",
+        named_at("which.Pair.before", "api::Kind", 4),
+        named_at("which.Pair.after", "api::Kind", 5)
+    );
+    let third = format!(
+        "Barrier {{ which: One(Single {{ object: {} }}) }}",
+        named_at("which.One.object", "api::Kind", 6)
+    );
+    record_objects(
+        "a list of three structures",
+        &format!("{:?}", [first, second, third, "none".to_string()]),
+    );
+    assert_eq!(objects_reached("a list of three structures"), 4);
+    assert_eq!(
+        objects_reached_at("a list of three structures", "which.Pair.before"),
+        2
+    );
+    assert_eq!(
+        objects_reached_at("a list of three structures", "which.Pair.after"),
+        1
+    );
+    assert_eq!(
+        objects_reached_at("a list of three structures", "which.One.object"),
+        1
+    );
+    assert_eq!(objects_reached_at("a list of three structures", ELEMENT), 0);
+    assert_eq!(
+        objects_reached_at("a list of three structures", "which.One"),
+        0
+    );
 }
 
 /// The last call of each place that reached the implementation, with the values passed by value.
@@ -693,6 +791,11 @@ impl direct3d_common::Direct3DCommon for HostileLibrary {
 }
 
 impl Hostile for HostileLibrary {}
+
+/// Each list a method of this API takes that can hold objects, by its place, with each path an object in it is held
+/// at (`ELEMENT`, or a field of the element from it down, a union's member as `field.Member.`): a fuzz shows objects
+/// reach the implementation at each (`objects_reached_at`).
+pub const OBJECT_PATHS: [(&str, &str); 0] = [];
 
 /// The methods a row answers for the system, and the argument it answers with (src/api.rs).
 pub const ANSWERED: &[(&str, &str)] = &[("ID3D11Multithread::SetMultithreadProtected", "true")];

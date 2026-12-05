@@ -6,7 +6,7 @@
 //! of their own, their objects held or none; some objects and heaps dropped and made again every 4096 calls.
 //! FUZZ_SEED and FUZZ_CALLS choose the long run, which the gate runs under AddressSanitizer.
 
-use wcontainers_direct3d_12_hostile::{Objects, Rng, fuzz, live, make_all, objects_reached, reached};
+use wcontainers_direct3d_12_hostile::{OBJECT_PATHS, Objects, Rng, fuzz, live, make_all, objects_reached, objects_reached_at, reached};
 
 /// The methods that take descriptors (src/api.rs `DescriptorOf`), which the fuzz must reach with a descriptor both glues pass.
 const TAKING_DESCRIPTORS: [&str; 5] = [
@@ -74,6 +74,10 @@ fn run(seed: u64, calls: u64) {
         let passed: Vec<(&str, u64)> = TAKING_OBJECT_LISTS.iter().map(|place| (*place, objects_reached(place))).collect();
         println!("FUZZ direct3d-12 seed {seed}: objects (none left out) in lists of objects or of descriptions holding them that reached the implementation {passed:?}");
         assert!(passed.iter().all(|(_, count)| *count > 0), "a method taking a list of objects never received an object in it: {passed:?}");
+        let held: Vec<(&str, &str, u64)> = OBJECT_PATHS.iter().map(|(place, path)| (*place, *path, objects_reached_at(place, path))).collect();
+        println!("FUZZ direct3d-12 seed {seed}: objects that reached the implementation in lists, by place and by the field or union member holding each {held:?}");
+        assert!(!held.is_empty(), "no list of objects was listed");
+        assert!(held.iter().all(|(_, _, count)| *count > 0), "a field or union member of a list never held an object that reached the implementation: {held:?}");
         assert_eq!(wcontainers_direct3d_12_direct::refusals_reached(), 0, "a call reached an entry the serving glue refuses by its form");
     }
     assert_eq!(live(), hostile_before, "an object of the hostile implementation outlived the run");

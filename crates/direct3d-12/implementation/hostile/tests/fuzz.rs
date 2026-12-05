@@ -9,7 +9,7 @@
 //! FUZZ_SEED and FUZZ_CALLS choose the long run, which the gate runs under AddressSanitizer.
 
 use wcontainers_direct3d_12_hostile::{
-    Objects, Rng, fuzz, live, make_all, objects_reached, reached,
+    OBJECT_PATHS, Objects, Rng, fuzz, live, make_all, objects_reached, objects_reached_at, reached,
 };
 
 /// The methods that take descriptors (src/api.rs `DescriptorOf`), which the fuzz must reach with a descriptor both glues pass.
@@ -112,6 +112,18 @@ fn run(seed: u64, calls: u64) {
         assert!(
             passed.iter().all(|(_, count)| *count > 0),
             "a method taking a list of objects never received an object in it: {passed:?}"
+        );
+        let held: Vec<(&str, &str, u64)> = OBJECT_PATHS
+            .iter()
+            .map(|(place, path)| (*place, *path, objects_reached_at(place, path)))
+            .collect();
+        println!(
+            "FUZZ direct3d-12 seed {seed}: objects that reached the implementation in lists, by place and by the field or union member holding each {held:?}"
+        );
+        assert!(!held.is_empty(), "no list of objects was listed");
+        assert!(
+            held.iter().all(|(_, _, count)| *count > 0),
+            "a field or union member of a list never held an object that reached the implementation: {held:?}"
         );
         assert_eq!(
             wcontainers_direct3d_12_direct::refusals_reached(),
