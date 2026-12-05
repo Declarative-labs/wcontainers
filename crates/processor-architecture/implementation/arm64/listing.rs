@@ -1,5 +1,6 @@
 //! Every A64 instruction variant, made by `build.rs` from `list/a64-instructions.tsv`.
 
+use alloc::vec::Vec;
 use core::convert::Infallible;
 
 use vstd::prelude::*;
@@ -94,6 +95,14 @@ impl Instruction<Infallible> {
             .is_some_and(|record| record.feature != MANDATORY_FEATURE)
     }
 
+    /// Whether a chip with these Arm features has the instruction: MRS of CTR_EL0 and every instruction the list marks
+    /// mandatory always, any other where the features meet its feature column.
+    pub fn is_implemented_with(self, features: &[&str]) -> bool {
+        self.to_record().is_none_or(|record| {
+            record.feature == MANDATORY_FEATURE || is_met_by(record.feature, features)
+        })
+    }
+
     /// Whether a chip without the instruction's feature executes its word as NOP: a hint, or
     /// [RPRFM](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/RPRFM--Range-prefetch-memory-), whose
     /// encoding is otherwise a PRFM of an unallocated operation, which is a hint.
@@ -104,6 +113,62 @@ impl Instruction<Infallible> {
                     && HINT_SPACE.is_matching(record.fixed_bits.value)
             })
     }
+}
+
+/// The fixed bits of every listed encoding a chip with these Arm features lacks: the encodings the step relation's
+/// `lacking` names.
+pub fn to_lacking_encodings(features: &[&str]) -> Vec<FixedBits> {
+    LISTED_INSTRUCTIONS
+        .into_iter()
+        .filter(|instruction| !instruction.is_implemented_with(features))
+        .filter_map(|instruction| Some(instruction.to_record()?.fixed_bits))
+        .collect()
+}
+
+/// What the list's feature column joins alternatives with, any one of which suffices.
+const ANY_OF: char = '|';
+/// What the list's feature column joins the features of one alternative with, all of which it needs.
+const ALL_OF: char = '&';
+/// What opens and closes a group in the list's feature column.
+const GROUP: (char, char) = ('(', ')');
+
+/// Whether the features meet the feature column: one of its `|` alternatives, each an `&` of features or groups.
+fn is_met_by(column: &str, features: &[&str]) -> bool {
+    split_outside_groups(column, ANY_OF)
+        .into_iter()
+        .any(|alternative| {
+            split_outside_groups(alternative, ALL_OF)
+                .into_iter()
+                .all(|term| {
+                    let term = term.trim();
+                    match term
+                        .strip_prefix(GROUP.0)
+                        .and_then(|inner| inner.strip_suffix(GROUP.1))
+                    {
+                        Some(group) => is_met_by(group, features),
+                        None => features.contains(&term),
+                    }
+                })
+        })
+}
+
+/// The parts of the text between the separators that no group holds.
+fn split_outside_groups(text: &str, separator: char) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0_usize;
+    let mut start = 0;
+    for (index, character) in text.char_indices() {
+        if character == GROUP.0 {
+            depth += 1;
+        } else if character == GROUP.1 {
+            depth -= 1;
+        } else if character == separator && depth == 0 {
+            parts.push(&text[start..index]);
+            start = index + character.len_utf8();
+        }
+    }
+    parts.push(&text[start..]);
+    parts
 }
 
 verus! {

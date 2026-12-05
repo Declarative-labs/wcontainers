@@ -85,6 +85,7 @@ pub use exception::{
 pub use expectation::{ProcessorExpectation, SuppressibleLoad, UncomparedBits};
 pub use listing::{
     Instruction, InstructionClass, InstructionRecord, LISTED_INSTRUCTIONS, PrivilegeBehavior,
+    to_lacking_encodings,
 };
 pub use load_store::{LoadStoreChoices, LoadStoreInstruction};
 pub use structure::{StructureChoices, StructureInstruction};

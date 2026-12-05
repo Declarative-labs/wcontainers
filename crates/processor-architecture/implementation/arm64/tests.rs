@@ -1822,6 +1822,96 @@ fn a_chip_that_lacks_an_encoding_runs_a_hint_as_nop_and_any_other_as_undefined()
     }
 }
 
+/// A chip has an instruction where its features meet the list's feature column, `&` needing all of, `|` any of, and
+/// a group the whole of what it holds; it has every instruction the list marks base, and MRS of CTR_EL0.
+#[test]
+fn a_chip_has_an_instruction_where_its_features_meet_the_lists_feature_column() {
+    use Instruction as I;
+    let cases: [(Instruction<Infallible>, &[&str], bool); 24] = [
+        // base
+        (I::Udf, &[], true),
+        (I::MrsCtrEl0, &[], true),
+        // FEAT_SVE | FEAT_SME
+        (I::AddZPmZ, &[], false),
+        (I::AddZPmZ, &["FEAT_SVE"], true),
+        (I::AddZPmZ, &["FEAT_SME"], true),
+        (I::AddZPmZ, &["FEAT_SVE2"], false),
+        // FEAT_SVE2: a feature is met only by its own name.
+        (I::Match, &["FEAT_SVE"], false),
+        (I::Match, &["FEAT_SVE2"], true),
+        // FEAT_AdvSIMD & FEAT_FP16
+        (I::FmulxScalar16, &["FEAT_AdvSIMD"], false),
+        (I::FmulxScalar16, &["FEAT_FP16"], false),
+        (I::FmulxScalar16, &["FEAT_FP16", "FEAT_AdvSIMD"], true),
+        // (FEAT_SVE2 | FEAT_SME2) & FEAT_FP8
+        (I::F1cvtZZBtoH, &["FEAT_SVE2"], false),
+        (I::F1cvtZZBtoH, &["FEAT_FP8"], false),
+        (I::F1cvtZZBtoH, &["FEAT_SVE2", "FEAT_FP8"], true),
+        (I::F1cvtZZBtoH, &["FEAT_SME2", "FEAT_FP8"], true),
+        (I::F1cvtZZBtoH, &["FEAT_SME2", "FEAT_SVE2"], false),
+        // (FEAT_SVE2 & FEAT_FP8FMA) | FEAT_SSVE_FP8FMA
+        (I::FmlalbZZZI, &["FEAT_SVE2"], false),
+        (I::FmlalbZZZI, &["FEAT_FP8FMA"], false),
+        (I::FmlalbZZZI, &["FEAT_SVE2", "FEAT_FP8FMA"], true),
+        (I::FmlalbZZZI, &["FEAT_SSVE_FP8FMA"], true),
+        // (FEAT_SVE2p3 | FEAT_SME2p3) & FEAT_FPv2
+        (I::FmaxinmZPZz, &["FEAT_SVE2p3"], false),
+        (I::FmaxinmZPZz, &["FEAT_SME2p3", "FEAT_FPv2"], true),
+        (I::FmaxinmZPZz, &["FEAT_SVE2p3", "FEAT_FPv2"], true),
+        (I::FmaxinmZPZz, &["FEAT_FPv2"], false),
+    ];
+    for (instruction, features, implemented) in cases {
+        assert_eq!(
+            instruction.is_implemented_with(features),
+            implemented,
+            "{instruction:?} with {features:?}"
+        );
+    }
+    let fixed =
+        |instruction: Instruction<Infallible>| instruction.to_record().expect("listed").fixed_bits;
+    assert_eq!(
+        (
+            I::AddZPmZ.to_record().expect("listed").feature,
+            I::F1cvtZZBtoH.to_record().expect("listed").feature,
+            I::FmlalbZZZI.to_record().expect("listed").feature,
+        ),
+        (
+            "FEAT_SVE | FEAT_SME",
+            "(FEAT_SVE2 | FEAT_SME2) & FEAT_FP8",
+            "(FEAT_SVE2 & FEAT_FP8FMA) | FEAT_SSVE_FP8FMA"
+        )
+    );
+    // With no feature, a chip lacks each of the 4429 listed encodings but the 301 the list marks base, in its order.
+    let lacking = to_lacking_encodings(&[]);
+    assert_eq!(lacking.len(), 4128);
+    let optional: Vec<FixedBits> = LISTED_INSTRUCTIONS
+        .into_iter()
+        .filter(|instruction| instruction.to_record().expect("listed").feature != "base")
+        .map(fixed)
+        .collect();
+    assert_eq!(lacking, optional);
+    assert!(!lacking.contains(&fixed(I::Udf)));
+    // With every feature the list names, it lacks none.
+    let mut every: Vec<&str> = LISTED_INSTRUCTIONS
+        .into_iter()
+        .flat_map(|instruction| {
+            instruction
+                .to_record()
+                .expect("listed")
+                .feature
+                .split(|character: char| !character.is_alphanumeric() && character != '_')
+        })
+        .filter(|name| name.starts_with("FEAT_"))
+        .collect();
+    every.sort_unstable();
+    every.dedup();
+    assert_eq!(every.len(), 118);
+    assert_eq!(to_lacking_encodings(&every), Vec::new());
+    // With SVE alone, it lacks an SVE2 encoding but not one SVE or SME gives.
+    let sve = to_lacking_encodings(&["FEAT_SVE"]);
+    assert!(sve.contains(&fixed(I::Match)) && !sve.contains(&fixed(I::AddZPmZ)));
+}
+
 /// The two laws a proof takes on trust for this architecture, `equality_is_identity` and `clone_is_identity`, on
 /// processors that differ from the zero processor in one field each, on every permission and on every instruction:
 /// `==` holds exactly when every field is the same, and a clone is equal to what it was cloned from.
