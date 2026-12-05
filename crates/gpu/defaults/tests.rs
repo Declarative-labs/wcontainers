@@ -1214,6 +1214,55 @@ fn generate_mips_of_an_integer_twin_decodes_and_encodes() {
     ));
 }
 
+/// Every normalised format a front stores as its integer twin is filled by integer loads decoded
+/// at its own scale: 16-bit unorm by 65535, 16-bit snorm by 32767, 8-bit snorm by 127.
+#[test]
+fn generate_mips_decodes_every_normalised_twin_at_its_scale() {
+    use Format::*;
+    let twins = [
+        (R16Unorm, R16Uint, MipRead::Unorm, 65535),
+        (Rg16Unorm, Rg16Uint, MipRead::Unorm, 65535),
+        (Rgba16Unorm, Rgba16Uint, MipRead::Unorm, 65535),
+        (R16Snorm, R16Sint, MipRead::Snorm, 32767),
+        (Rg16Snorm, Rg16Sint, MipRead::Snorm, 32767),
+        (Rgba16Snorm, Rgba16Sint, MipRead::Snorm, 32767),
+        (R8Snorm, R8Sint, MipRead::Snorm, 127),
+        (Rg8Snorm, Rg8Sint, MipRead::Snorm, 127),
+        (Rgba8Snorm, Rgba8Sint, MipRead::Snorm, 127),
+    ];
+    for (values, stored, read, scale) in twins {
+        let mut r = Recorder::new();
+        let desc = texture(TextureDimension::D2, stored, 1, 2);
+        generate(&mut r, &desc, values);
+        assert_eq!(
+            made(&r),
+            [Builtin::Mip(ViewDimension::D2, read)],
+            "{values:?}"
+        );
+        let ring = r.helpers.rings[RingKind::Data as usize]
+            .as_ref()
+            .unwrap()
+            .buffer;
+        let held = u32::from_le_bytes(r.buffers[ring as usize][..4].try_into().unwrap());
+        assert_eq!(held, scale, "{values:?}");
+    }
+}
+
+/// An integer cube array, like a cube, is read through a 2D array view of all its layers.
+#[test]
+fn generate_mips_of_an_integer_cube_array_reads_a_2d_array() {
+    let mut r = Recorder::new();
+    r.caps.as_mut().unwrap().features = Features::TEXTURE_VIEWS;
+    let mut desc = texture(TextureDimension::D2, Format::R16Uint, 12, 2);
+    desc.cube = true;
+    generate(&mut r, &desc, Format::R16Unorm);
+    assert_eq!(
+        made(&r),
+        [Builtin::Mip(ViewDimension::D2Array, MipRead::Unorm)]
+    );
+    assert!(lines(&r, "create_view")[0].ends_with(" of 50 D2Array mip 0+1 layer 0+12"));
+}
+
 #[test]
 fn generate_mips_of_an_integer_cube_reads_a_2d_array() {
     // With views: a 2D array view of the cube.

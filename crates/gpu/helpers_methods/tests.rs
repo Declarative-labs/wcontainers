@@ -126,3 +126,23 @@ fn modules_hold_only_their_own_bindings() {
     assert!(m.global_variables.is_empty());
     assert_eq!(m.entry_points.len(), 1, "the vertex stage only");
 }
+
+/// What each program says it reads is what its module reads: the uniform block at binding 0 and
+/// the sampler at binding 16 of group 0, as naga's analysis of the module finds them used by an
+/// entry point.
+#[test]
+fn each_program_reads_the_bindings_it_says_it_reads() {
+    for builtin in all() {
+        let (m, info) = builtin.module().unwrap();
+        let used = |binding: u32| {
+            m.global_variables.iter().any(|(h, g)| {
+                g.binding
+                    .as_ref()
+                    .is_some_and(|b| b.group == 0 && b.binding == binding)
+                    && (0..m.entry_points.len()).any(|e| !info.get_entry_point(e)[h].is_empty())
+            })
+        };
+        assert_eq!(builtin.uses_params(), used(0), "{builtin:?} parameters");
+        assert_eq!(builtin.uses_sampler(), used(16), "{builtin:?} sampler");
+    }
+}
