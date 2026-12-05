@@ -4658,7 +4658,8 @@ pub fn a_copy_within_one_subresource_moves_the_region<B: Gpu>(mut b: B) {
 }
 
 /// The same within one level of a 3D texture, whose one subresource holds every slice: the left
-/// half of slice 0 of a 4 by 2 by 2 `rgba8unorm` texture onto the right half of slice 1; and
+/// half of slice 0 of a 4 by 2 by 2 `rgba8unorm` texture onto the right half of slice 1 (the
+/// source region naming layer 3, which a 3D texture ignores); and
 /// within one level of each compressed format the back end samples and copies out, whole blocks
 /// moved: the left column of blocks of a texture two blocks wide and high onto its right column.
 pub fn a_copy_within_one_3d_or_compressed_subresource_moves_the_region<B: Gpu>(mut b: B) {
@@ -4688,7 +4689,8 @@ pub fn a_copy_within_one_3d_or_compressed_subresource_moves_the_region<B: Gpu>(m
     );
     let mut to = region(&t, 0, 0, 2, 0);
     to.origin.z = 1;
-    b.copy_texture(&region(&t, 0, 0, 0, 0), &to, extent(2, 2, 1));
+    // A region's layer is ignored for 3D: the source's 3 names no other subresource.
+    b.copy_texture(&region(&t, 0, 3, 0, 0), &to, extent(2, 2, 1));
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 2, 2), 4);
     let mut expected = bytes;
     for y in 0..2 {
