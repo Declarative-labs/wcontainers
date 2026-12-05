@@ -447,18 +447,21 @@ impl Device_Impl {
                 .map_err(hresult)?;
             for i in 0..mips * d.array_size {
                 let s = unsafe { &*init.add(i as usize) };
-                let mip = i % mips;
-                let (w, h) = ((d.width >> mip).max(1), (d.height >> mip).max(1));
-                let slices = (d.depth >> mip).max(1);
-                let (row, rows) = format::subresource_rows(d.format, fmt, w, h);
-                let len = s.SysMemSlicePitch * (slices - 1) + s.SysMemPitch * (rows - 1) + row;
+                // The front's length of the subresource; past a usize, no bytes, which the front answers as too few.
+                let len = wcontainers_direct3d_11::initial_length(
+                    &d,
+                    fmt,
+                    mips,
+                    i,
+                    s.SysMemPitch,
+                    s.SysMemSlicePitch,
+                )
+                .unwrap_or(0);
                 if s.pSysMem.is_null() {
                     return Err(E_INVALIDARG.into());
                 }
                 data.push(SubresourceData {
-                    bytes: unsafe {
-                        std::slice::from_raw_parts(s.pSysMem.cast::<u8>(), len as usize)
-                    },
+                    bytes: unsafe { std::slice::from_raw_parts(s.pSysMem.cast::<u8>(), len) },
                     row_pitch: s.SysMemPitch,
                     slice_pitch: s.SysMemSlicePitch,
                 });

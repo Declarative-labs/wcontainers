@@ -1660,6 +1660,14 @@ impl<B: Gpu> Device<B> {
         if !init.is_empty() && init.len() < subresources {
             return Err(Error::InvalidArg("initial data for every subresource"));
         }
+        // Each subresource's data holds its rows and slices (D3D11_SUBRESOURCE_DATA's page).
+        for (sub, data) in (0..).zip(init.iter().take(subresources)) {
+            if initial_length(d, format, mips, sub, data.row_pitch, data.slice_pitch)
+                .is_none_or(|length| data.bytes.len() < length)
+            {
+                return Err(Error::InvalidArg(SHORT_INITIAL_DATA));
+            }
+        }
         self.live()?;
         self.bury();
         // NV12's chroma plane: a texture of its own the program sees only through views and
@@ -3050,8 +3058,35 @@ pub(crate) fn resolvable(format: Format) -> bool {
     )
 }
 
-/// Why initial data shorter than its buffer is invalid.
-const SHORT_INITIAL_DATA: &str = "initial data shorter than the buffer";
+/// Why initial data shorter than its buffer or subresource is invalid.
+const SHORT_INITIAL_DATA: &str = "initial data shorter than its buffer or subresource";
+
+/// The bytes `CreateTexture1D`, `2D` and `3D` read of the initial data of subresource `sub` of a texture of description
+/// `d`, held in `format` with `mips` levels: its rows at `row_pitch` and slices at `slice_pitch`, the last of each as long
+/// as the level's (D3D11_SUBRESOURCE_DATA's page), a YUY2 row's pixels read as pixel pairs. None where that length is past
+/// what a `usize` holds.
+pub fn initial_length(
+    d: &TextureDesc,
+    format: Format,
+    mips: u32,
+    sub: u32,
+    row_pitch: u32,
+    slice_pitch: u32,
+) -> Option<usize> {
+    let mip = sub.checked_rem(mips)?;
+    let width = (d.width >> mip).max(1);
+    let width = if d.format == format::YUY2 { width / 2 } else { width };
+    let (height, slices) = ((d.height >> mip).max(1), (d.depth >> mip).max(1));
+    let (row, rows) = format::subresource_rows(d.format, format, width, height);
+    let length = match (slices.checked_sub(1), rows.checked_sub(1)) {
+        (Some(slices_before), Some(rows_before)) => u64::from(slice_pitch)
+            .checked_mul(u64::from(slices_before))?
+            .checked_add(u64::from(row_pitch).checked_mul(u64::from(rows_before))?)?
+            .checked_add(u64::from(row))?,
+        _ => 0,
+    };
+    usize::try_from(length).ok()
+}
 
 fn check_buffer(d: &BufferDesc, has_init: bool) -> Result<()> {
     if d.byte_width == 0 {
