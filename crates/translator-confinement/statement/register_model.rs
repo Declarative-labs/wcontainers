@@ -357,13 +357,12 @@ pub proof fn lemma_model_add_zero(m: Machine)
     assert(sources =~= seq![0u64, x2]);
 }
 
-/// THE MODEL AT `add x1, x1, x2, ror #0`: UNDEFINED (ADD reserves shift 11), so the run ends there with nothing done.
-pub proof fn lemma_model_add_reserved(m: Machine)
+/// The model reads no operands of `add x1, x1, x2, ror #0`: ShiftReg's ROR is reserved for ADD.
+proof fn lemma_reserved_unread(m: Machine)
     ensures
-        model_add(m, ADD_X1_X1_X2_ROR) == (Stepped { after: Machine { ended: true, ..m }, accesses: Seq::empty(), system_call: false }),
+        operands_read(processor_at(m), ADD_X1_X1_X2_ROR, add_operands()) is None,
 {
     let w = ADD_X1_X1_X2_ROR;
-    lemma_decode_adds();
     lemma_add_fields();
     let p = processor_at(m);
     let ops = add_operands();
@@ -376,7 +375,16 @@ pub proof fn lemma_model_add_reserved(m: Machine)
         assert(seq![ops[0]].drop_last() =~= Seq::<Operand>::empty());
         assert(seq![ops[0], ops[1]].drop_last() =~= seq![ops[0]]);
     }
-    assert(integer_effect(p, w, ops, IntegerOperation::Add(FlagSetting::Preserves)) is Err);
+}
+
+/// THE MODEL AT `add x1, x1, x2, ror #0`: UNDEFINED (ADD reserves shift 11), so the run ends there with nothing done.
+pub proof fn lemma_model_add_reserved(m: Machine)
+    ensures
+        model_add(m, ADD_X1_X1_X2_ROR) == (Stepped { after: Machine { ended: true, ..m }, accesses: Seq::empty(), system_call: false }),
+{
+    lemma_decode_adds();
+    lemma_reserved_unread(m);
+    assert(integer_effect(processor_at(m), ADD_X1_X1_X2_ROR, add_operands(), IntegerOperation::Add(FlagSetting::Preserves)) is Err);
 }
 
 /// THE MODEL'S ADD BY VALUE (Arm ARM, ADD: the sum modulo 2^64): 5 + 7 is 12, and 0xffff_ffff_ffff_fff0 + 0x20 wraps
