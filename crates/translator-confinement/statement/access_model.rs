@@ -260,8 +260,12 @@ pub open spec fn access_shape(
     &&& forall|i: int| 0 <= i < registers.len() ==> #[trigger] registers[i].0 < 32
     &&& n < 32
     &&& 0 <= offset < two_to_64()
-    // No register the access writes is its written-back base (no case the manual leaves open).
-    &&& indexing != Indexing::Offset ==> written_first(registers, vector, op.transfer) != n && written_last(registers, vector, op.transfer) != n
+    // No register the access writes (31: none) is its written-back base (no case the manual leaves open).
+    &&& indexing != Indexing::Offset ==> {
+        let w1 = written_first(registers, vector, op.transfer);
+        let w2 = written_last(registers, vector, op.transfer);
+        (w1 == 31 || w1 != n) && (w2 == 31 || w2 != n)
+    }
     &&& registers.len() == 2 && op.transfer is Load ==> registers[0].0 != registers[1].0
 }
 

@@ -183,6 +183,8 @@ pub open spec fn operands_of(w: u32) -> Seq<Operand> {
         pair_operands(true, Indexing::PreIndex)
     } else if w == 0xa8c10be1 {
         pair_operands(true, Indexing::PostIndex)
+    } else if w == 0xa9810be1 {
+        pair_operands(false, Indexing::PreIndex)
     } else if w == 0xf8408461 {
         nine_bit_offset(RegisterWidth::Bits64, true, Indexing::PostIndex)
     } else if w == 0xf84086e2 {
@@ -4881,6 +4883,108 @@ pub proof fn lemma_model_pair_sp_post(lo: int, hi: int)
     }
 }
 
+/// pair_sp_pre_store: Arm's decode.
+proof fn lemma_decode_pair_sp_pre_store()
+    ensures
+        decoded_load_store(word_bits(0xa9810be1u32)) == Some(LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked }),
+{
+    reveal(decoded_load_store);
+    assert(decoded_load_store(word_bits(0xa9810be1u32)) == Some(LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked })) by (compute_only);
+}
+
+/// pair_sp_pre_store: its operands in the table.
+proof fn lemma_operands_of_pair_sp_pre_store()
+    ensures
+        operands_of(0xa9810be1u32) == pair_operands(false, Indexing::PreIndex),
+{
+}
+
+/// pair_sp_pre_store: the operands the model reads, one operand at a time.
+proof fn lemma_operands_pair_sp_pre_store(p: Processor<Infallible>)
+    ensures
+        operands_addressed(p, 0xa9810be1u32, pair_operands(false, Indexing::PreIndex), 8)
+            == Some((seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, Some((31u32, Indexing::PreIndex)), 16)),
+{
+    vstd::bits::lemma_low_bits_mask_values();
+    assert((0xa9810be1u64 >> 0u64) & 0x1fu64 == 1u64) by (bit_vector);
+    lemma_field(0xa9810be1u32, 0, 5, 0x1f, 1);
+    assert((0xa9810be1u64 >> 10u64) & 0x1fu64 == 2u64) by (bit_vector);
+    lemma_field(0xa9810be1u32, 10, 5, 0x1f, 2);
+    assert((0xa9810be1u64 >> 5u64) & 0x1fu64 == 31u64) by (bit_vector);
+    lemma_field(0xa9810be1u32, 5, 5, 0x1f, 31);
+    assert((0xa9810be1u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
+    lemma_field(0xa9810be1u32, 15, 7, 0x7f, 2);
+    let ops = pair_operands(false, Indexing::PreIndex);
+    lemma_no_operand(p, 0xa9810be1u32, 8);
+    lemma_push_operand(p, 0xa9810be1u32, Seq::<Operand>::empty(), ops[0], 8);
+    lemma_push_operand(p, 0xa9810be1u32, Seq::<Operand>::empty().push(ops[0]), ops[1], 8);
+    lemma_push_operand(p, 0xa9810be1u32, Seq::<Operand>::empty().push(ops[0]).push(ops[1]), ops[2], 8);
+    assert(ops =~= Seq::<Operand>::empty().push(ops[0]).push(ops[1]).push(ops[2]).push(ops[3]));
+    assert(ops.drop_last() =~= Seq::<Operand>::empty().push(ops[0]).push(ops[1]).push(ops[2]));
+    assert(ops[3] == Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 });
+    lemma_offset_pair_sp_pre_store(p);
+    lemma_last_operand(p, 0xa9810be1u32, Seq::<Operand>::empty().push(ops[0]).push(ops[1]).push(ops[2]), ops[3], 8);
+}
+
+/// pair_sp_pre_store: its offset, read alone.
+proof fn lemma_offset_pair_sp_pre_store(p: Processor<Infallible>)
+    ensures
+        operands_addressed(p, 0xa9810be1u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
+            == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16)),
+{
+    vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::power2::lemma2_to64_rest();
+    vstd::bits::lemma_low_bits_mask_values();
+    assert((0xa9810be1u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
+    lemma_field(0xa9810be1u32, 15, 7, 0x7f, 2);
+    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
+    assert(operands_addressed(p, 0xa9810be1u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
+        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
+        reveal_with_fuel(operands_addressed, 2);
+    }
+}
+
+/// THE MODEL AT pair_sp_pre_store, in the window from `lo` up to `hi`.
+pub proof fn lemma_model_pair_sp_pre_store(lo: int, hi: int)
+    requires
+        0 <= lo,
+        hi <= 0x1_0000_0000_0000,
+    ensures
+        forall|m: Machine| m.x.len() == 31 ==> {
+            let s = #[trigger] model_access(lo, hi, m, 0xa9810be1u32);
+            &&& s.accesses == seq![((m.sp + 16) % two_to_64(), 16nat)]
+            &&& !s.system_call && s.after.unlisted == m.unlisted && s.after.x.len() == 31
+            &&& forall|r: int| 0 <= r < 31 ==> s.after.x[r] == m.x[r]
+            &&& s.after.ended || s.after.pc == (m.pc + 4) as u64
+            &&& s.after.ended ==> s.after == Machine { ended: true, ..m }
+            &&& (m.sp + 16) % two_to_64() + 16 <= 0x100_0000_0000_0000 ==> (s.after.ended == !(lo <= (m.sp + 16) % two_to_64() && (m.sp + 16) % two_to_64() + 16 <= hi))
+            &&& s.after.ended || s.after.sp as int == (m.sp + 16) % two_to_64()
+            &&& (m.sp + 0) % two_to_64() == m.sp as int
+            &&& (m.sp + 0) % two_to_64() == m.sp as int
+        },
+{
+    assert forall|m: Machine| m.x.len() == 31 implies {
+        let s = #[trigger] model_access(lo, hi, m, 0xa9810be1u32);
+        &&& s.accesses == seq![((m.sp + 16) % two_to_64(), 16nat)]
+        &&& !s.system_call && s.after.unlisted == m.unlisted && s.after.x.len() == 31
+        &&& forall|r: int| 0 <= r < 31 ==> s.after.x[r] == m.x[r]
+        &&& s.after.ended || s.after.pc == (m.pc + 4) as u64
+        &&& s.after.ended ==> s.after == Machine { ended: true, ..m }
+        &&& (m.sp + 16) % two_to_64() + 16 <= 0x100_0000_0000_0000 ==> (s.after.ended == !(lo <= (m.sp + 16) % two_to_64() && (m.sp + 16) % two_to_64() + 16 <= hi))
+        &&& s.after.ended || s.after.sp as int == (m.sp + 16) % two_to_64()
+        &&& (m.sp + 0) % two_to_64() == m.sp as int
+        &&& (m.sp + 0) % two_to_64() == m.sp as int
+    } by {
+        lemma_decode_pair_sp_pre_store();
+        lemma_operands_of_pair_sp_pre_store();
+        lemma_operands_read(m);
+        lemma_operands_pair_sp_pre_store(processor_at(m));
+        lemma_access(lo, hi, m, 0xa9810be1u32, pair_operands(false, Indexing::PreIndex), LoadStoreOperation { transfer: Transfer::Store, bytes: 8, alignment: Alignment::Unchecked }, seq![(1u32, RegisterWidth::Bits64), (2u32, RegisterWidth::Bits64)], false, 31u32, Indexing::PreIndex, 16);
+        vstd::arithmetic::div_mod::lemma_small_mod(m.sp as nat, two_to_64() as nat);
+        vstd::arithmetic::div_mod::lemma_small_mod(m.sp as nat, two_to_64() as nat);
+    }
+}
+
 /// ldr_x3_post: Arm's decode.
 proof fn lemma_decode_ldr_x3_post()
     ensures
@@ -5102,6 +5206,7 @@ pub const PAIR_X23_POST: u32 = 0xa8c10ae1;
 pub const PAIR_SP: u32 = 0xa9410be1;
 pub const PAIR_SP_PRE: u32 = 0xa9c10be1;
 pub const PAIR_SP_POST: u32 = 0xa8c10be1;
+pub const PAIR_SP_PRE_STORE: u32 = 0xa9810be1;
 pub const LDR_X3_POST: u32 = 0xf8408461;
 pub const LDR_X23_POST: u32 = 0xf84086e2;
 
@@ -5715,6 +5820,19 @@ proof fn both_ways_pair_sp_post()
     assert(machine_at(0x200001000).x[0] == 0x200001000u64 && machine_at(0x300001000).x[0] == 0x300001000u64);
 }
 
+/// PAIR_SP_PRE_STORE BOTH WAYS: with every register 0x200001000 the access completes and the run goes on; with every
+/// register 0x300001000 it ends the run.
+proof fn both_ways_pair_sp_pre_store()
+    ensures
+        !model_access(window_lo(), window_hi(), machine_at(0x200001000), 0xa9810be1u32).after.ended,
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), 0xa9810be1u32).after.pc == 0x1004,
+        model_access(window_lo(), window_hi(), machine_at(0x300001000), 0xa9810be1u32).after.ended,
+{
+    lemma_model_pair_sp_pre_store(window_lo(), window_hi());
+    assert(machine_at(0x200001000).x.len() == 31 && machine_at(0x300001000).x.len() == 31);
+    assert(machine_at(0x200001000).x[0] == 0x200001000u64 && machine_at(0x300001000).x[0] == 0x300001000u64);
+}
+
 /// LDR_X3_POST BOTH WAYS: with every register 0x200001000 the access completes and the run goes on; with every
 /// register 0x300001000 it ends the run.
 proof fn both_ways_ldr_x3_post()
@@ -5828,7 +5946,8 @@ proof fn the_model_meets_loads_byte(lo: int, hi: int)
 
 /// compose.rs `stack_touches`, in the window of `a`: `ldr x1, [sp, #8]`, `ldr x1, [sp], #16` (a move, which faults
 /// outside the window) and `ldr wzr, [sp]`; a pair writing x1 and x2, `ldp x1, x2, [sp, #16]`, also moving the stack
-/// pointer (`ldp x1, x2, [sp, #16]!`, `ldp x1, x2, [sp], #16`).
+/// pointer (`ldp x1, x2, [sp, #16]!`, `ldp x1, x2, [sp], #16`); a store pair moving it, `stp x1, x2, [sp, #16]!`,
+/// writing no general register.
 proof fn the_model_meets_stack_touches(a: Allowed)
     requires
         0 <= a.base,
@@ -5840,6 +5959,7 @@ proof fn the_model_meets_stack_touches(a: Allowed)
         stack_touches(the_models_access(a.base, a.base + WINDOW_BYTES), a, PAIR_SP, 1, 2, 16, 0, 16, true),
         stack_touches(the_models_access(a.base, a.base + WINDOW_BYTES), a, PAIR_SP_PRE, 1, 2, 16, 16, 16, true),
         stack_touches(the_models_access(a.base, a.base + WINDOW_BYTES), a, PAIR_SP_POST, 1, 2, 0, 16, 16, true),
+        stack_touches(the_models_access(a.base, a.base + WINDOW_BYTES), a, PAIR_SP_PRE_STORE, 31, 31, 16, 16, 16, true),
 {
     lemma_access_words();
     lemma_model_stack_8(a.base, a.base + WINDOW_BYTES);
@@ -5848,6 +5968,7 @@ proof fn the_model_meets_stack_touches(a: Allowed)
     lemma_model_pair_sp(a.base, a.base + WINDOW_BYTES);
     lemma_model_pair_sp_pre(a.base, a.base + WINDOW_BYTES);
     lemma_model_pair_sp_post(a.base, a.base + WINDOW_BYTES);
+    lemma_model_pair_sp_pre_store(a.base, a.base + WINDOW_BYTES);
 }
 
 /// compose.rs `stack_touches` WITHOUT `faults`, where memory beyond the window of `a` is mapped (the memory's window
@@ -5890,7 +6011,7 @@ proof fn the_model_meets_through_x23(lo: int, hi: int)
 
 /// stack.rs `stack_means`: `stp q0, q1, [sp]` (32 bytes, no general register) and `ldr x1, [sp, #8]`; a pair writing
 /// x1 and x2, `ldp x1, x2, [sp, #16]`, with the stack pointer written back (`ldp x1, x2, [sp, #16]!`,
-/// `ldp x1, x2, [sp], #16`).
+/// `ldp x1, x2, [sp], #16`); `stp x1, x2, [sp, #16]!`, writing no general register.
 proof fn the_model_meets_stack_means(lo: int, hi: int)
     requires
         0 <= lo,
@@ -5901,12 +6022,14 @@ proof fn the_model_meets_stack_means(lo: int, hi: int)
         stack_means(the_models_access(lo, hi), PAIR_SP, 1, 2, 16, 16),
         stack_means(the_models_access(lo, hi), PAIR_SP_PRE, 1, 2, 16, 16),
         stack_means(the_models_access(lo, hi), PAIR_SP_POST, 1, 2, 0, 16),
+        stack_means(the_models_access(lo, hi), PAIR_SP_PRE_STORE, 31, 31, 16, 16),
 {
     lemma_model_quad_pair(lo, hi);
     lemma_model_stack_8(lo, hi);
     lemma_model_pair_sp(lo, hi);
     lemma_model_pair_sp_pre(lo, hi);
     lemma_model_pair_sp_post(lo, hi);
+    lemma_model_pair_sp_pre_store(lo, hi);
 }
 
 /// process_compose.rs `goes_on`: `str x30, [x28, #88]`.
@@ -5921,6 +6044,21 @@ proof fn the_model_meets_goes_on(lo: int, hi: int)
     lemma_model_str_x30_frame(lo, hi);
 }
 
+
+/// THE STORE PAIR'S VALUES (Arm ARM, STP, pre-index): with every register 0x2_0000_1000, `stp x1, x2, [sp, #16]!`
+/// touches the 16 bytes from 0x2_0000_1010, writes the stack pointer back as 0x2_0000_1010 and keeps x1 and x2.
+proof fn store_pair_values()
+    ensures
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_SP_PRE_STORE).accesses == seq![(0x200001010int, 16nat)],
+        !model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_SP_PRE_STORE).after.ended,
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_SP_PRE_STORE).after.sp == 0x200001010u64,
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_SP_PRE_STORE).after.x[1] == 0x200001000u64,
+        model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_SP_PRE_STORE).after.x[2] == 0x200001000u64,
+{
+    let m = machine_at(0x200001000);
+    assert(m.x.len() == 31 && m.x[1] == 0x200001000u64 && m.x[2] == 0x200001000u64 && m.sp == 0x200001000u64);
+    lemma_model_pair_sp_pre_store(window_lo(), window_hi());
+}
 
 /// THE PAIRS' VALUES (Arm ARM, LDP): with every register 0x2_0000_1000, `ldp x1, x2, [x3, #16]!` loads x1 from the eight
 /// bytes at 0x2_0000_1010 and x2 from the eight after them (each byte its address's low eight bits, read
