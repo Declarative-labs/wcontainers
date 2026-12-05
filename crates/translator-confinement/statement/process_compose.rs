@@ -194,7 +194,8 @@ pub open spec fn process_resume_means(step: spec_fn(Machine, u32) -> Stepped) ->
     }
 }
 
-/// A step meeting both floor meanings: the floor call's words as the Arm ARM has them (the frame's store Arm's model's),
+/// A step meeting both floor meanings: the floor call's words as the Arm ARM has them (the frame's store and the moves
+/// Arm's model's),
 /// a `blr x30` into the entry of a call the floor goes on from returning, or, where x0 is odd, the floor ending the
 /// run, and any other word going on to the next with nothing changed.
 pub open spec fn process_floor_toy_step(m: Machine, w: u32) -> Stepped {
@@ -211,9 +212,9 @@ pub open spec fn process_floor_toy_step(m: Machine, w: u32) -> Stepped {
             Stepped { after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: branch_to(m.x[30]), ..m }, accesses: Seq::empty(), system_call: false }
         }
     } else if k < 3 && w == movz_x30(half, k) {
-        Stepped { after: Machine { x: m.x.update(30, (half << ((16 * k) as u64)) as u64), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+        super::move_model::model_move(m, w)
     } else if k < 3 && w == movk_x30(half, k) {
-        Stepped { after: Machine { x: m.x.update(30, kept_half(m.x[30], half, k)), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+        super::move_model::model_move(m, w)
     } else {
         Stepped { after: Machine { pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
     }
@@ -233,6 +234,7 @@ pub proof fn process_floor_and_resume_meanings_can_hold()
         system_call: false,
     }) by {
         lemma_move_words(half, k);
+        super::move_model::lemma_model_moves(m, half, k);
     }
     assert forall|m: Machine, half: u64, k: u64| k < 3 && half < 0x1_0000 implies #[trigger] step(m, movk_x30(half, k)) == (Stepped {
         after: Machine { x: m.x.update(30, kept_half(m.x[30], half, k)), pc: (m.pc + 4) as u64, ..m },
@@ -240,6 +242,7 @@ pub proof fn process_floor_and_resume_meanings_can_hold()
         system_call: false,
     }) by {
         lemma_move_words(half, k);
+        super::move_model::lemma_model_moves(m, half, k);
         assert(!(k < 3 && movk_x30(half, k) == movz_x30(half, k)));
     }
     assert(STR_X30_FRAME != BLR_X30 && ((STR_X30_FRAME >> 5u32) & 0xffff) as u64 == 0x17c

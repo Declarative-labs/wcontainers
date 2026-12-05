@@ -50,16 +50,17 @@ pub open spec fn jumped(m: Machine, rn: int) -> Stepped {
     Stepped { after: Machine { pc: branch_to(m.x[rn]), ..m }, accesses: Seq::empty(), system_call: false }
 }
 
-/// The exit's words as the Arm ARM has them (`movz/movk x23`, `br x23`); any other word ends the run.
+/// The exit's words as the Arm ARM has them (`movz/movk x23` Arm's model's, move_model.rs; `br x23`); any other word ends
+/// the run.
 pub open spec fn exit_toy_step(m: Machine, w: u32) -> Stepped {
     let half = ((w >> 5u32) & 0xffff) as u64;
     let k = ((w >> 21u32) & 3) as u64;
     if w == BR_X23 {
         jumped(m, 23)
     } else if k < 3 && w == movz_x23(half, k) {
-        Stepped { after: Machine { x: m.x.update(23, (half << ((16 * k) as u64)) as u64), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+        super::move_model::model_move(m, w)
     } else if k < 3 && w == movk_x23(half, k) {
-        Stepped { after: Machine { x: m.x.update(23, kept_half(m.x[23], half, k)), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+        super::move_model::model_move(m, w)
     } else {
         ended(m, Seq::empty())
     }
@@ -98,6 +99,7 @@ pub proof fn exit_meaning_can_hold()
         system_call: false,
     }) by {
         lemma_exit_move_words(half, k);
+        super::move_model::lemma_model_moves(m, half, k);
     }
     assert forall|m: Machine, half: u64, k: u64| k < 3 && half < 0x1_0000 implies #[trigger] step(m, movk_x23(half, k)) == (Stepped {
         after: Machine { x: m.x.update(23, kept_half(m.x[23], half, k)), pc: (m.pc + 4) as u64, ..m },
@@ -105,6 +107,7 @@ pub proof fn exit_meaning_can_hold()
         system_call: false,
     }) by {
         lemma_exit_move_words(half, k);
+        super::move_model::lemma_model_moves(m, half, k);
     }
 }
 
@@ -385,19 +388,19 @@ proof fn hand_branch_blocks_can_hold(a: Allowed)
 /// which completes the access in its window and ends the run outside it. That one step meets them all also shows they
 /// agree wherever two name the same word.
 ///
-/// The moves of the exit and of a floor call (`movz/movk x23` and `x30`, any half and shift); any other word ends the
-/// run.
+/// The moves of the exit and of a floor call (`movz/movk x23` and `x30`, any half and shift), Arm's model's
+/// (move_model.rs); any other word ends the run.
 pub open spec fn move_toy_step(m: Machine, w: u32) -> Stepped {
     let half = ((w >> 5u32) & 0xffff) as u64;
     let k = ((w >> 21u32) & 3) as u64;
     if k < 3 && w == movz_x23(half, k) {
-        Stepped { after: Machine { x: m.x.update(23, (half << ((16 * k) as u64)) as u64), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+        super::move_model::model_move(m, w)
     } else if k < 3 && w == movk_x23(half, k) {
-        Stepped { after: Machine { x: m.x.update(23, kept_half(m.x[23], half, k)), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+        super::move_model::model_move(m, w)
     } else if k < 3 && w == movz_x30(half, k) {
-        Stepped { after: Machine { x: m.x.update(30, (half << ((16 * k) as u64)) as u64), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+        super::move_model::model_move(m, w)
     } else if k < 3 && w == movk_x30(half, k) {
-        Stepped { after: Machine { x: m.x.update(30, kept_half(m.x[30], half, k)), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+        super::move_model::model_move(m, w)
     } else {
         ended(m, Seq::empty())
     }
@@ -1119,6 +1122,9 @@ proof fn lemma_shape_toy_movz_x23_0()
     assert(move_offset_x23(0) == 0xd280_0017u32 && movz_x23(0, 0) == 0xd280_0017u32) by (compute);
     assert(((0xd280_0017u32 >> 5u32) & 0xffff) as u64 == 0 && ((0xd280_0017u32 >> 21u32) & 3) as u64 == 0) by (compute);
     assert((0u64 << ((16 * 0u64) as u64)) as u64 == 0u64) by (compute);
+    assert forall|m: Machine| #[trigger] shape_toy_step(m, 0xd280_0017u32) == wrote(m, 23, 0u64) by {
+        super::move_model::lemma_model_moves(m, 0, 0);
+    }
 }
 
 pub open spec fn shape_toy() -> spec_fn(Machine, u32) -> Stepped {
@@ -1162,6 +1168,7 @@ proof fn shape_toy_exits_and_calls()
     }) by {
         lemma_moves_are_none_of_the_words(half, k);
         lemma_exit_move_words(half, k);
+        super::move_model::lemma_model_moves(m, half, k);
     }
     assert forall|m: Machine, half: u64, k: u64| k < 3 && half < 0x1_0000 implies #[trigger] step(m, movk_x23(half, k)) == (Stepped {
         after: Machine { x: m.x.update(23, kept_half(m.x[23], half, k)), pc: (m.pc + 4) as u64, ..m },
@@ -1170,6 +1177,7 @@ proof fn shape_toy_exits_and_calls()
     }) by {
         lemma_moves_are_none_of_the_words(half, k);
         lemma_exit_move_words(half, k);
+        super::move_model::lemma_model_moves(m, half, k);
     }
     assert forall|m: Machine, half: u64, k: u64| k < 3 && half < 0x1_0000 implies #[trigger] step(m, movz_x30(half, k)) == (Stepped {
         after: Machine { x: m.x.update(30, (half << ((16 * k) as u64)) as u64), pc: (m.pc + 4) as u64, ..m },
@@ -1178,6 +1186,7 @@ proof fn shape_toy_exits_and_calls()
     }) by {
         lemma_moves_are_none_of_the_words(half, k);
         lemma_move_words(half, k);
+        super::move_model::lemma_model_moves(m, half, k);
         lemma_move_kinds_differ(half, k);
     }
     assert forall|m: Machine, half: u64, k: u64| k < 3 && half < 0x1_0000 implies #[trigger] step(m, movk_x30(half, k)) == (Stepped {
@@ -1187,6 +1196,7 @@ proof fn shape_toy_exits_and_calls()
     }) by {
         lemma_moves_are_none_of_the_words(half, k);
         lemma_move_words(half, k);
+        super::move_model::lemma_model_moves(m, half, k);
         lemma_move_kinds_differ(half, k);
     }
     lemma_shape_words();

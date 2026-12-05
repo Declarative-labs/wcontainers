@@ -808,7 +808,7 @@ pub open spec fn processor_at(m: Machine) -> Processor<Infallible> {
     }
 }
 
-proof fn lemma_registers_from(x: Seq<u64>, n: nat)
+pub proof fn lemma_registers_from(x: Seq<u64>, n: nat)
     requires
         n <= 31,
     ensures
