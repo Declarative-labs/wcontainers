@@ -6334,6 +6334,81 @@ pub fn mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// A texture kept on the host that renders (`rgba8snorm` with EXT_render_snorm) reads back what the
+/// last route that changed it wrote, through its host copy: a write, a copy from a buffer, a copy from
+/// another such texture, a pass clearing it to (1, -1, 0, 1) (0x7f, 0x81, 0, 0x7f), and a copy from
+/// it once cleared (drawn on the GPU). No resolve writes one (they take one sample:
+/// `signed_normalised_formats_follow_their_extension`), and `generate_mips` is
+/// `mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve`.
+pub fn host_copies_follow_every_route_that_changes_a_level() {
+    use crate::kit;
+    let mut b = host::make();
+    let f = Format::Rgba8Snorm;
+    if !b.caps().formats.uses[f as usize].contains(FormatUse::RENDER) {
+        return not_run_because(format!("{f:?} does not render here"));
+    }
+    let usage = TextureUsage::RENDER
+        | TextureUsage::SAMPLE
+        | TextureUsage::COPY_SRC
+        | TextureUsage::COPY_DST;
+    let whole = Extent {
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+    };
+    let [t, other, last] = [(); 3]
+        .map(|()| kit::texture(&mut b, TextureDimension::D2, f, [4, 4, 1], 1, usage, false));
+    fn at(texture: &<host::Backend as Gpu>::Texture) -> TextureRegion<'_, host::Backend> {
+        layer_at(texture, 0, 0, 0, false)
+    }
+    // No -128, which draws read as -127.
+    let written: Vec<u8> = pattern(64, 0x5eed)
+        .into_iter()
+        .map(|v| if v == 0x80 { 0x7f } else { v })
+        .collect();
+    b.write_texture(&at(&t), whole, &written, 16, 4, WriteMode::Ordered);
+    assert_eq!(kit::read(&mut b, &t, 0, 0, [4, 4, 1], 4, false), written, "written");
+    let from_buffer: Vec<u8> = written.iter().map(|v| v.wrapping_add(3) | 1).collect();
+    let src = buffer(&mut b, BufferUsage::empty(), &from_buffer);
+    let place = CopyBufferTexture {
+        buffer: &src,
+        offset: 0,
+        row_pitch: 16,
+        rows_per_layer: 4,
+    };
+    b.copy_buffer_to_texture(&place, &at(&t), whole);
+    assert_eq!(
+        kit::read(&mut b, &t, 0, 0, [4, 4, 1], 4, false),
+        from_buffer,
+        "copied from a buffer"
+    );
+    let copied: Vec<u8> = written.iter().map(|v| v ^ 0x11).collect();
+    b.write_texture(&at(&other), whole, &copied, 16, 4, WriteMode::Ordered);
+    b.copy_texture(&at(&other), &at(&t), whole);
+    assert_eq!(
+        kit::read(&mut b, &t, 0, 0, [4, 4, 1], 4, false),
+        copied,
+        "copied from a texture"
+    );
+    let v = kit::target(&mut b, &t, f, 0, 0);
+    let clear = [1.0f32, -1.0, 0.0, 1.0].map(f32::to_bits);
+    b.begin_pass(&kit::pass(&v, clear, None));
+    b.end_pass();
+    let cleared = [0x7fu8, 0x81, 0, 0x7f].repeat(16);
+    assert_eq!(
+        kit::read(&mut b, &t, 0, 0, [4, 4, 1], 4, false),
+        cleared,
+        "cleared by a pass"
+    );
+    b.copy_texture(&at(&t), &at(&last), whole);
+    assert_eq!(
+        kit::read(&mut b, &last, 0, 0, [4, 4, 1], 4, false),
+        cleared,
+        "copied once cleared"
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// `generate_mips` of a format that filters but does not render (`rgb9e5ufloat`, its texture made
 /// without `RENDER`) breaks the interface's rule, as the recorder's default draws do: the levels
 /// cannot be drawn, so the device is lost, and `generateMipmap`, which GL ES 3.0 runs only on

@@ -300,6 +300,11 @@ fn sampled_views_are_whole_textures_of_one_mip_range() {
 }
 
 #[test]
+fn host_copies_follow_every_route_that_changes_a_level() {
+    sampled(checks::host_copies_follow_every_route_that_changes_a_level);
+}
+
+#[test]
 fn mips_of_a_format_not_rendered_lose_the_device() {
     sampled(checks::mips_of_a_format_not_rendered_lose_the_device);
 }
