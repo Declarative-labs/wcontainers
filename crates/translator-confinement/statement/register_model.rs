@@ -25,7 +25,7 @@ use super::access_model::lemma_field;
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::power2::pow2;
 use wcontainers_processor_architecture_arm64::encoding::Field;
-use wcontainers_processor_architecture_arm64::integer::{FlagSetting, IntegerOperation, decoded_integer, integer_effect, operands_read};
+use wcontainers_processor_architecture_arm64::integer::{FlagSetting, IntegerOperation, decoded_integer, integer_effect, operands_read, source_value};
 use wcontainers_processor_architecture_arm64::operand::{Operand, OperandAccess, RegisterThirtyOne, RegisterWidth, Rotation};
 
 verus! {
@@ -86,6 +86,21 @@ pub open spec fn model_add(m: Machine, w: u32) -> Stepped {
 /// The model's step of an ADD word on a running machine.
 pub open spec fn add_step() -> spec_fn(Machine, u32) -> Stepped {
     |m: Machine, w: u32| model_add(running(m), w)
+}
+
+/// A step that takes none once its run has ended (statement.rs `run` takes none there either): the machine stays as it
+/// is, touching nothing.
+pub open spec fn halting(step: spec_fn(Machine, u32) -> Stepped) -> spec_fn(Machine, u32) -> Stepped {
+    |m: Machine, w: u32| if m.ended { Stepped { after: m, accesses: Seq::empty(), system_call: false } } else { step(m, w) }
+}
+
+/// A step whose register file is built anew from the 31 registers `step` leaves: the same registers, and nothing said of
+/// any index beyond them.
+pub open spec fn rebuilt(step: spec_fn(Machine, u32) -> Stepped) -> spec_fn(Machine, u32) -> Stepped {
+    |m: Machine, w: u32| {
+        let s = step(m, w);
+        Stepped { after: Machine { x: Seq::new(31, |i: int| s.after.x[i]), ..s.after }, ..s }
+    }
 }
 
 /// The model's step of a move word on a running machine.
@@ -179,39 +194,122 @@ pub proof fn lemma_model_add_lsl(m: Machine, w: u32, d: nat, n: nat, k: nat, amo
             system_call: false,
         }),
 {
+    vstd::arithmetic::power2::lemma2_to64();
+    let shifted = (m.x[k as int] as int * pow2(amount)) % (pow2(64) as int);
+    vstd::arithmetic::div_mod::lemma_mod_bound(m.x[k as int] as int * pow2(amount), pow2(64) as int);
+    lemma_add_lsl_read(m, w, d, n, k, amount);
+    lemma_add_effect(m, w, d, m.x[n as int] as int, shifted);
+}
+
+/// What the model reads of an ADD (shifted register, LSL) word with Rm below 31: Rd, the value of Rn (0 for 31, the zero
+/// register in this form) and Xm << amount modulo 2^64.
+proof fn lemma_add_lsl_read(m: Machine, w: u32, d: nat, n: nat, k: nat, amount: nat)
+    requires
+        m.x.len() == 31,
+        (Field { lowest_bit: 0, width: 5 }).value(w) == d,
+        (Field { lowest_bit: 5, width: 5 }).value(w) == n,
+        (Field { lowest_bit: 16, width: 5 }).value(w) == k,
+        (Field { lowest_bit: 22, width: 2 }).value(w) == 0,
+        (Field { lowest_bit: 10, width: 6 }).value(w) == amount,
+        k < 31,
+    ensures
+        operands_read(processor_at(m), w, add_operands()) == Some((
+            Some((d as u32, RegisterThirtyOne::ZeroRegister)),
+            Some(RegisterWidth::Bits64),
+            seq![if n < 31 { m.x[n as int] as int } else { 0 }, (m.x[k as int] as int * pow2(amount)) % (pow2(64) as int)],
+        )),
+{
     let p = processor_at(m);
     let ops = add_operands();
     super::model::lemma_registers_from(m.x, 31);
     assert(p.general_purpose_registers@.len() == 31);
-    let xn = m.x[n as int];
     let xk = m.x[k as int];
-    assert(p.general_purpose_registers@[n as int] == xn && p.general_purpose_registers@[k as int] == xk);
+    assert(n < 31 ==> p.general_purpose_registers@[n as int] == m.x[n as int]);
+    assert(p.general_purpose_registers@[k as int] == xk);
     vstd::arithmetic::power2::lemma2_to64();
     vstd::arithmetic::power2::lemma2_to64_rest();
     assert(pow2(64) == 0x1_0000_0000_0000_0000);
+    (Field { lowest_bit: 5, width: 5 }).lemma_value_below(w, 5);
     (Field { lowest_bit: 10, width: 6 }).lemma_value_below(w, 6);
-    vstd::arithmetic::div_mod::lemma_small_mod(xn as nat, pow2(64));
     vstd::arithmetic::div_mod::lemma_small_mod(xk as nat, pow2(64));
     let shifted = (xk as int * pow2(amount)) % (pow2(64) as int);
+    // The operands' fields are the word's Rd, Rn, Rm, shift and imm6 (Arm ARM, ADD (shifted register)).
+    assert(ops[0]->GeneralPurposeRegister_number.value(w) == d);
+    assert(ops[1]->GeneralPurposeRegister_number.value(w) == n);
+    assert(ops[2]->ShiftedRegister_number.value(w) == k);
+    assert(ops[2]->ShiftedRegister_shift_type.value(w) == 0);
+    assert(ops[2]->ShiftedRegister_amount.value(w) == amount);
     assert(ops.drop_last().drop_last().drop_last() =~= Seq::<Operand>::empty());
     assert(ops.drop_last().drop_last() =~= seq![ops[0]]);
     assert(ops.drop_last() =~= seq![ops[0], ops[1]]);
-    reveal_with_fuel(operands_read, 4);
+    // The model reads the operands one at a time (operands_read, one level each): Rd written, then Rn's value, then
+    // Rm shifted.
+    let v = if n < 31 { m.x[n as int] as int } else { 0int };
+    let s0 = Seq::<Operand>::empty();
+    let s1 = seq![ops[0]];
+    let s2 = seq![ops[0], ops[1]];
+    assert(s1.drop_last() =~= s0);
+    assert(s2.drop_last() =~= s1);
+    assert(ops.drop_last() =~= s2);
+    reveal_with_fuel(operands_read, 1);
+    assert(operands_read(p, w, s0) == Some((None::<(u32, RegisterThirtyOne)>, None::<RegisterWidth>, Seq::<int>::empty())));
+    assert(operands_read(p, w, s1) == Some((
+        Some((d as u32, RegisterThirtyOne::ZeroRegister)),
+        Some(RegisterWidth::Bits64),
+        Seq::<int>::empty(),
+    )));
+    if n < 31 {
+        vstd::arithmetic::div_mod::lemma_small_mod(m.x[n as int] as nat, pow2(64));
+        assert(source_value(p, w, ops[1]) == Some(v));
+    } else {
+        vstd::arithmetic::div_mod::lemma_small_mod(0, pow2(64));
+        assert(source_value(p, w, ops[1]) == Some(v));
+    }
+    assert(operands_read(p, w, s2) == Some((
+        Some((d as u32, RegisterThirtyOne::ZeroRegister)),
+        Some(RegisterWidth::Bits64),
+        seq![v],
+    ))) by {
+        assert(Seq::<int>::empty().push(v) =~= seq![v]);
+    }
+    assert(source_value(p, w, ops[2]) == Some(shifted));
     assert(operands_read(p, w, ops) == Some((
         Some((d as u32, RegisterThirtyOne::ZeroRegister)),
         Some(RegisterWidth::Bits64),
-        seq![xn as int, shifted],
+        seq![v, shifted],
     ))) by {
-        assert(seq![ops[0]].drop_last() =~= Seq::<Operand>::empty());
-        assert(seq![ops[0], ops[1]].drop_last() =~= seq![ops[0]]);
-        assert(Seq::<int>::empty().push(xn as int) =~= seq![xn as int]);
-        assert(seq![xn as int].push(shifted) =~= seq![xn as int, shifted]);
+        assert(seq![v].push(shifted) =~= seq![v, shifted]);
     }
-    vstd::arithmetic::div_mod::lemma_mod_bound(xk as int * pow2(amount), pow2(64) as int);
-    let sources = seq![xn as int, shifted].map_values(|value: int| value as u64);
-    assert(sources =~= seq![xn, shifted as u64]);
-    vstd::arithmetic::div_mod::lemma_small_mod(shifted as nat, pow2(64));
-    vstd::arithmetic::div_mod::lemma_small_mod(((xn + shifted) % two_to_64()) as nat, pow2(64));
+}
+
+/// The model at an ADD word, not setting the flags, whose operands it reads as Rd below 31 and the values `a` and `b`:
+/// Rd becomes a + b modulo 2^64 and the run goes on to the next word, nothing else changed.
+proof fn lemma_add_effect(m: Machine, w: u32, d: nat, a: int, b: int)
+    requires
+        decoded_integer(word_bits(w)) == Some(IntegerOperation::Add(FlagSetting::Preserves)),
+        d < 31,
+        0 <= a < 0x1_0000_0000_0000_0000 && 0 <= b < 0x1_0000_0000_0000_0000,
+        operands_read(processor_at(m), w, add_operands()) == Some((
+            Some((d as u32, RegisterThirtyOne::ZeroRegister)),
+            Some(RegisterWidth::Bits64),
+            seq![a, b],
+        )),
+    ensures
+        model_add(m, w) == (Stepped {
+            after: Machine { x: m.x.update(d as int, ((a + b) % two_to_64()) as u64), pc: (m.pc + 4) as u64, ..m },
+            accesses: Seq::empty(),
+            system_call: false,
+        }),
+{
+    super::model::lemma_registers_from(m.x, 31);
+    vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::power2::lemma2_to64_rest();
+    assert(pow2(64) == 0x1_0000_0000_0000_0000);
+    let sources = seq![a, b].map_values(|value: int| value as u64);
+    assert(sources =~= seq![a as u64, b as u64]);
+    vstd::arithmetic::div_mod::lemma_small_mod(a as nat, pow2(64));
+    vstd::arithmetic::div_mod::lemma_small_mod(b as nat, pow2(64));
+    vstd::arithmetic::div_mod::lemma_small_mod(((a + b) % two_to_64()) as nat, pow2(64));
 }
 
 /// The fields of both ADD words, as the model reads them: Rd 1, Rn 1, Rm 2, imm6 0; shift 0, and 3 in the reserved one.
@@ -278,39 +376,13 @@ pub proof fn lemma_model_add(m: Machine)
             system_call: false,
         }),
 {
-    let w = ADD_X1_X1_X2;
     lemma_decode_adds();
     lemma_add_fields();
-    let p = processor_at(m);
-    let ops = add_operands();
-    super::model::lemma_registers_from(m.x, 31);
-    assert(p.general_purpose_registers@.len() == 31);
-    let x1 = m.x[1];
-    let x2 = m.x[2];
-    assert(p.general_purpose_registers@[1] == x1 && p.general_purpose_registers@[2] == x2);
     vstd::arithmetic::power2::lemma2_to64();
-    vstd::arithmetic::power2::lemma2_to64_rest();
-    assert(pow2(64) == 0x1_0000_0000_0000_0000);
-    vstd::arithmetic::div_mod::lemma_small_mod(x1 as nat, pow2(64));
-    vstd::arithmetic::div_mod::lemma_small_mod(x2 as nat, pow2(64));
-    assert(ops.drop_last().drop_last().drop_last() =~= Seq::<Operand>::empty());
-    assert(ops.drop_last().drop_last() =~= seq![ops[0]]);
-    assert(ops.drop_last() =~= seq![ops[0], ops[1]]);
-    reveal_with_fuel(operands_read, 4);
-    assert(operands_read(p, w, ops) == Some((
-        Some((1u32, RegisterThirtyOne::ZeroRegister)),
-        Some(RegisterWidth::Bits64),
-        seq![x1 as int, x2 as int],
-    ))) by {
-        assert(seq![ops[0]].drop_last() =~= Seq::<Operand>::empty());
-        assert(seq![ops[0], ops[1]].drop_last() =~= seq![ops[0]]);
-        assert(Seq::<int>::empty().push(x1 as int) =~= seq![x1 as int]);
-        assert(seq![x1 as int].push(x2 as int) =~= seq![x1 as int, x2 as int]);
-        assert(x2 as int * pow2(0) == x2 as int);
-    }
-    let sources = seq![x1 as int, x2 as int].map_values(|value: int| value as u64);
-    assert(sources =~= seq![x1, x2]);
-    vstd::arithmetic::div_mod::lemma_small_mod(((x1 + x2) % two_to_64()) as nat, pow2(64));
+    vstd::arithmetic::div_mod::lemma_small_mod(m.x[2] as nat, pow2(64));
+    assert(m.x[2] as int * pow2(0) == m.x[2] as int);
+    lemma_add_lsl_read(m, ADD_X1_X1_X2, 1, 1, 2, 0);
+    lemma_add_effect(m, ADD_X1_X1_X2, 1, m.x[1] as int, m.x[2] as int);
 }
 
 /// THE MODEL AT `add x1, xzr, x2`: x1 becomes x2 (Rn 31 reads zero in ADD (shifted register)), and the run goes on.
@@ -324,37 +396,14 @@ pub proof fn lemma_model_add_zero(m: Machine)
             system_call: false,
         }),
 {
-    let w = ADD_X1_XZR_X2;
     lemma_decode_adds();
     lemma_add_fields();
-    let p = processor_at(m);
-    let ops = add_operands();
-    super::model::lemma_registers_from(m.x, 31);
-    assert(p.general_purpose_registers@.len() == 31);
-    let x2 = m.x[2];
-    assert(p.general_purpose_registers@[2] == x2);
     vstd::arithmetic::power2::lemma2_to64();
-    vstd::arithmetic::power2::lemma2_to64_rest();
-    assert(pow2(64) == 0x1_0000_0000_0000_0000);
-    vstd::arithmetic::div_mod::lemma_small_mod(x2 as nat, pow2(64));
-    vstd::arithmetic::div_mod::lemma_small_mod(0, pow2(64));
-    assert(ops.drop_last().drop_last().drop_last() =~= Seq::<Operand>::empty());
-    assert(ops.drop_last().drop_last() =~= seq![ops[0]]);
-    assert(ops.drop_last() =~= seq![ops[0], ops[1]]);
-    reveal_with_fuel(operands_read, 4);
-    assert(operands_read(p, w, ops) == Some((
-        Some((1u32, RegisterThirtyOne::ZeroRegister)),
-        Some(RegisterWidth::Bits64),
-        seq![0int, x2 as int],
-    ))) by {
-        assert(seq![ops[0]].drop_last() =~= Seq::<Operand>::empty());
-        assert(seq![ops[0], ops[1]].drop_last() =~= seq![ops[0]]);
-        assert(Seq::<int>::empty().push(0int) =~= seq![0int]);
-        assert(seq![0int].push(x2 as int) =~= seq![0int, x2 as int]);
-        assert(x2 as int * pow2(0) == x2 as int);
-    }
-    let sources = seq![0int, x2 as int].map_values(|value: int| value as u64);
-    assert(sources =~= seq![0u64, x2]);
+    vstd::arithmetic::div_mod::lemma_small_mod(m.x[2] as nat, pow2(64));
+    assert(m.x[2] as int * pow2(0) == m.x[2] as int);
+    lemma_add_lsl_read(m, ADD_X1_XZR_X2, 1, 31, 2, 0);
+    lemma_add_effect(m, ADD_X1_XZR_X2, 1, 0, m.x[2] as int);
+    assert(((0 + m.x[2]) % two_to_64()) as u64 == m.x[2]);
 }
 
 /// The model reads no operands of `add x1, x1, x2, ror #0`: ShiftReg's ROR is reserved for ADD.
@@ -443,18 +492,23 @@ proof fn shifted_adds_by_value(m: Machine)
     assert((0 + 0x1_0000_0000int) % two_to_64() == 0x1_0000_0000);
     let sa = model_add(a, ADD_X1_X1_X2_LSL32);
     let sb = model_add(b, ADD_X1_X1_X2_LSL32);
+    // The lemma's sums at these values, before the arithmetic.
+    assert(sa.after.x[1] == ((5int + (7int * p as int) % two_to_64()) % two_to_64()) as u64);
+    assert(sb.after.x[1] == ((0int + (0xffff_ffff_0000_0001int * p as int) % two_to_64()) % two_to_64()) as u64);
     assert(sa.after.x[1] == 0x7_0000_0005u64);
     assert(sa.after.x[2] == 7u64);
     assert(sb.after.x[1] == 0x1_0000_0000u64);
 }
 
 /// THE REGISTER-ONLY MEANINGS, MET BY ARM'S MODEL WRITING THEIR REGISTER: `add x1, x1, x2` meets `keeps_but` and
-/// `copied_means` with x1, and a register-only piece's `meant`; every `movz` and `movk` of a register below 31 meets
+/// `copied_means` with x1 (also as a step that takes none once its run has ended and builds its 31 registers anew,
+/// which only `copied_means`'s running machines and registers below 31 let it), and a register-only piece's `meant`; every `movz` and `movk` of a register below 31 meets
 /// `keeps_but` with it, and `copied_means` where it is not the frame's x28; the reserved ADD stops.
 proof fn the_model_meets_register_only(a: Allowed)
     ensures
         keeps_but(add_step(), ADD_X1_X1_X2, 1, false),
         copied_means(add_step(), ADD_X1_X1_X2, 1),
+        copied_means(halting(rebuilt(add_step())), ADD_X1_X1_X2, 1),
         meant(add_step(), seq![ADD_X1_X1_X2], a, Desc::Register { j: 0, rd: 1, sp: false, bb: 0, cut: 0 }),
         stops(add_step(), ADD_X1_X1_X2_ROR),
         forall|rd: u32, half: u64, k: u64, keep: bool| rd < 31 && half < 0x1_0000 && k < 3
@@ -474,6 +528,17 @@ proof fn the_model_meets_register_only(a: Allowed)
     }
     assert(keeps_but(add_step(), ADD_X1_X1_X2, 1, false));
     assert(copied_means(add_step(), ADD_X1_X1_X2, 1));
+    assert forall|m: Machine| m.x.len() == 31 && !m.ended implies {
+        let s = #[trigger] halting(rebuilt(add_step()))(m, ADD_X1_X1_X2);
+        &&& s.accesses.len() == 0 && !s.system_call
+        &&& s.after.unlisted == m.unlisted && s.after.pc == (m.pc + 4) as u64
+        &&& s.after.x.len() == 31
+        &&& forall|r: int| 0 <= r < 31 && r != 1 ==> s.after.x[r] == #[trigger] m.x[r]
+    } by {
+        lemma_model_add(running(m));
+        assert(running(m) == m);
+    }
+    assert(copied_means(halting(rebuilt(add_step())), ADD_X1_X1_X2, 1));
     assert(stops(add_step(), ADD_X1_X1_X2_ROR)) by {
         assert forall|m: Machine| #[trigger] add_step()(m, ADD_X1_X1_X2_ROR) == (Stepped {
             after: Machine { ended: true, ..m },
