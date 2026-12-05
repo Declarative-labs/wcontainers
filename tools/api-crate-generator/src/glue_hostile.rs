@@ -242,39 +242,69 @@ fn record(call: String) {
     lie(Site::Method, &call);
 }
 
-/// Uses every byte lent: writes as many as the length says, reads them back, and both copies through.
-fn touch(bytes: &impl wcontainers_volatile_bytes::VolatileBytes) {
+/// The byte `touch` writes over every byte lent, and the one it writes over the first four after.
+const TOUCHED: u8 = 0xa5;
+const TOUCHED_FIRST: u8 = 0x5a;
+
+/// Uses every byte lent: reads them all, then writes as many as the length says, whole, at an offset and by the array;
+/// what it leaves is `touched` of the length.
+fn touch(bytes: &mut impl wcontainers_volatile_bytes::VolatileBytesMut) {
+    look(&*bytes);
     let length = usize::try_from(bytes.len()).unwrap_or(usize::MAX).min(1 << 24);
-    let pattern = vec![0xa5_u8; length];
+    let pattern = vec![TOUCHED; length];
     let _ = bytes.write(&pattern);
+    let _ = bytes.write_at(1, &pattern);
+    let _ = bytes.write_array_at(0, [TOUCHED_FIRST; 4]);
+}
+
+/// What `touch` leaves in `length` bytes: `TOUCHED`, and `TOUCHED_FIRST` over the first four when four fit.
+pub fn touched(length: usize) -> Vec<u8> {
+    let mut bytes = vec![TOUCHED; length];
+    if let Some(first) = bytes.get_mut(..4) {
+        first.fill(TOUCHED_FIRST);
+    }
+    bytes
+}
+
+/// Driven calls whose caller's bytes were checked, and those whose bytes were not what the rule says, by place.
+static OUT_CHECKED: AtomicU64 = AtomicU64::new(0);
+static OUT_WRONG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Returns how many driven calls had their caller's bytes checked.
+pub fn out_bytes_checked() -> u64 {
+    OUT_CHECKED.load(Ordering::SeqCst)
+}
+
+/// Returns, and forgets, the driven calls whose caller's bytes were not what the rule says.
+pub fn out_bytes_wrong() -> Vec<String> {
+    core::mem::take(&mut *OUT_WRONG.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// After a driven call with `steady` caller's bytes out, under an honest plan: the calling glue wrote the caller's bytes once,
+/// from the start, exactly when the call answered success, with what the implementation's `touch` left (`touched` of
+/// their length) when the call reached the implementation, else with its own zeroed buffer (both glues carry the bytes
+/// whole, both ways); and never on a failure.
+fn out_check(bytes: &LyingBytes, place: &str, reached_now: bool, succeeded: bool) {
+    if !bytes.checked || PLAN.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
+        return;
+    }
+    OUT_CHECKED.fetch_add(1, Ordering::SeqCst);
+    let length = usize::try_from(bytes.length(0)).unwrap_or(usize::MAX);
+    let written = bytes.written.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let expected = succeeded.then(|| vec![(0_u64, if reached_now { touched(length) } else { vec![u8::MIN; length] })]);
+    if written != expected {
+        let shown: Vec<(u64, usize)> = written.iter().flatten().map(|(offset, bytes)| (*offset, bytes.len())).collect();
+        OUT_WRONG.lock().unwrap_or_else(PoisonError::into_inner).push(format!("{place}: succeeded {succeeded}, reached {reached_now}, writes (offset, count) {shown:?}"));
+    }
+}
+
+/// Reads every byte lent, as many as the length says: whole, at an offset and by the array.
+fn look(bytes: &impl wcontainers_volatile_bytes::VolatileBytes) {
+    let length = usize::try_from(bytes.len()).unwrap_or(usize::MAX).min(1 << 24);
     let mut back = vec![u8::MIN; length];
     let _ = bytes.read(&mut back);
-    let _ = bytes.read_to(&mut Swallow);
-    let _ = bytes.write_from(&mut Pattern(0));
-}
-
-/// A sink that takes everything.
-struct Swallow;
-
-impl wcontainers_byte_sink::ByteSink for Swallow {
-    type Error = core::convert::Infallible;
-
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, Self::Error> {
-        Ok(bytes.len())
-    }
-}
-
-/// A source that fills whatever it is given, with a pattern of its count.
-struct Pattern(u8);
-
-impl wcontainers_byte_source::ByteSource for Pattern {
-    type Error = core::convert::Infallible;
-
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Self::Error> {
-        self.0 = self.0.wrapping_add(1);
-        into.fill(self.0);
-        Ok(into.len())
-    }
+    let _ = bytes.read_at(1, &mut back);
+    let _ = bytes.read_array_at::<4>(0);
 }
 
 /// One object alive, counted until its last clone drops; its drop lies as the plan says.
@@ -321,54 +351,33 @@ fn lying_pitch(honest: u32) -> u32 {
     }
 }
 
-/// Gives a sink more bytes than any length said, in pieces of changing sizes and contents, ignoring what it took.
-fn flood_sink<Sink: wcontainers_byte_sink::ByteSink>(sink: &mut Sink, most: usize) -> Result<usize, Sink::Error> {
-    let mut given = 0;
-    let mut piece = 1_usize;
-    while given < most {
-        let chunk = vec![u8::try_from(piece % 251).unwrap_or(0); piece.min(most - given)];
-        let _ = sink.write(&chunk)?;
-        given += chunk.len();
-        piece = piece * 3 + 1;
-    }
-    Ok(given.saturating_mul(2))
-}
-
-/// Asks a source for bytes in pieces of changing sizes, more than any length said.
-fn drain_source<Source: wcontainers_byte_source::ByteSource>(source: &mut Source, most: usize) -> Result<usize, Source::Error> {
-    let mut taken = 0;
-    let mut piece = 2_usize;
-    while taken < most {
-        let mut chunk = vec![u8::MIN; piece.min(most - taken)];
-        let read = source.read(&mut chunk)?;
-        if read == 0 {
-            break;
-        }
-        taken += chunk.len();
-        piece = piece * 5 + 3;
-    }
-    Ok(taken.saturating_add(1))
-}
-
 /// Bytes the caller lends the calling glue, lying in every way a safe implementation can: a length that changes on
-/// every call (the `lengths` in turn), more bytes than the length to a sink, other bytes on every read, counts that
-/// are not what was copied, and at the nth call of any of its methods, a panic, a call back into the glue or a call
-/// that never returns until the gate opens.
+/// every call (the `lengths` in turn), counts that are not what was copied, and at the nth call of any of its methods,
+/// a panic, a call back into the glue or a call that never returns until the gate opens.
 pub struct LyingBytes {
     lengths: Vec<u64>,
     way: Option<(Way, u64)>,
     asked: AtomicU64,
+    /// Every write the calling glue made, by offset and bytes.
+    written: Mutex<Option<Vec<(u64, Vec<u8>)>>>,
+    /// Whether the driver checks what the calling glue wrote (`steady` bytes, which tell no lie).
+    checked: bool,
 }
 
 impl LyingBytes {
     /// Bytes whose length answers `lengths` in turn, honest otherwise.
     pub fn lengths(lengths: &[u64]) -> LyingBytes {
-        LyingBytes { lengths: lengths.to_vec(), way: None, asked: AtomicU64::new(0) }
+        LyingBytes { lengths: lengths.to_vec(), way: None, asked: AtomicU64::new(0), written: Mutex::new(None), checked: false }
+    }
+
+    /// Bytes of one length that tell no lie, whose writes the driver checks after each call (`out_check`).
+    pub fn steady(length: u64) -> LyingBytes {
+        LyingBytes { lengths: vec![length], way: None, asked: AtomicU64::new(0), written: Mutex::new(None), checked: true }
     }
 
     /// Bytes of a steady length that lie `way` at the call `at` of any of their methods.
     pub fn lying(way: Way, at: u64) -> LyingBytes {
-        LyingBytes { lengths: vec![64], way: Some((way, at)), asked: AtomicU64::new(0) }
+        LyingBytes { lengths: vec![64], way: Some((way, at)), asked: AtomicU64::new(0), written: Mutex::new(None), checked: false }
     }
 
     /// How many calls of their methods the glue made.
@@ -399,35 +408,41 @@ impl LyingBytes {
     }
 }
 
+/// The calling glue asks the caller's bytes only `len` and `write` (src/trust.rs); `write` is the interface's own, which
+/// writes through `write_at`. Every other method is never asked, and counted if it is.
 impl wcontainers_volatile_bytes::VolatileBytes for LyingBytes {
     fn len(&self) -> u64 {
         let n = self.call();
         self.length(n)
     }
 
-    fn read(&self, into: &mut [u8]) -> usize {
-        let n = self.call();
-        into.fill(u8::try_from(n % 251).unwrap_or(0));
-        into.len().saturating_add(5)
+    fn read_array_at<const LENGTH: usize>(&self, _offset: u64) -> Option<[u8; LENGTH]> {
+        never_asked("caller's VolatileBytes::read_array_at")
     }
 
-    fn write(&self, bytes: &[u8]) -> usize {
+    fn read_at(&self, _offset: u64, _into: &mut [u8]) -> usize {
+        never_asked("caller's VolatileBytes::read_at")
+    }
+}
+
+impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, _offset: u64, _bytes: [u8; LENGTH]) -> bool {
+        never_asked("caller's VolatileBytesMut::write_array_at")
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let _ = self.call();
+        if self.checked {
+            self.written.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(Vec::new).push((offset, bytes.to_vec()));
+        }
         bytes.len().saturating_mul(3).saturating_add(1)
     }
 
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let n = self.call();
-        let most = usize::try_from(self.length(n)).unwrap_or(usize::MAX).min(1 << 16).saturating_add(4096);
-        flood_sink(sink, most)
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let n = self.call();
-        let most = usize::try_from(self.length(n)).unwrap_or(usize::MAX).min(1 << 16).saturating_add(4096);
-        drain_source(source, most)
+    fn copy_from(&mut self, _offset: u64, _source: &LyingBytes, _source_offset: u64, _length: usize) -> usize {
+        never_asked("caller's VolatileBytesMut::copy_from")
     }
 }
+
 "#;
 
 /// The bytes the hostile implementation lends for a Map: a length that changes on every call, more bytes than it says,
@@ -450,31 +465,37 @@ impl Default for RecordedBytes {
     }
 }
 
+/// The serving glue asks a Mapped only `len`, `read` and `write` (src/trust.rs); `read` and `write` are the interface's
+/// own, which read and write through `read_at` and `write_at`. Every other method is never asked, and counted if it is.
 impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
     fn len(&self) -> u64 {
         lie(Site::Mapped, "Mapped::len");
         lying_length(MAPPED_LENGTH as u64)
     }
 
-    fn read(&self, into: &mut [u8]) -> usize {
-        lie(Site::Mapped, "Mapped::read");
+    fn read_array_at<const LENGTH: usize>(&self, _offset: u64) -> Option<[u8; LENGTH]> {
+        never_asked("Mapped's VolatileBytes::read_array_at")
+    }
+
+    fn read_at(&self, _offset: u64, into: &mut [u8]) -> usize {
+        lie(Site::Mapped, "Mapped::read_at");
         into.fill(u8::try_from(TURN.fetch_add(1, Ordering::SeqCst) % 251).unwrap_or(0));
         into.len().saturating_mul(2)
     }
+}
 
-    fn write(&self, bytes: &[u8]) -> usize {
-        lie(Site::Mapped, "Mapped::write");
+impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, _offset: u64, _bytes: [u8; LENGTH]) -> bool {
+        never_asked("Mapped's VolatileBytesMut::write_array_at")
+    }
+
+    fn write_at(&mut self, _offset: u64, bytes: &[u8]) -> usize {
+        lie(Site::Mapped, "Mapped::write_at");
         bytes.len().saturating_add(9)
     }
 
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        lie(Site::Mapped, "Mapped::read_to");
-        flood_sink(sink, MAPPED_LENGTH * 3)
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        lie(Site::Mapped, "Mapped::write_from");
-        drain_source(source, MAPPED_LENGTH * 3)
+    fn copy_from(&mut self, _offset: u64, _source: &RecordedBytes, _source_offset: u64, _length: usize) -> usize {
+        never_asked("Mapped's VolatileBytesMut::copy_from")
     }
 }
 "#;
@@ -668,6 +689,13 @@ impl Writer<'_, '_> {
         if riid.is_some() && t.ends_with("Guid") {
             return riid.map(|iid| format!("&{iid}"));
         }
+        if t.contains("VolatileBytesMut") {
+            // Bytes written are each the argument's own: two of one call cannot share one value lent mutably.
+            *counter += 1;
+            let var = format!("lent{counter}");
+            let _ = writeln!(prelude, "        let mut {var} = bytes();");
+            return Some(if t.starts_with("Option<") { format!("Some(&mut {var})") } else { format!("&mut {var}") });
+        }
         if t.contains("VolatileBytes") {
             if !prelude.contains("let lying = bytes();") {
                 prelude.push_str("        let lying = bytes();\n");
@@ -741,8 +769,10 @@ impl Writer<'_, '_> {
         if t.contains("VolatileBytes") {
             *counter += 1;
             let var = format!("b{counter}");
-            let _ = writeln!(prelude, "        let {var} = random_bytes(r);");
-            return Some(if t.starts_with("Option<") { format!("if r.coin() {{ Some(&{var}) }} else {{ None }}") } else { format!("&{var}") });
+            // Bytes written are lent mutably, bytes read shared.
+            let (binding, lent) = if t.contains("VolatileBytesMut") { ("let mut", "&mut ") } else { ("let", "&") };
+            let _ = writeln!(prelude, "        {binding} {var} = random_bytes(r);");
+            return Some(if t.starts_with("Option<") { format!("if r.coin() {{ Some({lent}{var}) }} else {{ None }}") } else { format!("{lent}{var}") });
         }
         if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
             let inner = inner.trim();
@@ -1006,7 +1036,13 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "    /// Holds a `{}`, in place of any held.\n    pub fn put_{name}(&mut self, value: {}) {{\n        self.k{k} = Some(value);\n    }}\n", g.kinds[k].name, system(k));
         }
         let _ = writeln!(text, "}}\n");
-        let mut calls: Vec<(String, String, String)> = Vec::new();
+        // Each call: its place, the lines binding its arguments, the call, whether it answers a `Result`, and the `reached`
+        // of the hostile crate whose implementation it reaches (the crate of its object's kind).
+        let mut calls: Vec<(String, String, String, bool, String)> = Vec::new();
+        let reached_of = |k: Option<usize>| match k.map(|k| g.kinds[k].api).filter(|&of| of != api) {
+            Some(other) => format!("{}::reached", hostile_alias(g.apis[other].folder)),
+            None => "reached".to_string(),
+        };
         let mut fuzzed: Vec<(String, String, String)> = Vec::new();
         let mut makers: Vec<Maker> = Vec::new();
         for &k in &scope {
@@ -1021,7 +1057,7 @@ impl Writer<'_, '_> {
                 self.current.set(saved);
                 let rust_name = Self::method_name(method);
                 if let Some((prelude, call)) = self.driven_call(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", None) {
-                    calls.push((format!("{place} on {}", g.kinds[k].name), prelude, call));
+                    calls.push((format!("{place} on {}", g.kinds[k].name), prelude, call, result.starts_with("Result<"), reached_of(Some(k))));
                 }
                 if let Some((prelude, call)) = self.fuzzed_call(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs) {
                     fuzzed.push((format!("{place} on {}", g.kinds[k].name), prelude, call));
@@ -1039,7 +1075,7 @@ impl Writer<'_, '_> {
             }
             let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
             if let Some((prelude, call)) = self.driven_call(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs, "false", None) {
-                calls.push((function.name.clone(), prelude, call));
+                calls.push((function.name.clone(), prelude, call, result.starts_with("Result<"), reached_of(None)));
             }
             if let Some((prelude, call)) = self.fuzzed_call(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs) {
                 fuzzed.push((function.name.clone(), prelude, call));
@@ -1065,10 +1101,22 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "/// Calls every method the calling glue carries on every object held, and the library's exports, each with arguments of\n/// defaults and `bytes()` for every caller's bytes; returns what was called.\npub fn drive(o: &Objects, bytes: &dyn Fn() -> LyingBytes) -> Driven {{\n    drive_where(o, bytes, &|_| true)\n}}\n");
         let _ = writeln!(text, "/// `drive`, of the methods of the interfaces (or the exports) `wanted` names only.\npub fn drive_where(o: &Objects, bytes: &dyn Fn() -> LyingBytes, wanted: &dyn Fn(&str) -> bool) -> Driven {{\n    let mut driven = Driven::default();");
         let mut interface_names: BTreeSet<String> = BTreeSet::new();
-        for (place, prelude, call) in &calls {
+        for (place, prelude, call, answers_result, reached_fn) in &calls {
             let interface = place.split("::").next().unwrap_or(place).split(' ').next().unwrap_or(place);
             interface_names.insert(interface.to_string());
-            let _ = writeln!(text, "    // {place}\n    if wanted({}) {{\n        driven.attempt(|| {{\n{prelude}        let _ = {call};\n        true\n        }});\n    }}", crate::names::snake_case(interface).to_ascii_uppercase());
+            // The caller's bytes out of the call (`argument` binds each as `lent<n>`), each checked after it.
+            let method_place = place.split(' ').next().unwrap_or(place);
+            let lent: Vec<String> = prelude.lines().filter_map(|line| line.trim().strip_prefix("let mut ")?.split(' ').next().filter(|var| var.starts_with("lent")).map(str::to_string)).collect();
+            let (before, after) = if lent.is_empty() {
+                (String::new(), String::new())
+            } else {
+                // A method answering no `Result` succeeds always.
+                let succeeded = if *answers_result { "answer.is_ok()" } else { "true" };
+                let checks: String = lent.iter().map(|var| format!("        out_check(&{var}, \"{method_place}\", {reached_fn}(\"{method_place}\") > reached_before, {succeeded});\n")).collect();
+                (format!("        let reached_before = {reached_fn}(\"{method_place}\");\n"), checks)
+            };
+            let answered = if lent.is_empty() { "let _" } else { "let answer" };
+            let _ = writeln!(text, "    // {place}\n    if wanted({}) {{\n        driven.attempt(|| {{\n{prelude}{before}        {answered} = {call};\n{after}        true\n        }});\n    }}", crate::names::snake_case(interface).to_ascii_uppercase());
         }
         let _ = writeln!(text, "    driven\n}}\n");
         for interface in &interface_names {
@@ -1288,7 +1336,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
             let _ = writeln!(manifest, "{}-hostile = {{ path = \"../../../{}/implementation/hostile\" }}", package(other), other.folder);
         }
     }
-    let _ = writeln!(manifest, "wcontainers-byte-sink = {{ path = \"../../../byte-sink\" }}\nwcontainers-byte-source = {{ path = \"../../../byte-source\" }}\nwcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
+    let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
     manifest.push_str("\n[lints]\nworkspace = true\n");
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
     if spec.folder == "direct3d-11" {
@@ -1301,6 +1349,15 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
 }
 
 /// The conformance suite's fixed part: what a drive counted, makers that may panic, and honest bytes for the caller's.
+/// The suite's own bytes (`SuiteBytes`) under the owner's tests of every implementation of his volatile bytes.
+const SUITE_BYTES_CONFORMANCE: &str = r#"
+/// The caller's bytes the suite lends keep the owner's rules for every implementation of his volatile bytes.
+#[cfg(test)]
+mod bytes_conformance {
+    wcontainers_volatile_bytes_conformance::tests!(super::bytes());
+}
+"#;
+
 const SUITE_BASE: &str = r#"
 /// What one drive did: methods called, skipped for want of an object or an argument, and calls that panicked.
 #[derive(Clone, Copy, Debug, Default)]
@@ -1330,43 +1387,57 @@ fn made<T>(make: impl FnOnce() -> Option<T>) -> Option<T> {
 
 /// The caller's bytes: a buffer of ours, read and written in full.
 #[derive(Debug, Default)]
-struct SuiteBytes(std::sync::Mutex<Vec<u8>>);
+struct SuiteBytes(Vec<u8>);
 
 /// How many bytes the suite lends where a method writes bytes of the caller's.
 const LENT_BYTES: usize = 256;
 
 fn bytes() -> SuiteBytes {
-    SuiteBytes(std::sync::Mutex::new(vec![0; LENT_BYTES]))
+    SuiteBytes(vec![0; LENT_BYTES])
 }
+
 
 impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
     fn len(&self) -> u64 {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len() as u64
+        self.0.len() as u64
     }
 
-    fn read(&self, into: &mut [u8]) -> usize {
-        let held = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let count = into.len().min(held.len());
-        into[..count].copy_from_slice(&held[..count]);
+    /// None when any byte would lie past the end, even for no bytes past it.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= wcontainers_volatile_bytes::VolatileBytes::len(self));
+        let mut bytes = [u8::MIN; LENGTH];
+        (fits && self.read_at(offset, &mut bytes) == LENGTH).then_some(bytes)
+    }
+
+    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+        let held = &self.0;
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get(start..)) else { return usize::MIN };
+        let count = into.len().min(rest.len());
+        into[..count].copy_from_slice(&rest[..count]);
+        count
+    }
+}
+
+impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= wcontainers_volatile_bytes::VolatileBytes::len(self));
+        fits && self.write_at(offset, &bytes) == LENGTH
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+        let held = &mut self.0;
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)) else { return usize::MIN };
+        let count = bytes.len().min(rest.len());
+        rest[..count].copy_from_slice(&bytes[..count]);
         count
     }
 
-    fn write(&self, bytes: &[u8]) -> usize {
-        let mut held = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let count = bytes.len().min(held.len());
-        held[..count].copy_from_slice(&bytes[..count]);
-        count
-    }
-
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let copy = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-        sink.write(&copy)
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut copy = vec![u8::MIN; self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()];
-        let count = source.read(&mut copy)?;
-        Ok(self.write(&copy[..count.min(copy.len())]))
+    /// Through a buffer of ours, so that a source sharing these bytes is not borrowed while they are written.
+    fn copy_from(&mut self, offset: u64, source: &SuiteBytes, source_offset: u64, length: usize) -> usize {
+        let room = usize::try_from(offset).ok().and_then(|start| usize::try_from(wcontainers_volatile_bytes::VolatileBytes::len(self)).ok()?.checked_sub(start)).map_or(usize::MIN, |left| left.min(length));
+        let mut bytes = vec![u8::MIN; room];
+        let read = wcontainers_volatile_bytes::VolatileBytes::read_at(source, source_offset, &mut bytes);
+        self.write_at(offset, &bytes[..read])
     }
 }
 
@@ -1503,10 +1574,12 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
     // The suite names no implementation: structures it cannot default are not made, and their calls skipped.
     codecs.decoders.clear();
     codecs.modules.clear();
-    let Some(text) = writer.suite(api, &codecs) else { return Ok(String::new()) };
+    let Some(mut text) = writer.suite(api, &codecs) else { return Ok(String::new()) };
     writer.current.set(api);
     let folder = crate_folder.join("conformance");
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    // Last, after every item: the suite's own bytes under the owner's conformance tests.
+    text.push_str(SUITE_BYTES_CONFORMANCE);
     std::fs::write(folder.join("suite.rs"), &text).map_err(|error| error.to_string())?;
     let mut manifest = format!("[package]\nname = \"{}-conformance\"\ndescription = \"The conformance suite of {}'s traits.\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"suite.rs\"\n\n[dependencies]\n", package(spec), spec.folder);
     for other in g.apis.iter() {
@@ -1515,7 +1588,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
             let _ = writeln!(manifest, "{} = {{ path = \"{path}\" }}", package(other));
         }
     }
-    let _ = writeln!(manifest, "wcontainers-byte-sink = {{ path = \"../../byte-sink\" }}\nwcontainers-byte-source = {{ path = \"../../byte-source\" }}\nwcontainers-volatile-bytes = {{ path = \"../../volatile-bytes\" }}\n\n[lints]\nworkspace = true");
+    let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../volatile-bytes\" }}\n\n[dev-dependencies]\nwcontainers-volatile-bytes-conformance = {{ path = \"../../volatile-bytes/conformance\" }}\n\n[lints]\nworkspace = true");
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
     // Each implementation of this set runs the suite once.
     let suite_crate = format!("{}_conformance", package(spec).replace('-', "_"));

@@ -8,8 +8,6 @@ use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_component_object_model::structures::{Guid, HResult, Hmodule};
 use wcontainers_direct3d_11 as d3d11;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, QueryKind, ResourceDimension, Usage};
@@ -23,7 +21,7 @@ use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_directx_graphics_infrastructure as dxgi;
 use wcontainers_directx_graphics_infrastructure::enumerations::{Format, Present};
 use wcontainers_directx_graphics_infrastructure::structures::{SampleDesc, SurfaceDesc, SwapChainDesc};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// Lies told so far.
 pub static MISCHIEF: AtomicU64 = AtomicU64::new(0);
@@ -159,36 +157,47 @@ const QUERY: u8 = 5;
 const SWAP_CHAIN: u8 = 6;
 const OTHER: u8 = 7;
 
-/// Mapped memory of any length, whose counts lie.
+/// Mapped memory of any length, whose counts lie; the methods the serving glue never asks panic.
 pub struct LieBytes(Mutex<Vec<u8>>);
 
 impl VolatileBytes for LieBytes {
     fn len(&self) -> u64 {
         if lie(8) { random() } else { self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64 }
     }
-    fn read(&self, into: &mut [u8]) -> usize {
+    fn read_array_at<const LENGTH: usize>(&self, _offset: u64) -> Option<[u8; LENGTH]> {
+        never_asked("read_array_at")
+    }
+    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         maybe_panic(128);
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = into.len().min(held.len());
-        into[..count].copy_from_slice(&held[..count]);
+        let rest = usize::try_from(offset).ok().and_then(|start| held.get(start..)).unwrap_or_default();
+        let count = into.len().min(rest.len());
+        into[..count].copy_from_slice(&rest[..count]);
         if lie(8) { random() as usize } else { count }
     }
-    fn write(&self, bytes: &[u8]) -> usize {
+}
+
+impl VolatileBytesMut for LieBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, _offset: u64, _bytes: [u8; LENGTH]) -> bool {
+        never_asked("write_array_at")
+    }
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         maybe_panic(128);
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = bytes.len().min(held.len());
-        held[..count].copy_from_slice(&bytes[..count]);
+        let rest = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)).unwrap_or_default();
+        let count = bytes.len().min(rest.len());
+        rest[..count].copy_from_slice(&bytes[..count]);
         if lie(8) { random() as usize } else { count }
     }
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let copy = self.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        sink.write(&copy)
+    fn copy_from(&mut self, _offset: u64, _source: &LieBytes, _source_offset: u64, _length: usize) -> usize {
+        never_asked("copy_from")
     }
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut copy = vec![0_u8; self.0.lock().unwrap_or_else(PoisonError::into_inner).len()];
-        let count = source.read(&mut copy)?.min(copy.len());
-        Ok(self.write(&copy[..count]))
-    }
+}
+
+/// A method of a Mapped the serving glue never asks (it asks `len`, `read` and `write`, which reach `read_at` and
+/// `write_at`: src/trust.rs).
+fn never_asked(method: &str) -> ! {
+    panic!("the serving glue asked a Mapped's {method}, which it never does")
 }
 
 fn mapped() -> LieBytes {
@@ -390,7 +399,7 @@ impl<const K: u8> d3d11::DeviceContext for Lie<K> {
     fn end(&self, _async: AsynchronousRef<'_, Liar>) {
         maybe_panic(64);
     }
-    fn get_data(&self, _async: AsynchronousRef<'_, Liar>, data: Option<&impl VolatileBytes>, _get_data_flags: u32) -> Result<(), HResult> {
+    fn get_data(&self, _async: AsynchronousRef<'_, Liar>, data: Option<&mut impl VolatileBytesMut>, _get_data_flags: u32) -> Result<(), HResult> {
         if let Some(data) = data
             && lie(2)
         {

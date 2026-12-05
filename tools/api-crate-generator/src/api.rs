@@ -215,8 +215,10 @@ pub enum Exception {
     },
     /// `method` (Map) lends memory in `record`'s `void*` field `field` until `until` (Unmap) is called with the same
     /// `resource` and `subresource`: the record is generic over the bytes, and the method returns it holding the top
-    /// trait's `Mapped` type. The serving glue lends the C side a copy of ours, written back before `until`; the calling
-    /// glue holds the system's memory as revocable bytes, revoked before `until`. The length is the resource's shape's
+    /// trait's `Mapped` type, a `VolatileBytesMut`. The serving glue lends the C side a copy of ours, filled by one `read`
+    /// of the implementation's `Mapped` and written back by one `write` before `until`; the calling glue holds the
+    /// system's memory as revocable bytes, revoked before `until`: a view a caller still holds keeps its length and from
+    /// then on reaches a copy of the bytes as they were, never the system's memory. The length is the resource's shape's
     /// rule from its description and the record's `row_pitch` and `depth_pitch` fields.
     Lent {
         method: &'static str,

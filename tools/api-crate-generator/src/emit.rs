@@ -939,7 +939,7 @@ impl<'a> Generator<'a> {
                         // An array of void is bytes: the count is a byte count.
                         if is_out || (is_in_out && !is_const) {
                             self.count(Row::BytesOut);
-                            return Passed::In(optional("&impl wcontainers_volatile_bytes::VolatileBytes".to_string()));
+                            return Passed::In(optional("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string()));
                         }
                         self.count(Row::BytesIn);
                         return Passed::In(optional("&[u8]".to_string()));
@@ -980,10 +980,10 @@ impl<'a> Generator<'a> {
                     if is_out || (is_in_out && !is_const) {
                         if count.is_some_and(|c| returned_counts.contains(&c)) {
                             self.count(Row::BytesOutCounted);
-                            return Passed::InAndOut("Option<&impl wcontainers_volatile_bytes::VolatileBytes>".to_string(), "u32".to_string());
+                            return Passed::InAndOut("Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>".to_string(), "u32".to_string());
                         }
                         self.count(Row::BytesOut);
-                        return Passed::In(optional("&impl wcontainers_volatile_bytes::VolatileBytes".to_string()));
+                        return Passed::In(optional("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string()));
                     }
                     self.count(Row::BytesIn);
                     return Passed::In(optional("&[u8]".to_string()));
@@ -1140,9 +1140,9 @@ impl<'a> Generator<'a> {
             }
         }
         if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. })) {
-            let _ = writeln!(out, "    /// Memory a Map lends until its Unmap, which the caller may read and write meanwhile (an exception line of");
-            let _ = writeln!(out, "    /// src/api.rs).");
-            let _ = writeln!(out, "    type Mapped: wcontainers_volatile_bytes::VolatileBytes + Send + Sync + 'static;");
+            let _ = writeln!(out, "    /// Memory a Map lends until its Unmap, which the caller may read and write meanwhile; a view held past the Unmap");
+            let _ = writeln!(out, "    /// keeps its length and reaches only bytes of its own from then on (an exception line of src/api.rs).");
+            let _ = writeln!(out, "    type Mapped: wcontainers_volatile_bytes::VolatileBytesMut + Send + Sync + 'static;");
         }
         let at = At { api, api_type: "Self" };
         let mut first = true;
@@ -1747,7 +1747,7 @@ pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool)
             let manifest = direct.join("Cargo.toml");
             let mut text = std::fs::read_to_string(&manifest).map_err(|error| error.to_string())?;
             let at = text.find("\n# A C boundary").unwrap_or(text.len());
-            text.insert_str(at, "\n[dev-dependencies]\nwcontainers-byte-sink = { path = \"../../../byte-sink\" }\nwcontainers-byte-source = { path = \"../../../byte-source\" }\nwcontainers-volatile-bytes = { path = \"../../../volatile-bytes\" }\nwcontainers-direct3d-common = { path = \"../../../direct3d-common\" }\nwcontainers-directx-graphics-infrastructure = { path = \"../../../directx-graphics-infrastructure\" }\n");
+            text.insert_str(at, "\n[dev-dependencies]\nwcontainers-volatile-bytes = { path = \"../../../volatile-bytes\" }\nwcontainers-volatile-bytes-conformance = { path = \"../../../volatile-bytes/conformance\" }\nwcontainers-direct3d-common = { path = \"../../../direct3d-common\" }\nwcontainers-directx-graphics-infrastructure = { path = \"../../../directx-graphics-infrastructure\" }\n");
             std::fs::write(&manifest, text).map_err(|error| error.to_string())?;
         }
         let mut glued = writer.glued.borrow().clone();

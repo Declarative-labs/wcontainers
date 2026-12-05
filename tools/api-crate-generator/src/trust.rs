@@ -61,20 +61,20 @@ pub enum Limit {
 /// Every safe trait of the other party the glue meets.
 pub const OTHER_PARTY: &[Trusted] = &[
     Trusted {
-        name: "VolatileBytes (the caller's bytes, out)",
+        name: "VolatileBytesMut (the caller's bytes, out)",
         party: Party::Caller,
         called: "len once, write once",
         held: "len asked once before any step of the call; that answer sizes our buffer and is the count the system is told; the system writes only our buffer; write runs last, after every object is adopted, and its answer is not used; no lock or reservation is held while either runs",
         key: "caller-bytes",
-        asks: &[("len", Limit::Once), ("write", Limit::Once), ("read", Limit::Never), ("read_to", Limit::Never), ("write_from", Limit::Never)],
+        asks: &[("len", Limit::Once), ("write", Limit::Once), ("read", Limit::Never), ("read_at", Limit::Never), ("read_array_at", Limit::Never), ("write_at", Limit::Never), ("write_array_at", Limit::Never), ("copy_from", Limit::Never), ("is_empty", Limit::Never)],
     },
     Trusted {
-        name: "VolatileBytes (an implementation's Mapped, serving Map and Unmap)",
+        name: "VolatileBytesMut (an implementation's Mapped, serving Map and Unmap)",
         party: Party::Implementation,
-        called: "len once at Map, read_to once at Map, write_from once at Unmap",
-        held: "the shadow lent to C is ours, sized by the recorded description and pitches and no longer than the one len; read_to and write_from reach only sinks and sources of ours bounded by the shadow; the subresource is reserved, not locked, while they run, and a reservation dropped by a panic frees it",
+        called: "len once at Map, read once at Map, write once at Unmap",
+        held: "the shadow lent to C is ours, sized by the recorded description and pitches and no longer than the one len; read fills a buffer of ours of the shadow's length and the whole buffer goes in, whatever count it answers; write is given a buffer of ours read from the shadow and its answer is not used; the subresource is reserved, not locked, while they run, and a reservation dropped by a panic frees it",
         key: "mapped",
-        asks: &[("len", Limit::Once), ("read_to", Limit::Once), ("write_from", Limit::Once), ("read", Limit::Never), ("write", Limit::Never)],
+        asks: &[("len", Limit::Once), ("read", Limit::Once), ("write", Limit::Once), ("read_at", Limit::Never), ("read_array_at", Limit::Never), ("write_at", Limit::Never), ("write_array_at", Limit::Never), ("copy_from", Limit::Never), ("is_empty", Limit::Never)],
     },
     Trusted {
         name: "every generated API trait (the implementation's methods)",
@@ -115,14 +115,6 @@ pub const OTHER_PARTY: &[Trusted] = &[
         held: "adopt is an unsafe fn, which no crate under forbid(unsafe_code) can write; the glue calls it only on its own System types",
         key: "adopt",
         asks: &[("adopt", Limit::Free), ("INTERFACE", Limit::Free)],
-    },
-    Trusted {
-        name: "ByteSink, ByteSource of the caller (given to the calling glue's lent memory, ForeignLent)",
-        party: Party::Caller,
-        called: "write once per read_to, read once per write_from",
-        held: "read_to copies the system's bytes out under the view's lock and gives the copy to the sink after it; write_from lets the source fill a buffer of ours under no lock and clamps its answer to the buffer's length before copying in; neither answer sizes anything the system sees",
-        key: "caller-sink-source",
-        asks: &[("write", Limit::Once), ("read", Limit::Once)],
     },
     Trusted {
         name: "Deref, AsRef, Borrow, Ord of the caller's types",
@@ -216,15 +208,16 @@ impl Drop for Model<'_> {
 /// The asks of the hand-written templates (fixed text, read by `template_asks_hold`): file, function, entry, method,
 /// how many.
 pub const TEMPLATE_ASKS: &[(&str, &str, &str, &str, usize)] = &[
-    ("lent.rs", "fill_from", "mapped", "read_to", 1),
-    ("lent.rs", "empty_into", "mapped", "write_from", 1),
-    ("lent.rs", "read_to", "caller-sink-source", "write", 1),
-    ("lent.rs", "write_from", "caller-sink-source", "read", 1),
+    ("lent.rs", "fill_from", "mapped", "read", 1),
+    ("lent.rs", "empty_into", "mapped", "write", 1),
 ];
 
-/// The methods of `VolatileBytes` the glue may call, and the glue's helpers that call one on their argument.
-const METHODS: [&str; 5] = ["len", "read", "write", "read_to", "write_from"];
-const HELPERS: [(&str, &str); 2] = [(".fill_from(", "read_to"), (".empty_into(", "write_from")];
+/// The methods of `VolatileBytes` and `VolatileBytesMut` a call may name, and the glue's helpers that call one on their
+/// argument.
+const METHODS: [&str; 9] = ["len", "is_empty", "read", "write", "read_at", "write_at", "read_array_at", "write_array_at", "copy_from"];
+const HELPERS: [(&str, &str); 2] = [(".fill_from(", "read"), (".empty_into(", "write")];
+/// The views of an `Option` a call may take of the value before its combinator, which ask the other party nothing.
+const ADAPTERS: [&str; 2] = [".as_ref()", ".as_deref()"];
 
 /// One function: its name, its parameters by name and type, and its body, whitespace collapsed.
 struct Function {
@@ -320,9 +313,12 @@ fn alone(text: &str, at: usize, word: &str) -> bool {
 }
 
 /// The trait's methods called on the value named at `at`: directly (`name.len()`), on a closure's binding of it
-/// (`name.map_or(0, |bytes| bytes.len())`), or on a binding of `if let Some(bytes) = name { .. }`.
+/// (`name.map_or(0, |bytes| bytes.len())`, also after a view of it, `name.as_ref().map_or(..)`), or on a binding of
+/// `if let Some(bytes) = name { .. }`.
 fn on_value(body: &str, at: usize, name: &str) -> Vec<&'static str> {
     let bytes = body.as_bytes();
+    let viewed = ADAPTERS.iter().find(|adapter| body[at + name.len()..].starts_with(**adapter)).map_or(0, |adapter| adapter.len());
+    let at = at + viewed;
     let after = &body[at + name.len()..];
     let mut found = Vec::new();
     // Directly, or through a combinator whose closure binds it.
@@ -448,7 +444,7 @@ fn calls(function: &Function) -> BTreeMap<(String, &'static str), usize> {
             from = at + form.len();
             let open = at + form.len() - 1;
             let Some(close) = closing(bytes, open) else { continue };
-            let receiver = body[open + 1..close - 1].trim().trim_start_matches('&').trim().to_string();
+            let receiver = body[open + 1..close - 1].trim().trim_start_matches('&').trim().trim_start_matches("mut ").trim().to_string();
             *counted.entry((receiver, *method)).or_default() += 1;
         }
     }
@@ -606,7 +602,7 @@ mod tests {
             let body = &bodies[0];
             let called: usize = body.parameters.iter().filter(|(name, _)| name != "&self" && name != "self").map(|(name, _)| body.body.matches(&format!("{name}.{method}(")).count()).sum();
             assert_eq!(called, *count, "{file} fn {function}: {key}.{method}");
-            let all: usize = ["len", "read", "write", "read_to", "write_from"].iter().filter(|m| *m != method).map(|m| body.parameters.iter().map(|(name, _)| body.body.matches(&format!("{name}.{m}(")).count()).sum::<usize>()).sum();
+            let all: usize = super::METHODS.iter().filter(|m| *m != method).map(|m| body.parameters.iter().map(|(name, _)| body.body.matches(&format!("{name}.{m}(")).count()).sum::<usize>()).sum();
             assert_eq!(all, 0, "{file} fn {function} asks its argument something else");
         }
     }
@@ -624,6 +620,28 @@ mod tests {
         let (failures, _) = twice("t.rs", text);
         assert_eq!(failures.len(), 1, "{failures:?}");
         assert!(failures[0].contains("`data`'s len 2 times"), "{failures:?}");
+    }
+
+    #[test]
+    fn a_length_asked_through_a_view_of_the_option_counts() {
+        let text = "fn get_data(&self, data: Option<&mut impl VolatileBytesMut>) -> Result<(), HResult> {
+            let Ok(data_length) = usize::try_from(data.as_ref().map_or(0, |bytes| bytes.len())) else { return Err(E_INVALIDARG); };
+            let Ok(data_size) = u32::try_from(data.as_deref().map_or(0, |bytes| bytes.len())) else { return Err(E_INVALIDARG); };
+            Ok(())
+        }";
+        let (failures, seen) = twice("t.rs", text);
+        assert_eq!(seen, 2);
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(failures[0].contains("`data`'s len 2 times"), "{failures:?}");
+    }
+
+    #[test]
+    fn a_helper_given_bytes_lent_mutably_names_them() {
+        let text = "pub fn unmap<V>(found: V) { shadow.empty_into(&mut data); shadow.empty_into(&mut data); }";
+        let (failures, seen) = twice("t.rs", text);
+        assert_eq!(seen, 2);
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(failures[0].contains("`data`'s write 2 times"), "{failures:?}");
     }
 
     #[test]
@@ -657,7 +675,7 @@ mod tests {
 
     #[test]
     fn a_helper_that_reads_twice_fails() {
-        let text = "fn fill(&self, source: &impl VolatileBytes) { let _ = source.read_to(&mut a); let _ = source.read_to(&mut b); }";
+        let text = "fn fill(&self, source: &impl VolatileBytes) { let _ = source.read(&mut a); let _ = source.read(&mut b); }";
         assert_eq!(twice("t.rs", text).0.len(), 1);
     }
 }

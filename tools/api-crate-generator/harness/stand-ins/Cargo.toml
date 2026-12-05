@@ -22,6 +22,10 @@ wcontainers-direct3d-common = { path = "../../../../direct3d-common" }
 wcontainers-directx-graphics-infrastructure = { path = "../../../../directx-graphics-infrastructure" }
 wcontainers-volatile-bytes = { path = "../../../../volatile-bytes" }
 
+[dev-dependencies]
+# The owner's tests of every implementation of his volatile bytes, which the front's Mapped runs.
+wcontainers-volatile-bytes-conformance = { path = "../../../../volatile-bytes/conformance" }
+
 [build-dependencies]
 cc = "1"
 

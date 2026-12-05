@@ -9,8 +9,6 @@ use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_component_object_model::constants::{E_INVALIDARG, E_NOTIMPL};
 use wcontainers_component_object_model::structures::{Foreign, Guid, HResult, Hmodule};
 use wcontainers_direct3d_11 as d3d11;
@@ -25,7 +23,7 @@ use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_directx_graphics_infrastructure as dxgi;
 use wcontainers_directx_graphics_infrastructure::enumerations::{Format, Present};
 use wcontainers_directx_graphics_infrastructure::structures::{SampleDesc, SurfaceDesc, SwapChainDesc};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 const SDK_VERSION: u32 = 7;
 const LEVEL_9_1: i32 = 0x9100;
@@ -201,27 +199,52 @@ impl VolatileBytes for FrontMapped {
     fn len(&self) -> u64 {
         lock(&self.0).len() as u64
     }
-    fn read(&self, into: &mut [u8]) -> usize {
-        let held = lock(&self.0);
-        let count = into.len().min(held.len());
-        into[..count].copy_from_slice(&held[..count]);
+
+    /// None when any byte would lie past the end, even for no bytes past it.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= VolatileBytes::len(self));
+        let mut bytes = [u8::MIN; LENGTH];
+        (fits && self.read_at(offset, &mut bytes) == LENGTH).then_some(bytes)
+    }
+
+    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+        let held = &lock(&self.0);
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get(start..)) else { return usize::MIN };
+        let count = into.len().min(rest.len());
+        into[..count].copy_from_slice(&rest[..count]);
         count
     }
-    fn write(&self, bytes: &[u8]) -> usize {
+}
+
+impl VolatileBytesMut for FrontMapped {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= VolatileBytes::len(self));
+        fits && self.write_at(offset, &bytes) == LENGTH
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let mut held = lock(&self.0);
-        let count = bytes.len().min(held.len());
-        held[..count].copy_from_slice(&bytes[..count]);
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)) else { return usize::MIN };
+        let count = bytes.len().min(rest.len());
+        rest[..count].copy_from_slice(&bytes[..count]);
         count
     }
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let copy = lock(&self.0).clone();
-        sink.write(&copy)
+
+    /// Through a buffer of ours, so that a source sharing these bytes is not borrowed while they are written.
+    fn copy_from(&mut self, offset: u64, source: &FrontMapped, source_offset: u64, length: usize) -> usize {
+        let room = usize::try_from(offset).ok().and_then(|start| usize::try_from(VolatileBytes::len(self)).ok()?.checked_sub(start)).map_or(usize::MIN, |left| left.min(length));
+        let mut bytes = vec![u8::MIN; room];
+        let read = source.read_at(source_offset, &mut bytes);
+        self.write_at(offset, &bytes[..read])
     }
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut copy = vec![0_u8; lock(&self.0).len()];
-        let count = source.read(&mut copy)?.min(copy.len());
-        Ok(self.write(&copy[..count]))
-    }
+}
+
+/// The front's Mapped keeps the owner's rules for every implementation of his volatile bytes.
+#[cfg(test)]
+mod mapped_conformance {
+    use std::sync::{Arc, Mutex};
+
+    wcontainers_volatile_bytes_conformance::tests!(super::FrontMapped(Arc::new(Mutex::new(vec![0; 4096]))));
 }
 
 /// Bytes per block and the block's side, for the formats the front knows.
@@ -672,9 +695,9 @@ impl d3d11::DeviceContext for FrontContext {
         *lock(&query.0.result) = result;
     }
 
-    fn get_data(&self, asynchronous: AsynchronousRef<'_, Front>, data: Option<&impl VolatileBytes>, _get_data_flags: u32) -> Result<(), HResult> {
+    fn get_data(&self, asynchronous: AsynchronousRef<'_, Front>, data: Option<&mut impl VolatileBytesMut>, _get_data_flags: u32) -> Result<(), HResult> {
         let AsynchronousRef::Query(query) = asynchronous;
-        if data.is_some_and(|data| data.len() != u64::from(d3d11::Asynchronous::get_data_size(query))) {
+        if data.as_ref().is_some_and(|data| data.len() != u64::from(d3d11::Asynchronous::get_data_size(query))) {
             return Err(E_INVALIDARG);
         }
         let Some(result) = *lock(&query.0.result) else { return Err(HResult(1)) };

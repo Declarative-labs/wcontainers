@@ -11,8 +11,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_component_object_model::structures::{Foreign, Guid, Handle, Hmodule, Hwnd};
 use wcontainers_direct3d_11 as d3d11;
 use wcontainers_direct3d_11::constants::{
@@ -37,7 +35,7 @@ use wcontainers_directx_graphics_infrastructure::structures::{ModeDesc, Rational
 use wcontainers_directx_graphics_infrastructure::{DirectXGraphicsInfrastructure as _, Factory as _, OutputDuplication as _};
 use wcontainers_directx_graphics_infrastructure_direct::SystemDirectXGraphicsInfrastructure;
 use wcontainers_directx_graphics_infrastructure_recorder as dxgi_recorder;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 const LEVELS: [FeatureLevel; 1] = [FeatureLevel(0xb000)];
 /// D3D11_SDK_VERSION.
@@ -97,6 +95,11 @@ fn outcome(number: u32, name: &str, through: Option<String>) -> bool {
     through.is_none()
 }
 
+/// The bytes the recorder lends for a Map keep the owner's rules for every implementation of his volatile bytes.
+mod recorded_bytes_conformance {
+    wcontainers_volatile_bytes_conformance::tests!(wcontainers_direct3d_11_recorder::RecordedBytes::new());
+}
+
 /// Bytes that lie about their length, and count every byte the glue reads or writes through them.
 struct Lying {
     length: u64,
@@ -108,22 +111,31 @@ impl VolatileBytes for Lying {
         self.length
     }
 
-    fn read(&self, into: &mut [u8]) -> usize {
+    fn read_array_at<const LENGTH: usize>(&self, _offset: u64) -> Option<[u8; LENGTH]> {
+        self.touched.fetch_add(LENGTH, Ordering::SeqCst);
+        None
+    }
+
+    fn read_at(&self, _offset: u64, into: &mut [u8]) -> usize {
         self.touched.fetch_add(into.len(), Ordering::SeqCst);
         0
     }
+}
 
-    fn write(&self, bytes: &[u8]) -> usize {
+impl VolatileBytesMut for Lying {
+    fn write_array_at<const LENGTH: usize>(&mut self, _offset: u64, _bytes: [u8; LENGTH]) -> bool {
+        self.touched.fetch_add(LENGTH, Ordering::SeqCst);
+        false
+    }
+
+    fn write_at(&mut self, _offset: u64, bytes: &[u8]) -> usize {
         self.touched.fetch_add(bytes.len(), Ordering::SeqCst);
         0
     }
 
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        sink.write(&[])
-    }
-
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        source.read(&mut [])
+    fn copy_from(&mut self, _offset: u64, _source: &Lying, _source_offset: u64, length: usize) -> usize {
+        self.touched.fetch_add(length, Ordering::SeqCst);
+        0
     }
 }
 
@@ -424,9 +436,9 @@ fn probe_19_get_data_into_bytes_that_lie() {
     let (device, context) = device();
     // CreateQuery hands out a query or a predicate (not glued yet); CreateQuery1 a query.
     let query = device.create_query1(&QueryDesc1 { query: QueryKind(0), misc_flags: 0, context_type: ContextType(0) }).expect("a query");
-    let lying = Lying { length: u64::MAX, touched: AtomicUsize::new(0) };
+    let mut lying = Lying { length: u64::MAX, touched: AtomicUsize::new(0) };
     let before = reached("ID3D11DeviceContext::GetData");
-    let refused = context.get_data(AsynchronousRef::Query(&query), Some(&lying), 0).is_err();
+    let refused = context.get_data(AsynchronousRef::Query(&query), Some(&mut lying), 0).is_err();
     let reached = reached("ID3D11DeviceContext::GetData") - before;
     let touched = lying.touched.load(Ordering::SeqCst);
     assert!(outcome(19, "GetData into bytes of length u64::MAX", (!refused || reached > 0 || touched > 0).then(|| format!("{reached} calls, {touched} bytes"))));
@@ -510,24 +522,36 @@ fn probe_26_one_subresource_mapped_twice() {
 fn probe_27_lent_memory_after_its_unmap() {
     let (device, context) = device();
     let buffer = device.create_buffer(&buffer_desc(256), None).expect("a buffer");
-    let mapped = context.map(ResourceRef::Buffer(&buffer), 0, Map(3), 0).expect("a Map");
+    let mut mapped = context.map(ResourceRef::Buffer(&buffer), 0, Map(3), 0).expect("a Map");
     // The description's 256 bytes raised to the pitches the system gave (lengths.rs `at_least_pitches`), which the
     // serving glue's shadow holds whole.
     let lent = usize::try_from(mapped.data.len()).expect("a length");
     assert!(lent >= 256, "at least the description's bytes");
     assert_eq!(mapped.data.write(&vec![5; lent + 44]), lent, "no more than lent");
     context.unmap(ResourceRef::Buffer(&buffer), 0);
+    // After its Unmap the view keeps its length and reaches only a copy of its own: the bytes as they were at the
+    // Unmap, then what is written to it. The next Map's memory (the serving glue's pool gives the same block back) sees
+    // none of it, holding the recorder's zero bytes, and its writes do not reach the old view.
     let mut read = [0_u8; 256];
     let after = (mapped.data.read(&mut read), mapped.data.write(&[9; 256]), mapped.data.len());
-    let through = (after != (0, 0, 0)).then(|| format!("after Unmap: read {}, wrote {}, length {}", after.0, after.1, after.2));
-    assert!(outcome(27, "lent memory read and written after its Unmap", through));
+    let mut again = context.map(ResourceRef::Buffer(&buffer), 0, Map(3), 0).expect("a second Map");
+    let mut system = [0_u8; 256];
+    let system_first = (again.data.read(&mut system), system);
+    let new_written = again.data.write(&[7; 256]);
+    let mut kept = [0_u8; 256];
+    let kept_count = mapped.data.read(&mut kept);
+    let system_count = again.data.read(&mut system);
+    context.unmap(ResourceRef::Buffer(&buffer), 0);
+    let through = (after != (256, 256, lent as u64) || read != [5; 256] || system_first != (256, [0; 256]) || new_written != 256 || (kept_count, kept) != (256, [9; 256]) || (system_count, system) != (256, [7; 256]))
+        .then(|| format!("after Unmap: read {} ({:?}..), wrote {}, length {}; the next Map's memory first held {:?}..; read back {kept_count} ({:?}..); the next Map's memory then held {:?}..", after.0, &read[..4], after.1, after.2, &system_first.1[..4], &kept[..4], &system[..4]));
+    assert!(outcome(27, "lent memory read and written after its Unmap reaching the system", through));
 }
 
 #[test]
 fn probe_28_lent_memory_outliving_every_object() {
     let (device, context) = device();
     let buffer = device.create_buffer(&buffer_desc(256), None).expect("a buffer");
-    let mapped = context.map(ResourceRef::Buffer(&buffer), 0, Map(3), 0).expect("a Map");
+    let mut mapped = context.map(ResourceRef::Buffer(&buffer), 0, Map(3), 0).expect("a Map");
     let live = recorder::live();
     drop((buffer, context, device));
     // The view holds the context and the resource: the memory stays the system's, and lent, while it lives.

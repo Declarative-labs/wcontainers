@@ -12,8 +12,6 @@ use std::sync::{Arc, Once};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
 use wcontainers_direct3d_11::structures::{BufferDesc, Texture2DDesc};
@@ -22,7 +20,7 @@ use wcontainers_direct3d_11_hostile::{self as hostile, Driven, Fuzzed, Lie, Lyin
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_directx_graphics_infrastructure::enumerations::Format;
 use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// How long other calls may take while one is blocked by a lie.
 const OTHERS_WITHIN: Duration = Duration::from_secs(60);
@@ -88,7 +86,7 @@ fn texture_desc() -> Texture2DDesc {
 }
 
 fn honest() -> LyingBytes {
-    LyingBytes::lengths(&[64])
+    LyingBytes::steady(64)
 }
 
 fn plan(site: Site, way: Way, when: When) {
@@ -164,6 +162,13 @@ fn an_honest_drive_reaches_every_method() {
     show("honest", driven);
     println!("LIE honest: calls of the implementation's methods {}", hostile::calls_at(Site::Method));
     assert!(driven.called > 0);
+    // Every call with caller's bytes out carried them whole through both glues, both ways, and back only on success.
+    let wrong = hostile::out_bytes_wrong();
+    println!("LIE honest: calls whose caller's bytes out were checked {}, not as the rule says {}", hostile::out_bytes_checked(), wrong.len());
+    for call in &wrong {
+        println!("LIE honest: caller's bytes out not as the rule says: {call}");
+    }
+    assert!(wrong.is_empty(), "caller's bytes out not as the rule says: {wrong:?}");
     drop(objects);
     settle("honest", before);
 }
@@ -371,29 +376,6 @@ fn the_implementations_drops_lie() {
     settle("implementation's Drop", before);
 }
 
-/// A sink and a source of the test's, for the bytes a Map lends.
-struct Sink(usize);
-
-impl ByteSink for Sink {
-    type Error = core::convert::Infallible;
-
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, Self::Error> {
-        self.0 += bytes.len();
-        Ok(bytes.len())
-    }
-}
-
-struct Source;
-
-impl ByteSource for Source {
-    type Error = core::convert::Infallible;
-
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Self::Error> {
-        into.fill(0x3c);
-        Ok(into.len())
-    }
-}
-
 fn new_device() -> (hostile::Objects, Option<(wcontainers_direct3d_11_direct::SystemDevice<hostile::Api>, wcontainers_direct3d_11_direct::SystemDeviceContext<hostile::Api>)>) {
     let objects = Objects::new();
     let made = objects.api.create_device(None, DriverType(1), Hmodule(0), CreateDeviceFlag(0), &LEVELS, SDK_VERSION).ok().map(|(device, _, context)| (device, context));
@@ -411,17 +393,24 @@ fn use_mapped(
 ) -> usize {
     let mut mapped = 0;
     for map_type in MAP_TYPES {
-        let Ok(lent) = context.map(ResourceRef::Buffer(buffer), 0, map_type, 0) else { continue };
+        let Ok(mut lent) = context.map(ResourceRef::Buffer(buffer), 0, map_type, 0) else { continue };
         mapped += 1;
-        let length = usize::try_from(lent.data.len()).unwrap_or(0).min(1 << 20);
+        let lent_length = lent.data.len();
+        let length = usize::try_from(lent_length).unwrap_or(0).min(1 << 20);
         let _ = lent.data.write(&vec![0x5a; length]);
         let mut back = vec![0; length];
         let _ = lent.data.read(&mut back);
-        let _ = lent.data.read_to(&mut Sink(0));
-        let _ = lent.data.write_from(&mut Source);
+        let _ = lent.data.read_at(1, &mut back);
+        let _ = lent.data.write_at(1, &[0x3c; 16]);
+        let _ = lent.data.read_array_at::<4>(0);
+        let _ = lent.data.write_array_at(0, [0x3c_u8; 4]);
         context.unmap(ResourceRef::Buffer(buffer), 0);
-        // After its Unmap the memory is gone: reads and writes reach nothing.
-        assert_eq!(lent.data.write(&[1; 16]), 0, "lent memory written after its Unmap");
+        // After its Unmap the view keeps its length and reaches a copy of its own, which keeps what is written to it.
+        assert_eq!(lent.data.len(), lent_length, "lent memory's length after its Unmap");
+        assert_eq!(lent.data.write(&[1; 16]), 16.min(length), "lent memory written after its Unmap");
+        let mut kept = [0_u8; 16];
+        assert_eq!(lent.data.read(&mut kept), 16.min(length), "lent memory read after its Unmap");
+        assert_eq!(kept[..16.min(length)], [1; 16][..16.min(length)], "lent memory after its Unmap keeps what was written");
     }
     mapped
 }

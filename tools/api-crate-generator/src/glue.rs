@@ -89,7 +89,7 @@ enum Part {
     ObjectOut { kinds: Vec<usize>, made: bool },
     ValueOut { size: u64, element: Box<Part> },
     StructOut { coded: Coded },
-    /// `void*` written by the callee, with the index of its byte count; the trait passes `&impl VolatileBytes`.
+    /// `void*` written by the callee, with the index of its byte count; the trait passes `&mut impl VolatileBytesMut`.
     BytesOut { count: usize, optional: bool },
     /// Initial data (an exception line): one record, or one per subresource, of the description at index `desc`;
     /// each record's bytes field is read-only, of the length the shape's rule gives.

@@ -33,13 +33,15 @@ path = "implementation.rs"
 small-table = []
 
 [dependencies]
-wcontainers-byte-sink = { path = "../../../byte-sink" }
-wcontainers-byte-source = { path = "../../../byte-source" }
 wcontainers-component-object-model = { path = "../.." }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 wcontainers-volatile-bytes-pointer = { path = "../../../volatile-bytes/implementation/pointer" }
 # The C library's memcpy, which the copy out of C's read-only bytes calls, as the owner's pointer crate does.
 libc = { version = "0.2.191", default-features = false }
+
+[dev-dependencies]
+# The owner's tests of every implementation of his volatile bytes, which the lent memory runs.
+wcontainers-volatile-bytes-conformance = { path = "../../../volatile-bytes/conformance" }
 
 # A C boundary: it denies unsafe code, so that each use is marked with its reason.
 [lints.rust]

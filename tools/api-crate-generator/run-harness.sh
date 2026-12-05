@@ -27,15 +27,18 @@ if has tests || has attacks; then
         each_attack "${package[@]}" ${feature:+--features $feature}
     done
 fi
+# The machine's own target, which the sanitizer build names, and the variable that gives its C compiler.
+host=$(rustc -vV | sed -n 's/^host: //p')
+cc_variable=CC_${host//-/_}
 asan_env() {
-    export RUSTC_BOOTSTRAP=1 STAND_INS_ASAN=1 CC_x86_64_unknown_linux_gnu=$here/harness/stand-ins/zigcc
+    export RUSTC_BOOTSTRAP=1 STAND_INS_ASAN=1 "$cc_variable=$here/harness/stand-ins/zigcc"
     export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1:halt_on_error=1:allocator_may_return_null=1
     # The repository's own flags (.cargo/config.toml), which RUSTFLAGS replaces, and the sanitizer.
     export RUSTFLAGS="-Zcrate-attr=feature(register_tool) -Zcrate-attr=register_tool(reviewable) -Zsanitizer=address -C force-frame-pointers=yes -C link-arg=-latomic"
 }
 if has asan; then
     asan_env
-    asan=("${package[@]}" --target x86_64-unknown-linux-gnu)
+    asan=("${package[@]}" --target "$host")
     target_plain=$target; target=$target/asan
     step "asan build"
     CARGO_TARGET_DIR=$target cargo test --release "${asan[@]}" --tests --no-run 2>&1 | grep -E '^(error|warning)|-->|Finished' | head -20
@@ -44,11 +47,11 @@ if has asan; then
     step "asan: every test of the harness"
     each_attack "${asan[@]}"
     target=$target_plain
-    unset RUSTC_BOOTSTRAP STAND_INS_ASAN CC_x86_64_unknown_linux_gnu RUSTFLAGS
+    unset RUSTC_BOOTSTRAP STAND_INS_ASAN "$cc_variable" RUSTFLAGS
 fi
 if has fuzz; then
     asan_env
-    asan=("${package[@]}" --target x86_64-unknown-linux-gnu)
+    asan=("${package[@]}" --target "$host")
     CARGO_TARGET_DIR=$target/asan cargo test --release "${asan[@]}" --test fuzz --no-run 2>&1 | tail -1
     binary=$(CARGO_TARGET_DIR=$target/asan cargo test --release "${asan[@]}" --test fuzz --no-run --message-format=json 2>/dev/null | grep -o '"executable":"[^"]*fuzz-[^"]*"' | cut -d'"' -f4 | tail -1)
     for run in ${FUZZ_RUNS:-liar-correct:1:100000}; do

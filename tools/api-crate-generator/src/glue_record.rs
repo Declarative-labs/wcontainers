@@ -96,29 +96,42 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64
     }
 
-    fn read(&self, into: &mut [u8]) -> usize {
-        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = into.len().min(held.len());
-        into[..count].copy_from_slice(&held[..count]);
-        count
+    /// None when any byte would lie past the end, even for no bytes past it.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= wcontainers_volatile_bytes::VolatileBytes::len(self));
+        let mut bytes = [u8::MIN; LENGTH];
+        (fits && self.read_at(offset, &mut bytes) == LENGTH).then_some(bytes)
     }
 
-    fn write(&self, bytes: &[u8]) -> usize {
+    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+        let held = &self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get(start..)) else { return usize::MIN };
+        let count = into.len().min(rest.len());
+        into[..count].copy_from_slice(&rest[..count]);
+        count
+    }
+}
+
+impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= wcontainers_volatile_bytes::VolatileBytes::len(self));
+        fits && self.write_at(offset, &bytes) == LENGTH
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = bytes.len().min(held.len());
-        held[..count].copy_from_slice(&bytes[..count]);
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)) else { return usize::MIN };
+        let count = bytes.len().min(rest.len());
+        rest[..count].copy_from_slice(&bytes[..count]);
         count
     }
 
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let copy = self.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        sink.write(&copy)
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut copy = vec![u8::MIN; self.0.lock().unwrap_or_else(PoisonError::into_inner).len()];
-        let count = source.read(&mut copy)?;
-        Ok(self.write(&copy[..count.min(copy.len())]))
+    /// Through a buffer of ours, so that a source sharing these bytes is not borrowed while they are written.
+    fn copy_from(&mut self, offset: u64, source: &RecordedBytes, source_offset: u64, length: usize) -> usize {
+        let room = usize::try_from(offset).ok().and_then(|start| usize::try_from(wcontainers_volatile_bytes::VolatileBytes::len(self)).ok()?.checked_sub(start)).map_or(usize::MIN, |left| left.min(length));
+        let mut bytes = vec![u8::MIN; room];
+        let read = wcontainers_volatile_bytes::VolatileBytes::read_at(source, source_offset, &mut bytes);
+        self.write_at(offset, &bytes[..read])
     }
 }
 "#;
@@ -213,10 +226,12 @@ impl Writer<'_, '_> {
         // The hostile implementation uses every byte lent to it, as the system writes and reads all it is told of.
         if self.hostile.get() {
             for (name, ty) in inputs.iter().filter(|(_, ty)| ty.contains("VolatileBytes")) {
+                // Bytes the implementation writes are written and read; bytes it may only read are read.
+                let used = if ty.contains("VolatileBytesMut") { "touch" } else { "look" };
                 if ty.trim_start().starts_with("Option<") {
-                    let _ = writeln!(text, "        if let Some(bytes) = {name} {{ touch(bytes); }}");
+                    let _ = writeln!(text, "        if let Some(bytes) = {name} {{ {used}(bytes); }}");
                 } else {
-                    let _ = writeln!(text, "        touch({name});");
+                    let _ = writeln!(text, "        {used}({name});");
                 }
             }
         }
@@ -556,7 +571,7 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
             let _ = writeln!(manifest, "{}-recorder = {{ path = \"../../../{}/implementation/recorder\" }}", package(other_spec), other_spec.folder);
         }
     }
-    let _ = writeln!(manifest, "wcontainers-byte-sink = {{ path = \"../../../byte-sink\" }}\nwcontainers-byte-source = {{ path = \"../../../byte-source\" }}\nwcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
+    let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
     // The direct crates of the set: their data modules make structures, and the hostile tests reach the recorder
     // through both glues.
     for other_spec in g.apis.iter() {
@@ -565,7 +580,7 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
         }
         let _ = writeln!(manifest, "{}-direct = {{ path = \"../../../{}/implementation/direct\" }}", package(other_spec), other_spec.folder);
     }
-    let _ = writeln!(manifest, "\n[dev-dependencies]");
+    let _ = writeln!(manifest, "\n[dev-dependencies]\nwcontainers-volatile-bytes-conformance = {{ path = \"../../../volatile-bytes/conformance\" }}");
     manifest.push_str("\n[lints]\nworkspace = true\n");
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
     Ok(format!("RECORDER {}: written\n", spec.folder))

@@ -357,12 +357,13 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            let {name}_length = {};", fail(&self.to_usize(method, *count, count_name), "E_INVALIDARG"));
                     let _ = writeln!(inner, "            #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "            // SAFETY: the metadata's `MemorySize` names `{}` as the byte count of `{metadata}`, which is `Out`: that many bytes, writable for the call.", method.params[*count].name);
-                    let _ = writeln!(inner, "            let {name} = unsafe {{ writable_at({name}, {name}_length) }};");
+                    // Bytes the implementation writes are lent to it mutably.
+                    let _ = writeln!(inner, "            let {}{name} = unsafe {{ writable_at({name}, {name}_length) }};", if *optional { "mut " } else { "" });
                     if *optional {
-                        args.push(format!("{name}.as_ref()"));
+                        args.push(format!("{name}.as_mut()"));
                     } else {
-                        let _ = writeln!(inner, "            let {name} = {};", fail(name, "E_INVALIDARG"));
-                        args.push(format!("&{name}"));
+                        let _ = writeln!(inner, "            let mut {name} = {};", fail(name, "E_INVALIDARG"));
+                        args.push(format!("&mut {name}"));
                     }
                 }
                 Part::InitialData { desc, shape, per_subresource, size, bytes_at, pitch_at, slice_at, path, fields } => {
@@ -500,9 +501,9 @@ impl Writer<'_, '_> {
             let _ = writeln!(inner, "            let ending = {resource}_found.part::<Lendings>().and_then(|lendings| lendings.begin_end({subresource}));");
             let _ = writeln!(inner, "            let Some((lent, busy)) = ending else {{ return {}; }};", if status { "Ok(())" } else { "Some(())" });
             let _ = writeln!(inner, "            let lent = lent.downcast::<(Shadow, <{api_type} as {top_of_api}>::Mapped, bool)>().ok().map(|held| *held);");
-            let _ = writeln!(inner, "            let data = lent.map(|(shadow, data, written_back)| {{");
+            let _ = writeln!(inner, "            let data = lent.map(|(shadow, mut data, written_back)| {{");
             let _ = writeln!(inner, "                // Memory lent for reading only has nothing to write back (an exception line of src/api.rs).");
-            let empty = model.ask("the Mapped lent at Map, ended here", "mapped", "write_from", "shadow.empty_into(&data);");
+            let empty = model.ask("the Mapped lent at Map, ended here", "mapped", "write", "shadow.empty_into(&mut data);");
             let _ = writeln!(inner, "                if written_back {{ {empty} }}");
             let _ = writeln!(inner, "                shadow.give_back();\n                data\n            }});");
         }
@@ -631,7 +632,7 @@ impl Writer<'_, '_> {
                     let mapped = format!("the Mapped `{name}` the implementation's {method_name} returned");
                     let length = model.ask(&mapped, "mapped", "len", format!("wcontainers_volatile_bytes::VolatileBytes::len(&{name}_value.{data})"));
                     let _ = writeln!(inner, "            let lent_length = lent_length.filter(|length| u64::try_from(*length).is_ok_and(|length| length <= {length}));");
-                    let _ = writeln!(inner, "            let Some(shadow) = lent_length.and_then(Shadow::allocate) else {{");
+                    let _ = writeln!(inner, "            let Some(mut shadow) = lent_length.and_then(Shadow::allocate) else {{");
                     let unmap = model.ask("the implementation's object of the entry", "api-trait", &until, format!("found.value().{until}({resource}_found.get(), {subresource});"));
                     let _ = writeln!(inner, "                {unmap}\n                return Err(E_FAIL);\n            }};");
                     let (how, read_only, discard) = self.g.lent_of(place).and_then(|exception| match exception {
@@ -639,7 +640,7 @@ impl Writer<'_, '_> {
                         _ => None,
                     }).unwrap_or_default();
                     let _ = writeln!(inner, "            // Contents the API leaves undefined are cleared, not read; memory lent for reading only is not written back (an exception line of src/api.rs).");
-                    let fill = model.ask(&mapped, "mapped", "read_to", format!("shadow.fill_from(&{name}_value.{data});"));
+                    let fill = model.ask(&mapped, "mapped", "read", format!("shadow.fill_from(&{name}_value.{data});"));
                     let _ = writeln!(inner, "            if {how}.0 == {discard} {{ shadow.clear(); }} else {{ {fill} }}");
                     let _ = writeln!(inner, "            let written_back = {how}.0 != {read_only};");
                     let _ = writeln!(inner, "            let {name}_record = {expression} {{ {data}: shadow.address(), {row}: {name}_value.{row}, {depth}: {name}_value.{depth} }};");
