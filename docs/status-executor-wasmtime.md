@@ -8,7 +8,35 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-05 later: a host guard shorter than its length (newest)
+## X2, 2026-12-05 evening: the check's four survivors, and plants over the whole direct crate (newest)
+
+No non-test code changed. The check of run 63 found four plants in older code that no test caught; each now fails a
+test that states the right outcome.
+
+- N17 (the module cache matching on the type alone): the code was right (the probe passed unplanted), the suite never
+  asked one value for one type from two engines. New suite case: two engines configured alike each get a store memory
+  over their own host memory, and a write through it reaches that host memory. A unit test also states that the cache
+  keeps one module for each engine, not one for each ask.
+- N19 (`memory64: true`): new suite case: a store memory has the type asked for, of 32-bit and 64-bit addresses and of
+  one-byte pages (custom page sizes).
+- N22 (the outer handler lost after a nested call): new suite case: inside an outer call, an inner call lends its own
+  handler, then the outer one is lent again.
+- N02 (Drop unmapping the length without the guard): a new test binary of its own (`unmapping_run.rs`, one test, so no
+  other test maps addresses while it reads `/proc/self/maps`) states that no mapping of the reservation, guard included,
+  is left after the drop.
+- Plants generated over the whole of `implementation.rs` before its unit tests (`glue_plants.py`): every `&&`/`||`
+  operand, every `if` condition taken and not taken, every `!`, every struct field and tuple constructor argument, every
+  field assignment, every argument of a call to a function of the file or of the marked outside calls, every flag union,
+  every pointer offset and every statement: 104 plants. Four survived the first round and are now caught: a module with
+  no explicit page size (the one-byte-page case), the cache never filled (the unit test above), the file mapped write
+  only and an own memory opened write only (the map now must show `rw-s` and `rw-p`).
+- MEASURED at `2ca5ee6fd`, Graviton, fresh clone: 202 plants (run 63's 73, the check's 25, the 104 generated), 173
+  caught, 29 duplicates of an earlier plant, 0 survived, 0 not compiled. Unplanted suites before and after: 169
+  passed, 0 failed. The reservation tests, the unmapping test and the direct crate passed 20 of 20 runs each.
+  cargo-mutants 27.1.0 over the file: 82 mutants, 74 caught, 8 unviable, 0 missed. Bar all 0. The linter: 0 findings
+  on the lines this run changed.
+
+## X2, 2026-12-05 later: a host guard shorter than its length
 
 The check of run 62 found one weak test: with `new_memory` comparing the engine guard with the host memory's length
 instead of its guard (its M04), every suite passed, since every test's host memory had a guard as long as its length.
