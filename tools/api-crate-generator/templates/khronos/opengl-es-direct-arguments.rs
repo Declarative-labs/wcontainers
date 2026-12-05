@@ -53,8 +53,9 @@ const AMONG_CLIENT_EXTENSIONS: &str = "among-client-extensions";
 const HOLD_MAKE_CURRENT: &str = "hold-make-current";
 const INSIDE: &str = "inside";
 const RELEASE: &str = "release";
-/// The stand-in's mark that a hold of eglMakeCurrent ended at RELEASE, before its limit.
-const HOLD_ENDED: &str = "hold-ended";
+/// What the test writes in RELEASE: the stand-in logs it after its hold (`  held until` and it), which only a hold the
+/// release ended can.
+const RELEASE_TEXT: &str = "released by the test";
 /// How long a destroy beside a held eglMakeCurrent is given to reach the library before the hold is released.
 const DESTROY_GIVEN: std::time::Duration = std::time::Duration::from_millis(200);
 /// The extensions the stand-in names while MANY_EXTENSIONS is on (fake_egl.c's MANY_EXTENSIONS).
@@ -301,6 +302,15 @@ impl Calls {
         self.flag(REFUSE, refuse);
     }
 
+    /// Releases the stand-in's hold: RELEASE made, holding RELEASE_TEXT and a zero byte, all at once (written beside
+    /// it, then renamed), so the stand-in never finds it without its text.
+    fn release(&self) {
+        let file = PathBuf::from(format!("{}.{RELEASE}", self.log.display()));
+        let written = PathBuf::from(format!("{}.{RELEASE}.written", self.log.display()));
+        std::fs::write(&written, [RELEASE_TEXT.as_bytes(), b" "].concat()).expect("the release written");
+        std::fs::rename(&written, &file).expect("the release made");
+    }
+
     /// The file beside the log whose presence turns on one of the stand-in's ways (`REFUSE`, `NO_EXTENSIONS`,
     /// `MANY_EXTENSIONS`, `SECOND_DISPLAY`, `NULL_CONFIG`, `FEWER_FOUND`).
     fn flag(&self, way: &str, on: bool) {
@@ -318,7 +328,7 @@ fn every_argument_reaches_the_library() {
     let Some(log) = std::env::var_os(LOG_VARIABLE).map(PathBuf::from) else {
         let folder = built();
         let log = folder.join("calls.log");
-        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, NEGATIVE_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, OTHER_CLIENT_EXTENSIONS, AMONG_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE, HOLD_ENDED] {
+        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, NEGATIVE_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, OTHER_CLIENT_EXTENSIONS, AMONG_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
             let _ = std::fs::remove_file(folder.join(format!("calls.log.{way}")));
         }
         let binary = std::env::current_exe().expect("the test binary");
@@ -679,25 +689,26 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
         let held = inside.exists();
         let destroying = scope.spawn(move || library.destroy_surface(display, surface));
         std::thread::sleep(DESTROY_GIVEN);
-        calls.flag(RELEASE, true);
+        calls.release();
         let _ = entering.join();
         let _ = destroying.join();
         held
     });
-    // (The hold took place and ended at the release, not at its limit.)
-    let released = PathBuf::from(format!("{}.{HOLD_ENDED}", calls.log.display())).exists();
-    if (held, released) != (true, true) {
-        calls.failed(&format!("eglMakeCurrent held {held} and released before its limit {released}: both expected"));
+    if !held {
+        calls.failed("eglMakeCurrent never said it was inside its hold");
     }
-    for way in [HOLD_MAKE_CURRENT, INSIDE, RELEASE, HOLD_ENDED] {
+    for way in [HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
         calls.flag(way, false);
     }
+    // In order: eglMakeCurrent's line, the stand-in's line that the release ended its hold, its answer, and only then
+    // the destroy's line.
     let lines: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().to_vec();
-    let made = lines.iter().position(|line| line.starts_with("eglMakeCurrent ")).map(|at| at + 1);
-    let answered = made.filter(|at| lines.get(*at).is_some_and(|line| line.starts_with("  returned ")));
+    let made = lines.iter().position(|line| line.starts_with("eglMakeCurrent "));
+    let ended = made.map(|at| at + 1).filter(|at| lines.get(*at).is_some_and(|line| *line == format!("  held until {RELEASE_TEXT}")));
+    let answered = ended.map(|at| at + 1).filter(|at| lines.get(*at).is_some_and(|line| line.starts_with("  returned ")));
     let destroyed = lines.iter().position(|line| line.starts_with("eglDestroySurface "));
     if answered.is_none() || destroyed.is_none() || destroyed < answered {
-        calls.failed(&format!("a surface destroyed beside eglMakeCurrent of it: the library received {lines:?}, the destroy only after eglMakeCurrent answered"));
+        calls.failed(&format!("a surface destroyed beside a held eglMakeCurrent of it: the library received {lines:?}, expected eglMakeCurrent, `  held until {RELEASE_TEXT}`, its answer, and only then eglDestroySurface"));
     }
     calls.read = calls.lines().len();
 
