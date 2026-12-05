@@ -2433,3 +2433,44 @@ wcontainers-scratch/graphics-api-crates/r38/logs/.
 Open: Y12 and Y15 (the whole set's Map length bound, GetData's null for no bytes) survive in the whole set: its honest
 drive reaches no lending (a Mapped's length is asked 0 times, measured) and never passes no bytes; the slice's round
 trip catches both (X12, X15).
+
+## Run 39 (2026-12-05): counted lists stated at 0, 1 and 2 entries, Y12 and Y15 caught, texture_subdata served
+
+His main aa6c3abcc merged (54c017e2b); crates/volatile-bytes, channel and capability-table equal his main. Logs and plant
+lists in wcontainers-scratch/graphics-api-crates/r39/.
+
+- **flush_frontbuffer given one box.** The unit test and caller.c's `wc_caller_frontbuffer` now give exactly one box (as
+  drisw's copy-sub-buffer does) and state the box received; the check's H08 is caught.
+- **Every counted list the Gallium glue serves** (bind_sampler_states, create_vertex_elements_state, the scissors and
+  viewports, set_sampler_views, set_stream_output_targets, draw_vbo's draws and indices, buffer_subdata, flush_frontbuffer
+  and texture_subdata) is given none, one and two entries with the outcome stated: the slot drive tries 0, 1 and 2 for
+  each term (145 lists), draws of one and two user indices of a byte, buffer_subdata of one and of two bytes, an R8
+  texture of one and two texels. `count-plants.py` (kept with the evidence) writes two plants for each list from the
+  glue's own text: one entry taken as none, two as one, in serve.rs and in serve.c.
+- **The same in the Direct3D 11 glue.** The hostile set's honest drive calls each method whose list the glue counts
+  with lists of none, one and two entries, and each with optional bytes given and not; the hostile implementation notes
+  the shape it receives and the drive states it (`in_check`). Six plants of the generated rules (each list of values and
+  of objects read one as none and two as one by the serving glue; each count of the calling glue) are each caught.
+- **Y12 and Y15 in the whole set.** A test maps a buffer with the implementation's bytes and pitches answered exactly
+  (`answer_mapped`) and states the length lent: the description's, raised to the pitches, and refused (the
+  implementation's Unmap called once) where the bytes are shorter or past the served bound. GetData given no bytes
+  reaches the implementation with none.
+- **AC8 step 2: texture_subdata served** (79 of 100 pointers). C reckons the bytes' length as Mesa's own texture_subdata
+  reads them (util_copy_box: layers less one times the layer stride, rows of blocks less one times the stride, one row of
+  blocks) from its copy of the box and the resource's format, refusing a format Mesa does not describe, a negative size,
+  a stride past INT32_MAX, a length that wraps and a length with no bytes; it copies the bytes once. Tested in RGBA8,
+  DXT1 and R8, panicking and with the client's bytes changing; one plant per guard, branch and argument (texture.txt,
+  36, and the free under LeakSanitizer).
+
+Measured on ARM64 from fresh clones (logs r39/logs/): at 92c84b480, Gallium's tests 39 + 5 + 42 passed in debug and in
+release, clippy 0, regen REPORT SAME; plant lists mine38-front 8 of 9 (H05 equivalent, as the check found), the front's
+16 of 17 and its leak 1 of 1, mine21c 8, counts 42, texture 36, texture-leak 1, gallium-recording 9, gallium-cleanup 14,
+each caught. At 1aa65aee7 (the Direct3D 11 files as at the tip): check-output both sets 0, clippy on every target 0,
+generator 91 + 3 (the held hashes), COM lib 45, round trip 35, the C caller's honest run 185 of 192 and 633 of 635,
+harness 50 of 50, recorder hostile 64, lies 12 and effects 1 alone on each set, every conformance run 0; plants
+mine37-glue2c 4 (Y12, Y15), lent 26, mine37-slice 17, mine37-glue 12, map 7, mine38-lent 14, mine38-glue 4,
+mine38-caller 2, rules 6, each caught; cargo-mutants on the generator's changed lines 79 caught, 0 missed, 24 unviable.
+
+Open: the slice harness no longer links under AddressSanitizer on the machine (`undefined reference to 'no symbol'` in
+the stand-ins' fuzz.o, GNU ld 2.46), and the same at run 38's tip 12a8069f0, which linked there this morning: the
+machine's toolchain, not this run's code (MEASURED, gac-x/20261205-212831-4153793).
