@@ -1617,10 +1617,13 @@ mod record;
 mod hostile;
 #[path = "glue_c_caller.rs"]
 mod c_caller;
+#[path = "glue_served.rs"]
+mod served;
 
 pub(super) use c_caller::write_c_caller;
 pub(super) use hostile::{write_hostile, write_suite};
 pub(super) use record::write_recorder;
+pub(super) use served::write_served;
 pub(super) use write::{serialized, write_direct};
 
 /// The refusals of the UINT64s and SIZE_Ts a Direct3D 12 method reaches, as (method or structure, field), by `judged`

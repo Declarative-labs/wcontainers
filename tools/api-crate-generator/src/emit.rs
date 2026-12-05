@@ -2004,6 +2004,8 @@ pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool)
                 if spec.top_trait.is_some() {
                     let folder = out.join("crates").join(spec.folder);
                     report.push_str(&glue::write_recorder(&writer, api, &folder)?);
+                    // The served form, which an implementation of our own implements by what it serves.
+                    report.push_str(&glue::write_served(&writer, api, &folder)?);
                 }
             }
             if let Some(position) = apis.iter().position(|api| api.folder == "direct3d-11") {

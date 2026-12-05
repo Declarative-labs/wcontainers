@@ -1,0 +1,20 @@
+[package]
+name = "wcontainers-directx-graphics-infrastructure-served"
+description = "The served form of directx-graphics-infrastructure's traits: an implementation serves what it implements, the rest refuses."
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "served.rs"
+
+[dependencies]
+wcontainers-directx-graphics-infrastructure = { path = "../.." }
+wcontainers-component-object-model = { path = "../../../component-object-model" }
+wcontainers-direct3d-common = { path = "../../../direct3d-common" }
+wcontainers-direct3d-11 = { path = "../../../direct3d-11" }
+wcontainers-direct3d-12 = { path = "../../../direct3d-12" }
+wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
+
+[lints]
+workspace = true

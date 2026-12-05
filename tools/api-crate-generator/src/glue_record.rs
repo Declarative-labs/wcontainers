@@ -377,7 +377,7 @@ fn live_for() -> Arc<Live> {
 impl Writer<'_, '_> {
     /// A value of type `ty` the recorder can answer with: empty, none, false, zero bytes decoded or a default; none
     /// for an object or a structure it cannot make.
-    fn made_value(&self, ty: &str) -> Option<String> {
+    pub(super) fn made_value(&self, ty: &str) -> Option<String> {
         let ty = ty.trim();
         if ty.starts_with("Vec<") {
             return Some("Vec::new()".to_string());
