@@ -296,6 +296,8 @@ impl Writer<'_, '_> {
         let mut case_object_out: Vec<bool> = Vec::new();
         let mut export_riid: Vec<bool> = Vec::new();
         let mut export_makes: Vec<usize> = Vec::new();
+        // The interfaces the exports hand objects out as (their objects out, not those asked for by an id).
+        let mut export_gives: BTreeSet<usize> = BTreeSet::new();
         let mut called = 0_usize;
         let saved = self.not_glued.borrow().len();
         for (interface_index, key) in plan.interfaces.iter().enumerate() {
@@ -341,6 +343,13 @@ impl Writer<'_, '_> {
                 let Ok(glued) = self.glue_of(function, &function.name) else { continue };
                 export_makes.extend(self.kinds_made(&glued, api));
                 export_riid.push(takes_riid(&glued));
+                for (position, (_, part)) in glued.parts.iter().enumerate() {
+                    if matches!(part, Part::ObjectOut { .. } | Part::ObjectsOut { .. })
+                        && let Some(&index) = self.out_interface(&function.params[position]).and_then(|key| plan.index.get(&key))
+                    {
+                        export_gives.insert(index);
+                    }
+                }
                 let at = exports.len();
                 let _ = writeln!(export_cases, "    case {at}: {{ /* {} */", function.name);
                 export_cases.push_str(&self.c_call(plan, &glued, function, &format!("exports[{at}]"), None)?);
@@ -352,6 +361,14 @@ impl Writer<'_, '_> {
         self.not_glued.borrow_mut().truncate(saved);
         let reach = self.reach(plan, &case_interface, &case_makes, &export_makes);
         let _ = writeln!(c, "#define CASES {case}\n#define EXPORTS {}\n", exports.len());
+        let gives: Vec<String> = export_gives.iter().map(ToString::to_string).collect();
+        let _ = writeln!(
+            c,
+            "/* The interfaces the exports hand objects out as, by an object out (not by an id asked).\n   The run calls exports until it holds each. */\nstatic const uint16_t EXPORT_GIVES[{}] = {{{}}};\n#define EXPORT_GIVES_COUNT {}\n",
+            gives.len().max(1),
+            if gives.is_empty() { "0".to_string() } else { gives.join(", ") },
+            gives.len()
+        );
         let interfaces_of_cases: Vec<String> = case_interface.iter().map(ToString::to_string).collect();
         let _ = writeln!(c, "/* The interface each case's entry is in. */\nstatic const uint16_t CASE_INTERFACE[CASES ? CASES : 1] = {{{}}};\n", if interfaces_of_cases.is_empty() { "0".to_string() } else { interfaces_of_cases.join(", ") });
         let flags = |takes: &[bool]| if takes.is_empty() { "0".to_string() } else { takes.iter().map(|takes| if *takes { "1" } else { "0" }).collect::<Vec<_>>().join(", ") };
@@ -996,16 +1013,24 @@ static void sweep(State *s, const uintptr_t *exports) {
 
 typedef struct Job { uint64_t seed, calls; const uintptr_t *exports; State *state; } Job;
 
+/* Whether the run holds an object as each interface an export hands one out as. */
+static int export_gives_held(State *s) {
+    for (int at = 0; at < EXPORT_GIVES_COUNT; at++) if (!s->count[EXPORT_GIVES[at]]) return 0;
+    return 1;
+}
+
 static void *run_thread(void *argument) {
     Job *job = argument;
     State *s = job->state;
     s->rng = job->seed;
     s->forced_riid = -1;
-    /* The exports first, until some object is held. */
+    /* The exports first, until an object is held as every interface an export hands one out as: the sweeps reach
+       only the cases of what is held, and an export that makes an object from a description of random bytes may take
+       many calls to make one. */
     for (int tries = 0; tries < 4096; tries++) {
         call_export(s, job->exports, below(s, EXPORTS ? EXPORTS : 1));
         s->counted[EXPORTS_CALLED]++;
-        if (any_held(s) && tries > 64) break;
+        if (any_held(s) && export_gives_held(s) && tries > 64) break;
     }
     sweep(s, job->exports);
     for (uint64_t at = 0; at < job->calls; at++) {
