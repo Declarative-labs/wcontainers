@@ -314,6 +314,10 @@ impl Writer<'_, '_> {
                     let _ = write!(arms, "{{ return Err(E_NOINTERFACE); }}");
                     answers.push(arms);
                 }
+                // A structure out of a method answering a status: zero bytes decoded, when the recorder can make it.
+                Part::StructOut { coded } if glued.status && self.made_value(&coded.path).is_some() => {
+                    answers.push(self.made_value(&coded.path).unwrap_or_default());
+                }
                 Part::StructOut { .. } if fallback == "Default::default()" && self.made_value(result).is_some() => {
                     // A structure the recorder can make: zero bytes decoded, or its default.
                     let value = self.made_value(result).unwrap_or_default();
