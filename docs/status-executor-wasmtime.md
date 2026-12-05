@@ -23,6 +23,11 @@ instead of its guard (its M04), every suite passed, since every test's host memo
 - The rest of the check: an own memory's inaccessible part is read from `/proc/self/maps` and must be the rest of its
   reservation, then exactly the engine's guard (its M32 and M33); a store memory's capacity is its host memory's
   length, not the length with the guard (its M26).
+- MEASURED at `d2f895b5d`, Graviton: 73 plants (10 swaps, 3 local swaps, the check's 39, the 21 condition plants), 73
+  caught; M04 fails `store_memory_past_its_host_memory_is_refused` (suite.rs:346) and the bounds table. Unplanted
+  suites before and after: 163 passed, 0 failed; the reservation tests and the direct crate 20 of 20 runs each.
+  cargo-mutants 27.1.0 over the file: 82 mutants, 74 caught, 8 unviable, 0 missed. Bar all 0. The linter: 0
+  findings on the lines this run changed.
 
 ## X2, 2026-12-05: every guard of the direct crate tested
 
