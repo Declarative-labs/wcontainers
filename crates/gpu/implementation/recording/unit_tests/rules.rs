@@ -2407,9 +2407,17 @@ fn raster_blocks_need_the_features_they_use() {
             Err(GpuError::Absent(feature)),
             "{feature:?}"
         );
-        // With the feature the block is made; without it, a block not using it is made.
-        let mut r = with_caps(|c| c.features.insert(feature));
-        assert!(r.create_raster(&desc).is_ok(), "{feature:?}");
+        // With the feature the block is made (but for the fill modes, depth clamping and the
+        // -1 to 1 clip depth, which the recorder never draws); without it, a block not using it
+        // is made.
+        let never = Features::POLYGON_MODE
+            | Features::POLYGON_MODE_POINT
+            | Features::DEPTH_CLAMP
+            | Features::CLIP_DEPTH_MINUS_ONE;
+        if !never.contains(feature) {
+            let mut r = with_caps(|c| c.features.insert(feature));
+            assert!(r.create_raster(&desc).is_ok(), "{feature:?}");
+        }
         if desc != base {
             let mut r = with_caps(|c| c.features.remove(feature));
             assert!(r.create_raster(&base).is_ok(), "{feature:?}");

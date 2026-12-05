@@ -2085,6 +2085,98 @@ fn a_counting_target_pooled_for_a_multisampled_query_can_be_summed_later() {
     k.healthy();
 }
 
+/// The same for a one-sample target pooled first: with an `r16float` count (bound 2048, `r32float`
+/// not blendable), a query of 2048 small triangles, 512 over each pixel of a 2 by 2 target, is not
+/// below the bound and is read back (2048); its counting target serves later queries of that size
+/// that are summed on the GPU, so it carries SAMPLE.
+#[test]
+fn a_counting_target_pooled_for_a_read_back_query_can_be_summed_later() {
+    let mut k = Kit::on(with_caps(|c| {
+        c.limits.compute_workgroup_storage = 8;
+        c.formats.uses[Format::R32Float as usize].remove(FormatUse::BLEND);
+    }));
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let p = k.program("color");
+    let counting = k.program("counting");
+    let none = k.depth(None, false);
+    let set = k.params(0, [1.0; 4], 0.5);
+    let target = colors(k.target(2, 2, Format::Rgba8Unorm));
+    passes.set_targets(&mut k.r, target).unwrap();
+    let mut corners = Vec::new();
+    for (cx, cy) in [(-0.5f32, -0.5f32), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)] {
+        corners.extend_from_slice(&[cx - 0.4, cy - 0.4, cx + 0.45, cy - 0.4, cx - 0.4, cy + 0.45]);
+    }
+    let bytes: Vec<u8> = corners
+        .repeat(512)
+        .iter()
+        .flat_map(|f| f.to_le_bytes())
+        .collect();
+    let list =
+        k.r.create_buffer(&BufferDesc {
+            size: bytes.len() as u64,
+            usage: BufferUsage::VERTEX | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    k.r.write_buffer(&list, 0, &bytes, WriteMode::Discard);
+    let viewport = [Viewport {
+        x: 0f32.to_bits(),
+        y: 0f32.to_bits(),
+        width: 2f32.to_bits(),
+        height: 2f32.to_bits(),
+        min_depth: 0f32.to_bits(),
+        max_depth: 1f32.to_bits(),
+    }];
+    let streams = [Some(VertexBinding {
+        buffer: &list,
+        offset: 0,
+    })];
+    let call = DrawCall {
+        program: &p,
+        blend: &k.blend,
+        depth_stencil: &none,
+        raster: &k.raster,
+        vertex_layout: &k.layout,
+        bindings: [Some(&set), None, None, None],
+        vertex_buffers: &streams,
+        index: None,
+        topology: Topology::TriangleList,
+        restart: false,
+        viewports: &viewport,
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: DrawRange::Vertices {
+            first: 0,
+            count: 6144,
+            first_instance: 0,
+            instances: 1,
+        },
+    };
+    counter.begin(&mut k.r, &mut passes).unwrap();
+    counter
+        .draw(&mut k.r, &mut passes, &call, &facts(&counting, false))
+        .unwrap();
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    k.r.draw(&call);
+    assert_eq!(counter.end(&mut k.r, &mut passes).unwrap(), 2048);
+    let usages: Vec<(u32, bool)> = counter
+        .targets
+        .iter()
+        .map(|t| {
+            let made = crate::recorder::texture_obj(&k.r, t.texture).unwrap();
+            (
+                made.desc.samples,
+                made.desc.usage.contains(TextureUsage::SAMPLE),
+            )
+        })
+        .collect();
+    assert_eq!(usages, [(1, true)]);
+    k.healthy();
+}
+
 /// On a four-sample target the counter counts samples: a rectangle whose right edge crosses pixel 1
 /// at x = 1.25 covers its sample 2 alone (the standard positions), so two rows hold 4 + 1 samples
 /// each.

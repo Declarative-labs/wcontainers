@@ -483,7 +483,9 @@ impl<B: Gpu> OcclusionCounter<B> {
         // A pooled target serves every later count of its key, some of which the summing program
         // may read: every counting target is sampled (a device without multisample reads refuses
         // only a binding of a multisampled one, never its making).
-        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::SAMPLE;
+        let usage = TextureUsage::RENDER
+            .union(TextureUsage::COPY_SRC)
+            .union(TextureUsage::SAMPLE);
         let t = match self.targets.iter().position(|t| t.key == key) {
             Some(i) => i,
             None => {
