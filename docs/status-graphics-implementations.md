@@ -3288,11 +3288,18 @@ were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments a
   of `r32float` on a device without OES_texture_float_linear (a new host `make_without`, on Mesa, ANGLE and the
   browser).
 - In Chrome (MEASURED, gi-r38e): the check's k06, w06 and w10 are CAUGHT; w07 survives there too.
-- Still open: webgpu `block_until`'s lost term (only the browser waits with nothing else to end it), the
+- Still open: webgpu `within`'s 3D term (wgpu takes a copy between slices of one 3D level that do not overlap;
+  a browser's WebGPU refuses one subresource as both ends), `block_until`'s lost term (only the browser waits
+  with nothing else to end it), the
   `samples - 1` plant of the resolve rule (lavapipe offers no 2-sample count), webgl's capability term negated in
   `generate_mips` (both routes give the same texels; nothing states which ran), w07 (needs a browser without
   WEBGL_stencil_texturing), k20 (ANGLE on Direct3D 11), n06 (the recorder's summing program).
-- cargo-mutants 27.1.0 over this run's code diff (MEASURED, gi-r38e): webgpu 26 caught, 0 missed, 2 unviable.
+- cargo-mutants 27.1.0 over this run's code diff (MEASURED, gi-r38e): webgpu 26 caught, 0 missed, 2 unviable;
+  webgl 16 caught, 0 missed, 1 unviable.
+- Suite at 95fc9405f, from a fresh clone (MEASURED, ARM64, gi-r38f): webgl on Mesa 223 passed, OpenGL ES direct 18,
+  recording, gpu and trace 595, webgpu on lavapipe 426 passed with the known 3 failed and 4 ignored, shaders 158
+  and 5 ignored; clippy (gpu, nir, wasm32), fmt and the wasm32 builds exit 0. The lock is fdd7799aac949c0c before
+  and after. The ANGLE host's `make_without` is not built here (Windows only, INFERRED).
 
 ## SECURITY
 
