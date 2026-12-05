@@ -2341,6 +2341,12 @@ fn stencil_masks_differ_per_face_only_with_stencil_per_face() {
     desc.stencil_read_mask = [0xff; 2];
     desc.stencil_write_mask = [0x01, 0x02];
     assert_eq!(r.create_depth_stencil(&desc), absent);
+    // With the feature, both are made.
+    let mut r = with_caps(|c| c.features.insert(Features::STENCIL_PER_FACE));
+    assert!(r.create_depth_stencil(&desc).is_ok());
+    desc.stencil_read_mask = [0xff, 0x0f];
+    desc.stencil_write_mask = [0xff; 2];
+    assert!(r.create_depth_stencil(&desc).is_ok());
 }
 
 #[test]
@@ -2401,8 +2407,12 @@ fn raster_blocks_need_the_features_they_use() {
             Err(GpuError::Absent(feature)),
             "{feature:?}"
         );
-        if full().caps().features.contains(feature) {
-            assert!(full().create_raster(&desc).is_ok(), "{feature:?}");
+        // With the feature the block is made; without it, a block not using it is made.
+        let mut r = with_caps(|c| c.features.insert(feature));
+        assert!(r.create_raster(&desc).is_ok(), "{feature:?}");
+        if desc != base {
+            let mut r = with_caps(|c| c.features.remove(feature));
+            assert!(r.create_raster(&base).is_ok(), "{feature:?}");
         }
     }
 }
@@ -3077,6 +3087,45 @@ fn views_of_other_shapes_need_texture_views() {
     assert_eq!(
         bind(&mut r, &layer),
         Err(GpuError::Absent(Features::TEXTURE_VIEWS))
+    );
+    // Each part alone: one layer of three in the texture's own dimension, made to draw into but
+    // not bound; all the layers of a texture of one layer in another dimension, likewise; that
+    // view over both levels, not made.
+    let first = r
+        .create_view(&t, &shape(ViewDimension::D2Array, 1, 0, 1))
+        .unwrap();
+    assert_eq!(bind(&mut r, &first), absent);
+    let single = r
+        .create_texture(&TextureDesc {
+            depth_or_layers: 1,
+            ..texture_desc(Format::Rgba8Unorm, 4)
+        })
+        .unwrap();
+    let as_array = r
+        .create_view(&single, &shape(ViewDimension::D2Array, 1, 0, 1))
+        .unwrap();
+    assert_eq!(bind(&mut r, &as_array), absent);
+    let levels = r
+        .create_texture(&TextureDesc {
+            mip_levels: 2,
+            ..texture_desc(Format::Rgba8Unorm, 4)
+        })
+        .unwrap();
+    assert_eq!(
+        r.create_view(&levels, &shape(ViewDimension::D2Array, 2, 0, 1)),
+        absent
+    );
+    // All six layers of a cube as a 2D array of one level, to draw into, is made.
+    let cube = r
+        .create_texture(&TextureDesc {
+            depth_or_layers: 6,
+            cube: true,
+            ..texture_desc(Format::Rgba8Unorm, 4)
+        })
+        .unwrap();
+    assert!(
+        r.create_view(&cube, &shape(ViewDimension::D2Array, 1, 0, 6))
+            .is_ok()
     );
 }
 
