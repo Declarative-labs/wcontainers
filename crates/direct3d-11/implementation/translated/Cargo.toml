@@ -29,6 +29,8 @@ wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 
 [dev-dependencies]
 wcontainers-direct3d-11-conformance = { path = "../../conformance" }
+# DXGI's suite, which drives the exports of DXGI this front's library answers too.
+wcontainers-directx-graphics-infrastructure-conformance = { path = "../../../directx-graphics-infrastructure/conformance" }
 
 [lints]
 workspace = true

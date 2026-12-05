@@ -4443,6 +4443,7 @@ dependencies = [
  "wcontainers-direct3d-11-served",
  "wcontainers-direct3d-common",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-directx-graphics-infrastructure-conformance",
  "wcontainers-directx-graphics-infrastructure-translated",
  "wcontainers-gpu",
  "wcontainers-shaders",

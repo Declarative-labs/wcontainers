@@ -925,7 +925,20 @@ fn every_field_of_a_textures_description_is_answered_as_given() {
     let read = staging_2d(4, 2, 2);
     let made = device.create_texture_2d(&read, &[]).expect("a staging texture");
     assert_eq!(made.get_desc(), read);
-    assert_eq!(made.get_desc1().cpu_access_flags, read.cpu_access_flags);
+    let wanted_read = Texture2DDesc1 {
+        width: read.width,
+        height: read.height,
+        mip_levels: read.mip_levels,
+        array_size: read.array_size,
+        format: read.format,
+        sample_desc: read.sample_desc,
+        usage: read.usage,
+        bind_flags: read.bind_flags,
+        cpu_access_flags: read.cpu_access_flags,
+        misc_flags: read.misc_flags,
+        texture_layout: D3D11_TEXTURE_LAYOUT_UNDEFINED,
+    };
+    assert_eq!(made.get_desc1(), wanted_read);
     let volume = Texture3DDesc { width: 4, height: 2, depth: 2, mip_levels: 2, format: DXGI_FORMAT_R8G8B8A8_UNORM, usage: D3D11_USAGE_DEFAULT, bind_flags: bind, cpu_access_flags: 0, misc_flags: misc };
     let made = device.create_texture_3d(&volume, &[]).expect("a 3D texture");
     assert_eq!(made.get_desc(), volume);
@@ -945,7 +958,19 @@ fn every_field_of_a_textures_description_is_answered_as_given() {
     let access = (D3D11_CPU_ACCESS_READ.0 | D3D11_CPU_ACCESS_WRITE.0).cast_unsigned();
     let staged = Texture3DDesc { usage: D3D11_USAGE_STAGING, bind_flags: 0, cpu_access_flags: access, misc_flags: 0, ..volume };
     let made = device.create_texture_3d(&staged, &[]).expect("a staging 3D texture");
-    assert_eq!(made.get_desc1().cpu_access_flags, access);
+    let wanted_staged = Texture3DDesc1 {
+        width: staged.width,
+        height: staged.height,
+        depth: staged.depth,
+        mip_levels: staged.mip_levels,
+        format: staged.format,
+        usage: staged.usage,
+        bind_flags: staged.bind_flags,
+        cpu_access_flags: staged.cpu_access_flags,
+        misc_flags: staged.misc_flags,
+        texture_layout: D3D11_TEXTURE_LAYOUT_UNDEFINED,
+    };
+    assert_eq!(made.get_desc1(), wanted_staged);
     let staged_line = Texture1DDesc { usage: D3D11_USAGE_STAGING, bind_flags: 0, cpu_access_flags: access, misc_flags: 0, ..line };
     assert_eq!(device.create_texture_1d(&staged_line, &[]).expect("a staging 1D texture").get_desc(), staged_line);
 }
@@ -1063,4 +1088,25 @@ fn an_update_reads_its_rows_and_slices_at_the_pitches_given() {
         assert_eq!(got, wanted, "row {y} of slice {z}");
     }
     context.unmap(ResourceRef::Texture3D(&staged), 0);
+}
+
+#[test]
+fn every_dxgi_export_refuses_and_no_dxgi_object_is_made() {
+    // This front serves none of DXGI: each of dxgi.dll's six exports the metadata names (the generated DXGI suite calls
+    // each) refuses, and no object of DXGI's own kinds is made, so no method of one is called.
+    let refused = [format!("Err({:#x})", E_NOTIMPL.0.cast_unsigned()), format!("Err({E_NOTIMPL:?})")];
+    let answers = wcontainers_directx_graphics_infrastructure_conformance::every_answer_of(api());
+    let mut exports = 0;
+    for line in &answers {
+        assert!(!line.ends_with(": panicked"), "{line}");
+        let Some((place, answer)) = line.split_once(" -> ") else {
+            assert!(line.ends_with(": not called, for want of an object"), "{line}");
+            continue;
+        };
+        assert!(!place.contains(" on "), "{line}");
+        exports += 1;
+        let refuses = if answer.starts_with("Err(") || answer.starts_with("Ok(") { refused.iter().any(|refused| answer == refused) } else { holds_nothing(answer) };
+        assert!(refuses, "{line}");
+    }
+    assert_eq!(exports, 6, "{answers:?}");
 }
