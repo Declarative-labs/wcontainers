@@ -3,19 +3,44 @@
 //! multisampled arrays, one line per container and element, against the answers recorded in
 //! declared.expected: before views were kept as ranges, and for each container a corpus gained
 //! since, when it was added. `WC_RECORD_DECLARED=1` writes the file.
+//!
+//! Containers are named relative to the repository's crates folder, so the recorded names do not
+//! depend on where this crate sits under it.
 
 use std::fmt::Write;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use wcontainers_direct3d_12_translated::dxbc::{self, TypedView};
 use wcontainers_gpu::SlotKind;
 
-/// The folders of containers, relative to the crate.
+/// The folders of containers, relative to the repository's crates folder.
 const CORPORA: [&str; 3] = [
-    "../../../shaders/tests/own",
-    "../../../graphics-test/shaders/dxbc",
-    "../../../graphics-test/shaders/dxil",
+    "shaders/tests/own",
+    "graphics-test/shaders/dxbc",
+    "graphics-test/shaders/dxil",
 ];
+
+/// The name of the folder that holds every crate of the repository.
+const CRATES_FOLDER: &str = "crates";
+
+/// The repository's crates folder: the nearest folder named `crates` that holds this crate.
+fn crates_folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .find(|p| p.file_name().is_some_and(|n| n == CRATES_FOLDER))
+        .expect("this crate sits under the repository's crates folder")
+        .to_path_buf()
+}
+
+/// `path` relative to `crates`, named with `/` on every host, as declared.expected holds them.
+fn name_under(crates: &Path, path: &Path) -> String {
+    path.strip_prefix(crates)
+        .unwrap()
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
 
 /// Root signature ranges for the arrays declared without a length, in spaces 0 to 3.
 fn ranges() -> Vec<(SlotKind, u32, Range<u32>)> {
@@ -39,11 +64,10 @@ fn slots(arrays: &[Range<u32>]) -> Vec<u32> {
     arrays.iter().flat_map(|r| r.clone()).collect()
 }
 
-fn containers() -> Vec<PathBuf> {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+fn containers(crates: &Path) -> Vec<PathBuf> {
     let mut all: Vec<PathBuf> = CORPORA
         .iter()
-        .flat_map(|dir| std::fs::read_dir(root.join(dir)).unwrap())
+        .flat_map(|dir| std::fs::read_dir(crates.join(dir)).unwrap())
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|e| e == "dxbc" || e == "dxil"))
         .collect();
@@ -51,20 +75,12 @@ fn containers() -> Vec<PathBuf> {
     all
 }
 
-fn answers() -> String {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+fn answers(crates: &Path) -> String {
     let ranges = ranges();
     let mut out = String::new();
-    for path in containers() {
+    for path in containers(crates) {
         let code = std::fs::read(&path).unwrap();
-        // Named with `/` on every host, as declared.expected holds them.
-        let name = path
-            .strip_prefix(&root)
-            .unwrap()
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
+        let name = name_under(crates, &path);
         for (label, r) in [("", &[][..]), ("ranged ", &ranges[..])] {
             let views = dxbc::typed_views(&code, r).map(|v| elements(&v));
             let arrays = dxbc::multisampled_arrays(&code, r).map(|a| slots(&a));
@@ -80,18 +96,40 @@ fn answers() -> String {
 }
 
 #[test]
+fn the_crates_folder_is_the_one_that_holds_this_crate() {
+    let crates = crates_folder();
+    assert_eq!(crates.file_name().unwrap(), CRATES_FOLDER);
+    assert_eq!(
+        name_under(&crates, Path::new(env!("CARGO_MANIFEST_DIR"))),
+        "direct3d-12/implementation/translated"
+    );
+}
+
+#[test]
+fn a_container_is_named_from_the_crates_folder_whatever_lies_above_it() {
+    for crates in ["/a/crates", "/a/crates/b/crates"] {
+        let crates = Path::new(crates);
+        let path = crates.join("graphics-test/shaders/dxbc/x.dxbc");
+        assert_eq!(
+            name_under(crates, &path),
+            "graphics-test/shaders/dxbc/x.dxbc"
+        );
+    }
+}
+
+#[test]
 fn real_containers_declare_what_they_did_before_ranges() {
     let expected = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/declared.expected");
-    let got = answers();
+    let crates = crates_folder();
+    let got = answers(&crates);
     if std::env::var_os("WC_RECORD_DECLARED").is_some() {
         std::fs::write(expected, &got).unwrap();
     }
     let want = std::fs::read_to_string(expected).unwrap();
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let found = containers();
+    let found = containers(&crates);
     for dir in CORPORA {
         assert!(
-            found.iter().any(|p| p.starts_with(root.join(dir))),
+            found.iter().any(|p| p.starts_with(crates.join(dir))),
             "no containers in {dir}"
         );
     }
