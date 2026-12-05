@@ -315,10 +315,10 @@ impl Writer<'_, '_> {
                     answers.push(arms);
                 }
                 // A structure the recorder can make: zero bytes decoded, or its default.
-                Part::StructOut { coded } if self.made_value(&coded.path).is_some() => {
-                    answers.push(self.made_value(&coded.path).unwrap_or_default());
-                }
-                Part::StructOut { .. } | Part::BoundOut { .. } => {
+                // Every structure out has a value the recorder makes (zero bytes decoded): one it could not make would
+                // leave no answer, and the recorder would not build.
+                Part::StructOut { coded } => answers.push(self.made_value(&coded.path).unwrap_or_default()),
+                Part::BoundOut { .. } => {
                     let none = if fallback == "Default::default()" {
                         self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no structure or bound object of {result}"));
                         "Default::default()".to_string()

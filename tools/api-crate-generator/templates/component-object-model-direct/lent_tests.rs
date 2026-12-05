@@ -51,8 +51,9 @@ fn all(bytes: &impl VolatileBytes) -> Vec<u8> {
 #[test]
 fn a_clone_held_through_a_revoke_keeps_the_length_and_the_bytes_as_they_were() {
     let address = block();
-    let mut glue = lent_at(address);
+    let glue = lent_at(address);
     let mut caller = glue.clone();
+    let mut other = glue.clone();
     assert_eq!(caller.write_at(10, &[1, 2, 3]), 3);
     glue.revoke(GlueKey::OWN);
     let mut expected = vec![FILL; LENGTH];
@@ -61,13 +62,14 @@ fn a_clone_held_through_a_revoke_keeps_the_length_and_the_bytes_as_they_were() {
     assert_eq!(all(&caller), expected);
     // A write after the revoke reaches the copy, which every clone sees, and never the system's memory.
     assert_eq!(caller.write_at(0, &[7; 4]), 4);
-    assert_eq!(glue.read_array_at::<4>(0), Some([7; 4]));
+    assert_eq!(other.read_array_at::<4>(0), Some([7; 4]));
     assert_eq!(all(&lent_at(address)), expected);
-    // A second revoke keeps the copy.
-    glue.revoke(GlueKey::OWN);
+    // A second revoke, of another clone, keeps the copy.
+    caller.clone().revoke(GlueKey::OWN);
     assert_eq!(caller.read_array_at::<4>(0), Some([7; 4]));
-    assert_eq!(glue.write_at(LENGTH as u64 - 1, &[9, 9]), 1);
+    assert_eq!(other.write_at(LENGTH as u64 - 1, &[9, 9]), 1);
     assert_eq!(caller.read_array_at::<1>(LENGTH as u64 - 1), Some([9]));
+    assert_eq!(all(&lent_at(address)), expected);
 }
 
 #[test]
@@ -76,7 +78,7 @@ fn reads_and_writes_follow_the_owner_rules_at_the_end() {
         let mut bytes = lent_at(block());
         let held = bytes.clone();
         if revoked {
-            bytes.revoke(GlueKey::OWN);
+            bytes.clone().revoke(GlueKey::OWN);
         }
         let end = LENGTH as u64;
         assert_eq!(bytes.read_array_at::<4>(end - 4), Some([FILL; 4]), "revoked {revoked}");

@@ -65,18 +65,16 @@ impl ForeignLent {
         body()
     }
 
-    /// Ends every clone's view of the system's memory, waiting only for a copy under way. When a clone besides this
-    /// one lives, its bytes from then on are a copy of the memory as it is now; the copy's buffer comes from Rust's
-    /// allocator, which ends the process when it cannot give it, as any `Vec` does.
-    pub fn revoke(&self, _key: GlueKey) {
-        let mut view = self.0.view.write().unwrap_or_else(PoisonError::into_inner);
+    /// Ends every clone's view of the system's memory, waiting only for a copy under way, and gives up this one. When
+    /// another clone lives, its bytes from then on are a copy of the memory as it is now (the copy's buffer comes from
+    /// Rust's allocator, which ends the process when it cannot give it, as any `Vec` does); when none does, nothing
+    /// outlives the revoke and nothing is copied.
+    pub fn revoke(self, _key: GlueKey) {
+        let Err(shared) = Arc::try_unwrap(self.0) else { return };
+        let mut view = shared.view.write().unwrap_or_else(PoisonError::into_inner);
         let View::Lent(lent) = &*view else { return };
-        // With no other clone, none can be made but from this one, which the glue drops after its Unmap: no copy.
-        let mut kept = Vec::new();
-        if Arc::strong_count(&self.0) > 1 {
-            kept = vec![u8::MIN; self.0.length];
-            lent.read_at(u64::MIN, &mut kept);
-        }
+        let mut kept = vec![u8::MIN; shared.length];
+        lent.read_at(u64::MIN, &mut kept);
         *view = View::Kept(kept);
     }
 
@@ -262,8 +260,9 @@ impl Shadow {
     /// shows nothing of an earlier lending, with no read of the implementation's bytes.
     pub fn clear(&mut self) {
         const ZEROS: [u8; 4096] = [0; 4096];
+        // Ends where `write_at` writes nothing: at the end of the bytes lent.
         let mut at = 0_u64;
-        while at < self.1.len() {
+        loop {
             let written = self.1.write_at(at, &ZEROS);
             if written == 0 {
                 return;
