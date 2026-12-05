@@ -3281,8 +3281,9 @@ were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments a
 - Real defect fixed: a webgpu texture write of an empty extent with rows lost the device (WebGPU counts bytes for
   the rows of a zero-wide write); it now writes nothing.
 - webgl: the bindings fast path (`applied.sets`) is gone, as nothing could see it: every draw walks its units and
-  blocks, binding only what differs. The host term of `generate_mips`'s native route is gone (a host-kept format
-  that renders is read back from the GPU before its host copy is read). The multisampled copy refuses depth and
+  blocks, binding only what differs. The host term of `generate_mips`'s native route is gone. (CORRECTED in the
+  thirty-ninth run: this removal was a defect. `generateMipmap` never marked its levels drawn, so the host copy of a
+  signed normalised texture kept them stale and read back zeros.) The multisampled copy refuses depth and
   stencil by the `depth_stencil` fact. New checks: a cube viewed as a cube array, capture ranges one byte short and
   one byte past the end and one ending at the buffer's end, ignored 3D layers in copies within one level, and mips
   of `r32float` on a device without OES_texture_float_linear (a new host `make_without`, on Mesa, ANGLE and the
@@ -3300,6 +3301,38 @@ were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments a
   recording, gpu and trace 595, webgpu on lavapipe 426 passed with the known 3 failed and 4 ignored, shaders 158
   and 5 ignored; clippy (gpu, nir, wasm32), fmt and the wasm32 builds exit 0. The lock is fdd7799aac949c0c before
   and after. The ANGLE host's `make_without` is not built here (Windows only, INFERRED).
+
+## The thirty-ninth run (2026-12-05): the generate_mips host copy defect fixed, every removal put back and probed
+
+- The defect the check found, fixed in the general way: every route that changes a level on the GPU other than
+  through the host copy (a pass, `generateMipmap`) now calls `changed_on_gpu`, which marks those levels, so
+  `host_current` reads them back by draws before the host copy is read; levels replaced whole lose their minimum
+  mark (GL ES 3.0 2.1.6.2: GPU writes give no -128). `generate_mipmap_equals_the_draws` takes `rgba8snorm`,
+  `rg8snorm` and `r8snorm` (each generated level equals the draws), and states the `generateMipmap` calls by a new
+  `generate_mipmap_calls` count. The check's h01 (the host term put back) and the removal (h02) are both CAUGHT.
+- Siblings: copies, buffer copies and writes into a kept texture go through its host copy; a new check reads one
+  back after each route (`host_copies_follow_every_route_that_changes_a_level`); no kept format resolves (signed
+  normalised formats take one sample, now stated). webgpu keeps a host copy only of BC blocks, which no pass,
+  resolve or mip draw can target; recording has no GPU side.
+- `mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve` ran only on Windows: it now runs on Mesa too.
+- Every term removed in runs 34 to 38 was put back (restore plants R, 30) with the old and new conditions compared
+  at every call (A) and the inputs where they could differ reached (X) (MEASURED, gi-r39b, gi-r39c, gi-r39d). Every
+  R and A survives. X is caught (the differing inputs reached, so the agreement holds there) for 17; for webgpu's
+  combined-format depth sources, the encoder terms of `pending` and `destroy`, and `!depth` in `drawn_resolve`,
+  no test reaches an input where the old and new terms differ.
+- The field tool types each field read from the gpu crates' declarations: enums get another variant, bitflags the
+  complement, structs every number and bool changed, arrays and Vecs an empty slice, Options none. Over the
+  conditions changed since the thirty-third run: 79 field reads, each with a row of its own type CAUGHT (MEASURED);
+  110 rows did not build, every one a candidate of another type for a field name declared with several, or a row
+  of the old tool, on a read whose own row is caught. The surviving rows: `samples - 1` (lavapipe has no 2-sample
+  count), and four first-field-only struct rows replaced by the every-field rows, which are caught.
+- w07 is CAUGHT in Chrome with WEBGL_stencil_texturing switched off (unplanted 3 passed; planted 3 failed).
+- cargo-mutants 27.1.0 over this run's webgl code diff: 21 caught, 0 missed (MEASURED, gi-r39d). The first run's 2
+  misses are closed: a level 1 cleared whole by a pass, and the generated levels' mask by subtraction.
+- Suite at bedec9e67, from a fresh clone (MEASURED, ARM64, gi-r39d): webgl on Mesa 226 passed, OpenGL ES direct 18,
+  recording, gpu and trace 595, webgpu on lavapipe 426 passed with the known 3 failed and 4 ignored, shaders 158
+  and 5 ignored; clippy (gpu, nir, shaders, recording, wasm32) and the wasm32 builds exit 0. The lock is
+  fdd7799aac949c0c before and after.
 
 ## SECURITY
 
@@ -3485,3 +3518,9 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   marked exception written; no new dependency (the lock fdd7799aac949c0c before and after). Tools on the machine
   only (cargo-mutants 27.1.0, wasm-bindgen-cli, playwright-core, the condition tool), deleted at the end. No
   hostile-guest suite exists, none was run.
+- Thirty-ninth run (019810ac8 to the record): the same 424 lines in the track's crates (MEASURED with
+  count-unsafe.sh at 16a33f3fc and bedec9e67: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261,
+  test-window 12, the rest 0; BLOCK 0); the run's .rs diff adds no line naming `unsafe`; no marked exception
+  written; no new dependency (the lock and manifests unchanged). Tools on the machine only (cargo-mutants 27.1.0,
+  wasm-bindgen-cli, playwright-core, the condition tool), deleted at the end. No hostile-guest suite exists, none
+  was run.
