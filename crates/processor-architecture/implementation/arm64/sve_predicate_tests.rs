@@ -152,3 +152,82 @@ fn each_predicate_instruction_gives_arms_state() {
     }
     assert_eq!(named.len(), 86);
 }
+
+/// Each instruction's operands as Arm's encoding and pseudocode give them, one line each: the instruction; the registers
+/// in the order of Arm's assembler syntax; the other operands, sorted. Worked out by the same transcription as the cases.
+const OPERANDS: &str = include_str!("sve_predicate_operands.txt");
+
+/// An operand as `sve_predicate_operands.txt` writes it, and whether it names a register.
+fn to_text(operand: ScalableOperand) -> (String, bool) {
+    let at = |field: Field| format!("@{}:{}", field.lowest_bit, field.width);
+    match operand {
+        ScalableOperand::Predicate { field, values } => {
+            (format!("P{}:{values:?}", at(field)), true)
+        }
+        ScalableOperand::Vector {
+            field,
+            values,
+            pair,
+        } => (
+            format!(
+                "Z{}:{values:?}{}",
+                at(field),
+                if pair { ":pair" } else { "" }
+            ),
+            true,
+        ),
+        ScalableOperand::General {
+            field,
+            thirty_one,
+            values,
+        } => {
+            let values = values.map_or(String::from("None"), |values| format!("{values:?}"));
+            let thirty_one = match thirty_one {
+                RegisterThirtyOne::ZeroRegister => "zr",
+                RegisterThirtyOne::StackPointer => "sp",
+            };
+            (format!("X{}:{values}:{thirty_one}", at(field)), true)
+        }
+        ScalableOperand::ElementSize(field) => (format!("size{}", at(field)), false),
+        ScalableOperand::Selector(field) => (format!("sel{}", at(field)), false),
+        ScalableOperand::Pattern(field) => (format!("pattern{}", at(field)), false),
+        ScalableOperand::SignedImmediate(field) => (format!("simm{}", at(field)), false),
+        ScalableOperand::UnsignedImmediate(field) => (format!("uimm{}", at(field)), false),
+        ScalableOperand::ConditionFlags => (String::from("nzcv:r"), false),
+        ScalableOperand::WrittenConditionFlags => (String::from("nzcv:w"), false),
+        ScalableOperand::FirstFault => (String::from("ffr:r"), false),
+        ScalableOperand::WrittenFirstFault => (String::from("ffr:w"), false),
+        other => (format!("{other:?}"), false),
+    }
+}
+
+/// Each instruction's operands are Arm's: the fields of its registers, read or only written, NZCV and FFR read or only
+/// written, and its size, selector, pattern and immediate fields; with the values `sve` documents for each: a predicate
+/// only written is `Written`, the one choosing the elements a compare of vectors acts on `Governing`, any other read
+/// `Operand`; a general register a WHILE compares is `Bound`, any other read `Plain`, one only written has none.
+#[test]
+fn each_predicate_instruction_has_arms_operands() {
+    let mut checked = 0;
+    for line in OPERANDS.lines().filter(|line| !line.starts_with('#')) {
+        let [name, registers, rest] = line.split(" | ").collect::<Vec<_>>()[..] else {
+            panic!("a line of three parts: {line}")
+        };
+        let instruction = *LISTED_INSTRUCTIONS
+            .iter()
+            .find(|instruction| format!("{instruction:?}") == name)
+            .expect("a listed instruction");
+        let model = to_predicate_instruction(instruction).expect("a predicate instruction");
+        let (mut model_registers, mut model_rest) = (Vec::new(), Vec::new());
+        for operand in model.operands {
+            match to_text(*operand) {
+                (text, true) => model_registers.push(text),
+                (text, false) => model_rest.push(text),
+            }
+        }
+        model_rest.sort();
+        assert_eq!(model_registers.join(","), registers.trim(), "{name}");
+        assert_eq!(model_rest.join(","), rest.trim(), "{name}");
+        checked += 1;
+    }
+    assert_eq!(checked, 86);
+}
