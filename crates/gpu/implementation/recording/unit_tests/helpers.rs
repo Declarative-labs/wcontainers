@@ -2036,6 +2036,55 @@ fn the_occlusion_counter_keeps_the_starting_depth_for_halves_on_four_samples() {
     k.healthy();
 }
 
+/// A counting target pooled for one query serves a later one as that query needs it. On a device
+/// that computes (with the summing program's workgroup memory) but does not read multisampled
+/// textures, a query on a four-sample 2 by 2 target is read back (16 samples covered), and pools
+/// the one-sample target it resolves into. A later query on a one-sample target of that size is
+/// summed on the GPU, whose program binds that pooled target as a texture, which WebGPU allows
+/// only of a texture made with SAMPLE: so the pooled one-sample target carries SAMPLE.
+#[test]
+fn a_counting_target_pooled_for_a_multisampled_query_can_be_summed_later() {
+    let mut k = Kit::on(with_caps(|c| {
+        c.limits.compute_workgroup_storage = 8;
+        c.features.remove(Features::MULTISAMPLE_READ);
+    }));
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let p = k.program("color");
+    let counting = k.program("counting");
+    let none = k.depth(None, false);
+    let set = k.params(0, [1.0; 4], 0.5);
+    let targets = colors(k.target_of(2, 2, Format::Rgba8Unorm, 4));
+    passes.set_targets(&mut k.r, targets).unwrap();
+    counter.begin(&mut k.r, &mut passes).unwrap();
+    counted_draw(
+        &mut k,
+        &mut passes,
+        &mut counter,
+        (&p, &counting),
+        (&none, false),
+        &set,
+        2.0,
+        (None, 4, 1),
+    )
+    .unwrap();
+    assert_eq!(counter.end(&mut k.r, &mut passes).unwrap(), 16);
+    let usages: Vec<(u32, bool)> = counter
+        .targets
+        .iter()
+        .map(|t| {
+            let made = crate::recorder::texture_obj(&k.r, t.texture).unwrap();
+            (
+                made.desc.samples,
+                made.desc.usage.contains(TextureUsage::SAMPLE),
+            )
+        })
+        .collect();
+    assert!(usages.contains(&(1, true)), "{usages:?}");
+    assert!(!usages.contains(&(1, false)), "{usages:?}");
+    k.healthy();
+}
+
 /// On a four-sample target the counter counts samples: a rectangle whose right edge crosses pixel 1
 /// at x = 1.25 covers its sample 2 alone (the standard positions), so two rows hold 4 + 1 samples
 /// each.

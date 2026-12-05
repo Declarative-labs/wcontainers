@@ -33,20 +33,19 @@ const SUMMING_WORKGROUP_BYTES: u32 = 8;
 const SUMMING_SIDE: u32 = 16;
 
 impl Caps {
-    /// Whether the summing program runs on targets of `samples` samples, and sums `primitives` there.
+    /// Whether the summing program sums `primitives` on targets of `samples` samples.
     ///
     /// A count stays below `bound` at every pixel only where `primitives` times `samples` does. The
     /// program needs compute, its workgroup memory, a workgroup of its side squared and, for
     /// multisampled targets, reading them.
-    pub(crate) fn occlusion_sums(&self, samples: u32, primitives: u64, bound: u64) -> (bool, bool) {
-        let compute = self.features.contains(Features::COMPUTE)
+    pub(crate) fn occlusion_sums(&self, samples: u32, primitives: u64, bound: u64) -> bool {
+        self.features.contains(Features::COMPUTE)
             && self.limits.compute_workgroup_storage >= SUMMING_WORKGROUP_BYTES
             && self.limits.compute_invocations >= SUMMING_SIDE * SUMMING_SIDE
             && self.limits.compute_size[0] >= SUMMING_SIDE
             && self.limits.compute_size[1] >= SUMMING_SIDE
-            && (samples == 1 || self.features.contains(Features::MULTISAMPLE_READ));
-        let on_gpu = compute && primitives.saturating_mul(u64::from(samples)) < bound;
-        (compute, on_gpu)
+            && (samples == 1 || self.features.contains(Features::MULTISAMPLE_READ))
+            && primitives.saturating_mul(u64::from(samples)) < bound
     }
 }
 
@@ -478,13 +477,13 @@ impl<B: Gpu> OcclusionCounter<B> {
             (Format::R16Float, 2048.0)
         };
         let key = (size.0, size.1, format, size.2);
-        let (compute, on_gpu) =
-            b.caps()
-                .occlusion_sums(size.2, Self::primitives(draws), bound as u64);
-        let usage = match compute {
-            true => TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::SAMPLE,
-            false => TextureUsage::RENDER | TextureUsage::COPY_SRC,
-        };
+        let on_gpu = b
+            .caps()
+            .occlusion_sums(size.2, Self::primitives(draws), bound as u64);
+        // A pooled target serves every later count of its key, some of which the summing program
+        // may read: every counting target is sampled (a device without multisample reads refuses
+        // only a binding of a multisampled one, never its making).
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::SAMPLE;
         let t = match self.targets.iter().position(|t| t.key == key) {
             Some(i) => i,
             None => {

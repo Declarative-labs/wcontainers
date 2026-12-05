@@ -1259,13 +1259,13 @@ fn the_occlusion_counter_sums_on_the_gpu_only_with_every_ability_it_needs() {
     all.limits.compute_workgroup_storage = 8;
     all.limits.compute_invocations = 256;
     all.limits.compute_size = [16, 16, 1];
-    assert_eq!(all.occlusion_sums(1, 10, 2048), (true, true));
-    assert_eq!(all.occlusion_sums(4, 10, 2048), (true, true));
-    // At the bound and past it, computable but not summed there.
-    assert_eq!(all.occlusion_sums(1, 2048, 2048), (true, false));
-    assert_eq!(all.occlusion_sums(4, 512, 2048), (true, false));
-    assert_eq!(all.occlusion_sums(4, 511, 2048), (true, true));
-    assert_eq!(all.occlusion_sums(4, u64::MAX, 2048), (true, false));
+    assert!(all.occlusion_sums(1, 10, 2048));
+    assert!(all.occlusion_sums(4, 10, 2048));
+    // At the bound and past it, not summed.
+    assert!(!all.occlusion_sums(1, 2048, 2048));
+    assert!(!all.occlusion_sums(4, 512, 2048));
+    assert!(all.occlusion_sums(4, 511, 2048));
+    assert!(!all.occlusion_sums(4, u64::MAX, 2048));
     let lacking: [(&str, fn(&mut Caps)); 6] = [
         ("compute", |c| c.features.remove(Features::COMPUTE)),
         ("workgroup memory", |c| {
@@ -1281,9 +1281,9 @@ fn the_occlusion_counter_sums_on_the_gpu_only_with_every_ability_it_needs() {
     for (name, lower) in lacking {
         let mut caps = all.clone();
         lower(&mut caps);
-        assert_eq!(caps.occlusion_sums(4, 10, 2048), (false, false), "{name}");
+        assert!(!caps.occlusion_sums(4, 10, 2048), "{name}");
         // Single-sampled targets need no sample reads.
         let single = name == "sample reads";
-        assert_eq!(caps.occlusion_sums(1, 10, 2048), (single, single), "{name}");
+        assert_eq!(caps.occlusion_sums(1, 10, 2048), single, "{name}");
     }
 }
