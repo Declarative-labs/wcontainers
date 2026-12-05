@@ -33,8 +33,8 @@ build=$work/build
 rm -rf "$build"; mkdir -p "$build/crates"
 cp -r "$work/first/crates/." "$build/crates/"
 for crate in volatile-bytes byte-sink byte-source; do cp -r "$repository/crates/$crate" "$build/crates/"; done
-# The owner's pointer crate is what the direct crates copy bytes with; his other implementation is not needed.
-rm -rf "$build/crates/volatile-bytes/implementation/shared-mapping"
+# The owner's pointer crate is what the direct crates copy bytes with; his other implementations are not needed.
+find "$build/crates/volatile-bytes/implementation" -mindepth 1 -maxdepth 1 -not -name pointer -exec rm -rf {} +
 mkdir -p "$build/.cargo"; cp "$repository/.cargo/config.toml" "$build/.cargo/"
 cp "$repository/rust-toolchain.toml" "$build/"
 {
