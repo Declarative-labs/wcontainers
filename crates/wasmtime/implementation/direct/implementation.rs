@@ -89,8 +89,7 @@ thread_local! {
     static NEXT_HOST_MEMORY: RefCell<Option<Asked>> = const { RefCell::new(None) };
 }
 
-/// A host memory `new_memory` asked for, the type of the memory, and the creator of the value it was asked of, the only
-/// one that may take it.
+/// What `new_memory` asked for: a host memory, the memory's type, and the one creator that may take it.
 struct Asked {
     reservation: Arc<Reservation>,
     ty: MemoryType,
@@ -806,6 +805,44 @@ mod tests {
                 .len(),
             engines.len(),
             "the modules kept: one for each engine"
+        );
+    }
+
+    /// Returns an engine configured by the value, which reserves and guards one WebAssembly page.
+    fn engine_of(value: &DirectWasmtime) -> Engine {
+        let page = wasm_page() as u64;
+        let mut config = Config::new();
+        config
+            .wasm_memory64(true)
+            .memory_may_move(false)
+            .memory_reservation(page)
+            .memory_guard_size(page);
+        value.with_host_memory(&mut config);
+        Engine::new(&config).expect("an engine")
+    }
+
+    #[test]
+    fn store_memory_is_refused_to_an_engine_of_another_value() {
+        let (wasmtime, other) = (DirectWasmtime::default(), DirectWasmtime::default());
+        let memory = DirectHostMemory(host_reservation());
+        let more = (host_length() / wasm_page()) as u64 + 1;
+        for ty in [one_page(), MemoryType::new64(more, Some(more))] {
+            let mut store = Store::new(&engine_of(&other), ());
+            assert!(
+                wasmtime
+                    .new_memory(&mut store, ty.clone(), &memory)
+                    .is_err(),
+                "a memory of {ty:?} was made on an engine of another value"
+            );
+        }
+        let mut store = Store::new(&engine_of(&wasmtime), ());
+        let made = wasmtime
+            .new_memory(&mut store, one_page(), &memory)
+            .expect("a store memory on the value's own engine");
+        assert_eq!(
+            made.data_ptr(&store),
+            memory.0.base(),
+            "the store memory is the host memory"
         );
     }
 

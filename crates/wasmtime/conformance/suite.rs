@@ -284,16 +284,11 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
     );
 }
 
-/// Returns the documented answer to a mapping of a file that holds the seals, mapped shared and writable.
+/// Returns the documented answer to a shared writable mapping of a file that holds the seals.
 ///
-/// `EINVAL` for a file that may shrink (this crate's interface); else `EPERM` for a file sealed against writing, which a
-/// writable shared mapping cannot show (mmap(2): "The operation was prevented by a file seal"); else the mapping. The
-/// seals are those the file holds, which may be more than were added: sealing an executable memory file against
-/// execution also seals it against shrinking, growing and writing.
+/// `EINVAL` for a file that may shrink (the interface), else mmap(2)'s `EPERM` for one sealed against writing.
 ///
 /// <https://man7.org/linux/man-pages/man2/mmap.2.html#ERRORS>
-/// <https://man7.org/linux/man-pages/man2/fcntl.2.html#File_Sealing>
-/// <https://docs.kernel.org/userspace-api/mfd_noexec.html>
 fn answer_to_seals(seals: SealFlags) -> Result<(), Errno> {
     if !seals.contains(SealFlags::SHRINK) {
         Err(Errno::INVAL)
@@ -318,10 +313,10 @@ fn seal_sets() -> Vec<SealFlags> {
     sets
 }
 
-/// Returns a memory file of the length that holds [`WORD`] at its second page, then the seals.
-fn file_with_seals(length: usize, seals: SealFlags) -> OwnedFd {
-    let file = rustix::fs::memfd_create(FILE_NAME, MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)
-        .expect("a memory file");
+/// Returns a memory file of the kind and length that holds [`WORD`] at its second page, then the seals.
+fn file_with_seals(kind: MemfdFlags, length: usize, seals: SealFlags) -> OwnedFd {
+    let file =
+        rustix::fs::memfd_create(FILE_NAME, MemfdFlags::CLOEXEC | kind).expect("a memory file");
     rustix::fs::ftruncate(&file, length as u64).expect("the file's length");
     rustix::io::pwrite(&file, &WORD.to_le_bytes(), page() as u64).expect("a write to the file");
     rustix::fs::fcntl_add_seals(&file, seals)
@@ -329,8 +324,11 @@ fn file_with_seals(length: usize, seals: SealFlags) -> OwnedFd {
     file
 }
 
-/// Checks each set of no seal, one or two seals through both mappings: the answer is [`answer_to_seals`], a host memory
-/// made shows its file, and a refused mapping leaves the page it was asked over showing what it showed.
+/// Checks each set of no seal, one or two seals on each kind of memory file against [`answer_to_seals`].
+///
+/// A host memory made shows its file, and a refused mapping leaves the page it was asked over as it was.
+///
+/// <https://man7.org/linux/man-pages/man2/fcntl.2.html#File_Sealing>
 pub fn each_seal_set_gets_its_documented_answer<W: Wasmtime>(wasmtime: W) {
     let length = PAGES * page();
     let guard = GUARD_PAGES * page();
@@ -339,8 +337,14 @@ pub fn each_seal_set_gets_its_documented_answer<W: Wasmtime>(wasmtime: W) {
         .new_host_memory(host_file.as_fd(), length, guard)
         .expect("a host memory");
     let at = page() as u64;
-    for added in seal_sets() {
-        let file = file_with_seals(length, added);
+    let kinds = [MemfdFlags::ALLOW_SEALING, MemfdFlags::NOEXEC_SEAL];
+    for (kind, added) in kinds
+        .into_iter()
+        .flat_map(|kind| seal_sets().into_iter().map(move |added| (kind, added)))
+    {
+        let file = file_with_seals(kind, length, added);
+        // The seals held may be more than those added: an executable file sealed against execution is also sealed
+        // against shrinking, growing and writing (https://docs.kernel.org/userspace-api/mfd_noexec.html).
         let seals = rustix::fs::fcntl_get_seals(&file).expect("the file's seals");
         let answer = answer_to_seals(seals);
         let made = wasmtime.new_host_memory(file.as_fd(), length, guard);
@@ -626,43 +630,6 @@ pub fn refused_store_memory_leaves_its_host_memory_to_no_other<W: Wasmtime>(wasm
     );
 }
 
-/// Checks that a store's memory is refused to an engine configured by another value, alone and with a type too large.
-pub fn store_memory_is_refused_to_an_engine_of_another_value<W: Wasmtime>(wasmtime: W, other: W) {
-    let length = usize::try_from(STORE_RESERVATION_BYTES).expect("a length fits");
-    let file = sealed_file(length);
-    let memory = wasmtime
-        .new_host_memory(file.as_fd(), length, STORE_GUARD_BYTES as usize)
-        .expect("a host memory");
-    let engine = Engine::new(&store_config(&other)).expect("an engine of the other value");
-    let pages = WASM_PAGES as u64;
-    for ty in [
-        MemoryType::new64(pages, Some(pages)),
-        MemoryType::new64(pages + 1, Some(pages + 1)),
-    ] {
-        let mut store = Store::new(&engine, ());
-        assert!(
-            wasmtime
-                .new_memory(&mut store, ty.clone(), &memory)
-                .is_err(),
-            "a memory of {ty:?} was made on an engine of another value"
-        );
-    }
-    let engine = Engine::new(&store_config(&wasmtime)).expect("an engine");
-    let mut store = Store::new(&engine, ());
-    let store_memory = wasmtime
-        .new_memory(&mut store, MemoryType::new64(pages, Some(pages)), &memory)
-        .expect("a store memory on the value's own engine");
-    let at = page();
-    store_memory
-        .write(&mut store, at, &WORD.to_le_bytes())
-        .expect("a write inside the memory");
-    assert_eq!(
-        read_word(&wasmtime, &memory, at as u64),
-        WORD,
-        "the write, in the host memory"
-    );
-}
-
 /// Returns a module that defines and exports a 64-bit memory of the pages.
 fn own_memory_module_bytes(pages: u64) -> Vec<u8> {
     let mut memories = MemorySection::new();
@@ -929,8 +896,7 @@ fn module_bytes(pages: u64) -> Vec<u8> {
     module.finish()
 }
 
-/// Runs each suite function above as its own test on the implementation, made anew for every test and every value a
-/// test takes.
+/// Runs each suite function above as its own test on the implementation, made anew for every test.
 #[macro_export]
 macro_rules! tests {
     ($wasmtime:expr) => {
@@ -957,11 +923,6 @@ macro_rules! tests {
         #[test]
         fn file_that_cannot_be_sealed_is_refused() {
             $crate::file_that_cannot_be_sealed_is_refused($wasmtime);
-        }
-
-        #[test]
-        fn store_memory_is_refused_to_an_engine_of_another_value() {
-            $crate::store_memory_is_refused_to_an_engine_of_another_value($wasmtime, $wasmtime);
         }
 
         #[test]
