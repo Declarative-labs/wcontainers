@@ -6334,6 +6334,37 @@ pub fn mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// `generate_mips` of a format that filters but does not render (`rgb9e5ufloat`, its texture made
+/// without `RENDER`) breaks the interface's rule, as the recorder's default draws do: the levels
+/// cannot be drawn, so the device is lost, and `generateMipmap`, which GL ES 3.0 runs only on
+/// formats that render and filter, is never called.
+pub fn mips_of_a_format_not_rendered_lose_the_device() {
+    let mut b = host::make();
+    let format = Format::Rgb9e5Float;
+    let uses = b.caps().formats.uses[format as usize];
+    assert!(
+        uses.contains(FormatUse::FILTER) && !uses.contains(FormatUse::RENDER),
+        "{uses:?}"
+    );
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format,
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+        mip_levels: 3,
+        samples: 1,
+        usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+        cube: false,
+        reinterpret: false,
+    };
+    let t = b.create_texture(&desc).expect("create_texture");
+    let calls = b.generate_mipmap_calls();
+    let _ = b.generate_mips(&t, &desc, format, 1..3, 0..1);
+    assert_eq!(b.generate_mipmap_calls(), calls, "no generateMipmap");
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+}
+
 /// `generate_mips` of formats that render and filter, which this back end fills by
 /// `generateMipmap`, equals the interface's draws (`generate_mips_by_draws`) on a texture with the
 /// same texels to one step of the format in each component: GL ES 3.0's automatic mipmap generation

@@ -157,6 +157,11 @@ fn float_targets_of_a_device_keeping_special_values_report_drawing() {
 // `half_floats_read_back_as_stored`.
 
 #[test]
+fn mips_of_a_format_not_rendered_lose_the_device() {
+    reached(checks::mips_of_a_format_not_rendered_lose_the_device);
+}
+
+#[test]
 fn mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve() {
     reached(checks::mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve);
 }
