@@ -25,7 +25,12 @@ const CRATES_FOLDER: &str = "crates";
 
 /// The repository's crates folder: the nearest folder named `crates` that holds this crate.
 fn crates_folder() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    crates_folder_of(Path::new(env!("CARGO_MANIFEST_DIR")))
+}
+
+/// The nearest folder named `crates` that holds `manifest_folder`.
+fn crates_folder_of(manifest_folder: &Path) -> PathBuf {
+    manifest_folder
         .ancestors()
         .find(|p| p.file_name().is_some_and(|n| n == CRATES_FOLDER))
         .expect("this crate sits under the repository's crates folder")
@@ -103,6 +108,14 @@ fn the_crates_folder_is_the_one_that_holds_this_crate() {
         name_under(&crates, Path::new(env!("CARGO_MANIFEST_DIR"))),
         "direct3d-12/implementation/translated"
     );
+}
+
+#[test]
+fn the_crates_folder_is_the_nearest_one_holding_the_crate() {
+    let manifest = Path::new("/a/crates/b/crates/direct3d-12/implementation/translated");
+    assert_eq!(crates_folder_of(manifest), Path::new("/a/crates/b/crates"));
+    let manifest = Path::new("/a/crates-old/crates/direct3d-12");
+    assert_eq!(crates_folder_of(manifest), Path::new("/a/crates-old/crates"));
 }
 
 #[test]
