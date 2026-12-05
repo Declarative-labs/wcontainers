@@ -602,7 +602,6 @@ pub open spec fn model_goes_either(word: u32, operands: Seq<Operand>, operation:
 /// [`model_goes_either`] from the processor `p`.
 pub open spec fn goes_either_from(p: Processor<Infallible>, word: u32, operands: Seq<Operand>, operation: BranchOperation, by: int) -> bool {
     let e = branch_effect(p, word, operands, operation);
-    &&& e is Ok
     &&& e->Ok_0.0 is None
     &&& e->Ok_0.1 is None || e->Ok_0.1 == Some(branch_address(wcontainers_processor_architecture_arm64::branch::offset_address(
         p.program_counter, (by % (pow2(64) as int)) as u64)))
