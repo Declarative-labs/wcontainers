@@ -1,5 +1,5 @@
 //! Bytes at a pointer for a length, which another party may change at any moment, reached only by the C library's
-//! `memcpy`.
+//! `memmove`.
 
 #[cfg(kani)]
 mod proofs;
@@ -9,11 +9,11 @@ use core::sync::atomic::{AtomicPtr, Ordering::Relaxed};
 
 use wcontainers_volatile_bytes::{SharedVolatileBytes, VolatileBytes, StandaloneVolatileBytes, VolatileBytesMut};
 
-// TODO: the copies call the C library's memcpy because Rust has no copy that tolerates a source another party changes. Check on https://github.com/rust-lang/rust/issues/158947 (volatile atomics), https://github.com/rust-lang/rfcs/pull/3301 (a per-byte atomic copy) and https://github.com/rust-lang/rfcs/pull/2728 (volatile atomics); replace the call with Rust's own copy when one is stable.
+// TODO: the copies call the C library's memmove because Rust has no copy that tolerates a source another party changes. Check on https://github.com/rust-lang/rust/issues/158947 (volatile atomics), https://github.com/rust-lang/rfcs/pull/3301 (a per-byte atomic copy) and https://github.com/rust-lang/rfcs/pull/2728 (volatile atomics); replace the call with Rust's own copy when one is stable.
 
-/// The C library's `memcpy`, which `copy` reads back by a volatile load so that the compiler cannot know which function
-/// it calls and so cannot replace the call with its own copy.
-static MEMCPY: unsafe extern "C" fn(*mut c_void, *const c_void, usize) -> *mut c_void = libc::memcpy;
+/// The C library's `memmove`, which `copy` reads back by a volatile load so that the compiler cannot know which
+/// function it calls and so cannot replace the call with its own copy.
+static MEMMOVE: unsafe extern "C" fn(*mut c_void, *const c_void, usize) -> *mut c_void = libc::memmove;
 
 /// A pointer and a length, made only by `PointerAndLength::new`, whose promise every copy relies on.
 pub struct PointerAndLength {
@@ -116,6 +116,24 @@ impl VolatileBytesMut for PointerBytes {
         }
         count
     }
+
+    /// Takes the count from this view's range first and then cuts it to the source's, so one copy moves exactly it.
+    fn copy_from(&mut self, offset: u64, source: &PointerBytes, source_offset: u64, length: usize) -> usize {
+        let Some((to, room)) = self.at(offset, length) else {
+            return usize::MIN;
+        };
+        let Some((from, count)) = source.at(source_offset, room) else {
+            return usize::MIN;
+        };
+        #[expect(unsafe_code, reason = "the copy from one view of the bytes to another")]
+        // SAFETY: the `count` bytes from `from` lie inside the source and the `count` bytes from `to` inside this view
+        // (`count` is at most `room`, both checked by `range`); the promise of `PointerAndLength::new` keeps both
+        // readable and writable with no reference over them. The two may overlap, which `copy` allows.
+        unsafe {
+            copy(to, from, count);
+        }
+        count
+    }
 }
 
 /// Narrows the pointer and length; the promise of `PointerAndLength::new` covers each part.
@@ -137,21 +155,22 @@ fn range(address: usize, length: usize, offset: u64, buffer: usize) -> Option<(u
     Some((address.checked_add(at)?, buffer.min(left)))
 }
 
-/// Copies `length` bytes from `from` to `to` with the C library's `memcpy`, called through a pointer the compiler cannot
-/// see into; makes no call for no bytes, so that C's rules for the pointers of an empty copy never arise.
+/// Copies `length` bytes from `from` to `to` with the C library's `memmove`, as if all were read before any is
+/// written, called through a pointer the compiler cannot see into; makes no call for no bytes, so that C's rules for the
+/// pointers of an empty copy never arise.
 ///
 /// # Safety
-/// `from` is readable and `to` writable for `length` bytes, and the two ranges do not overlap.
-#[expect(unsafe_code, reason = "the one foreign call, to the C library's memcpy, that both directions use")]
+/// `from` is readable and `to` writable for `length` bytes; the two ranges may overlap.
+#[expect(unsafe_code, reason = "the one foreign call, to the C library's memmove, that every copy uses")]
 unsafe fn copy(to: *mut u8, from: *const u8, length: usize) {
     if length == 0 {
         return;
     }
-    // SAFETY: `MEMCPY` is a static that lives for the whole program and holds a valid function pointer, so the volatile
-    // load reads a valid value; the call's ranges are the caller's promise. What `memcpy` does with a source another
-    // party changes meanwhile is the C library's, and the stated assumption of README.md.
+    // SAFETY: `MEMMOVE` is a static that lives for the whole program and holds a valid function pointer, so the
+    // volatile load reads a valid value; the call's ranges are the caller's promise. What `memmove` does with a source
+    // another party changes meanwhile is the C library's, and the stated assumption of README.md.
     unsafe {
-        let memcpy = (&raw const MEMCPY).read_volatile();
-        memcpy(to.cast(), from.cast(), length);
+        let memmove = (&raw const MEMMOVE).read_volatile();
+        memmove(to.cast(), from.cast(), length);
     }
 }
