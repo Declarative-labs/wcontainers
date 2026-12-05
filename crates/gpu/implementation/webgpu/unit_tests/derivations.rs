@@ -77,6 +77,26 @@ fn colour_formats_take_their_uses_from_usages_and_flags() {
     );
 }
 
+/// A canvas is configured only in `bgra8unorm`, `rgba8unorm` and `rgba16float` (WebGPU, "Canvas
+/// Rendering": the supported context formats of `GPUCanvasContext.configure()`): those three
+/// formats, and no other, are presented, whatever their usages and flags.
+#[test]
+fn only_the_three_canvas_formats_are_presented() {
+    let flags = F::all();
+    let canvas = [Format::Bgra8Unorm, Format::Rgba8Unorm, Format::Rgba16Float];
+    for format in (0..wcontainers_gpu::format::FORMAT_COUNT).map(crate::format_at) {
+        let raw = crate::convert::texture_format(format).unwrap_or(T::Rgba8Unorm);
+        for usages in [all_usages(), U::empty()] {
+            let (uses, _) = format_uses(format, raw, usages, flags);
+            assert_eq!(
+                uses.contains(FormatUse::PRESENT),
+                canvas.contains(&format),
+                "{format:?} with {usages:?}"
+            );
+        }
+    }
+}
+
 /// A depth format takes depth uses only.
 ///
 /// A depth format is drawn into as depth, never as colour: never filtered, blended or resolved,

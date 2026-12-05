@@ -1006,8 +1006,6 @@ fn raw_views(
     Some((whole, read))
 }
 
-/// What the device can do, in the interface's words (plan section 4.11). Only what this back end
-/// carries out is declared.
 /// What a format of ours, held as `raw`, is declared to take from the texture usages `u` and the
 /// format feature flags `flags` the device gives it, and whether its resolves are made by a draw.
 fn format_uses(
@@ -1092,6 +1090,8 @@ fn format_uses(
     (uses, drawn_resolve)
 }
 
+/// What the device can do, in the interface's words (plan section 4.11). Only what this back end
+/// carries out is declared.
 fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) {
     let f = device.features();
     let l = device.limits();
