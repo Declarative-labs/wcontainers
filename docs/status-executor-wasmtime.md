@@ -8,7 +8,39 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-05 evening: the check's four survivors, and plants over the whole direct crate (newest)
+## X2, 2026-12-05 night: every documented refusal of the wasmtime API crate has its cases (newest)
+
+The check of run 64 found plant Q11 alive: `check_file` accepting a file sealed only against growing passed every test,
+since the suite tried only a file with no seals. Every refusal `crates/wasmtime/interface.rs` documents now has a case
+for each way its cause can hold, each stating the documented answer.
+
+- Seals (new suite case `each_seal_set_gets_its_documented_answer`): no seal, each named seal, each pair, on an
+  executable memory file and on one made not executable (`MFD_NOEXEC_SEAL`): 44 files, each through `new_host_memory`
+  and `map_file`. The answer comes from the seals the file holds (sealing an executable file against execution also
+  seals it against shrinking, growing and writing): `EINVAL` without the shrink seal; else mmap(2)'s `EPERM` for a
+  write seal; else mapped. A refused `map_file` must leave the page showing what it showed (MEASURED on Linux 7.0).
+  A file that cannot be sealed (`O_TMPFILE`) is refused through both.
+- Shorter files, pages, ranges, bytes and types: a file short by a page, a byte and all of it; a guard a byte short and
+  both bounds off; addresses past the end, at it, far past it and at the top of `u64`; start and end both off a page;
+  a map that crosses the file's end or its last partial page; bytes at, past and far past the length; a type with only
+  its maximum too large, a 32-bit one, one of one-byte pages a byte too large; an engine whose reservation and guard
+  are both too large; a handler asked for on another thread during a call.
+- One defect found and fixed: a store memory was made on an engine configured by another `DirectWasmtime` value (the
+  slot of the asked host memory was per thread, not per value). The interface refuses it. The slot now names the
+  creator asked, and only that creator takes it. Tests: a unit test of the creator, and a direct-crate test of an
+  engine of another value (two values cannot be made through the trait, so it is not a suite case).
+- The 30 operands run 64's generator left without a value now each get one of their type (another reservation, file,
+  engine, type or creator, an empty buffer or view, bytes each flipped, a pointer a page on, flags emptied or all set);
+  each `debug_assert` is planted negated and run in a debug build. 29 of 30 are caught. The one left is the address
+  hint of the reservation's `mmap`: mmap(2) takes a non-null address only as a hint, and nothing here promises an
+  address, so no value of it can change an outcome; it is a required argument of rustix's call and cannot be removed.
+- MEASURED at `d63a0cadb`, Graviton, fresh clone: 268 plants (the check's 21, 10 seal plants, 21 condition, 10 swap,
+  67 earlier hand plants, 139 generated), 254 caught, 13 duplicates, 1 survived (the hint above), 0 not compiled.
+  Unplanted before and after: 174 passed, 0 failed; the debug build of the direct crate 58 passed, 0 failed. Repeats
+  20 of 20 for the reservation tests, the unmapping test and the direct crate. cargo-mutants 27.1.0 over the file: 83
+  mutants, 75 caught, 8 unviable, 0 missed. Bar all 0. The linter: 0 findings on the lines this run changed.
+
+## X2, 2026-12-05 evening: the check's four survivors, and plants over the whole direct crate
 
 No non-test code changed. The check of run 63 found four plants in older code that no test caught; each now fails a
 test that states the right outcome.
