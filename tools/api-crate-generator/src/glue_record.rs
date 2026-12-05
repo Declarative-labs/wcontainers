@@ -30,6 +30,8 @@ const KNOWN_STEP: usize = 7;
 /// Stands in the recorder's answer list for a known value of the answer's type, until the types are split (followed
 /// by the element count of a list).
 const KNOWN_MARK: &str = "@KNOWN@";
+/// The path the hostile implementation counts an object at that is a list's element itself (its `ELEMENT`).
+const ELEMENT_PATH: &str = "element";
 
 /// A method's salt: its place's bytes folded (FNV-1a), so that different methods answer different known values.
 pub(super) fn salt_of(place: &str) -> usize {
@@ -528,12 +530,14 @@ impl Writer<'_, '_> {
     /// passed by reference: every field by `Debug`, each object field by its object's identity (`none` for none); none for
     /// any other type.
     fn held_identity(&self, name: &str, ty: &str) -> Option<String> {
-        let (pattern, values) = self.held_shown(name, ty)?;
+        let (pattern, values) = self.held_shown(name, ty, "")?;
         Some(format!("format!(\"{pattern}\", {})", values.join(", ")))
     }
 
-    /// `held_identity`'s format text and its values, so that a member shown inside another is one format.
-    fn held_shown(&self, name: &str, ty: &str) -> Option<(String, Vec<String>)> {
+    /// `held_identity`'s format text and its values, so that a member shown inside another is one format. `at` is the path
+    /// of the structure's fields from the list's element (`field.Variant.` for a union's member): the hostile implementation
+    /// names each object with the path of its field (`named_at`), and notes that path in `object_paths`.
+    fn held_shown(&self, name: &str, ty: &str, at: &str) -> Option<(String, Vec<String>)> {
         let bare = ty.strip_prefix('&')?.trim();
         let (path, generics) = bare.split_once('<')?;
         // (Only a structure is passed by reference over the API: a reference enum, a descriptor or an address by value.)
@@ -554,7 +558,13 @@ impl Writer<'_, '_> {
             match object {
                 Some((top, kind)) => {
                     let api = top.split("::").next().unwrap_or(top);
-                    values.push(format!("{name}.{field}.as_ref().map_or_else(|| \"none\".to_string(), |object| named(\"{api}::{kind}\", object.identity()))"));
+                    let one = if self.hostile.get() {
+                        self.object_paths.borrow_mut().push(format!("{at}{field}"));
+                        format!("named_at(\"{at}{field}\", \"{api}::{kind}\", object.identity())")
+                    } else {
+                        format!("named(\"{api}::{kind}\", object.identity())")
+                    };
+                    values.push(format!("{name}.{field}.as_ref().map_or_else(|| \"none\".to_string(), |object| {one})"));
                 }
                 // A union whose member a field picks (an enum): the variant, and its member as a structure passed by
                 // reference is shown.
@@ -564,7 +574,7 @@ impl Writer<'_, '_> {
                     let mut arms = Vec::new();
                     for (variant, member) in &variants {
                         let member = member.split_once('<').map_or(member.as_str(), |(bare, _)| bare);
-                        let (pattern, member_values) = self.held_shown("member", &format!("&{member}<'_, Self::Api>"))?;
+                        let (pattern, member_values) = self.held_shown("member", &format!("&{member}<'_, Self::Api>"), &format!("{at}{field}.{variant}."))?;
                         arms.push(format!("{enum_path}::{variant}(member) => format!(\"{variant}({pattern})\", {})", member_values.join(", ")));
                     }
                     values.push(format!("match &{name}.{field} {{ {} }}", arms.join(", ")));
@@ -629,12 +639,22 @@ impl Writer<'_, '_> {
         }
         // The hostile implementation counts the objects present in each list it receives (an element left out, or an object
         // field left out, counts none), so that a fuzz can show objects in lists reach it.
+        // Each path an object of a list is held at (the element itself, or a field of it by its path) is noted for
+        // `OBJECT_PATHS`, so that a fuzz can show objects reach it at every field and union member, not only somewhere in
+        // the list.
         if self.hostile.get() {
             for (name, ty) in inputs {
+                self.object_paths.borrow_mut().clear();
                 if ty.trim().starts_with("&[")
                     && let Some(shown) = self.identity_of(name, ty)
                 {
                     let _ = writeln!(text, "        record_objects(\"{place}\", &format!(\"{{:?}}\", {shown}));");
+                    let mut paths = std::mem::take(&mut *self.object_paths.borrow_mut());
+                    if paths.is_empty() {
+                        paths.push(ELEMENT_PATH.to_string());
+                    }
+                    paths.dedup();
+                    self.listed_paths.borrow_mut().extend(paths.into_iter().map(|path| (place.to_string(), path)));
                 }
             }
         }
@@ -874,6 +894,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "//! passed by value; an object asked for is made; a structure, a bound object or a list asked for is not (E_NOTIMPL).\n");
         text.push_str("#![allow(unused_variables, unused_imports, clippy::let_unit_value, clippy::unit_arg, clippy::new_without_default, reason = \"generated: every method has the same shape\")]\n\n");
         let hostile = self.hostile.get();
+        self.listed_paths.borrow_mut().clear();
         text.push_str(if hostile { super::hostile::HOSTILE_BASE } else { RECORDER_BASE });
         let lies = hostile && super::hostile::lies_tested(spec.folder);
         if lies {
@@ -1039,6 +1060,20 @@ impl Writer<'_, '_> {
                 let _ = writeln!(text, "impl {other_top} for Recorder {{\n{}\n{functions}}}\n", lines.join("\n"));
                 let _ = writeln!(text, "impl {other_recorder}::Recorded for Recorder {{}}\n");
             }
+        }
+        if hostile {
+            let mut listed: Vec<(String, String)> = Vec::new();
+            for pair in self.listed_paths.borrow().iter() {
+                if !listed.contains(pair) {
+                    listed.push(pair.clone());
+                }
+            }
+            let rows: String = listed.iter().map(|(place, path)| format!("    (\"{place}\", \"{path}\"),\n")).collect();
+            let _ = writeln!(
+                text,
+                "/// Each list a method of this API takes that can hold objects, by its place, with each path an object in it is held\n/// at (`ELEMENT`, or a field of the element from it down, a union's member as `field.Member.`): a fuzz shows objects\n/// reach the implementation at each (`objects_reached_at`).\npub const OBJECT_PATHS: [(&str, &str); {}] = [\n{rows}];\n",
+                listed.len()
+            );
         }
         text
     }
