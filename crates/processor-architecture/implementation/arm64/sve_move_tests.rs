@@ -132,7 +132,7 @@ fn each_move_instruction_gives_arms_state() {
         failures.len(),
         failures[..failures.len().min(8)].join("\n")
     );
-    assert_eq!((checked, undefined), (2862, 83));
+    assert_eq!((checked, undefined), (2866, 83));
     for instruction in LISTED_INSTRUCTIONS {
         if to_move_instruction(instruction).is_some() {
             assert!(
