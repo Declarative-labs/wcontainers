@@ -4792,6 +4792,147 @@ fn copy_within_one_subresource<B: Gpu>(b: &mut B, format: Format, texel: u32, by
     ok(b);
 }
 
+/// A copy between two depth or stencil textures of a region as wide as the level but not as high,
+/// or as high but not as wide, moves that region alone: rows 1 and 2 of a 4 by 4 source into rows
+/// 2 and 3 of a destination, then columns 1 and 2 into columns 0 and 1. Every destination texel
+/// outside the region keeps its own value, each aspect. Depth is written as in
+/// [`copy_within_one_depth_subresource`] (24-bit words within one step of 2^-24 where the back end
+/// stores them as floats); stencil and the other depth formats exactly.
+pub fn copies_of_whole_rows_or_columns_of_depth_or_stencil_move_only_them<B: Gpu>(mut b: B) {
+    for format in [
+        Format::Depth32Float,
+        Format::Depth16Unorm,
+        Format::Stencil8,
+        Format::Depth24Plus,
+        Format::Depth24PlusStencil8,
+        Format::Depth32FloatStencil8,
+    ] {
+        if !b.caps().formats.uses[format as usize].contains(FormatUse::COPY_OUT) {
+            continue;
+        }
+        for (from, to, size) in [((0, 1), (0, 2), (4, 2)), ((1, 0), (0, 0), (2, 4))] {
+            copy_part_between_depth_or_stencil_textures(&mut b, format, from, to, size);
+        }
+    }
+}
+
+/// One copy of [`copies_of_whole_rows_or_columns_of_depth_or_stencil_move_only_them`]: `size`
+/// texels from `from` in the source to `to` in the destination, both 4 by 4 of `format`.
+fn copy_part_between_depth_or_stencil_textures<B: Gpu>(
+    b: &mut B,
+    format: Format,
+    from: (u32, u32),
+    to: (u32, u32),
+    size: (u32, u32),
+) {
+    const N: u32 = 4;
+    let (has_depth, has_stencil) = (
+        format != Format::Stencil8,
+        matches!(
+            format,
+            Format::Stencil8 | Format::Depth24PlusStencil8 | Format::Depth32FloatStencil8
+        ),
+    );
+    let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let src = texture(b, format, (N, N), 1, 1, usage);
+    let dst = texture(b, format, (N, N), 1, 1, usage);
+    fn at<B: Gpu>(t: &B::Texture, (x, y): (u32, u32), stencil: bool) -> TextureRegion<'_, B> {
+        TextureRegion {
+            stencil,
+            ..region(t, 0, 0, x, y)
+        }
+    }
+    let depth_texel = if format == Format::Depth16Unorm { 2 } else { 4 };
+    // The depth word of texel i of the source (seed 0) or the destination (seed 1).
+    let word = |i: u32, seed: u32| match format {
+        Format::Depth16Unorm => i * 4000 + 7 + seed * 1000,
+        Format::Depth24Plus | Format::Depth24PlusStencil8 => {
+            (i * 0x0f_1e2d + seed * 0x77_7777 + 0x12) & 0xff_ffff
+        }
+        _ => ((2 * i + seed) as f32 / 32.0).to_bits(),
+    };
+    let depth = |seed| -> Vec<u8> {
+        (0..N * N)
+            .flat_map(|i| word(i, seed).to_le_bytes()[..depth_texel].to_vec())
+            .collect()
+    };
+    let stencil = |seed: u8| pattern((N * N) as usize, seed);
+    for (t, seed) in [(&src, 0u8), (&dst, 1u8)] {
+        if has_depth {
+            b.write_texture(
+                &at::<B>(t, (0, 0), false),
+                extent(N, N, 1),
+                &depth(u32::from(seed)),
+                N * depth_texel as u32,
+                N,
+                WriteMode::Ordered,
+            );
+        }
+        if has_stencil {
+            b.write_texture(
+                &at::<B>(t, (0, 0), true),
+                extent(N, N, 1),
+                &stencil(5 + 100 * seed),
+                N,
+                N,
+                WriteMode::Ordered,
+            );
+        }
+    }
+    b.copy_texture(
+        &region(&src, 0, 0, from.0, from.1),
+        &region(&dst, 0, 0, to.0, to.1),
+        extent(size.0, size.1, 1),
+    );
+    // Where destination texel i's value comes from: the source texel copied onto it, or itself.
+    let origin = |i: u32| {
+        let (x, y) = (i % N, i / N);
+        let inside = (to.0..to.0 + size.0).contains(&x) && (to.1..to.1 + size.1).contains(&y);
+        match inside {
+            true => (0, (y - to.1 + from.1) * N + x - to.0 + from.0),
+            false => (1, i),
+        }
+    };
+    let what = format!("{format:?}, {size:?} from {from:?} to {to:?}");
+    if has_depth {
+        let got = read_texture(
+            b,
+            at::<B>(&dst, (0, 0), false),
+            extent(N, N, 1),
+            depth_texel,
+        );
+        let unorm24 = matches!(format, Format::Depth24Plus | Format::Depth24PlusStencil8);
+        let step = if unorm24 && !b.caps().features.contains(Features::DEPTH24_UNORM) {
+            1.0 / 16_777_215.0
+        } else {
+            0.0
+        };
+        let mut wrong = Vec::new();
+        for i in 0..N * N {
+            let (seed, texel) = origin(i);
+            let at = i as usize * depth_texel;
+            let g = decode_depth(format, &got[at..at + depth_texel]);
+            let e = decode_depth(format, &word(texel, seed).to_le_bytes());
+            if (g - e).abs() > step {
+                wrong.push(format!("texel {i}: {g}, not {e}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{what} depth: {wrong:?}");
+    }
+    if has_stencil {
+        let got = read_texture(b, at::<B>(&dst, (0, 0), true), extent(N, N, 1), 1);
+        let held = [stencil(5), stencil(105)];
+        let expected: Vec<u8> = (0..N * N)
+            .map(|i| {
+                let (seed, texel) = origin(i);
+                held[seed as usize][texel as usize]
+            })
+            .collect();
+        assert_eq!(got, expected, "{what} stencil");
+    }
+    ok(b);
+}
+
 /// A typed buffer read through a storage buffer (`TexelBufferRoute::Storage`): a read-only storage
 /// buffer of words at its texture slot's binding, bound from an aligned offset, read by a fragment
 /// program with the view's place in the bound range and its length from the fragment stage's
@@ -12335,6 +12476,11 @@ macro_rules! tests {
         #[test]
         fn a_copy_within_one_depth_or_stencil_subresource_moves_the_region() {
             $crate::a_copy_within_one_depth_or_stencil_subresource_moves_the_region($value);
+        }
+
+        #[test]
+        fn copies_of_whole_rows_or_columns_of_depth_or_stencil_move_only_them() {
+            $crate::copies_of_whole_rows_or_columns_of_depth_or_stencil_move_only_them($value);
         }
 
         #[test]
