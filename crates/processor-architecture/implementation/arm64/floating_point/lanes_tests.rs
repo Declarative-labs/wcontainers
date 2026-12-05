@@ -110,7 +110,7 @@ fn each_lane_gives_arms_value_and_flags() {
         failures.len(),
         failures.join("\n")
     );
-    assert_eq!(checked, 1427);
+    assert_eq!(checked, 1445);
 }
 
 /// RecipEstimate of 256 to 511 and RecipSqrtEstimate of 128 to 511, each an integer in 256 to 511.
