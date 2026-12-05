@@ -133,8 +133,9 @@ fn every_fetch_state_steps_through_the_step_relation_as_the_chip_did() {
     assert_eq!(stepped.by_list, states);
     assert_eq!(stepped.by_decode, FETCHED_STATES);
     assert_eq!(stepped.fetch_faults, states - FETCHED_STATES);
-    // Every chip has ADD.
+    // Every chip has ADD, so no chip's features change a step of the fetch states.
     assert_eq!(stepped.lacked, 0);
+    assert!(!FETCHED_INSTRUCTION.is_optional());
     // ADD X1, X1, #1 decodes as no other listed instruction.
     assert_eq!(stepped.other_decodings, 0);
 }
