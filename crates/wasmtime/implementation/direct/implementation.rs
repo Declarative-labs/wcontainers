@@ -85,8 +85,16 @@ struct OwnMemory {
 thread_local! {
     /// The handler of the call in progress on this thread, out of the slot while it is lent.
     static TRAP_HANDLER: Cell<Option<NonNull<dyn TrapHandler + 'static>>> = const { Cell::new(None) };
-    /// The host memory `new_memory` is making a store's memory over on this thread, and the type it asked for.
-    static NEXT_HOST_MEMORY: RefCell<Option<(Arc<Reservation>, MemoryType)>> = const { RefCell::new(None) };
+    /// The host memory `new_memory` is making a store's memory over on this thread.
+    static NEXT_HOST_MEMORY: RefCell<Option<Asked>> = const { RefCell::new(None) };
+}
+
+/// A host memory `new_memory` asked for, the type of the memory, and the creator of the value it was asked of, the only
+/// one that may take it.
+struct Asked {
+    reservation: Arc<Reservation>,
+    ty: MemoryType,
+    creator: Arc<HostMemories>,
 }
 
 /// Puts the handler that was in the slot back when dropped, on a panic too.
@@ -172,7 +180,12 @@ impl Wasmtime for DirectWasmtime {
         // wasmtime makes a memory of `Memory::new` with an allocator of its own that has no creator, so the memory is
         // the one export of an instance of a module that defines it, which the engine's allocator makes on this thread.
         let module = self.creator.module(store.as_context_mut().engine(), &ty)?;
-        NEXT_HOST_MEMORY.with(|next| *next.borrow_mut() = Some((memory.0.clone(), ty)));
+        let asked = Asked {
+            reservation: memory.0.clone(),
+            ty,
+            creator: self.creator.clone(),
+        };
+        NEXT_HOST_MEMORY.with(|next| *next.borrow_mut() = Some(asked));
         let _clear = ClearNext;
         let instance = Instance::new(&mut store, &module, &[])?;
         let made = NEXT_HOST_MEMORY.with(|next| next.borrow().is_none());
@@ -440,9 +453,9 @@ unsafe impl LinearMemory for OwnMemory {
     unsafe_code,
     reason = "wasmtime's trait for making the memories of an engine is unsafe"
 )]
-// SAFETY: a memory of the type `new_memory` asked for on this thread is its host memory, whose length holds its maximum
-// (so its size) and its reservation, then its guard; one with no maximum is refused. Any other is a fresh reservation
-// of that size and guard. Every bounds check wasmtime leaves out lands on a byte or a guard page.
+// SAFETY: a memory of the type `new_memory` asked of this creator on this thread is its host memory, whose length holds
+// its maximum (so its size) and its reservation, then its guard; one with no maximum is refused. Any other is a fresh
+// reservation of that size and guard. Every bounds check wasmtime leaves out lands on a byte or a guard page.
 unsafe impl MemoryCreator for HostMemories {
     fn new_memory(
         &self,
@@ -454,10 +467,12 @@ unsafe impl MemoryCreator for HostMemories {
     ) -> Result<Box<dyn LinearMemory>, String> {
         let next = NEXT_HOST_MEMORY.with(|next| {
             let mut next = next.borrow_mut();
-            let asked = next.as_ref().is_some_and(|(_, asked)| *asked == ty);
+            let asked = next.as_ref().is_some_and(|asked| {
+                asked.ty == ty && std::ptr::eq(Arc::as_ptr(&asked.creator), self)
+            });
             if asked { next.take() } else { None }
         });
-        let Some((reservation, _)) = next else {
+        let Some(Asked { reservation, .. }) = next else {
             let capacity = reserved_size_in_bytes.unwrap_or_default().max(minimum);
             let reservation = Reservation::new(capacity, guard_size_in_bytes)
                 .map_err(|error| format!("reserving a memory: {error}"))?;
@@ -532,8 +547,8 @@ mod tests {
     use wcontainers_wasmtime::Wasmtime;
 
     use super::{
-        DEFAULT_PAGE_SIZE_LOG2, DirectHostMemory, DirectWasmtime, HostMemories, NEXT_HOST_MEMORY,
-        Reservation, StoreMemory,
+        Asked, DEFAULT_PAGE_SIZE_LOG2, DirectHostMemory, DirectWasmtime, HostMemories,
+        NEXT_HOST_MEMORY, Reservation, StoreMemory,
     };
 
     /// The name of the tests' memory files, which only debugging shows.
@@ -569,9 +584,14 @@ mod tests {
             .0
     }
 
-    /// Puts the host memory in the slot that `new_memory` fills, for a memory of the type.
-    fn ask(reservation: &Arc<Reservation>, ty: &MemoryType) {
-        NEXT_HOST_MEMORY.with(|next| *next.borrow_mut() = Some((reservation.clone(), ty.clone())));
+    /// Puts the host memory in the slot that `new_memory` fills, for a memory of the type asked of the creator.
+    fn ask(creator: &Arc<HostMemories>, reservation: &Arc<Reservation>, ty: &MemoryType) {
+        let asked = Asked {
+            reservation: reservation.clone(),
+            ty: ty.clone(),
+            creator: creator.clone(),
+        };
+        NEXT_HOST_MEMORY.with(|next| *next.borrow_mut() = Some(asked));
     }
 
     /// Whether the slot that `new_memory` fills still holds a host memory.
@@ -617,6 +637,7 @@ mod tests {
     #[test]
     fn host_memory_takes_each_bound_from_its_own_argument() {
         let reservation = host_reservation();
+        let creator = Arc::new(HostMemories::default());
         let page = wasm_page();
         let length = host_length();
         // Each refused row passes one bound alone, its value told apart from the other arguments'.
@@ -627,14 +648,9 @@ mod tests {
             (page, page, length + page, page, false),
             (page, length, length, length, false),
         ] {
-            ask(&reservation, &one_page());
-            let made = HostMemories::default().new_memory(
-                one_page(),
-                minimum,
-                Some(maximum),
-                Some(reserved),
-                guard,
-            );
+            ask(&creator, &reservation, &one_page());
+            let made =
+                creator.new_memory(one_page(), minimum, Some(maximum), Some(reserved), guard);
             assert_eq!(
                 made.as_ref().map(|memory| memory.as_ptr()).ok(),
                 fits.then_some(reservation.base()),
@@ -676,9 +692,10 @@ mod tests {
     #[test]
     fn memory_of_another_type_leaves_the_host_memory_to_the_one_asked_for() {
         let reservation = host_reservation();
+        let creator = Arc::new(HostMemories::default());
         let page = wasm_page();
-        ask(&reservation, &one_page());
-        let other = HostMemories::default()
+        ask(&creator, &reservation, &one_page());
+        let other = creator
             .new_memory(
                 one_to_two_pages(),
                 page,
@@ -696,7 +713,7 @@ mod tests {
             2 * page,
             "the other memory's own reservation"
         );
-        let asked = HostMemories::default()
+        let asked = creator
             .new_memory(one_page(), page, Some(page), Some(page), page)
             .expect("the host memory");
         assert!(!still_asked(), "the memory asked for left the host memory");
@@ -704,12 +721,41 @@ mod tests {
     }
 
     #[test]
+    fn memory_asked_of_another_creator_leaves_the_host_memory_to_the_one_asked() {
+        let reservation = host_reservation();
+        let creator = Arc::new(HostMemories::default());
+        let page = wasm_page();
+        ask(&creator, &reservation, &one_page());
+        let other = HostMemories::default()
+            .new_memory(one_page(), page, Some(page), Some(page), page)
+            .expect("a memory of its own");
+        assert!(
+            still_asked(),
+            "a creator the memory was not asked of took the host memory"
+        );
+        assert_eq!(
+            other.byte_capacity(),
+            page,
+            "the other creator's own memory, of the reservation it was asked for"
+        );
+        let asked = creator
+            .new_memory(one_page(), page, Some(page), Some(page), page)
+            .expect("the host memory");
+        assert_eq!(
+            asked.as_ptr(),
+            reservation.base(),
+            "the memory asked of the creator"
+        );
+    }
+
+    #[test]
     fn host_memory_of_no_maximum_is_refused() {
         let reservation = host_reservation();
+        let creator = Arc::new(HostMemories::default());
         let page = wasm_page();
-        ask(&reservation, &one_page());
+        ask(&creator, &reservation, &one_page());
         assert!(
-            HostMemories::default()
+            creator
                 .new_memory(one_page(), page, None, Some(page), page)
                 .is_err(),
             "a memory with no maximum was made over a host memory"
@@ -719,9 +765,10 @@ mod tests {
     #[test]
     fn host_memory_with_no_reservation_asked_fits() {
         let reservation = host_reservation();
+        let creator = Arc::new(HostMemories::default());
         let page = wasm_page();
-        ask(&reservation, &one_page());
-        let made = HostMemories::default()
+        ask(&creator, &reservation, &one_page());
+        let made = creator
             .new_memory(one_page(), page, Some(page), None, page)
             .expect("the host memory");
         assert_eq!(made.as_ptr(), reservation.base(), "the host memory");
