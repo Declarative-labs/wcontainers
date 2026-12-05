@@ -2250,14 +2250,16 @@ const DRAWABLE: u64 = 0x8001_0002_8003_0004;
 /// The calls caller.c's `wc_caller_frontbuffer` makes that must reach the first screen's implementation.
 ///
 /// Its resource flushed through no context with no boxes, then through its second context (numbered 1) with the two
-/// boxes, each number a value of its own and the drawable whole.
-fn flushed_to_front() -> [String; 2] {
+/// boxes, then with the one box from 70 alone, each number a value of its own and the drawable whole.
+fn flushed_to_front() -> [String; 3] {
     let resource = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
     let top = TOP_BIT_32 + PAST_16_BITS;
     let boxes = [filled_box(60), filled_box(70)];
+    let one_box = [filled_box(70)];
     [
         format!("flush_frontbuffer ctx None resource {resource:?} level {} layer {} winsys_drawable_handle {DRAWABLE} subbox []", top + 1, top + 2),
         format!("flush_frontbuffer ctx Some(1) resource {resource:?} level {} layer {} winsys_drawable_handle {DRAWABLE} subbox {boxes:?}", top + 3, top + 4),
+        format!("flush_frontbuffer ctx Some(1) resource {resource:?} level {} layer {} winsys_drawable_handle {DRAWABLE} subbox {one_box:?}", top + 7, top + 8),
     ]
 }
 
@@ -2283,9 +2285,9 @@ fn frontbuffer_run(run: &str) -> Option<Result<(), String>> {
         let status = unsafe { wc_caller_frontbuffer(one, two) };
         same(status, 0, "C's status")?;
         let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
-        let [plain, boxed] = flushed_to_front();
+        let [plain, boxed, one_box] = flushed_to_front();
         let destroyed = "destroy".to_string();
-        let expected = vec![PLAIN_CONTEXT.to_string(), PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), plain, boxed, destroyed.clone(), destroyed.clone(), destroyed.clone()];
+        let expected = vec![PLAIN_CONTEXT.to_string(), PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), plain, boxed, one_box, destroyed.clone(), destroyed.clone(), destroyed.clone()];
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), destroyed.clone(), destroyed]), "the second screen's implementation")?;
         same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
@@ -2295,7 +2297,7 @@ fn frontbuffer_run(run: &str) -> Option<Result<(), String>> {
 }
 
 /// A resource flushed to the front reaches the screen's implementation as given, through no context or a context of
-/// its own, with every box given; a panic at the flush stays in Rust.
+/// its own, with every box given (none, two, and one); a panic at the flush stays in Rust.
 ///
 /// No resource, a count with no boxes, a resource or a context its screen never made, and the allocation of C's copy of
 /// the boxes refused reach nothing; nothing is left. Each run a process of its own.
@@ -2522,7 +2524,7 @@ fn panicking_fences() -> Result<(), String> {
 /// Byte i is i * 7 + 3, wrapped to a byte.
 const SUBDATA: usize = 300;
 
-/// Client bytes given as a resource's data reach the implementation as given, copied exactly.
+/// Client bytes given as a resource's data reach the implementation as given, copied exactly: 300 of them, one and two.
 ///
 /// A length of 0 is no bytes, whatever the address. A length with no bytes, no resource, another screen's resource and
 /// C's copy refused reach nothing; a panic stays in Rust. Each run a process of its own.
@@ -2570,15 +2572,18 @@ fn subdata_run(run: &str) -> Option<Result<(), String>> {
             format!("buffer_subdata arg1 {resource:?} usage {:?} offset {} data {bytes:?}", MapFlags(top + 1), top + 2),
             format!("buffer_subdata arg1 {resource:?} usage {:?} offset {} data []", MapFlags(top + 3), top + 4),
             format!("buffer_subdata arg1 {resource:?} usage {:?} offset {} data []", MapFlags(top + 5), top + 6),
+            format!("buffer_subdata arg1 {resource:?} usage {:?} offset {} data {:?}", MapFlags(top + 9), top + 10, if scribbled { vec![SCRIBBLED] } else { bytes.get(1..2).map(<[u8]>::to_vec).unwrap_or_default() }),
+            format!("buffer_subdata arg1 {resource:?} usage {:?} offset {} data {:?}", MapFlags(top + 11), top + 12, if scribbled { vec![SCRIBBLED; 2] } else { bytes.get(2..4).map(<[u8]>::to_vec).unwrap_or_default() }),
             "destroy".to_string(),
             "destroy".to_string(),
         ];
         let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
-        // (The hook runs as each of the three buffer_subdata calls reaching the implementation begins, before it is
-        // recorded: given the calls recorded before it. The client's bytes are then all SCRIBBLED.)
-        let hooked = if scribbled { vec![set, set + 1, set + 2] } else { Vec::new() };
+        // (The hook runs as each of the five buffer_subdata calls reaching the implementation begins, before it is
+        // recorded: given the calls recorded before it. The client's bytes are then all SCRIBBLED, so C copies the one
+        // byte and the two bytes given after the first call from them.)
+        let hooked = if scribbled { vec![set, set + 1, set + 2, set + 3, set + 4] } else { Vec::new() };
         same(scribbled_at(), hooked, "the calls the hook ran at, by the calls recorded before each")?;
         let client = if scribbled { vec![SCRIBBLED; SUBDATA] } else { bytes };
         same(client_bytes(), client, "the client's bytes after the calls")?;
@@ -2613,7 +2618,8 @@ fn client_bytes() -> Vec<u8> {
 /// The client's bytes changed as each method lent client bytes begins (caller.c's `wc_caller_scribble`).
 ///
 /// `recorded`: the calls recorded before it, kept in order (`scribbled_at`). Only buffer_subdata's first call is given
-/// bytes after caller.c fills them, so it is the call whose bytes change.
+/// the bytes caller.c fills, so it is the call whose bytes change as it is served; the calls after it are given the
+/// changed bytes.
 fn scribble(recorded: usize) {
     SCRIBBLED_AT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(recorded);
     #[expect(unsafe_code, reason = "caller.c: wc_caller_scribble writes its own static bytes and reads nothing of ours")]
@@ -2644,7 +2650,8 @@ const VERTEX_ELEMENTS: i32 = 4;
 
 /// The (start, count, unbind) lists tried against a bound (no start where there are no `slots`), each once.
 ///
-/// Each term in turn at 0, the bound, one past it, where a 32-bit sum wraps, and u32::MAX; the others at every pattern
+/// Each term in turn at 0, 1, 2 (a list of none, one and two entries), the bound, one past it, where a 32-bit sum wraps,
+/// and u32::MAX; the others at every pattern
 /// of 1 and 0, so a sum leaving out any one term accepts some list.
 fn slot_cases(bound: u32, unbinds: bool, slots: bool) -> Vec<[u32; 3]> {
     let terms = if unbinds { 3 } else { 2 };
@@ -2658,7 +2665,7 @@ fn slot_cases(bound: u32, unbinds: bool, slots: bool) -> Vec<[u32; 3]> {
                 case[at] = pattern >> bit & 1;
             }
             let rest: u32 = case.iter().sum();
-            for value in [0, bound - rest, bound - rest + 1, 0_u32.wrapping_sub(rest), u32::MAX] {
+            for value in [0, 1, 2, bound - rest, bound - rest + 1, 0_u32.wrapping_sub(rest), u32::MAX] {
                 let mut tried = case;
                 tried[moved] = value;
                 if !cases.contains(&tried) {
@@ -2764,7 +2771,7 @@ fn slot_run(run: &str) -> Option<Result<(), String>> {
             #[expect(unsafe_code, reason = "caller.c: wc_caller_screen_destroy takes the address serve returned and destroys that screen")]
             // SAFETY: the screen is live and destroyed once, here.
             unsafe { wc_caller_screen_destroy(address) };
-            same(tried, 110, "lists tried (15 each for samplers from a list and from none, scissors and viewports, 46 for sampler views, 4 for vertex elements; counted apart from slot_cases)")?;
+            same(tried, 145, "lists tried (20 each for samplers from a list and from none, scissors and viewports, 59 for sampler views, 6 for vertex elements; counted apart from slot_cases)")?;
             same(wrong, Vec::<String>::new(), "lists whose outcome is not the bound's")?;
             same(log.alive(), 0, "values of the implementation alive")?;
             same(leaks_now(), false, "memory serve.c allocated is left")
@@ -2944,6 +2951,9 @@ fn draw_cases(resources: [usize; 2], elsewhere: usize, targets: [usize; 2], indi
     accepted("user indices of 4 bytes, the last draw furthest", CallerDraw { index_size: 4, ..user }, draw_list(&[(7, 3, 0), (2, 9, -1)]), None, indices.get(..44), None);
     accepted("user indices of 2 bytes, the last draw furthest", CallerDraw { index_size: 2, ..user }, draw_list(&[(7, 3, 0), (2, 9, -1)]), None, indices.get(..22), None);
     accepted("user indices of 1 byte, the first draw furthest", CallerDraw { index_size: 1, ..user }, draw_list(&[(2, 9, 0), (7, 3, 0)]), None, indices.get(..11), None);
+    // (One index of 1 byte, then two: the shortest user indices, read whole.)
+    accepted("one user index of 1 byte", CallerDraw { index_size: 1, ..user }, draw_list(&[(0, 1, 0)]), None, indices.get(..1), None);
+    accepted("two user indices of 1 byte", CallerDraw { index_size: 1, ..user }, draw_list(&[(1, 1, 0)]), None, indices.get(..2), None);
     // (Ends 2, 32 and 7: 32 indices of 2 bytes.)
     accepted("user indices of 2 bytes, a middle draw furthest", CallerDraw { index_size: 2, has_user_indices: 1, index: address, ..draw_flipped() }, draw_list(&[(1, 1, 0), (30, 2, 0), (3, 4, 0)]), None, indices.get(..64), None);
     accepted("an end at 2^32 - 1", draw_base(), draw_list(&[(u32::MAX - 5, 5, 0)]), None, None, None);
@@ -3336,7 +3346,7 @@ fn draw_run(run: &str) -> Option<Result<(), String>> {
                 wc_caller_screen_destroy(address);
                 wc_caller_screen_destroy(other);
             }
-            same(cases.len(), 32, "draws tried (13 accepted, 19 refused; counted apart from draw_cases)")?;
+            same(cases.len(), 34, "draws tried (15 accepted, 19 refused; counted apart from draw_cases)")?;
             same(wrong, Vec::<String>::new(), "draws whose outcome is not the case's")?;
             same(log.alive(), 0, "values of the implementation alive")?;
             same(leaks_now(), false, "memory serve.c allocated is left")

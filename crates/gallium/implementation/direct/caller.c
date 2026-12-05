@@ -1596,7 +1596,8 @@ int wc_caller_copy(uintptr_t first, uintptr_t second)
 #define WC_DRAWABLE 0x8001000280030004ull
 
 /* The first screen's resource flushed to the frontend's drawable through no context with no boxes, then through its
- * second context with two boxes (`filled_box` from 60 and from 70), each number a value of its own; then as Mesa never
+ * second context with two boxes (`filled_box` from 60 and from 70), then with one box (the one from 70, as drisw's
+ * copy-sub-buffer gives one), each number a value of its own; then as Mesa never
  * would: no resource, a count with no boxes, the second screen's resource, the second screen's context, and the
  * allocation of C's copy of the boxes refused (each reaching nothing). 0 when every object was made, else 2; the objects
  * are let go of and both screens destroyed. */
@@ -1621,6 +1622,7 @@ int wc_caller_frontbuffer(uintptr_t first, uintptr_t second)
         filled_box(&boxes[1], 70);
         one->flush_frontbuffer(one, NULL, a, top + 1, top + 2, drawable, 0, NULL);
         one->flush_frontbuffer(one, ctx, a, top + 3, top + 4, drawable, 2, boxes);
+        one->flush_frontbuffer(one, ctx, a, top + 7, top + 8, drawable, 1, &boxes[1]);
         one->flush_frontbuffer(one, ctx, NULL, top + 5, top + 6, drawable, 2, boxes);
         one->flush_frontbuffer(one, ctx, a, top + 5, top + 6, drawable, 1, NULL);
         one->flush_frontbuffer(one, ctx, other, top + 5, top + 6, drawable, 2, boxes);
@@ -1870,7 +1872,8 @@ void wc_caller_subdata_client(uint8_t *into)
 }
 
 /* Data of the first screen's resource set from client bytes (WC_SUBDATA_BYTES of them, byte i being i * 7 + 3) and
- * from none (a length of 0, with no address and with one); then as Mesa never would: a length with no bytes, no
+ * from none (a length of 0, with no address and with one), then from the one byte at 1 and the two bytes at 2; then as
+ * Mesa never would: a length with no bytes, no
  * resource, the second screen's resource, and the allocation of C's copy refused (each reaching nothing). 0 when every
  * object was made, else 2; the resources are let go of and both screens destroyed. */
 int wc_caller_subdata(uintptr_t first, uintptr_t second)
@@ -1892,6 +1895,8 @@ int wc_caller_subdata(uintptr_t first, uintptr_t second)
         ctx->buffer_subdata(ctx, a, top + 1, top + 2, WC_SUBDATA_BYTES, bytes);
         ctx->buffer_subdata(ctx, a, top + 3, top + 4, 0, NULL);
         ctx->buffer_subdata(ctx, a, top + 5, top + 6, 0, bytes);
+        ctx->buffer_subdata(ctx, a, top + 9, top + 10, 1, bytes + 1);
+        ctx->buffer_subdata(ctx, a, top + 11, top + 12, 2, bytes + 2);
         ctx->buffer_subdata(ctx, a, top + 7, top + 8, 1, NULL);
         ctx->buffer_subdata(ctx, NULL, top + 7, top + 8, 1, bytes);
         ctx->buffer_subdata(ctx, other, top + 7, top + 8, 1, bytes);

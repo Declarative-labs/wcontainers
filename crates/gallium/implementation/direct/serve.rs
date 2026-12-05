@@ -2377,7 +2377,8 @@ mod tests {
     ///
     /// A screen not served, a context given but not held, a resource not held; with every key held the implementation
     /// receives the call through no context with no boxes, and through the context given (the second, numbered 1 by the
-    /// recording) with each box, the drawable carried whole.
+    /// recording) with each of two boxes, then with the second alone (drisw's copy-sub-buffer gives one), the drawable
+    /// carried whole.
     #[test]
     fn frontbuffer_refuses_each_key_not_held() {
         use crate::flat::{FlatPipeBox, FlatResourceTemplate};
@@ -2399,14 +2400,17 @@ mod tests {
         assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
         flush(key, 0, resource, &[]);
         flush(key, context, resource, &boxes);
+        flush(key, context, resource, &boxes[1..]);
         let object = wcontainers_gallium_recording::Object::new("Resource", 0);
         let given = [
             wcontainers_gallium::PipeBox { x: -70_001, width: 70_002, y: -70_003, height: 70_004, z: -300, depth: 301 },
             wcontainers_gallium::PipeBox { x: 1, width: -2, y: 3, height: -4, z: 5, depth: -6 },
         ];
+        let one_box = [wcontainers_gallium::PipeBox { x: 1, width: -2, y: 3, height: -4, z: 5, depth: -6 }];
         let expected = [
             format!("flush_frontbuffer ctx None resource {object:?} level 2147549185 layer 2147549186 winsys_drawable_handle {drawable} subbox []"),
             format!("flush_frontbuffer ctx Some(1) resource {object:?} level 2147549185 layer 2147549186 winsys_drawable_handle {drawable} subbox {given:?}"),
+            format!("flush_frontbuffer ctx Some(1) resource {object:?} level 2147549185 layer 2147549186 winsys_drawable_handle {drawable} subbox {one_box:?}"),
         ];
         assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
         assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
