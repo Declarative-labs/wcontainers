@@ -2,7 +2,6 @@
 //! through `PointerBytes`.
 
 use std::io;
-use std::mem;
 #[cfg(target_os = "linux")]
 use std::os::fd::BorrowedFd;
 use std::sync::Arc;
@@ -72,23 +71,6 @@ impl Mapped {
             return Err(MapError::Short);
         }
         Ok(Mapped(MmapOptions::new().offset(offset).len(length).map_raw(&file)?))
-    }
-}
-
-impl SharedMapping {
-    /// Returns the address of the view's first byte, for an outside API that is given memory by its address.
-    ///
-    /// PROVISIONAL: no interface declares how memory is given to an outside API; the KVM bindings are the one user.
-    pub fn address(&self) -> usize {
-        self.bytes.address()
-    }
-
-    /// Keeps the mapping mapped until the process ends, whatever becomes of this view, for an outside API that keeps
-    /// the address.
-    ///
-    /// PROVISIONAL: no interface declares how memory is given to an outside API; the KVM bindings are the one user.
-    pub fn keep_mapped_for_good(&self) {
-        mem::forget(Arc::clone(&self._map));
     }
 }
 

@@ -5119,11 +5119,12 @@ version = "0.1.0"
 dependencies = [
  "kvm-bindings",
  "kvm-ioctls",
+ "memmap2",
  "thiserror",
  "wcontainers-kvm",
  "wcontainers-kvm-conformance",
  "wcontainers-volatile-bytes",
- "wcontainers-volatile-bytes-shared-mapping",
+ "wcontainers-volatile-bytes-pointer",
 ]
 
 [[package]]

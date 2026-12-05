@@ -47,13 +47,6 @@ pub struct PointerBytes {
 }
 
 impl PointerBytes {
-    /// Returns the address of the view's first byte, for an outside API that is given memory by its address.
-    ///
-    /// PROVISIONAL: no interface declares how memory is given to an outside API; the KVM bindings are the one user.
-    pub fn address(&self) -> usize {
-        self.pointer.load(Relaxed).addr()
-    }
-
     /// Returns the address of the byte at the offset and how many bytes from it a buffer of `buffer` bytes takes, if
     /// the offset lies inside the view or at its end.
     fn at(&self, offset: u64, buffer: usize) -> Option<(*mut u8, usize)> {

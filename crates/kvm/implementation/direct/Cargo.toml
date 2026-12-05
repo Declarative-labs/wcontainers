@@ -19,10 +19,16 @@ path = "conformance_run.rs"
 name = "kept_mapped"
 path = "kept_mapped.rs"
 
+[[test]]
+name = "given_memory"
+path = "given_memory.rs"
+
 [dependencies]
 wcontainers-kvm = { path = "../.." }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
-wcontainers-volatile-bytes-shared-mapping = { path = "../../../volatile-bytes/implementation/shared-mapping" }
+wcontainers-volatile-bytes-pointer = { path = "../../../volatile-bytes/implementation/pointer" }
+# Anonymous memory, mapped and, once a machine takes it, never unmapped.
+memmap2 = "0.9.12"
 # KVM's calls and structures.
 kvm-ioctls = "0.25.1"
 kvm-bindings = "0.14.2"
@@ -31,7 +37,7 @@ thiserror = "2.0.21"
 [dev-dependencies]
 wcontainers-kvm-conformance = { path = "../../conformance" }
 
-# The bindings of an outside API: it denies unsafe code, so that its 1 use is marked.
+# The bindings of an outside API: it denies unsafe code, so that its 2 uses are marked.
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
