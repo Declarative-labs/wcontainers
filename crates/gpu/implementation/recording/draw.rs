@@ -1627,7 +1627,6 @@ pub(crate) fn draw_call(rec: &mut Recorder, call: &DrawCall<'_, Recorder>) -> Re
             &state,
             &mut colors,
             depth.as_mut(),
-            depth_view,
             (pw, ph, samples),
             &mut passed,
             &writes,
@@ -1673,17 +1672,15 @@ fn rasterise(
     state: &DrawState,
     colors: &mut [Option<Target>],
     mut depth: Option<&mut Target>,
-    depth_ops: Option<DepthOps>,
     (pw, ph, samples): (u32, u32, u32),
     passed: &mut u64,
     writes: &RefCell<Vec<StorageWrite>>,
 ) -> Result<(), Error> {
     let (list, first_instance, instances) = vertex_list(rec, call)?;
     let raster = state.raster;
-    // A draw that would write depth into a read-only depth aspect was refused before it reached here.
-    let stencil_read_only = depth_ops
-        .and_then(|(_, _, s)| s)
-        .is_some_and(|a| a.read_only);
+    // A draw that would write depth or stencil into a read-only aspect was refused before it
+    // reached here (`draw_rules`): with a read-only stencil each face keeps every value or writes
+    // through a mask of 0, so its stencil write below leaves the stencil as it was.
     let k: Vec<f64> = call
         .blend_constant
         .iter()
@@ -1786,7 +1783,6 @@ fn rasterise(
                     &flat,
                     colors,
                     depth.as_deref_mut(),
-                    stencil_read_only,
                     k,
                     (pw, ph, samples),
                     passed,
@@ -1808,7 +1804,6 @@ fn raster_triangle(
     flat: &[Varying],
     colors: &mut [Option<Target>],
     mut depth: Option<&mut Target>,
-    stencil_read_only: bool,
     k: [f64; 4],
     (pw, ph, samples): (u32, u32, u32),
     passed: &mut u64,
@@ -2088,9 +2083,7 @@ fn raster_triangle(
                             };
                             let new = stencil_op(op, old, reference);
                             let write = ds.stencil_write_mask[face];
-                            if !stencil_read_only {
-                                t[at] = (old & !write) | (new & write);
-                            }
+                            t[at] = (old & !write) | (new & write);
                         }
                         if depth_pass
                             && stencil_pass
