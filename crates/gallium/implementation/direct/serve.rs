@@ -204,6 +204,8 @@ pub struct Table {
     fence_reference: extern "C" fn(usize, usize, usize),
     /// `pipe_screen.fence_finish`.
     fence_finish: extern "C" fn(usize, usize, usize, u64) -> u8,
+    /// `pipe_screen.flush_frontbuffer`.
+    flush_frontbuffer: extern "C" fn(usize, usize, usize, usize, u32, u32, u64, *const FlatPipeBox, usize),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -357,6 +359,7 @@ impl<G: Servable> Served<G> {
             flush: flush::<G>,
             fence_reference: fence_reference::<G>,
             fence_finish: fence_finish::<G>,
+            flush_frontbuffer: flush_frontbuffer::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -1353,6 +1356,26 @@ extern "C" fn fence_finish<G: Servable>(screen: usize, context: usize, fence: us
     })
 }
 
+/// Mesa's `pipe_screen.flush_frontbuffer`, from its trampoline in serve.c.
+extern "C" fn flush_frontbuffer<G: Servable>(screen: usize, _context: usize, ctx: usize, resource: usize, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: *const FlatPipeBox, nboxes: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let ctx = if ctx == 0 {
+            None
+        } else {
+            let Some(ctx) = served.contexts.get(ctx) else { return };
+            Some(ctx)
+        };
+        let Some(resource) = served.resources.get(resource) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_flush_frontbuffer passes its own allocation of nboxes flat copies of subbox, each written, freed only after this entry returns and written by nothing else meanwhile; none (and 0) where Mesa gave none")]
+        // SAFETY: the pointer and the count are those of serve.c's allocation of flat copies, live for this call; none is not read.
+        let subbox = if nboxes == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(subbox, nboxes) } };
+        let held = Held::<G>::new();
+        let subbox: Vec<_> = subbox.iter().map(|element| element.owned(&held)).collect();
+        served.screen.flush_frontbuffer(ctx.as_deref().map(Shield::get), resource.get(), level, layer, winsys_drawable_handle, &subbox);
+    })
+}
+
 /// A query Mesa holds, by one key for its life, as the implementation's kind of it now.
 ///
 /// Made, or ended (`Query`); between its begin and its end (`Active`); a timestamp or a finished query, only ended
@@ -2345,6 +2368,49 @@ mod tests {
         assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
         assert_eq!(resource_destroy::<Recording>(key, 0, a), 1, "the first resource let go");
         assert_eq!(resource_destroy::<Recording>(key, 0, b), 1, "the second resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// `flush_frontbuffer` refuses each key not held, and lends every box it is given.
+    ///
+    /// A screen not served, a context given but not held, a resource not held; with every key held the implementation
+    /// receives the call through no context with no boxes, and through the context given (the second, numbered 1 by the
+    /// recording) with each box, the drawable carried whole.
+    #[test]
+    fn frontbuffer_refuses_each_key_not_held() {
+        use crate::flat::{FlatPipeBox, FlatResourceTemplate};
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let earlier = context_create::<Recording>(key, 0, 0, 0);
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let template = FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 };
+        let resource = resource_create::<Recording>(key, 0, template);
+        assert!(earlier != 0 && context != 0 && resource != 0, "two contexts and a resource made");
+        let made = log.calls().len();
+        let boxes = [FlatPipeBox { x: -70_001, width: 70_002, y: -70_003, height: 70_004, z: -300, depth: 301 }, FlatPipeBox { x: 1, width: -2, y: 3, height: -4, z: 5, depth: -6 }];
+        let drawable = 0x8001_0002_8003_0004_u64;
+        let flush = |screen: usize, through: usize, resource: usize, boxes: &[FlatPipeBox]| super::flush_frontbuffer::<Recording>(screen, 0, through, resource, 0x8001_0001, 0x8001_0002, drawable, boxes.as_ptr(), boxes.len());
+        flush(NEVER_HANDED_OUT, context, resource, &boxes);
+        flush(key, NEVER_HANDED_OUT, resource, &boxes);
+        flush(key, context, NEVER_HANDED_OUT, &boxes);
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        flush(key, 0, resource, &[]);
+        flush(key, context, resource, &boxes);
+        let object = wcontainers_gallium_recording::Object::new("Resource", 0);
+        let given = [
+            wcontainers_gallium::PipeBox { x: -70_001, width: 70_002, y: -70_003, height: 70_004, z: -300, depth: 301 },
+            wcontainers_gallium::PipeBox { x: 1, width: -2, y: 3, height: -4, z: 5, depth: -6 },
+        ];
+        let expected = [
+            format!("flush_frontbuffer ctx None resource {object:?} level 2147549185 layer 2147549186 winsys_drawable_handle {drawable} subbox []"),
+            format!("flush_frontbuffer ctx Some(1) resource {object:?} level 2147549185 layer 2147549186 winsys_drawable_handle {drawable} subbox {given:?}"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, earlier), 1, "the earlier context destroyed");
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.alive(), 0, "nothing of the implementation left");

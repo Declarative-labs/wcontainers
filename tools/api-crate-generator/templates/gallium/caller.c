@@ -41,6 +41,7 @@ int wc_caller_views_kept(uintptr_t address);
 int wc_caller_framebuffer(uintptr_t first, uintptr_t second);
 int wc_caller_blit(uintptr_t first, uintptr_t second);
 int wc_caller_copy(uintptr_t first, uintptr_t second);
+int wc_caller_frontbuffer(uintptr_t first, uintptr_t second);
 int wc_caller_queries(uintptr_t first, uintptr_t second, int ready);
 uintptr_t wc_caller_query_result_size(void);
 void wc_caller_query_life(uintptr_t address);
@@ -1161,6 +1162,59 @@ int wc_caller_copy(uintptr_t first, uintptr_t second)
         resource_let_go(one, a);
     if (ctx)
         ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
+    return status;
+}
+
+/* The frontend's drawable flush_frontbuffer carries (tests/served.rs's DRAWABLE): each half of its 64 bits a value of its
+ * own, the top bit of each set. */
+#define WC_DRAWABLE 0x8001000280030004ull
+
+/* The first screen's resource flushed to the frontend's drawable through no context with no boxes, then through its
+ * second context with two boxes (`filled_box` from 60 and from 70), each number a value of its own; then as Mesa never
+ * would: no resource, a count with no boxes, the second screen's resource, the second screen's context, and the
+ * allocation of C's copy of the boxes refused (each reaching nothing). 0 when every object was made, else 2; the objects
+ * are let go of and both screens destroyed. */
+int wc_caller_frontbuffer(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *earlier = one->context_create(one, NULL, 0);
+    struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_context *elsewhere = two->context_create(two, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *a = one->resource_create(one, &templat);
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    if (!earlier || !ctx || !elsewhere || !a || !other) {
+        status = 2;
+    } else {
+        const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
+        void *drawable = (void *)(uintptr_t)WC_DRAWABLE;
+        struct pipe_box boxes[2];
+        filled_box(&boxes[0], 60);
+        filled_box(&boxes[1], 70);
+        one->flush_frontbuffer(one, NULL, a, top + 1, top + 2, drawable, 0, NULL);
+        one->flush_frontbuffer(one, ctx, a, top + 3, top + 4, drawable, 2, boxes);
+        one->flush_frontbuffer(one, ctx, NULL, top + 5, top + 6, drawable, 2, boxes);
+        one->flush_frontbuffer(one, ctx, a, top + 5, top + 6, drawable, 1, NULL);
+        one->flush_frontbuffer(one, ctx, other, top + 5, top + 6, drawable, 2, boxes);
+        one->flush_frontbuffer(one, elsewhere, a, top + 5, top + 6, drawable, 2, boxes);
+        wc_gallium_refuse_allocation(0);
+        one->flush_frontbuffer(one, ctx, a, top + 5, top + 6, drawable, 2, boxes);
+        wc_gallium_refuse_allocation(-1);
+    }
+    if (other)
+        resource_let_go(two, other);
+    if (a)
+        resource_let_go(one, a);
+    if (ctx)
+        ctx->destroy(ctx);
+    if (earlier)
+        earlier->destroy(earlier);
+    if (elsewhere)
+        elsewhere->destroy(elsewhere);
     two->destroy(two);
     one->destroy(one);
     return status;

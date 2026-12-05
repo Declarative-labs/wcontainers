@@ -197,6 +197,7 @@ struct wc_table {
     uintptr_t (*flush)(uintptr_t screen, uintptr_t context, uint8_t wanted, uint32_t flags);
     void (*fence_reference)(uintptr_t screen, uintptr_t context, uintptr_t fence);
     uint8_t (*fence_finish)(uintptr_t screen, uintptr_t context, uintptr_t fence, uint64_t timeout);
+    void (*flush_frontbuffer)(uintptr_t screen, uintptr_t context, uintptr_t ctx, uintptr_t resource, uint32_t level, uint32_t layer, uint64_t winsys_drawable_handle, const struct wc_flat_pipe_box *subbox, uintptr_t nboxes);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -362,6 +363,7 @@ static void wc_render_condition(struct pipe_context *pipe, struct pipe_query *qu
 static void wc_flush(struct pipe_context *pipe, struct pipe_fence_handle **fence, unsigned flags);
 static void wc_fence_reference(struct pipe_screen *screen, struct pipe_fence_handle **ptr, struct pipe_fence_handle *fence);
 static bool wc_fence_finish(struct pipe_screen *screen, struct pipe_context *ctx, struct pipe_fence_handle *fence, uint64_t timeout);
+static void wc_flush_frontbuffer(struct pipe_screen *screen, struct pipe_context *ctx, struct pipe_resource *resource, unsigned level, unsigned layer, void *winsys_drawable_handle, unsigned nboxes, struct pipe_box *subbox);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
 static void wc_resource_reference(struct pipe_resource *object)
@@ -1166,6 +1168,23 @@ static bool wc_fence_finish(struct pipe_screen *screen, struct pipe_context *ctx
     return s->table->fence_finish(s->key, ctx ? ((struct wc_context *)ctx)->key : 0, ((struct wc_fence *)fence)->key, timeout) != 0;
 }
 
+static void wc_flush_frontbuffer(struct pipe_screen *screen, struct pipe_context *ctx, struct pipe_resource *resource, unsigned level, unsigned layer, void *winsys_drawable_handle, unsigned nboxes, struct pipe_box *subbox)
+{
+    struct wc_screen *s = (struct wc_screen *)screen;
+    if (!resource || (nboxes && !subbox))
+        return;
+    struct wc_flat_pipe_box *copied_subbox = NULL;
+    if (nboxes) {
+        copied_subbox = wc_calloc(nboxes, sizeof *copied_subbox);
+        if (!copied_subbox)
+            return;
+        for (unsigned i = 0; i < nboxes; i++)
+            wc_flat_pipe_box_from(&subbox[i], &copied_subbox[i]);
+    }
+    s->table->flush_frontbuffer(s->key, 0, ctx ? ((struct wc_context *)ctx)->key : 0, ((struct wc_resource *)resource)->key, level, layer, (uint64_t)(uintptr_t)winsys_drawable_handle, copied_subbox, (uintptr_t)nboxes);
+    free(copied_subbox);
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -1258,6 +1277,7 @@ uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)
     screen->resource_destroy = wc_resource_destroy;
     screen->fence_reference = wc_fence_reference;
     screen->fence_finish = wc_fence_finish;
+    screen->flush_frontbuffer = wc_flush_frontbuffer;
     for (int32_t stage = 0; stage < MESA_SHADER_MESH_STAGES; stage++) {
         const struct wc_flat_pipe_shader_caps flat = table->shader_caps(key, 0, stage);
         wc_flat_pipe_shader_caps_to(&flat, (struct pipe_shader_caps *)&screen->shader_caps[stage]);

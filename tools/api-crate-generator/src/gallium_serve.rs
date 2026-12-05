@@ -96,7 +96,8 @@ enum Served {
     /// (kind, structure, Mesa's stage, mesa-compiler's received type of that stage). C gives back a program of another
     /// stage; Rust takes it first, so a refusal gives it back as it drops (p_state.h:300).
     MakeProgram(&'static str, &'static str, &'static str, &'static str),
-    /// A call that reads what Mesa passes and answers nothing: its arguments in Mesa's order (`Arg`).
+    /// A call that reads what Mesa passes and answers nothing: its arguments in Mesa's order (`Arg`), on the context, or
+    /// on the screen where the pointer is the screen's.
     ///
     /// C refuses an object or a structure not given, names each object by the key it keeps beside it and copies each
     /// structure; Rust lends each object by the glue's handle (one not held refuses the call) and each structure's
@@ -173,6 +174,14 @@ enum Arg {
     ///
     /// C copies them once into an allocation of its own (a length but no bytes refused); Rust lends the copy for the call.
     Bytes(&'static str, &'static str),
+    /// A context Mesa passes or not: (name). It crosses as its key, 0 for none; a key not held refuses the call.
+    Context(&'static str),
+    /// The frontend's own pointer, carried as a number and never read: (name).
+    Handle(&'static str),
+    /// Plain structures of a count Mesa passes first: (the count's name, the list's name, the structure).
+    ///
+    /// C copies each once into an allocation of its own (a count but no list refused); Rust lends their owned values.
+    Structures(&'static str, &'static str, &'static str),
 }
 
 /// The arguments of `resource_copy_region` (p_context.h:714).
@@ -192,6 +201,17 @@ const BUFFER_SUBDATA: &[Arg] = &[Arg::Object("resource", "Resource"), Arg::Value
 
 /// The argument of `flush_resource` (p_context.h:1148).
 const FLUSH_RESOURCE: &[Arg] = &[Arg::Object("resource", "Resource")];
+
+/// The arguments of `flush_frontbuffer` (p_screen.h:383): a context or none, the resource, its level and layer, the
+/// frontend's drawable, and the boxes of a count (drisw.c:173 passes `nrects` of them).
+const FLUSH_FRONTBUFFER: &[Arg] = &[
+    Arg::Context("ctx"),
+    Arg::Object("resource", "Resource"),
+    Arg::Number("level"),
+    Arg::Number("layer"),
+    Arg::Handle("winsys_drawable_handle"),
+    Arg::Structures("nboxes", "subbox", "pipe_box"),
+];
 
 /// The structures pipe_context.draw_vbo takes: the draw, the indirect draw and one of its list of draws.
 static DRAW_STRUCTURES: [&str; 3] = ["pipe_draw_info", "pipe_draw_indirect_info", "pipe_draw_start_count_bias"];
@@ -287,6 +307,7 @@ const SLICE: &[(&str, &str, Served)] = &[
     ("pipe_context", "flush", Served::Fence(FenceCall::Flush)),
     ("pipe_screen", "fence_reference", Served::Fence(FenceCall::Reference)),
     ("pipe_screen", "fence_finish", Served::Fence(FenceCall::Finish)),
+    ("pipe_screen", "flush_frontbuffer", Served::Reads(FLUSH_FRONTBUFFER)),
 ];
 
 /// held.rs's `ObjectKind`, in its order: the kinds plain data names by key.
@@ -330,7 +351,7 @@ pub fn served_structures() -> Vec<&'static str> {
         .copied()
         // (A call's structures, after the others.)
         .chain(SLICE.iter().flat_map(|(_, _, how)| match how {
-            Served::Reads(args) => args.iter().filter_map(|arg| if let Arg::Structure(_, structure) = arg { Some(*structure) } else { None }).collect(),
+            Served::Reads(args) => args.iter().filter_map(|arg| if let Arg::Structure(_, structure) | Arg::Structures(_, _, structure) = arg { Some(*structure) } else { None }).collect(),
             _ => Vec::new(),
         }))
         .collect()
@@ -480,12 +501,18 @@ fn entry_types(how: Served) -> Option<(String, String, String, &'static str)> {
                 Arg::Number(name) | Arg::Value(name, _) => format!("uint32_t {name}"),
                 Arg::Structure(name, structure) => format!("struct {} {name}", c_flat(structure)),
                 Arg::Bytes(length, bytes) => format!("const uint8_t *{bytes}, uintptr_t {length}"),
+                Arg::Context(name) => format!("uintptr_t {name}"),
+                Arg::Handle(name) => format!("uint64_t {name}"),
+                Arg::Structures(count, name, structure) => format!("const struct {} *{name}, uintptr_t {count}", c_flat(structure)),
             }).collect();
             let rust: Vec<String> = args.iter().map(|arg| match arg {
                 Arg::Object(name, _) => format!("{name}: usize"),
                 Arg::Number(name) | Arg::Value(name, _) => format!("{name}: u32"),
                 Arg::Structure(name, structure) => format!("{name}: {}", rust_flat(structure)),
                 Arg::Bytes(length, bytes) => format!("{bytes}: *const u8, {length}: usize"),
+                Arg::Context(name) => format!("{name}: usize"),
+                Arg::Handle(name) => format!("{name}: u64"),
+                Arg::Structures(count, name, structure) => format!("{name}: *const {}, {count}: usize", rust_flat(structure)),
             }).collect();
             ("void".into(), c.join(", "), rust.join(", "), "")
         }
@@ -571,6 +598,8 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
     let (_, _, params, ret) = entry_types(how)?;
     let params = if params.is_empty() { String::new() } else { format!(", {params}") };
     let (key_params, find_context) = match how {
+        // (A screen's call that reads: its context, if any, is one of its arguments.)
+        Served::Reads(_) if structure == "pipe_screen" => ("screen: usize, _context: usize", ""),
         Served::ContextCreate | Served::ScreenDestroy | Served::ScreenBytes | Served::FormatSupported | Served::ScreenMake(..) | Served::Release(..) | Served::Fence(FenceCall::Reference) => ("screen: usize, _context: usize", ""),
         // (A wait through a context names it, or none: found by the entry itself.)
         Served::Fence(FenceCall::Finish) => ("screen: usize, context: usize", ""),
@@ -684,7 +713,7 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
             field_of(kind)
         ),
         Served::Draw => draw_body(&format!("{find_screen}{find_context}"), pointer, refusing),
-        Served::Reads(args) => reads_body(&format!("{find_screen}{find_context}"), pointer, args, refusing, naming),
+        Served::Reads(args) => reads_body(&format!("{find_screen}{find_context}"), if structure == "pipe_screen" { "served.screen" } else { "context" }, pointer, args, refusing, naming),
         Served::Query(call) => format!("{find_screen}{find_context}{}", query_body(call)),
         // (The fence made is held by the glue's one handle; one Mesa did not ask for is dropped.)
         Served::Fence(FenceCall::Flush) => format!(
@@ -806,15 +835,31 @@ fn query_body(call: QueryCall) -> &'static str {
     }
 }
 
-/// The body of a `Served::Reads` entry (`found`: finding the screen and the context).
+/// The body of a `Served::Reads` entry (`found`: finding the screen and the context; `callee`: what is called, the
+/// context or the screen).
 ///
-/// Each object lent by the glue's handle of it, refused where not held; each structure's owned value (its objects held
-/// for the call), refused where it can be; then the call, with every argument in Mesa's order.
-fn reads_body(found: &str, pointer: &str, args: &[Arg], refusing: &dyn Fn(&str) -> bool, naming: &dyn Fn(&str) -> bool) -> String {
+/// A context given lent by the glue's handle of it, none for 0; each object lent by the glue's handle of it; each
+/// refused where not held; each structure's owned value (its objects held for the call), refused where it can be; then
+/// the call, with every argument in Mesa's order.
+fn reads_body(found: &str, callee: &str, pointer: &str, args: &[Arg], refusing: &dyn Fn(&str) -> bool, naming: &dyn Fn(&str) -> bool) -> String {
     let mut body = found.to_string();
     for arg in args {
-        if let Arg::Object(name, kind) = arg {
-            let _ = writeln!(body, "    let Some({name}) = served.{}.get({name}) else {{ return 0 }};", field_of(kind));
+        match arg {
+            Arg::Context(name) => {
+                let _ = writeln!(body, "    let {name} = if {name} == 0 {{\n        None\n    }} else {{\n        let Some({name}) = served.contexts.get({name}) else {{ return 0 }};\n        Some({name})\n    }};");
+            }
+            Arg::Object(name, kind) => {
+                let _ = writeln!(body, "    let Some({name}) = served.{}.get({name}) else {{ return 0 }};", field_of(kind));
+            }
+            _ => {}
+        }
+    }
+    for arg in args {
+        if let Arg::Structures(count, name, _) = arg {
+            let _ = writeln!(
+                body,
+                "    #[expect(unsafe_code, reason = \"serve.c's wc_{pointer} passes its own allocation of {count} flat copies of {name}, each written, freed only after this entry returns and written by nothing else meanwhile; none (and 0) where Mesa gave none\")]\n    // SAFETY: the pointer and the count are those of serve.c's allocation of flat copies, live for this call; none is not read.\n    let {name} = if {count} == 0 {{ &[][..] }} else {{ unsafe {{ core::slice::from_raw_parts({name}, {count}) }} }};"
+            );
         }
     }
     for arg in args {
@@ -826,17 +871,28 @@ fn reads_body(found: &str, pointer: &str, args: &[Arg], refusing: &dyn Fn(&str) 
         }
     }
     let structures: Vec<(&str, &str)> = args.iter().filter_map(|arg| if let Arg::Structure(name, structure) = arg { Some((*name, *structure)) } else { None }).collect();
-    if structures.iter().any(|(_, structure)| naming(structure)) {
+    let lists: Vec<(&str, &str)> = args.iter().filter_map(|arg| if let Arg::Structures(_, name, structure) = arg { Some((*name, *structure)) } else { None }).collect();
+    if structures.iter().chain(&lists).any(|(_, structure)| naming(structure)) {
         body.push_str("    let mut keys = Keys::default();\n");
         for (name, _) in &structures {
             let _ = writeln!(body, "    {name}.keys(&mut keys);");
         }
+        for (name, _) in &lists {
+            let _ = writeln!(body, "    {name}.iter().for_each(|element| element.keys(&mut keys));");
+        }
         body.push_str("    let held = served.held(&keys);\n");
-    } else if !structures.is_empty() {
+    } else if !structures.is_empty() || !lists.is_empty() {
         body.push_str("    let held = Held::<G>::new();\n");
     }
     for (name, structure) in &structures {
         body.push_str(&owned_named(name, name, structure, refusing));
+    }
+    for (name, structure) in &lists {
+        if refusing(structure) {
+            let _ = writeln!(body, "    let Some({name}) = {name}.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else {{ return 0 }};");
+        } else {
+            let _ = writeln!(body, "    let {name}: Vec<_> = {name}.iter().map(|element| element.owned(&held)).collect();");
+        }
     }
     let passed: Vec<String> = args
         .iter()
@@ -846,9 +902,12 @@ fn reads_body(found: &str, pointer: &str, args: &[Arg], refusing: &dyn Fn(&str) 
             Arg::Structure(name, _) => format!("&{name}"),
             Arg::Value(name, ty) => format!("values::{ty}({name})"),
             Arg::Bytes(_, bytes) => (*bytes).to_string(),
+            Arg::Context(name) => format!("{name}.as_deref().map(Shield::get)"),
+            Arg::Handle(name) => (*name).to_string(),
+            Arg::Structures(_, name, _) => format!("&{name}"),
         })
         .collect();
-    let _ = writeln!(body, "    context.{pointer}({});\n    1", passed.join(", "));
+    let _ = writeln!(body, "    {callee}.{pointer}({});\n    1", passed.join(", "));
     body
 }
 
@@ -1026,6 +1085,7 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
         },
         // (Each object and structure must be given: Mesa passes each (p_context.h); an object is named by its key.)
         Served::Reads(args) => {
+            let screen = structure == "pipe_screen";
             let mut params = String::new();
             let mut needed = Vec::new();
             let mut copies = String::new();
@@ -1060,13 +1120,36 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
                         passed.push(format!("copied_{bytes}, (uintptr_t){length}"));
                         let _ = writeln!(freed, "    free(copied_{bytes});");
                     }
+                    Arg::Context(name) => {
+                        let _ = write!(params, ", struct pipe_context *{name}");
+                        passed.push(format!("{name} ? ((struct wc_context *){name})->key : 0"));
+                    }
+                    Arg::Handle(name) => {
+                        let _ = write!(params, ", void *{name}");
+                        passed.push(format!("(uint64_t)(uintptr_t){name}"));
+                    }
+                    Arg::Structures(count, name, structure) => {
+                        let _ = write!(params, ", unsigned {count}, struct {structure} *{name}");
+                        needed.push(format!("({count} && !{name})"));
+                        let flat = c_flat(structure);
+                        let _ = writeln!(copies, "    struct {flat} *copied_{name} = NULL;\n    if ({count}) {{\n        copied_{name} = wc_calloc({count}, sizeof *copied_{name});\n        if (!copied_{name})\n            return;\n        for (unsigned i = 0; i < {count}; i++)\n            {flat}_from(&{name}[i], &copied_{name}[i]);\n    }}");
+                        passed.push(format!("copied_{name}, (uintptr_t){count}"));
+                        let _ = writeln!(freed, "    free(copied_{name});");
+                    }
                 }
             }
             let refused = if needed.is_empty() { String::new() } else { format!("    if ({})\n        return;\n", needed.join(" || ")) };
-            format!(
-                "static void wc_{name}(struct pipe_context *pipe{params})\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n{refused}{copies}    c->screen->table->{name}(c->screen->key, c->key, {});\n{freed}}}\n",
-                passed.join(", ")
-            )
+            if screen {
+                format!(
+                    "static void wc_{name}(struct pipe_screen *screen{params})\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n{refused}{copies}    s->table->{name}(s->key, 0, {});\n{freed}}}\n",
+                    passed.join(", ")
+                )
+            } else {
+                format!(
+                    "static void wc_{name}(struct pipe_context *pipe{params})\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n{refused}{copies}    c->screen->table->{name}(c->screen->key, c->key, {});\n{freed}}}\n",
+                    passed.join(", ")
+                )
+            }
         }
         // (Each input copied once before C reads it, every decision made from the copies. Index sizes of p_state.h:870;
         // user indices need an address (p_state.h:896), held only where the draw is indexed. An end, start + count,
@@ -1370,6 +1453,49 @@ const READS_TESTS: &str = r#"
         assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
         assert_eq!(resource_destroy::<Recording>(key, 0, a), 1, "the first resource let go");
         assert_eq!(resource_destroy::<Recording>(key, 0, b), 1, "the second resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// `flush_frontbuffer` refuses each key not held, and lends every box it is given.
+    ///
+    /// A screen not served, a context given but not held, a resource not held; with every key held the implementation
+    /// receives the call through no context with no boxes, and through the context given (the second, numbered 1 by the
+    /// recording) with each box, the drawable carried whole.
+    #[test]
+    fn frontbuffer_refuses_each_key_not_held() {
+        use crate::flat::{FlatPipeBox, FlatResourceTemplate};
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let earlier = context_create::<Recording>(key, 0, 0, 0);
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let template = FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 };
+        let resource = resource_create::<Recording>(key, 0, template);
+        assert!(earlier != 0 && context != 0 && resource != 0, "two contexts and a resource made");
+        let made = log.calls().len();
+        let boxes = [FlatPipeBox { x: -70_001, width: 70_002, y: -70_003, height: 70_004, z: -300, depth: 301 }, FlatPipeBox { x: 1, width: -2, y: 3, height: -4, z: 5, depth: -6 }];
+        let drawable = 0x8001_0002_8003_0004_u64;
+        let flush = |screen: usize, through: usize, resource: usize, boxes: &[FlatPipeBox]| super::flush_frontbuffer::<Recording>(screen, 0, through, resource, 0x8001_0001, 0x8001_0002, drawable, boxes.as_ptr(), boxes.len());
+        flush(NEVER_HANDED_OUT, context, resource, &boxes);
+        flush(key, NEVER_HANDED_OUT, resource, &boxes);
+        flush(key, context, NEVER_HANDED_OUT, &boxes);
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        flush(key, 0, resource, &[]);
+        flush(key, context, resource, &boxes);
+        let object = wcontainers_gallium_recording::Object::new("Resource", 0);
+        let given = [
+            wcontainers_gallium::PipeBox { x: -70_001, width: 70_002, y: -70_003, height: 70_004, z: -300, depth: 301 },
+            wcontainers_gallium::PipeBox { x: 1, width: -2, y: 3, height: -4, z: 5, depth: -6 },
+        ];
+        let expected = [
+            format!("flush_frontbuffer ctx None resource {object:?} level 2147549185 layer 2147549186 winsys_drawable_handle {drawable} subbox []"),
+            format!("flush_frontbuffer ctx Some(1) resource {object:?} level 2147549185 layer 2147549186 winsys_drawable_handle {drawable} subbox {given:?}"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, earlier), 1, "the earlier context destroyed");
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.alive(), 0, "nothing of the implementation left");
