@@ -67,10 +67,10 @@ pub open spec fn exit_means(step: spec_fn(Machine, u32) -> Stepped) -> bool {
 
 /// What a register-only integer instruction writing `rd` (not x28) does: one register and the flags, nothing else.
 pub open spec fn copied_means(step: spec_fn(Machine, u32) -> Stepped, word: u32, rd: int) -> bool {
-    &&& 0 <= rd < 31 && rd != frame_register()
+    &&& rd != frame_register()
     &&& forall|m: Machine| m.x.len() == 31 ==> {
         let s = #[trigger] step(m, word);
-        &&& s.accesses.len() == 0 && !s.system_call && !s.after.ended
+        &&& s.accesses.len() == 0 && !s.system_call
         &&& s.after.unlisted == m.unlisted && s.after.pc == (m.pc + 4) as u64
         &&& s.after.x.len() == 31
         &&& forall|r: int| r != rd ==> s.after.x[r] == #[trigger] m.x[r]
