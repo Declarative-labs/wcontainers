@@ -9,9 +9,10 @@ use wcontainers_processor_architecture::{ExecutionState, MemoryDelta, Simulator}
 use wcontainers_processor_architecture_arm64::advanced_simd::ADVANCED_SIMD_PLANTED_BUGS;
 use wcontainers_processor_architecture_arm64::encoding::{Field, RD, RM, RN};
 use wcontainers_processor_architecture_arm64::planted::{self, PlantedBug};
+use wcontainers_processor_architecture_arm64::step::step_word;
 use wcontainers_processor_architecture_arm64::{
-    Arm64, DataAccess, DocumentedInstruction, Instruction, InstructionFetch, Nzcv, PagePermission,
-    PreciseInstruction, Processor, User, ZERO_PROCESSOR,
+    Arm64, DataAccess, DocumentedInstruction, Exception, INSTRUCTION_SIZE, Instruction,
+    InstructionFetch, Nzcv, PagePermission, PreciseInstruction, Processor, User, ZERO_PROCESSOR,
 };
 
 const CODE: u64 = 1 << 12;
@@ -709,6 +710,65 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
     each_planted_vector_bug_does_what_it_says();
     each_planted_lane_bug_does_what_it_says();
     each_planted_predicate_bug_does_what_it_says();
+    each_planted_lacked_encoding_bug_does_what_it_says();
+}
+
+/// Planted bugs 508 and 512 of a chip that lacks an encoding, on its fixed bits: with no bug planted, a hint the chip
+/// lacks (PACM) completes changing nothing, and any other instruction it lacks (LD64B) is undefined
+/// ([HINT](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/HINT--Hint-instruction-),
+/// [LD64B](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LD64B--Single-copy-atomic-64-byte-Load-));
+/// with the bug, what its description gives. Called by the one test, since a plant holds for the whole process.
+fn each_planted_lacked_encoding_bug_does_what_it_says() {
+    let step = |instruction: Instruction<Infallible>| {
+        let Some(record) = instruction.to_record() else {
+            panic!("{instruction:?} is listed")
+        };
+        let mut processor: Processor<()> = Processor {
+            program_counter: CODE,
+            ..ZERO_PROCESSOR
+        };
+        let stepped = step_word(
+            &[record.fixed_bits],
+            &mut processor,
+            record.fixed_bits.value,
+            &[instruction],
+        );
+        (stepped, processor)
+    };
+    let completed = Processor {
+        program_counter: CODE + INSTRUCTION_SIZE,
+        ..ZERO_PROCESSOR
+    };
+    let undefined = Processor {
+        program_counter: CODE,
+        exception: Some(Exception::UndefinedInstruction),
+        ..ZERO_PROCESSOR
+    };
+    let cases = [
+        (508, Instruction::Pacm, &completed, &undefined),
+        (512, Instruction::Ld64b, &undefined, &completed),
+    ];
+    for (number, instruction, right, planted_value) in cases {
+        let Some(bug) = planted::PLANTED_BUGS
+            .iter()
+            .find(|bug| bug.number == number)
+        else {
+            panic!("no planted bug {number}")
+        };
+        assert_eq!(bug.instruction, instruction, "{number}");
+        planted::plant(planted::NONE);
+        let unplanted = step(instruction);
+        planted::plant(number);
+        let value = step(instruction);
+        planted::plant(planted::NONE);
+        assert_eq!(unplanted, (true, right.clone()), "{number} unplanted");
+        assert_eq!(
+            value,
+            (true, planted_value.clone()),
+            "{number}: {}",
+            bug.what
+        );
+    }
 }
 
 /// Each planted bug of `simd` (458 to 474), on vectors where it changes the result: Arm's value with no bug planted, the
