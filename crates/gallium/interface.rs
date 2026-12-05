@@ -2141,7 +2141,7 @@ pub trait Gallium: Sized {
     fn fence_finish(&self, ctx: Option<&Self::Context>, fence: &Arc<Self::Fence>, timeout: u64) -> bool;
 
     /// Mesa's `pipe_screen.flush_frontbuffer`, called first at gallium/frontends/dri/drisw.c:173.
-    fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: Option<&PipeBox>);
+    fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: &[PipeBox]);
 
     /// Mesa's `pipe_screen.get_device_vendor`, called first at gallium/frontends/dri/dri_util.c:1140.
     fn get_device_vendor(&self) -> Vec<u8>;

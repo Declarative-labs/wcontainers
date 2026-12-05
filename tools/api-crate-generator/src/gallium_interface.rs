@@ -749,10 +749,6 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
             }
             ("union pipe_query_result", 1) => format!("{name}: &mut [u8]"),
             ("union pipe_color_union", 1) => format!("{name}: &[u32; 4]"),
-            ("struct pipe_box", 1) if !is_const => {
-                structures.write("pipe_box");
-                format!("{name}: Option<&PipeBox>")
-            }
             (plain, 1) if plain.starts_with("struct pipe_") || plain.starts_with("union pipe_") => {
                 let inner = plain.trim_start_matches("struct ").trim_start_matches("union ");
                 structures.write(inner);

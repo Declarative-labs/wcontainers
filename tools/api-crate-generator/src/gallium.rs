@@ -341,7 +341,7 @@ const HANDLES: &[&str] = &[
 
 /// Parameters whose C form says less than what Mesa passes (READ at the caller each names), each with its row.
 const EXCEPTIONS: &[(&str, &str, &str)] = &[
-    ("flush_frontbuffer", "subbox", "plain data read during the call, copied into owned values (not const in C; drisw.c:173 passes a box it does not read back)"),
+    ("flush_frontbuffer", "subbox", "plain data read during the call, copied into owned values (not const in C; drisw.c:173 passes nboxes of them, which it does not read back)"),
     ("clear_render_target", "dst", "a surface: plain data naming a resource, read during the call (u_threaded_context.c:5422)"),
     ("clear_depth_stencil", "dst", "a surface: plain data naming a resource, read during the call (u_threaded_context.c:5469)"),
     ("context_create", "priv", "the frontend's own value: carried as a number, never read (st_manager.c:1023 passes its own pointer)"),

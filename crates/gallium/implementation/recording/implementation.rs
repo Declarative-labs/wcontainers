@@ -359,7 +359,7 @@ impl Gallium for Recording {
         self.log.truth()
     }
 
-    fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: Option<&PipeBox>) {
+    fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: &[PipeBox]) {
         let ctx_shown = ctx.map(|context| context.number);
         self.log.record(format!("flush_frontbuffer ctx {ctx_shown:?} resource {resource:?} level {level:?} layer {layer:?} winsys_drawable_handle {winsys_drawable_handle:?} subbox {subbox:?}"));
         self.log.keep(resource);
