@@ -1293,28 +1293,42 @@ fn subdata_run(run: &str) -> Option<Result<(), String>> {
     })())
 }
 
-/// The texture_subdata calls caller.c's `wc_caller_texture_subdata` makes that reach the first screen's implementation:
-/// (the resource by number, the level and the map flags past `TOP_BIT_32 + PAST_16_BITS`, the box's width, height and
-/// depth from x 1, y 2 and z 3, the client's bytes lent, the stride, the layer stride).
+/// One texture_subdata call caller.c's `wc_caller_texture_subdata` makes that reaches the first screen's implementation.
+struct TextureSet {
+    /// The resource, by number.
+    resource: usize,
+    /// The level past `TOP_BIT_32 + PAST_16_BITS`; the map flags are one past it.
+    level: u32,
+    /// The box's width, height and depth, from x 1, y 2 and z 3.
+    size: (i32, i32, i16),
+    /// The client's bytes lent, by place.
+    reach: core::ops::Range<usize>,
+    /// The rows' stride, in bytes.
+    stride: u32,
+    /// The layers' stride, in bytes.
+    layer_stride: u64,
+}
+
+/// The texture_subdata calls caller.c's `wc_caller_texture_subdata` makes that reach the first screen's implementation.
 ///
 /// Each length is what Mesa's own texture_subdata reads (util_copy_box from u_transfer.c:103): the layers less one times
 /// the layer stride, the rows of blocks less one times the stride, and one row of blocks; RGBA8 is 4 bytes a texel,
 /// DXT1 8 bytes a block of 4 by 4, R8 a byte (u_format.yaml). A box of no width, height or depth reads none.
-const TEXTURE_SET: [(usize, u32, (i32, i32, i16), core::ops::Range<usize>, u32, u64); 14] = [
-    (0, 1, (2, 2, 2), 0..60, 12, 40),
-    (0, 3, (1, 1, 1), 4..8, 100, 1000),
-    (0, 5, (3, 1, 1), 8..20, 0, 0),
-    (0, 7, (1, 2, 1), 16..28, 8, 0),
-    (0, 9, (4, 2, 1), 20..40, 4, 0),
-    (0, 11, (1, 1, 2), 40..48, 0, 4),
-    (1, 13, (5, 5, 1), 0..48, 32, 0),
-    (1, 15, (4, 4, 1), 48..56, 0, 0),
-    (2, 25, (1, 1, 1), 60..61, 0, 0),
-    (2, 27, (2, 1, 1), 61..63, 0, 0),
-    (0, 29, (1, 1, 1), 63..67, 0, (1 << 32) + 5),
-    (0, 17, (0, 2, 1), 0..0, 4, 4),
-    (0, 19, (2, 0, 1), 0..0, 4, 4),
-    (0, 21, (2, 1, 0), 0..0, 4, 4),
+const TEXTURE_SET: [TextureSet; 14] = [
+    TextureSet { resource: 0, level: 1, size: (2, 2, 2), reach: 0..60, stride: 12, layer_stride: 40 },
+    TextureSet { resource: 0, level: 3, size: (1, 1, 1), reach: 4..8, stride: 100, layer_stride: 1000 },
+    TextureSet { resource: 0, level: 5, size: (3, 1, 1), reach: 8..20, stride: 0, layer_stride: 0 },
+    TextureSet { resource: 0, level: 7, size: (1, 2, 1), reach: 16..28, stride: 8, layer_stride: 0 },
+    TextureSet { resource: 0, level: 9, size: (4, 2, 1), reach: 20..40, stride: 4, layer_stride: 0 },
+    TextureSet { resource: 0, level: 11, size: (1, 1, 2), reach: 40..48, stride: 0, layer_stride: 4 },
+    TextureSet { resource: 1, level: 13, size: (5, 5, 1), reach: 0..48, stride: 32, layer_stride: 0 },
+    TextureSet { resource: 1, level: 15, size: (4, 4, 1), reach: 48..56, stride: 0, layer_stride: 0 },
+    TextureSet { resource: 2, level: 25, size: (1, 1, 1), reach: 60..61, stride: 0, layer_stride: 0 },
+    TextureSet { resource: 2, level: 27, size: (2, 1, 1), reach: 61..63, stride: 0, layer_stride: 0 },
+    TextureSet { resource: 0, level: 29, size: (1, 1, 1), reach: 63..67, stride: 0, layer_stride: (1 << 32) + 5 },
+    TextureSet { resource: 0, level: 17, size: (0, 2, 1), reach: 0..0, stride: 4, layer_stride: 4 },
+    TextureSet { resource: 0, level: 19, size: (2, 0, 1), reach: 0..0, stride: 4, layer_stride: 4 },
+    TextureSet { resource: 0, level: 21, size: (2, 1, 0), reach: 0..0, stride: 4, layer_stride: 4 },
 ];
 
 /// Texture data set from client bytes reaches the implementation as given, the bytes the box reaches copied exactly.
@@ -1366,11 +1380,13 @@ fn texture_subdata_run(run: &str) -> Option<Result<(), String>> {
         let expected: Vec<String> = TEXTURE_SET
             .iter()
             .enumerate()
-            .map(|(at, (resource, level, (width, height, depth), reach, stride, layer_stride))| {
-                let resource = wcontainers_gallium_recording::Object::new("Resource", *resource);
-                let area = wcontainers_gallium::PipeBox { x: 1, width: *width, y: 2, height: *height, z: 3, depth: *depth };
-                let data = if scribbled && at > 0 { vec![SCRIBBLED; reach.len()] } else { bytes.get(reach.clone()).map(<[u8]>::to_vec).unwrap_or_default() };
-                format!("texture_subdata arg1 {resource:?} level {} usage {:?} arg4 {area:?} data {data:?} stride {stride} layer_stride {layer_stride}", top + level, MapFlags(top + level + 1))
+            .map(|(at, set)| {
+                let resource = wcontainers_gallium_recording::Object::new("Resource", set.resource);
+                let (width, height, depth) = set.size;
+                let area = wcontainers_gallium::PipeBox { x: 1, width, y: 2, height, z: 3, depth };
+                let data = if scribbled && at > 0 { vec![SCRIBBLED; set.reach.len()] } else { bytes.get(set.reach.clone()).map(<[u8]>::to_vec).unwrap_or_default() };
+                let (stride, layer_stride) = (set.stride, set.layer_stride);
+                format!("texture_subdata arg1 {resource:?} level {} usage {:?} arg4 {area:?} data {data:?} stride {stride} layer_stride {layer_stride}", top + set.level, MapFlags(top + set.level + 1))
             })
             .collect();
         let texture_calls = |log: &wcontainers_gallium_recording::Log| log.calls().into_iter().filter(|call| call.starts_with("texture_subdata ")).collect::<Vec<_>>();
