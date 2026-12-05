@@ -720,9 +720,13 @@ pub fn points_sized_by_the_program() {
     }
 }
 
-/// Draws and clears that break the interface's rules lose the device instead of drawing something
-/// else: no viewport, two viewports, front and back stencil references that differ without
-/// `STENCIL_PER_FACE`, and a buffer clear whose pattern is not 1, 2, 4, 8 or 16 bytes long.
+/// Draws, clears, resolves and copies that break the interface's rules lose the device instead of
+/// drawing something else: no viewport, two viewports, front and back stencil references that
+/// differ without `STENCIL_PER_FACE`, and a buffer clear whose pattern is not 1, 2, 4, 8 or 16
+/// bytes long; a buffer clear of a size that is not whole patterns, or past the buffer's end; a
+/// resolve from one sample, or into several; and a copy of a multisampled texture other than whole
+/// into one of its sample count (each part alone: other counts either way, another width, another
+/// height, another texel size).
 pub fn broken_rules_lose_the_device() {
     for case in 0..4 {
         let mut b = host::make();
@@ -749,6 +753,136 @@ pub fn broken_rules_lose_the_device() {
             "case {case}"
         );
     }
+    let clears: [(&str, u64, u64); 2] = [("not whole patterns", 0, 6), ("past the end", 8, 24)];
+    for (what, offset, size) in clears {
+        let mut b = host::make();
+        let buffer = super::buffer(&mut b, BufferUsage::VERTEX, &[0; 24]);
+        b.clear_buffer(&buffer, offset, size, &[1, 2, 3, 4]);
+        assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error), "{what}");
+    }
+    // (rule, source samples, format and width and height, destination's): every texture 2D, one
+    // level and layer, drawn into.
+    type Made = (u32, Format, u32, u32);
+    let rgba = Format::Rgba8Unorm;
+    let copies: [(&str, Made, Made); 5] = [
+        ("several samples into one", (4, rgba, 4, 4), (1, rgba, 4, 4)),
+        ("one sample into several", (1, rgba, 4, 4), (4, rgba, 4, 4)),
+        ("another width", (4, rgba, 4, 4), (4, rgba, 8, 4)),
+        ("another height", (4, rgba, 4, 4), (4, rgba, 4, 8)),
+        (
+            "another texel size",
+            (4, rgba, 4, 4),
+            (4, Format::R8Unorm, 4, 4),
+        ),
+    ];
+    let resolves: [(&str, Made, Made); 2] = [
+        (
+            "a resolve from one sample",
+            (1, rgba, 4, 4),
+            (1, rgba, 4, 4),
+        ),
+        ("a resolve into several", (4, rgba, 4, 4), (4, rgba, 4, 4)),
+    ];
+    let made = |b: &mut host::Backend, (samples, format, width, height): Made| {
+        b.create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width,
+            height,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples,
+            usage: TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture")
+    };
+    fn at<B: Gpu>(texture: &B::Texture) -> TextureRegion<'_, B> {
+        TextureRegion {
+            texture,
+            mip: 0,
+            layer: 0,
+            origin: Origin { x: 0, y: 0, z: 0 },
+            stencil: false,
+        }
+    }
+    for (resolve, cases) in [(false, &copies[..]), (true, &resolves[..])] {
+        for &(what, from, to) in cases {
+            let mut b = host::make();
+            let (src, dst) = (made(&mut b, from), made(&mut b, to));
+            let extent = Extent {
+                width: from.2,
+                height: from.3,
+                depth_or_layers: 1,
+            };
+            if resolve {
+                b.resolve(&at::<host::Backend>(&src), &at(&dst), from.1);
+            } else {
+                b.copy_texture(&at::<host::Backend>(&src), &at(&dst), extent);
+            }
+            assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error), "{what}");
+        }
+    }
+}
+
+/// A multisampled texture that breaks a rule of its kind is refused as invalid when it is made,
+/// each rule alone: a sample count its format does not take (3), 3D, two levels, two layers,
+/// storage. The same texture keeping them is made.
+pub fn multisampled_textures_that_break_a_rule_are_refused() {
+    let mut b = host::make();
+    let kept = TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::Rgba8Unorm,
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        samples: 4,
+        usage: TextureUsage::RENDER | TextureUsage::SAMPLE,
+        cube: false,
+        reinterpret: false,
+    };
+    let broken = [
+        (
+            "a count the format lacks",
+            TextureDesc { samples: 3, ..kept },
+        ),
+        (
+            "3D",
+            TextureDesc {
+                dimension: TextureDimension::D3,
+                ..kept
+            },
+        ),
+        (
+            "two levels",
+            TextureDesc {
+                mip_levels: 2,
+                ..kept
+            },
+        ),
+        (
+            "two layers",
+            TextureDesc {
+                depth_or_layers: 2,
+                ..kept
+            },
+        ),
+        (
+            "storage",
+            TextureDesc {
+                usage: kept.usage | TextureUsage::STORAGE,
+                ..kept
+            },
+        ),
+    ];
+    for (rule, desc) in broken {
+        let r = b.create_texture(&desc);
+        assert!(matches!(r, Err(GpuError::Invalid(_))), "{rule}: {r:?}");
+    }
+    b.create_texture(&kept).expect("create_texture");
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
 /// A stage reading more uniform buffers than the limit is refused when it is made, with the rule,

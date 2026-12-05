@@ -375,6 +375,11 @@ fn broken_rules_lose_the_device() {
 }
 
 #[test]
+fn multisampled_textures_that_break_a_rule_are_refused() {
+    sampled(checks::multisampled_textures_that_break_a_rule_are_refused);
+}
+
+#[test]
 fn stages_past_the_uniform_buffer_limit_are_refused() {
     sampled(checks::stages_past_the_uniform_buffer_limit_are_refused);
 }
