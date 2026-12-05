@@ -491,11 +491,33 @@ impl Default for RecordedBytes {
     }
 }
 
+/// Whether every Mapped answers a length of 0 (`short_mapped`); the lengths it answered so, and the bytes asked of one
+/// since (a read or a write of any byte).
+static SHORT_MAPPED: AtomicBool = AtomicBool::new(false);
+static SHORT_LENGTHS: AtomicU64 = AtomicU64::new(0);
+static SHORT_USED: AtomicU64 = AtomicU64::new(0);
+
+/// Makes every Mapped answer a length of 0, shorter than any lending, or its own; counts from 0 again.
+pub fn short_mapped(short: bool) {
+    SHORT_MAPPED.store(short, Ordering::SeqCst);
+    SHORT_LENGTHS.store(0, Ordering::SeqCst);
+    SHORT_USED.store(0, Ordering::SeqCst);
+}
+
+/// Since `short_mapped`: the lengths of 0 answered, and the reads and writes of any byte asked of a Mapped.
+pub fn short_mapped_asked() -> (u64, u64) {
+    (SHORT_LENGTHS.load(Ordering::SeqCst), SHORT_USED.load(Ordering::SeqCst))
+}
+
 /// The serving glue asks a Mapped only `len`, `read` and `write` (src/trust.rs); `read` and `write` are the interface's
 /// own, which read and write through `read_at` and `write_at`. Every other method is never asked, and counted if it is.
 impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
     fn len(&self) -> u64 {
         lie(Site::Mapped, "Mapped::len");
+        if SHORT_MAPPED.load(Ordering::SeqCst) {
+            SHORT_LENGTHS.fetch_add(1, Ordering::SeqCst);
+            return 0;
+        }
         lying_length(MAPPED_LENGTH as u64)
     }
 
@@ -505,6 +527,9 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
 
     fn read_at(&self, _offset: u64, into: &mut [u8]) -> usize {
         lie(Site::Mapped, "Mapped::read_at");
+        if SHORT_MAPPED.load(Ordering::SeqCst) && !into.is_empty() {
+            SHORT_USED.fetch_add(1, Ordering::SeqCst);
+        }
         into.fill(u8::try_from(TURN.fetch_add(1, Ordering::SeqCst) % 251).unwrap_or(0));
         into.len().saturating_mul(2)
     }
@@ -517,6 +542,9 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
 
     fn write_at(&mut self, _offset: u64, bytes: &[u8]) -> usize {
         lie(Site::Mapped, "Mapped::write_at");
+        if SHORT_MAPPED.load(Ordering::SeqCst) && !bytes.is_empty() {
+            SHORT_USED.fetch_add(1, Ordering::SeqCst);
+        }
         bytes.len().saturating_add(9)
     }
 

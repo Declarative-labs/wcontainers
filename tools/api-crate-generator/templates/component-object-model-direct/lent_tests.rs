@@ -17,10 +17,15 @@ fn block() -> usize {
 
 /// Lent memory over the block at `address`.
 fn lent_at(address: usize) -> ForeignLent {
+    lent_keeping(address, Vec::new())
+}
+
+/// Lent memory over the block at `address`, keeping `keep` alive.
+fn lent_keeping(address: usize, keep: Vec<Box<dyn Send + Sync>>) -> ForeignLent {
     #[expect(unsafe_code, reason = "the test's own block, standing for memory the system lends")]
     // SAFETY: `block` gave up the block, which is never freed, so it is readable and writable for life.
     unsafe {
-        ForeignLent::new(address, LENGTH, Vec::new())
+        ForeignLent::new(address, LENGTH, keep)
     }
 }
 
@@ -82,6 +87,29 @@ fn a_clone_held_through_a_revoke_keeps_the_length_and_the_bytes_as_they_were() {
     assert_eq!(other.write_at(LENGTH as u64 - 1, &[9, 9]), 1);
     assert_eq!(caller.read_array_at::<1>(LENGTH as u64 - 1), Some([9]));
     assert_eq!(all(&lent_at(address)), expected);
+}
+
+/// Counts its drops: an object the system's lent memory keeps alive.
+struct Kept(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn a_revoke_of_the_only_handle_lets_go_of_what_it_keeps() {
+    let dropped = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let lent = lent_keeping(block(), vec![Box::new(Kept(std::sync::Arc::clone(&dropped)))]);
+    let caller = lent.clone();
+    lent.revoke(GlueKey::OWN);
+    assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 0, "a clone a caller holds keeps the objects");
+    drop(caller);
+    assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 1, "the last clone let go of them");
+    let only = lent_keeping(block(), vec![Box::new(Kept(std::sync::Arc::clone(&dropped)))]);
+    only.revoke(GlueKey::OWN);
+    assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 2, "a revoke of the only handle lets go of them at once");
 }
 
 #[test]
@@ -171,9 +199,11 @@ fn a_shadow_fills_from_one_read_and_empties_by_one_write_of_its_own_length() {
     let mut expected = vec![FILL; LENGTH - 1];
     expected[..3].copy_from_slice(&[1, 2, 3]);
     assert_eq!(contents(&shadow), expected.clone());
+    // A target of other bytes than the shadow's, so that every byte the write leaves out shows.
     let mut target = lent_at(block());
+    assert_eq!(target.write(&[u8::MIN; LENGTH]), LENGTH);
     shadow.empty_into(&mut target);
-    expected.push(FILL);
+    expected.push(u8::MIN);
     assert_eq!(all(&target), expected);
     shadow.clear();
     assert_eq!(contents(&shadow), vec![u8::MIN; LENGTH - 1]);

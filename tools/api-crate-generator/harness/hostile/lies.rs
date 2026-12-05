@@ -205,6 +205,23 @@ fn an_honest_drive_reaches_every_method() {
 }
 
 #[test]
+fn a_mapped_shorter_than_its_lending_is_never_lent() {
+    quiet();
+    let before = hostile::live();
+    let objects = world();
+    hostile::short_mapped(true);
+    let driven = within("a drive with every Mapped short", OTHERS_WITHIN, || drive(&objects, &honest));
+    let (lengths, used) = hostile::short_mapped_asked();
+    hostile::short_mapped(false);
+    show("short mapped", driven);
+    println!("LIE short mapped: lengths of 0 answered {lengths}, bytes asked of them {used}");
+    assert!(lengths > 0, "no Map asked its Mapped's length");
+    assert_eq!(used, 0, "the glue read or wrote a Mapped shorter than what it lent");
+    drop(objects);
+    settle("short mapped", before);
+}
+
+#[test]
 fn the_callers_bytes_change_their_length_on_every_call() {
     quiet();
     let before = hostile::live();
