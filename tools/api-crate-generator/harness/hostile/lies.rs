@@ -186,6 +186,20 @@ fn an_honest_drive_reaches_every_method() {
         println!("LIE honest: caller's bytes out not as the rule says: {call}");
     }
     assert!(wrong.is_empty(), "caller's bytes out not as the rule says: {wrong:?}");
+    // Each method with caller's bytes out answering a failure after it wrote them: the caller is given none of them.
+    let checked = hostile::out_bytes_checked();
+    hostile::fail_after_use(true);
+    let failing = within("a drive answering failures", OTHERS_WITHIN, || drive(&objects, &honest));
+    hostile::fail_after_use(false);
+    show("failing", failing);
+    let wrong = hostile::out_bytes_wrong();
+    let failed_checked = hostile::out_bytes_checked() - checked;
+    println!("LIE failing: calls whose caller's bytes out were checked {failed_checked}, not as the rule says {}", wrong.len());
+    for call in &wrong {
+        println!("LIE failing: caller's bytes out not as the rule says: {call}");
+    }
+    assert!(failed_checked > 0, "no call with caller's bytes out was checked");
+    assert!(wrong.is_empty(), "caller's bytes out of a failed call not as the rule says: {wrong:?}");
     drop(objects);
     settle("honest", before);
 }

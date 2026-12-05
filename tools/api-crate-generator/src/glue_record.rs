@@ -234,6 +234,11 @@ impl Writer<'_, '_> {
                     let _ = writeln!(text, "        {used}({name});");
                 }
             }
+            // A failure answered after the caller's bytes were written, where the driver asks it (`fail_after_use`): the
+            // glues must give the caller none of them.
+            if result.starts_with("Result<") && inputs.iter().any(|(_, ty)| ty.contains("VolatileBytesMut")) {
+                let _ = writeln!(text, "        if failing_after_use() {{\n            return Err(wcontainers_component_object_model::constants::E_FAIL);\n        }}");
+            }
         }
         let fallback = if result.starts_with("Result<") {
             "Err(E_NOTIMPL)".to_string()

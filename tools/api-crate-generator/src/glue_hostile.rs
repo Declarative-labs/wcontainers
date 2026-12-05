@@ -108,6 +108,20 @@ pub fn set_blocking(blocking: bool) {
     }
 }
 
+/// Whether each method given caller's bytes out, that answers a `Result`, answers a failure after using them.
+static FAIL_AFTER_USE: AtomicBool = AtomicBool::new(false);
+
+/// Makes each method given caller's bytes out, that answers a `Result`, answer a failure after using them (writing them
+/// as it does when it succeeds), or answer as before.
+pub fn fail_after_use(failing: bool) {
+    FAIL_AFTER_USE.store(failing, Ordering::SeqCst);
+}
+
+/// Whether each method given caller's bytes out answers a failure after using them (`fail_after_use`).
+pub fn failing_after_use() -> bool {
+    FAIL_AFTER_USE.load(Ordering::SeqCst)
+}
+
 /// Releases every call blocked now; a later blocking lie blocks again.
 pub fn release() {
     *EPOCH.lock().unwrap_or_else(PoisonError::into_inner) += 1;
