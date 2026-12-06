@@ -719,6 +719,7 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
     each_planted_case_bug_does_what_it_says(include_str!("sve_count_cases.txt"), 6);
     each_planted_case_bug_does_what_it_says(include_str!("scalable_integer_cases.txt"), 4);
     each_planted_case_bug_does_what_it_says(include_str!("sve_move_cases.txt"), 4);
+    each_planted_case_bug_does_what_it_says(include_str!("scalable_floating_point_cases.txt"), 9);
     each_planted_lacked_encoding_bug_does_what_it_says();
     each_planted_memory_tagging_bug_does_what_it_says();
 }
@@ -1115,6 +1116,8 @@ fn assign(processor: &mut Processor<()>, token: &str) {
             }
         }
         "ffr" => processor.first_fault_register = number(value) as u16,
+        "fpcr" => processor.floating_point_control = number(value) as u64,
+        "fpsr" => processor.floating_point_status = number(value) as u64,
         "sp" => processor.stack_pointer = number(value) as u64,
         "nzcv" => {
             let flags = number(value);
@@ -1186,7 +1189,8 @@ fn run_case(
 }
 
 /// Each planted bug of a case file (`sve_predicate_cases.txt`: 1001, 1003 to 1015 and 1039; `sve_count_cases.txt`: 1040
-/// to 1045; `scalable_integer_cases.txt`: 2047, 2048, 2050 and 2051; `sve_move_cases.txt`: 1046, 1047, 1053 and 1056)
+/// to 1045; `scalable_integer_cases.txt`: 2047, 2048, 2050 and 2051; `sve_move_cases.txt`: 1046, 1047, 1053 and 1056;
+/// `scalable_floating_point_cases.txt`: 2015, 2024 to 2026, 2028, 2029, 2031, 2033 and 2034)
 /// on the case it gives it: with no bug planted, the state of the case before it, worked out from Arm's
 /// pseudocode; with the bug, the state the bug's description gives, worked out by the same transcription with the bug
 /// written in. Called by the one test, since a plant holds for the whole process.

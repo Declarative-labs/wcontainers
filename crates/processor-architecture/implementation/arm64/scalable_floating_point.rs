@@ -612,7 +612,7 @@ pub fn list_floating_point_operands(form: FloatingPointForm) -> &'static [Scalab
     ];
     const UNARY: &[ScalableOperand] = &[
         O::ElementSize(SIZE),
-        O::VectorDestination(ZD),
+        O::VectorSourceDestination(ZD),
         O::PredicateSource(PG),
         source(ZN, Packed),
         CONTROL,
@@ -648,13 +648,13 @@ pub fn list_floating_point_operands(form: FloatingPointForm) -> &'static [Scalab
         CONTROL,
     ];
     const CONVERT_PRECISION: &[ScalableOperand] = &[
-        O::VectorDestination(ZD),
+        O::VectorSourceDestination(ZD),
         O::PredicateSource(PG),
         O::ConvertedSource(ZN),
         O::FloatingPointControl { conversion: true },
     ];
     const CONVERT_INTEGER: &[ScalableOperand] = &[
-        O::VectorDestination(ZD),
+        O::VectorSourceDestination(ZD),
         O::PredicateSource(PG),
         O::ConvertedSource(ZN),
         CONTROL,
@@ -886,3 +886,7 @@ pub fn simulate_floating_point_form<LevelSpecific>(
     processor.floating_point_status |= flags;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "scalable_floating_point_tests.rs"]
+mod tests;
