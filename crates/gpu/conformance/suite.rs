@@ -12154,6 +12154,85 @@ pub fn depth_is_written_only_where_both_tests_pass<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Depth is tested and written in every depth format held: with depth cleared to 1, column 0 is
+/// drawn at 0.25 writing depth and no colour, then a quad at 0.75 over both columns, tested Less,
+/// writes red 0.75 (191) only in column 1, where the stored depth is still 1.
+pub fn depth_tests_and_writes_in_every_depth_format<B: Gpu>(mut b: B) {
+    let n: u32 = 2;
+    let formats = [
+        Format::Depth16Unorm,
+        Format::Depth24Plus,
+        Format::Depth24PlusStencil8,
+        Format::Depth32Float,
+        Format::Depth32FloatStencil8,
+    ];
+    needs(&b, Format::Depth24PlusStencil8, FormatUse::DEPTH_STENCIL);
+    let quads = [(0, 1, 0.25, false), (0, 2, 0.75, false)];
+    let vb = vertex_buffer(&mut b, &column_quads(n, &quads));
+    let p = program(&mut b, VALUED, "vs", "red");
+    let unwritten = blend(
+        &mut b,
+        RenderTargetBlend {
+            blend: None,
+            writes: ColorWrites::empty(),
+        },
+    );
+    let bl = blend(&mut b, opaque());
+    let written = depth_test(&mut b, Some(CompareFn::Always), true);
+    let less = depth_test(&mut b, Some(CompareFn::Less), false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(n, n);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let draws = [
+        call(
+            &p,
+            &unwritten,
+            &written,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            vertices(0, 4),
+        ),
+        call(
+            &p,
+            &bl,
+            &less,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            vertices(4, 4),
+        ),
+    ];
+    let want = picture(n, |x, _| {
+        if x < 1 {
+            [0, 0, 0, 0]
+        } else {
+            [191, 0, 0, 255]
+        }
+    });
+    for format in formats {
+        if !b.caps().formats.uses[format as usize].contains(FormatUse::DEPTH_STENCIL) {
+            continue;
+        }
+        let (t, v) = rgba8_target(&mut b, n);
+        let sv = depth_stencil_target(&mut b, format, n);
+        let combined = FORMAT_FACTS[format as usize].kind == FormatKind::DepthStencil;
+        let stencil = combined.then_some(0);
+        pass_of(&mut b, &pass_with::<B>(&v, Some((&sv, 1.0, stencil))), &draws);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_eq!(got, want, "{format:?}");
+    }
+    ok(&mut b);
+}
+
 /// Two draws of one program that differ only in the set at index 1, 2 or 3 each read their own set.
 pub fn each_draw_reads_its_own_set_above_the_first<B: Gpu>(mut b: B) {
     // Each draw reads its own binding sets: for each index k of 1, 2 and 3, one program reads red from a
@@ -13140,6 +13219,11 @@ macro_rules! tests {
         #[test]
         fn depth_is_written_only_where_both_tests_pass() {
             $crate::depth_is_written_only_where_both_tests_pass($value);
+        }
+
+        #[test]
+        fn depth_tests_and_writes_in_every_depth_format() {
+            $crate::depth_tests_and_writes_in_every_depth_format($value);
         }
 
         #[test]
