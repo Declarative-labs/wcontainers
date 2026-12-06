@@ -23506,18 +23506,7 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let this = o.k14.as_ref()?;
-                    let v1 = (if let Some(x) = o.k4.as_ref() {
-                        Some(direct3d_11::ResourceRef::Buffer(x))
-                    } else if let Some(x) = o.k35.as_ref() {
-                        Some(direct3d_11::ResourceRef::Texture1D(x))
-                    } else if let Some(x) = o.k36.as_ref() {
-                        Some(direct3d_11::ResourceRef::Texture2D(x))
-                    } else if let Some(x) = o.k37.as_ref() {
-                        Some(direct3d_11::ResourceRef::Texture3D(x))
-                    } else {
-                        None
-                    })?;
-                    let answer = direct3d_11::Device::create_depth_stencil_view(this, v1, Some(&direct3d_11::structures::DepthStencilViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_DSV_DIMENSION_TEXTURE1D, flags: 72_u32, anonymous: direct3d_11::structures::DepthStencilViewDescAnonymous { texture_1d: direct3d_11::structures::Tex1DDsv { mip_slice: 0x5251504f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayDsv { mip_slice: 0x5251504f_u32, first_array_slice: 0x56555453_u32, array_size: 0x5a595857_u32 }, texture_2d: direct3d_11::structures::Tex2DDsv { mip_slice: 0x5251504f_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayDsv { mip_slice: 0x5251504f_u32, first_array_slice: 0x56555453_u32, array_size: 0x5a595857_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsDsv { unused_field_nothing_to_define: 0x5251504f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayDsv { first_array_slice: 0x5251504f_u32, array_size: 0x56555453_u32 } } }));
+                    let answer = direct3d_11::Device::create_depth_stencil_view(this, match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok() { Some(ref texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, None);
                     answer.ok()
                 })
             };
@@ -35843,8 +35832,7 @@ pub fn drive_where(
     if wanted(ID_3D11_DEVICE) {
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
-        let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
-        let _ = direct3d_11::Device::create_depth_stencil_view(this, v1, Some(&direct3d_11::structures::DepthStencilViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_DSV_DIMENSION_TEXTURE1D, flags: 72_u32, anonymous: direct3d_11::structures::DepthStencilViewDescAnonymous { texture_1d: direct3d_11::structures::Tex1DDsv { mip_slice: 0x5251504f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayDsv { mip_slice: 0x5251504f_u32, first_array_slice: 0x56555453_u32, array_size: 0x5a595857_u32 }, texture_2d: direct3d_11::structures::Tex2DDsv { mip_slice: 0x5251504f_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayDsv { mip_slice: 0x5251504f_u32, first_array_slice: 0x56555453_u32, array_size: 0x5a595857_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsDsv { unused_field_nothing_to_define: 0x5251504f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayDsv { first_array_slice: 0x5251504f_u32, array_size: 0x56555453_u32 } } }));
+        let _ = direct3d_11::Device::create_depth_stencil_view(this, match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok() { Some(ref texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, None);
         true
         });
     }

@@ -1228,6 +1228,12 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
     // closure's own nothing).
     ("ID3D11Device::CreateRenderTargetView", "resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"),
     ("ID3D11Device::CreateRenderTargetView", "desc", "None"),
+    // A depth stencil view of the whole first level of a texture of its own the device makes in the same call: 5 x 3
+    // texels of D24_UNORM_S8_UINT, one level, two slices, of default usage, bound for depth stencil (0x40) alone
+    // (CreateDepthStencilView's page: no description views the resource's whole first level; each number its own).
+    // With no texture made, no call (each closure's own nothing).
+    ("ID3D11Device::CreateDepthStencilView", "resource", "match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok() { Some(ref texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"),
+    ("ID3D11Device::CreateDepthStencilView", "desc", "None"),
     // The 2D texture's second subresource (its second slice), so that a subresource passed as 0 is seen, and the box of
     // its texel (1, 0) (one row, one slice): one texel of R8G8B8A8_UNORM, 4 bytes, uploaded.
     ("ID3D11DeviceContext::UpdateSubresource", "dst_resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),
