@@ -2474,3 +2474,52 @@ mine38-caller 2, rules 6, each caught; cargo-mutants on the generator's changed 
 Open: the slice harness no longer links under AddressSanitizer on the machine (`undefined reference to 'no symbol'` in
 the stand-ins' fuzz.o, GNU ld 2.46), and the same at run 38's tip 12a8069f0, which linked there this morning: the
 machine's toolchain, not this run's code (MEASURED, gac-x/20261205-212831-4153793).
+
+## Run 40 (2026-12-06): every optional list driven and stated, C states every list it passes, four pointers served
+
+His main 592448b52 merged (39f1326b8, the redone memory design); every file of his crates equals his main. Logs and plant
+lists in wcontainers-scratch/graphics-api-crates/r40/.
+
+- **Corrected from run 39.** Its line above, that the honest drive calls every method whose list the glue counts with
+  none, one and two entries, was false: an `Option<&[T]>` input (an `_opt_` list taken as an Option, or a list under a
+  keep value) was always passed as none, and 7 of check 39's 9 plants on those rules survived. Its open item, that the
+  AddressSanitizer harness failed for the machine's toolchain, was wrong too: it failed while the disk was nearly full,
+  and links and runs (25 of 25 below).
+- **The honest drive** now passes every optional list none, and given with none, one and two entries; a list of objects
+  gets an object at each even entry and none at each odd one, and the hostile implementation records which entries it
+  received (`held=o-`). The drive states each shape, that a call shaped otherwise reaches wherever its base call
+  reached, and that every optional list (the glue's own count, `OPTIONAL_LISTS`) was reached in all four shapes.
+- **Found by it:** the serving glue refused a count of objects under a keep value (D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL,
+  past its limit as a count), so OMSetRenderTargetsAndUnorderedAccessViews with a keep value never reached the
+  implementation. Under a keep value the count is now none.
+- **The C caller's shapes pass:** for every case taking a list the glue counts or optional bytes, C calls it with counts
+  0, 1 and 2, arrays given and (where the header lets them be) null, and tells Rust the shape the implementation must
+  have received; Rust checks it against what each hostile implementation the call reached received. It is the only test
+  of a null `_opt_` object array of a count (n nulls), which no Rust caller can pass. It shares its start with a run.
+- **texture_subdata's length** counts a block as util_format_get_blocksize does (a block of 0 bits, as the planar formats
+  have, is a byte); cases with R8G8_B8G8_422 (2 by 1), ASTC 5x4, Y8_U8V8_420 and a stride of INT32_MAX state the length.
+- **AC8 step 2: generate_mipmap, resource_release and clear served** (82 of 100 planned pointers). generate_mipmap answers
+  a flag (`Served::Asks`: 2 true, 1 false, 0 refused; Mesa is given false for a refusal); resource_release lets a
+  screen's resource go through its own screen, as pipe_resource_reference does; clear takes a byte, a double, a scissor
+  given or not and a color's four words (`Arg::Byte`, `Double`, `Given`, `Color`).
+
+Measured on ARM64 from fresh clones of pushed commits (logs r40/logs/):
+- At cf418fd0f (bar-d-cf418.log), the Direct3D 11 bar whole: check-output both sets 0 and IDENTICAL, clippy on every
+  target 0 for both sets, generator 91 + 3 (the held hashes), COM lib 45, round trip 35, the C caller's honest run 185 of
+  192 and 633 of 635, its shapes pass 18 of 18 and 426 of 426 calls checked with 0 not as passed, harness 50 of 50,
+  harness under AddressSanitizer 25 of 25 with 0 reports, harness lib 17, recorder hostile 64, lies 12 and effects 1
+  alone on each set, every conformance run 0; plants mine37-glue2c 4, lent 26, mine37-slice 17, mine37-glue 12, map 7,
+  mine38-lent 14, mine38-glue 4, mine38-caller 2, rules 7 (K1 the keep value's count), check 39's D01 to D09 9, each
+  caught. The generator's own clippy failed there (a type and an argument count of this run's); 715844fb1 fixes both
+  and writes the same sets (the held hashes).
+- At 0cf4d8c8e (bar-g-0cf4d.log; the Gallium crates are the same at the tip): regen REPORT SAME, Gallium's tests 41 + 5 +
+  45 passed in debug and in release, clippy 0; plants mine38-front 8 of 9 (H05, equivalent as before), front 16 of 17
+  and front-leak 1 (F09), mine38-front-asan 1, mine21c 8, counts 42, texture 42, texture-leak 1, check 39's Gallium list
+  13 (G14 is now the code; T37 plants it reversed), mipmap 20 (mipmap-0cf4d.log), release 6, clear 26,
+  gallium-recording 9, gallium-cleanup 14, each caught.
+- cargo-mutants 27.1.0 over the generator's lines changed since 96137b974, at cf418fd0f: 132 mutants, 103 caught, 0
+  missed, 29 unviable (mut-cf418.log). One missed at 02b800b5f (an optional input the glue does not count given entries
+  too: no such input in either set) was removed as reached by nothing.
+
+Commit 02b800b5f's message has 11 words: counted by a command, but in the same command as the commit, which did not stop
+on it. Every later commit is counted first and refused over 10.
