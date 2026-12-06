@@ -18,6 +18,7 @@ pub mod runtime;
 pub mod served;
 pub mod shader;
 pub mod stream;
+pub mod views;
 
 pub use context::{
     BUFFER_SUBRESOURCE, COLOR_COMPONENTS, COMPUTE, Color, DOMAIN, GEOMETRY, HULL, Mapped, PIXEL,

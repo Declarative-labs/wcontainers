@@ -1,5 +1,5 @@
-//! This front through Direct3D 11's generated traits: `Translated` serves the device, its immediate context, buffers and
-//! textures (crate `wcontainers-direct3d-11-served`), and every other method refuses as the served crate writes it (Flush among
+//! This front through Direct3D 11's generated traits: `Translated` serves the device, its immediate context, buffers,
+//! textures and render target views (crate `wcontainers-direct3d-11-served`), and every other method refuses as the served crate writes it (Flush among
 //! them: a Map for reading waits for the GPU itself, so a Flush that does nothing is one Direct3D allows).
 //!
 //! The front shares its objects by `Rc` and is used from one thread, while the traits' objects are sent between threads:
@@ -8,6 +8,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::convert::Infallible;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
@@ -16,21 +17,24 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use wcontainers_component_object_model::constants::{E_INVALIDARG, E_NOTIMPL, E_OUTOFMEMORY};
 use wcontainers_component_object_model::structures::{HResult, Hmodule};
-use wcontainers_direct3d_11::ResourceRef;
+use wcontainers_direct3d_11::{ResourceObject, ResourceRef};
 use wcontainers_direct3d_11::constants::D3D11_SDK_VERSION;
 use wcontainers_direct3d_11::enumerations::{
     CreateDeviceFlag, D3D11_CREATE_DEVICE_DEBUG, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
     D3D11_RESOURCE_DIMENSION_BUFFER, D3D11_RESOURCE_DIMENSION_TEXTURE1D,
     D3D11_RESOURCE_DIMENSION_TEXTURE2D, D3D11_RESOURCE_DIMENSION_TEXTURE3D,
-    D3D11_TEXTURE_LAYOUT_UNDEFINED, Map, ResourceDimension, Usage,
+    D3D11_RTV_DIMENSION_BUFFER, D3D11_TEXTURE_LAYOUT_UNDEFINED, Map, ResourceDimension, RtvDimension, Usage,
 };
 use wcontainers_direct3d_11::structures::{
-    Box as BoxDesc, BufferDesc as BufferDescription, MappedSubresource, SubresourceData,
-    Texture1DDesc, Texture2DDesc, Texture2DDesc1, Texture3DDesc, Texture3DDesc1,
+    Box as BoxDesc, BufferDesc as BufferDescription, BufferRtv, BufferRtvAnonymous1, BufferRtvAnonymous2,
+    MappedSubresource, RenderTargetViewDesc, RenderTargetViewDescAnonymous, SubresourceData, Tex1DArrayRtv, Tex1DRtv,
+    Tex2DArrayRtv, Tex2DRtv, Tex2DmsArrayRtv, Tex2DmsRtv, Tex3DRtv, Texture1DDesc, Texture2DDesc, Texture2DDesc1,
+    Texture3DDesc, Texture3DDesc1,
 };
 use wcontainers_direct3d_11_served::{
     Serve, Served, ServedBuffer, ServedDevice, ServedDeviceContext,
-    ServedDirectXGraphicsInfrastructureAdapter, ServedTexture1D, ServedTexture2D, ServedTexture3D,
+    ServedDirectXGraphicsInfrastructureAdapter, ServedRenderTargetView, ServedTexture1D, ServedTexture2D,
+    ServedTexture3D,
 };
 use wcontainers_direct3d_common::enumerations::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_SOFTWARE, D3D_DRIVER_TYPE_UNKNOWN,
@@ -51,8 +55,9 @@ use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use crate::context::Mapped as FrontMapped;
 use crate::desc::{Box3, BufferDesc, SubresourceData as FrontData, TexDim, TextureDesc};
 use crate::error::{Error, WARNING_PREFIX, warn_once};
-use crate::object::Resource;
-use crate::Device;
+use crate::object::{Resource, View};
+use crate::views::{Target, TargetWords, render_target, render_target_back};
+use crate::{Color, Device};
 
 /// The feature levels Direct3D 11 knows, which a program's list may name.
 const KNOWN_LEVELS: [FeatureLevel; 11] = [
@@ -112,10 +117,10 @@ impl<B: Gpu> Device<B> {
     }
 }
 
-/// The checks `D3D11CreateDevice` makes of its arguments before it makes anything, and the feature levels it asks the
-/// front for (none: Direct3D's default list). `levels` holds the program's list: no list and a list of no levels are one
-/// answer, Direct3D's default list (the page's "If pFeatureLevels is set to NULL" list), as the generated traits carry
-/// both as one empty list.
+/// The checks `D3D11CreateDevice` makes of its arguments before it makes anything, and the levels it asks the front for.
+///
+/// No levels asked is Direct3D's default list (the page's "If pFeatureLevels is set to NULL" list): the generated traits
+/// carry no list and a list of none as one empty list.
 pub fn device_arguments(
     adapter: bool,
     driver_type: DriverType,
@@ -273,6 +278,33 @@ fn front_box(region: &BoxDesc) -> Box3 {
     }
 }
 
+/// The words of a render target view description's union (`crate::views`), read from its member of three words.
+fn target_words(desc: &RenderTargetViewDesc) -> TargetWords {
+    let words = desc.anonymous.texture_2d_array;
+    [words.mip_slice, words.first_array_slice, words.array_size]
+}
+
+/// A render target view's description of `format`, `dimension` and union `words`, each member from the same words.
+fn target_desc(format: u32, dimension: RtvDimension, [first, second, third]: TargetWords) -> RenderTargetViewDesc {
+    RenderTargetViewDesc {
+        format: Format(format.cast_signed()),
+        view_dimension: dimension,
+        anonymous: RenderTargetViewDescAnonymous {
+            buffer: BufferRtv {
+                anonymous1: BufferRtvAnonymous1 { first_element: first, element_offset: first },
+                anonymous2: BufferRtvAnonymous2 { num_elements: second, element_width: second },
+            },
+            texture_1d: Tex1DRtv { mip_slice: first },
+            texture_1d_array: Tex1DArrayRtv { mip_slice: first, first_array_slice: second, array_size: third },
+            texture_2d: Tex2DRtv { mip_slice: first },
+            texture_2d_array: Tex2DArrayRtv { mip_slice: first, first_array_slice: second, array_size: third },
+            texture_2dms: Tex2DmsRtv { unused_field_nothing_to_define: first },
+            texture_2dms_array: Tex2DmsArrayRtv { first_array_slice: first, array_size: second },
+            texture_3d: Tex3DRtv { mip_slice: first, first_w_slice: second, w_size: third },
+        },
+    }
+}
+
 /// Memory a Map lends until its Unmap: a copy of the front's bytes of the mapping, taken at Map and given back at
 /// Unmap. Shared by every clone.
 #[derive(Clone, Debug, Default)]
@@ -360,6 +392,8 @@ struct Confined<B: Gpu> {
     /// Each mapping until its Unmap, by the buffer's number and the subresource: the front's memory for it, and the
     /// bytes lent for it.
     mappings: HashMap<(u64, u32), (FrontMapped, MappedBytes)>,
+    /// Every render target view alive, by its number.
+    views: HashMap<u64, Rc<View<B>>>,
 }
 
 /// A job the front's thread runs.
@@ -408,6 +442,33 @@ impl<B: Gpu> Confined<B> {
         };
         self.mappings.insert((buffer, subresource), (mapped, lent));
         Ok(answer)
+    }
+
+    /// A render target view of the resource of number `resource`, as `given` names it, and the description it answers.
+    ///
+    /// A buffer's view answers its description as given, a texture's with the defaults resolved.
+    fn create_render_target_view(&mut self, resource: u64, given: Option<Target>) -> Result<(u64, RenderTargetViewDesc), HResult> {
+        let resource = self.resource(resource)?;
+        let view = self.front.create_render_target_view(&resource, given).map_err(Error::hresult)?;
+        let answered = match given {
+            Some(Target::Buffer { format, first, count }) => {
+                target_desc(format, D3D11_RTV_DIMENSION_BUFFER, [first, count, Default::default()])
+            }
+            _ => {
+                let (dimension, words) = render_target_back(&view.desc);
+                target_desc(view.desc.format, dimension, words)
+            }
+        };
+        let number = NEXT_RESOURCE.fetch_add(1, Ordering::Relaxed);
+        self.views.insert(number, view);
+        Ok((number, answered))
+    }
+
+    /// `ClearRenderTargetView` of the view of number `view`, if this device made it and it is alive.
+    fn clear_render_target_view(&mut self, view: u64, color: Color) {
+        if let Some(view) = self.views.get(&view).cloned() {
+            self.front.clear_render_target_view(&view, color);
+        }
     }
 
     fn unmap(&mut self, buffer: u64, subresource: u32) {
@@ -592,6 +653,71 @@ impl<B: Gpu> Hash for TranslatedBuffer<B> {
     }
 }
 
+/// A render target view: its device, its number in the device's table, its resource and its description.
+///
+/// The resource is held as long as the view, as COM's view holds its resource.
+pub struct TranslatedRenderTargetView<B: Gpu + 'static> {
+    shared: Arc<ViewShared<B>>,
+}
+
+struct ViewShared<B: Gpu + 'static> {
+    device: TranslatedDevice<B>,
+    number: u64,
+    resource: ResourceObject<Served<Translated<B>>>,
+    desc: RenderTargetViewDesc,
+}
+
+impl<B: Gpu + 'static> Drop for ViewShared<B> {
+    /// The front lets go of the view when no clone is left, with no wait for the job.
+    fn drop(&mut self) {
+        let number = self.number;
+        let job: Job<B> = Box::new(move |confined| {
+            confined.views.remove(&number);
+        });
+        let _ = self.device.shared.jobs.send(job);
+    }
+}
+
+impl<B: Gpu + 'static> Clone for TranslatedRenderTargetView<B> {
+    fn clone(&self) -> TranslatedRenderTargetView<B> {
+        TranslatedRenderTargetView { shared: Arc::clone(&self.shared) }
+    }
+}
+
+impl<B: Gpu + 'static> PartialEq for TranslatedRenderTargetView<B> {
+    fn eq(&self, other: &TranslatedRenderTargetView<B>) -> bool {
+        self.shared.number == other.shared.number
+    }
+}
+
+impl<B: Gpu + 'static> Eq for TranslatedRenderTargetView<B> {}
+
+impl<B: Gpu + 'static> Hash for TranslatedRenderTargetView<B> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.shared.number.hash(state);
+    }
+}
+
+/// The resource `resource` names, as an object of its own kind held for as long as the holder lives.
+fn object_of<B: Gpu + 'static>(resource: &ResourceRef<'_, Served<Translated<B>>>) -> ResourceObject<Served<Translated<B>>> {
+    match resource {
+        ResourceRef::Buffer(buffer) => ResourceObject::Buffer((*buffer).clone()),
+        ResourceRef::Texture1D(texture) => ResourceObject::Texture1D((*texture).clone()),
+        ResourceRef::Texture2D(texture) => ResourceObject::Texture2D((*texture).clone()),
+        ResourceRef::Texture3D(texture) => ResourceObject::Texture3D((*texture).clone()),
+    }
+}
+
+/// Another holder of the same resource.
+fn object_again<B: Gpu + 'static>(resource: &ResourceObject<Served<Translated<B>>>) -> ResourceObject<Served<Translated<B>>> {
+    match resource {
+        ResourceObject::Buffer(buffer) => ResourceObject::Buffer(buffer.clone()),
+        ResourceObject::Texture1D(texture) => ResourceObject::Texture1D(texture.clone()),
+        ResourceObject::Texture2D(texture) => ResourceObject::Texture2D(texture.clone()),
+        ResourceObject::Texture3D(texture) => ResourceObject::Texture3D(texture.clone()),
+    }
+}
+
 /// The back ends a `Translated` makes devices on: a new one for each device, made on the device's thread.
 type MakeBackend<B> = Arc<dyn Fn() -> Option<B> + Send + Sync>;
 
@@ -624,7 +750,7 @@ impl<B: Gpu + 'static> Translated<B> {
                     return;
                 }
             };
-            let mut confined = Confined { front, resources: HashMap::new(), mappings: HashMap::new() };
+            let mut confined = Confined { front, resources: HashMap::new(), mappings: HashMap::new(), views: HashMap::new() };
             // Until every object of the device is gone.
             while let Ok(job) = received.recv() {
                 job(&mut confined);
@@ -675,7 +801,7 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
     type RasterizerState = Infallible;
     type RefDefaultTrackingOptions = Infallible;
     type RefTrackingOptions = Infallible;
-    type RenderTargetView = Infallible;
+    type RenderTargetView = TranslatedRenderTargetView<B>;
     type SamplerState = Infallible;
     type ShaderResourceView = Infallible;
     type ShaderTrace = Infallible;
@@ -758,6 +884,46 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
 
     fn device_device_get_immediate_context(object: &TranslatedDevice<B>) -> Option<ServedDeviceContext<Self>> {
         Some(ServedDeviceContext(TranslatedContext { device: object.clone() }))
+    }
+
+    fn device_device_create_render_target_view(
+        object: &TranslatedDevice<B>,
+        resource: ResourceRef<'_, Served<Self>>,
+        desc: Option<&RenderTargetViewDesc>,
+    ) -> Result<ServedRenderTargetView<Self>, HResult> {
+        let given = desc
+            .map(|desc| render_target(desc.format.0.cast_unsigned(), desc.view_dimension, target_words(desc)))
+            .transpose()
+            .map_err(Error::hresult)?;
+        let number = number_of(&resource);
+        let (view, desc) = object
+            .run(move |confined| confined.create_render_target_view(number, given))
+            .ok_or(DXGI_ERROR_DEVICE_REMOVED)??;
+        let shared = ViewShared { device: object.clone(), number: view, resource: object_of(&resource), desc };
+        Ok(ServedRenderTargetView(TranslatedRenderTargetView { shared: Arc::new(shared) }))
+    }
+
+    fn render_target_view_render_target_view_get_desc(object: &TranslatedRenderTargetView<B>) -> RenderTargetViewDesc {
+        object.shared.desc
+    }
+
+    fn render_target_view_view_get_resource(
+        object: &TranslatedRenderTargetView<B>,
+    ) -> Option<ResourceObject<Served<Self>>> {
+        Some(object_again(&object.shared.resource))
+    }
+
+    fn render_target_view_device_child_get_device(object: &TranslatedRenderTargetView<B>) -> Option<ServedDevice<Self>> {
+        Some(ServedDevice(object.shared.device.clone()))
+    }
+
+    fn device_context_device_context_clear_render_target_view(
+        object: &TranslatedContext<B>,
+        render_target_view: &ServedRenderTargetView<Self>,
+        color_rgba: &Color,
+    ) {
+        let (view, color) = (render_target_view.0.shared.number, *color_rgba);
+        let _ = object.device.run(move |confined| confined.clear_render_target_view(view, color));
     }
 
     fn device_context_device_child_get_device(object: &TranslatedContext<B>) -> Option<ServedDevice<Self>> {
