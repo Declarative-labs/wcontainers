@@ -1,7 +1,6 @@
 //! The tests every implementation of wcontainers-logical-core runs, written against its traits alone.
 //!
-//! Each suite function takes a core, a function that makes an address space of the core's machine, and a function that
-//! makes a view of a given length.
+//! Each suite function takes a core of a new machine with makers of what the core reads through.
 
 use wcontainers_address_space::{AddressRange, AddressSpace};
 use wcontainers_capability_table::CapabilityTable;
@@ -10,11 +9,18 @@ use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_shard::{Access, DataPermission, MemoryPermissions, MemoryShard};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
+/// A core of a new machine, with makers of empty address spaces of that machine, of empty task tables and of views.
+pub struct CoreUnderTest<Core, NewSpace, NewTable, MakeView> {
+    pub core: Core,
+    /// Makes an empty address space of the core's machine, each of one length of at least `SHARDS_IN_SPACE` addresses.
+    pub new_space: NewSpace,
+    pub new_table: NewTable,
+    /// Makes a view of a given length.
+    pub make_view: MakeView,
+}
+
 /// How many shards of one length the tests fit side by side in an address space.
 const SHARDS_IN_SPACE: u64 = u8::BITS as u64;
-
-/// The byte the tests write.
-const WRITTEN: u8 = u8::MAX;
 
 /// What a shard the tests write allows: reading and writing data, running nothing.
 const READ_WRITE: MemoryPermissions = MemoryPermissions {
@@ -28,6 +34,64 @@ const READ_ONLY: MemoryPermissions = MemoryPermissions {
     execute: false,
 };
 
+/// Each data permission a shard may have.
+const DATA_PERMISSIONS: [DataPermission; 3] = [
+    DataPermission::None,
+    DataPermission::Read,
+    DataPermission::ReadWrite,
+];
+
+/// Returns each access an instruction may make.
+fn every_access() -> [Access; 3] {
+    [Access::Read, Access::Write, Access::Execute]
+}
+
+/// Returns each permission a shard may have.
+fn every_permission() -> impl Iterator<Item = MemoryPermissions> {
+    DATA_PERMISSIONS.into_iter().flat_map(|data| {
+        [false, true]
+            .into_iter()
+            .map(move |execute| MemoryPermissions { data, execute })
+    })
+}
+
+/// Says whether a shard's permissions allow an access, as the address space interface states it.
+fn allows(permissions: MemoryPermissions, access: &Access) -> bool {
+    match access {
+        Access::Read => matches!(
+            permissions.data,
+            DataPermission::Read | DataPermission::ReadWrite
+        ),
+        Access::Write => matches!(permissions.data, DataPermission::ReadWrite),
+        Access::Execute => permissions.execute,
+    }
+}
+
+/// Returns the lengths the tests borrow: one byte, a word, and the whole shard.
+fn borrowed_lengths(shard_length: u64) -> [u64; 3] {
+    [
+        size_of::<u8>() as u64,
+        size_of::<u32>() as u64,
+        shard_length,
+    ]
+}
+
+/// Returns the offsets into a shard where the tests borrow `length` bytes: its first, its second and its last bytes.
+fn borrowed_offsets(shard_length: u64, length: u64) -> Vec<u64> {
+    let mut offsets = vec![u64::MIN, u64::MIN + 1, shard_length - length];
+    offsets.retain(|offset| offset + length <= shard_length);
+    offsets.dedup();
+    offsets
+}
+
+/// Returns the byte a test writes at an address in one round, unlike the byte the other round writes there.
+fn byte_for(address: u64, round: u8) -> u8 {
+    address.to_le_bytes()[usize::MIN] ^ round
+}
+
+/// The rounds of writes: each writes every byte unlike the round before.
+const ROUNDS: [u8; 2] = [u8::MAX, u8::MIN];
+
 /// One address space with one shard in it, placed in a task's table.
 struct PlacedSpace<Space> {
     space: Space,
@@ -39,12 +103,12 @@ struct PlacedSpace<Space> {
 }
 
 impl<Space> PlacedSpace<Space> {
-    /// The task's address of the byte `offset` bytes into the shard.
+    /// Returns the task's address of the byte `offset` bytes into the shard.
     fn address(&self, offset: u64) -> u64 {
         self.start_in_task + self.shard_start + offset
     }
 
-    /// The range of the address space the shard covers.
+    /// Returns the range of the address space the shard covers.
     fn shard_range(&self) -> AddressRange {
         AddressRange {
             address: self.shard_start,
@@ -65,8 +129,8 @@ fn place<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>(
     let length = space.len();
     let shard_length = length / SHARDS_IN_SPACE;
     assert!(
-        shard_length > u64::MIN,
-        "the suite needs address spaces of at least {SHARDS_IN_SPACE} addresses"
+        shard_length > size_of::<u32>() as u64,
+        "the suite needs address spaces of more than {SHARDS_IN_SPACE} words"
     );
     let shard_start = shard_length;
     let backing = make_view(shard_length);
@@ -96,12 +160,11 @@ fn place<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>(
     }
 }
 
-/// An empty task's table.
-fn empty_table<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>() -> Table {
-    let Ok(table) = Table::new() else {
-        panic!("an empty table could not be made");
-    };
-    table
+/// Makes an empty task's table.
+fn empty_table<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>(
+    new_table: &impl Fn() -> Table,
+) -> Table {
+    new_table()
 }
 
 /// Reads one byte of the shard of a placed address space, through the address space itself.
@@ -118,18 +181,26 @@ fn byte_in_shard<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(
     byte
 }
 
-/// Checks that setting a task's table names exactly the starts of the address spaces the core has not joined, and none
-/// once they are handed to it.
+/// Checks that setting a task's table names exactly the starts of the address spaces the core has not joined.
 pub fn asks_for_each_address_space_it_has_not_joined<
     MemoryView: VolatileBytes,
     Table: MemoryCapabilityTable<MemoryView>,
     Core: LogicalCore<MemoryView, Table>,
 >(
-    mut core: Core,
-    mut new_space: impl FnMut() -> Table::AddressSpace,
-    make_view: impl Fn(u64) -> MemoryView,
+    machine: CoreUnderTest<
+        Core,
+        impl FnMut() -> Table::AddressSpace,
+        impl Fn() -> Table,
+        impl Fn(u64) -> MemoryView,
+    >,
 ) {
-    let mut table = empty_table::<MemoryView, Table>();
+    let CoreUnderTest {
+        mut core,
+        mut new_space,
+        new_table,
+        make_view,
+    } = machine;
+    let mut table = empty_table(&new_table);
     let mut first = place(&mut table, &mut new_space, &make_view, u64::MIN, READ_WRITE);
     let mut second = place(
         &mut table,
@@ -138,121 +209,266 @@ pub fn asks_for_each_address_space_it_has_not_joined<
         SHARDS_IN_SPACE,
         READ_WRITE,
     );
+    let mut third = place(
+        &mut table,
+        &mut new_space,
+        &make_view,
+        SHARDS_IN_SPACE + 1,
+        READ_WRITE,
+    );
     let mut missing = core.set_memory_capabilities(&table, &mut []);
     missing.sort_unstable();
-    assert_eq!(missing, vec![first.start_in_task, second.start_in_task]);
-    let missing = core.set_memory_capabilities(&table, &mut [&mut first.space, &mut second.space]);
+    assert_eq!(
+        missing,
+        vec![
+            first.start_in_task,
+            second.start_in_task,
+            third.start_in_task
+        ]
+    );
+    let mut missing = core.set_memory_capabilities(&table, &mut [&mut second.space]);
+    missing.sort_unstable();
+    assert_eq!(missing, vec![first.start_in_task, third.start_in_task]);
+    let missing = core.set_memory_capabilities(&table, &mut [&mut first.space, &mut third.space]);
     assert!(
         missing.is_empty(),
-        "the core still lacks {missing:?} after both address spaces were handed to it"
+        "the core still lacks {missing:?} after every address space was handed to it"
     );
     let missing = core.set_memory_capabilities(&table, &mut []);
     assert!(missing.is_empty(), "the core lacks {missing:?} it joined");
 }
 
-/// Checks that a byte written through a borrow lands in the shard at its offset, and is read back through a borrow.
+/// Checks that bytes written through a borrow of each length at each offset land in the shard and are read back.
 pub fn lends_the_bytes_of_the_shard_at_the_address<
     MemoryView: VolatileBytes,
     Table: MemoryCapabilityTable<MemoryView>,
     Core: LogicalCore<MemoryView, Table>,
 >(
-    mut core: Core,
-    mut new_space: impl FnMut() -> Table::AddressSpace,
-    make_view: impl Fn(u64) -> MemoryView,
+    machine: CoreUnderTest<
+        Core,
+        impl FnMut() -> Table::AddressSpace,
+        impl Fn() -> Table,
+        impl Fn(u64) -> MemoryView,
+    >,
 ) {
-    let mut table = empty_table::<MemoryView, Table>();
-    let mut placed = place(&mut table, &mut new_space, &make_view, u64::MIN, READ_WRITE);
+    let CoreUnderTest {
+        mut core,
+        mut new_space,
+        new_table,
+        make_view,
+    } = machine;
+    let mut table = empty_table(&new_table);
+    let mut first = place(&mut table, &mut new_space, &make_view, u64::MIN, READ_WRITE);
+    let mut second = place(
+        &mut table,
+        &mut new_space,
+        &make_view,
+        SHARDS_IN_SPACE,
+        READ_WRITE,
+    );
     let index = core.core_index();
-    core.set_memory_capabilities(&table, &mut [&mut placed.space]);
-    let offset = SHARDS_IN_SPACE;
-    let before = byte_in_shard(&placed, offset - 1);
-    for written in [WRITTEN, u8::MIN] {
-        let Ok(mut bytes) = core.borrow_for_write(placed.address(offset), 1) else {
-            return;
-        };
-        assert_eq!(bytes.len(), 1);
-        assert!(bytes.write_array_at(u64::MIN, [written]));
-        drop(bytes);
-        assert_eq!(byte_in_shard(&placed, offset), written);
-        assert_eq!(
-            byte_in_shard(&placed, offset - 1),
-            before,
-            "the write reached the byte before the address"
-        );
-        if let Ok(bytes) = core.borrow_for_read(placed.address(offset - 1), 2, Access::Read) {
-            assert_eq!(bytes.read_array_at::<2>(u64::MIN), Some([before, written]));
+    let missing = core.set_memory_capabilities(&table, &mut [&mut first.space, &mut second.space]);
+    assert!(
+        missing.is_empty(),
+        "the core lacks {missing:?} it was handed"
+    );
+    for placed in [&first, &second] {
+        for length in borrowed_lengths(placed.shard_length) {
+            for offset in borrowed_offsets(placed.shard_length, length) {
+                for round in ROUNDS {
+                    let address = placed.address(offset);
+                    let Ok(mut bytes) = core.borrow_for_write(address, length) else {
+                        panic!(
+                            "{length} bytes at {address:#x} of a read-write shard were not lent for writing"
+                        );
+                    };
+                    assert_eq!(bytes.len(), length);
+                    for written in u64::MIN..length {
+                        assert!(bytes.write_array_at(written, [byte_for(offset + written, round)]));
+                    }
+                    drop(bytes);
+                    for written in u64::MIN..length {
+                        assert_eq!(
+                            byte_in_shard(placed, offset + written),
+                            byte_for(offset + written, round),
+                            "the byte {written} of a write of {length} at {address:#x} did not land in the shard"
+                        );
+                    }
+                    let Ok(bytes) = core.borrow_for_read(address, length, Access::Read) else {
+                        panic!(
+                            "{length} bytes at {address:#x} of a read-write shard were not lent for reading"
+                        );
+                    };
+                    assert_eq!(bytes.len(), length);
+                    for read in u64::MIN..length {
+                        assert_eq!(
+                            bytes.read_array_at::<1>(read),
+                            Some([byte_for(offset + read, round)]),
+                            "the byte {read} of a read of {length} at {address:#x} is not the shard's"
+                        );
+                    }
+                }
+            }
         }
     }
     assert_eq!(core.core_index(), index);
 }
 
-/// Checks that nothing is lent where no shard allows the access: a write to a read-only shard, running data, bytes
-/// past the shard, and addresses outside every address space of the task.
+/// Checks that a joined shard of each permission is lent for exactly the accesses its permissions allow, at two lengths.
+pub fn lends_a_shard_for_the_accesses_it_allows<
+    MemoryView: VolatileBytes,
+    Table: MemoryCapabilityTable<MemoryView>,
+    Core: LogicalCore<MemoryView, Table>,
+>(
+    machine: CoreUnderTest<
+        Core,
+        impl FnMut() -> Table::AddressSpace,
+        impl Fn() -> Table,
+        impl Fn(u64) -> MemoryView,
+    >,
+) {
+    let CoreUnderTest {
+        mut core,
+        mut new_space,
+        new_table,
+        make_view,
+    } = machine;
+    let mut table = empty_table(&new_table);
+    let mut placed: Vec<_> = every_permission()
+        .zip(u64::MIN..)
+        .map(|(permissions, slot)| {
+            (
+                place(&mut table, &mut new_space, &make_view, slot, permissions),
+                permissions,
+            )
+        })
+        .collect();
+    let mut handed: Vec<_> = placed
+        .iter_mut()
+        .map(|(placed, _)| &mut placed.space)
+        .collect();
+    let missing = core.set_memory_capabilities(&table, &mut handed);
+    assert!(
+        missing.is_empty(),
+        "the core lacks {missing:?} it was handed"
+    );
+    for (placed, permissions) in &placed {
+        for length in [size_of::<u8>() as u64, size_of::<u32>() as u64] {
+            let address = placed.address(u64::MIN + 1);
+            for access in every_access() {
+                let allowed = allows(*permissions, &access);
+                let lent = core.borrow_for_read(address, length, access);
+                assert_eq!(
+                    lent.is_ok(),
+                    allowed,
+                    "a borrow of {length} bytes at {address:#x} for reading was answered against the shard's permissions"
+                );
+                if let Ok(bytes) = lent {
+                    assert_eq!(bytes.len(), length);
+                    for read in u64::MIN..length {
+                        assert_eq!(
+                            bytes.read_array_at::<1>(read),
+                            Some([byte_in_shard(placed, u64::MIN + 1 + read)])
+                        );
+                    }
+                }
+            }
+            assert_eq!(
+                core.borrow_for_write(address, length).is_ok(),
+                allows(*permissions, &Access::Write),
+                "a borrow of {length} bytes at {address:#x} for writing was answered against the shard's permissions"
+            );
+        }
+    }
+}
+
+/// Checks that nothing is lent past a shard or outside every address space of the task, for two lengths.
 pub fn refuses_what_no_shard_allows<
     MemoryView: VolatileBytes,
     Table: MemoryCapabilityTable<MemoryView>,
     Core: LogicalCore<MemoryView, Table>,
 >(
-    mut core: Core,
-    mut new_space: impl FnMut() -> Table::AddressSpace,
-    make_view: impl Fn(u64) -> MemoryView,
+    machine: CoreUnderTest<
+        Core,
+        impl FnMut() -> Table::AddressSpace,
+        impl Fn() -> Table,
+        impl Fn(u64) -> MemoryView,
+    >,
 ) {
-    let mut table = empty_table::<MemoryView, Table>();
-    let mut placed = place(&mut table, &mut new_space, &make_view, u64::MIN, READ_ONLY);
+    let CoreUnderTest {
+        mut core,
+        mut new_space,
+        new_table,
+        make_view,
+    } = machine;
+    let mut table = empty_table(&new_table);
+    let mut placed = place(&mut table, &mut new_space, &make_view, u64::MIN, READ_WRITE);
     core.set_memory_capabilities(&table, &mut [&mut placed.space]);
-    assert!(
-        core.borrow_for_write(placed.address(u64::MIN), 1).is_err(),
-        "a read-only shard was lent for writing"
-    );
-    assert!(
-        core.borrow_for_read(placed.address(u64::MIN), 1, Access::Execute)
+    for length in [size_of::<u8>() as u64, size_of::<u32>() as u64] {
+        let past = placed.shard_length - length + 1;
+        assert!(
+            core.borrow_for_read(placed.address(past), length, Access::Read)
+                .is_err(),
+            "bytes past the shard were lent"
+        );
+        assert!(
+            core.borrow_for_write(placed.address(past), length).is_err(),
+            "bytes past the shard were lent for writing"
+        );
+        assert!(
+            core.borrow_for_read(placed.address(placed.shard_length), length, Access::Read)
+                .is_err(),
+            "no shard holds the byte"
+        );
+        assert!(
+            core.borrow_for_read(placed.start_in_task - length, length, Access::Read)
+                .is_err(),
+            "no address space holds the bytes"
+        );
+        assert!(
+            core.borrow_for_read(placed.shard_start, length, Access::Read)
+                .is_err(),
+            "the shard was found at its address in the address space, not in the task"
+        );
+        assert!(
+            core.borrow_for_read(
+                placed.address(u64::MIN),
+                placed.shard_length + length,
+                Access::Read
+            )
             .is_err(),
-        "data was lent to run"
-    );
-    assert!(
-        core.borrow_for_read(placed.address(u64::MIN), 1, Access::Write)
-            .is_err(),
-        "a read-only shard was lent to write"
-    );
-    let last = placed.shard_length - 1;
-    assert!(
-        core.borrow_for_read(placed.address(last), 2, Access::Read)
-            .is_err(),
-        "bytes past the shard were lent"
-    );
-    assert!(
-        core.borrow_for_read(placed.address(placed.shard_length), 1, Access::Read)
-            .is_err(),
-        "no shard holds the byte"
-    );
-    assert!(
-        core.borrow_for_read(placed.start_in_task - 1, 1, Access::Read)
-            .is_err(),
-        "no address space holds the byte"
-    );
-    assert!(
-        core.borrow_for_read(placed.shard_start, 1, Access::Read)
-            .is_err(),
-        "the shard was found at its address in the address space, not in the task"
-    );
+            "more bytes than the shard holds were lent"
+        );
+    }
 }
 
-/// Checks that once the task's table no longer holds an address space, nothing is lent at its addresses, whether the
-/// core keeps its copies or leaves it.
+/// Checks that nothing is lent at the addresses of an address space the task's table no longer holds.
 pub fn lends_nothing_of_an_address_space_the_task_let_go<
     MemoryView: VolatileBytes,
     Table: MemoryCapabilityTable<MemoryView>,
     Core: LogicalCore<MemoryView, Table>,
 >(
-    mut core: Core,
-    mut new_space: impl FnMut() -> Table::AddressSpace,
-    make_view: impl Fn(u64) -> MemoryView,
+    machine: CoreUnderTest<
+        Core,
+        impl FnMut() -> Table::AddressSpace,
+        impl Fn() -> Table,
+        impl Fn(u64) -> MemoryView,
+    >,
 ) {
-    let mut table = empty_table::<MemoryView, Table>();
+    let CoreUnderTest {
+        mut core,
+        mut new_space,
+        new_table,
+        make_view,
+    } = machine;
+    let mut table = empty_table(&new_table);
     let mut placed = place(&mut table, &mut new_space, &make_view, u64::MIN, READ_WRITE);
     core.set_memory_capabilities(&table, &mut [&mut placed.space]);
-    let _ = core.borrow_for_read(placed.address(u64::MIN), 1, Access::Read);
-    let missing = core.set_memory_capabilities(&empty_table::<MemoryView, Table>(), &mut []);
+    assert!(
+        core.borrow_for_read(placed.address(u64::MIN), 1, Access::Read)
+            .is_ok()
+    );
+    let missing = core.set_memory_capabilities(&empty_table(&new_table), &mut []);
     assert!(missing.is_empty());
     assert!(
         core.borrow_for_read(placed.address(u64::MIN), 1, Access::Read)
@@ -260,10 +476,7 @@ pub fn lends_nothing_of_an_address_space_the_task_let_go<
         "a let-go address space was read through a kept copy"
     );
     core.set_memory_capabilities(&table, &mut [&mut placed.space]);
-    let missing = core.set_memory_capabilities(
-        &empty_table::<MemoryView, Table>(),
-        &mut [&mut placed.space],
-    );
+    let missing = core.set_memory_capabilities(&empty_table(&new_table), &mut [&mut placed.space]);
     assert!(missing.is_empty());
     assert!(
         core.borrow_for_read(placed.address(u64::MIN), 1, Access::Read)
@@ -276,78 +489,127 @@ pub fn lends_nothing_of_an_address_space_the_task_let_go<
     );
 }
 
-/// Checks that after a shard is made read-only and the core invalidates its range, the core no longer lends it for writing.
+/// Checks that once shards are made read-only and their ranges invalidated, alone or in a batch, no write is lent.
 pub fn refuses_a_write_once_the_range_of_a_read_only_shard_is_invalidated<
     MemoryView: VolatileBytes,
     Table: MemoryCapabilityTable<MemoryView>,
     Core: LogicalCore<MemoryView, Table>,
 >(
-    mut core: Core,
-    mut new_space: impl FnMut() -> Table::AddressSpace,
-    make_view: impl Fn(u64) -> MemoryView,
+    machine: CoreUnderTest<
+        Core,
+        impl FnMut() -> Table::AddressSpace,
+        impl Fn() -> Table,
+        impl Fn(u64) -> MemoryView,
+    >,
 ) {
-    let mut table = empty_table::<MemoryView, Table>();
-    let mut placed = place(&mut table, &mut new_space, &make_view, u64::MIN, READ_WRITE);
-    core.set_memory_capabilities(&table, &mut [&mut placed.space]);
-    let _ = core.borrow_for_write(placed.address(u64::MIN), 1);
-    let Ok(()) = placed.space.set_permissions(&placed.shard_start, READ_ONLY) else {
-        panic!("the shard's permissions could not be set");
-    };
-    let range = [placed.shard_range()];
+    let CoreUnderTest {
+        mut core,
+        mut new_space,
+        new_table,
+        make_view,
+    } = machine;
+    let mut table = empty_table(&new_table);
+    let mut alone = place(&mut table, &mut new_space, &make_view, u64::MIN, READ_WRITE);
+    let mut first = place(
+        &mut table,
+        &mut new_space,
+        &make_view,
+        u64::MIN + 1,
+        READ_WRITE,
+    );
+    let mut second = place(
+        &mut table,
+        &mut new_space,
+        &make_view,
+        SHARDS_IN_SPACE,
+        READ_WRITE,
+    );
+    let missing = core.set_memory_capabilities(
+        &table,
+        &mut [&mut alone.space, &mut first.space, &mut second.space],
+    );
+    assert!(missing.is_empty());
+    for placed in [&mut alone, &mut first, &mut second] {
+        let last = placed.shard_length - 1;
+        assert!(core.borrow_for_write(placed.address(last), 1).is_ok());
+        let Ok(()) = placed.space.set_permissions(&placed.shard_start, READ_ONLY) else {
+            panic!("the shard's permissions could not be set");
+        };
+    }
+    let range = [alone.shard_range()];
     core.invalidate_translation_lookaside_buffer(&mut [AddressSpaceRanges {
-        address_space: &mut placed.space,
+        address_space: &mut alone.space,
         ranges: &range,
     }]);
     assert!(
-        core.borrow_for_write(placed.address(u64::MIN), 1).is_err(),
+        core.borrow_for_write(alone.address(alone.shard_length - 1), 1)
+            .is_err(),
         "an invalidated shard was lent for its old permissions"
     );
+    let nothing_held = AddressRange {
+        address: u64::MIN,
+        length: first.shard_start,
+    };
+    let first_ranges = [nothing_held, first.shard_range()];
+    let second_ranges = [nothing_held, second.shard_range()];
+    core.invalidate_translation_lookaside_buffer(&mut [
+        AddressSpaceRanges {
+            address_space: &mut first.space,
+            ranges: &first_ranges,
+        },
+        AddressSpaceRanges {
+            address_space: &mut second.space,
+            ranges: &second_ranges,
+        },
+    ]);
+    for placed in [&first, &second] {
+        let last = placed.shard_length - 1;
+        assert!(
+            core.borrow_for_write(placed.address(last), 1).is_err(),
+            "a shard invalidated in a batch was lent for its old permissions"
+        );
+        assert!(
+            core.borrow_for_read(placed.address(last), 1, Access::Read)
+                .is_ok(),
+            "a read-only shard was not lent for reading"
+        );
+    }
 }
 
-/// Runs each suite function above as its own test, on a core and address-space maker made anew for every test.
+/// Runs each suite function above as its own test, on a core and makers made anew for every test.
 ///
 /// List every suite function here, in the order above, and nothing else.
 #[macro_export]
 macro_rules! tests {
-    ($view:ty, $table:ty, $machine:expr, $make_view:expr) => {
+    ($value:expr) => {
         #[test]
         fn asks_for_each_address_space_it_has_not_joined() {
-            let (core, new_space) = $machine;
-            $crate::asks_for_each_address_space_it_has_not_joined::<$view, $table, _>(
-                core, new_space, $make_view,
-            );
+            $crate::asks_for_each_address_space_it_has_not_joined($value);
         }
 
         #[test]
         fn lends_the_bytes_of_the_shard_at_the_address() {
-            let (core, new_space) = $machine;
-            $crate::lends_the_bytes_of_the_shard_at_the_address::<$view, $table, _>(
-                core, new_space, $make_view,
-            );
+            $crate::lends_the_bytes_of_the_shard_at_the_address($value);
+        }
+
+        #[test]
+        fn lends_a_shard_for_the_accesses_it_allows() {
+            $crate::lends_a_shard_for_the_accesses_it_allows($value);
         }
 
         #[test]
         fn refuses_what_no_shard_allows() {
-            let (core, new_space) = $machine;
-            $crate::refuses_what_no_shard_allows::<$view, $table, _>(core, new_space, $make_view);
+            $crate::refuses_what_no_shard_allows($value);
         }
 
         #[test]
         fn lends_nothing_of_an_address_space_the_task_let_go() {
-            let (core, new_space) = $machine;
-            $crate::lends_nothing_of_an_address_space_the_task_let_go::<$view, $table, _>(
-                core, new_space, $make_view,
-            );
+            $crate::lends_nothing_of_an_address_space_the_task_let_go($value);
         }
 
         #[test]
         fn refuses_a_write_once_the_range_of_a_read_only_shard_is_invalidated() {
-            let (core, new_space) = $machine;
-            $crate::refuses_a_write_once_the_range_of_a_read_only_shard_is_invalidated::<
-                $view,
-                $table,
-                _,
-            >(core, new_space, $make_view);
+            $crate::refuses_a_write_once_the_range_of_a_read_only_shard_is_invalidated($value);
         }
     };
 }
