@@ -3334,6 +3334,40 @@ were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments a
   and 5 ignored; clippy (gpu, nir, shaders, recording, wasm32) and the wasm32 builds exit 0. The lock is
   fdd7799aac949c0c before and after.
 
+## The fortieth run (2026-12-06): every target judged by its own load op, index plants added
+
+- The check's c07 (webgl `begin_pass` judging every target by the first target's load op) is CAUGHT by a new check,
+  `each_target_of_a_pass_is_replaced_by_its_own_load_op` (two passes of two and three targets whose load ops
+  differ; a cleared `rgba8snorm` target reads the clear, a loaded one keeps its bytes, and a loaded target that may
+  still hold -128 is refused). Its last-slot twin c07L is caught too (MEASURED, gi-r40b, fresh clone 03078cdd6).
+- The plant tool now plants indexes: `index_plants` (scratch) replaces each index, each `.get(i)` and each loop
+  or closure index by the first and the last value. Over the statements changed since the thirty-third run:
+  164 index sites, 40 in code, all planted; 38 caught, 3 did not build (borrows), and the 3 survivors are caught by
+  new tests (a recorder stencil test in every stencil format, a capture whose two targets have different strides,
+  and webgpu's format table by hand). The audit of every loop over targets, colours, views, layers, levels and
+  slices in crates/gpu: 290 code plants (MEASURED, gi-r40b).
+- New tests for indexes and loops of two or more with differing values: draws use every level and layer of a view,
+  a draw reads no level of a view it writes, one subresource attached twice among three, the blend rule target by
+  target, each colour target keeps its own load op (pass tracker), clears by draw among three targets of
+  different formats (webgpu), depth in every depth format, signed and unsigned fitting, indexed occlusion halves.
+- Real defect found and fixed: webgpu destroyed a texture at once while the lead encoder still copied into it; the
+  submit then failed. `destroy` now waits for the submit (`a_texture_written_ahead_and_destroyed_before_the_submit`).
+- Removals: webgpu's separate refusal of a copy between a combined depth-stencil format and another is gone, as
+  `DepthSource::of` and the stencil arm refuse every such copy (`copies_between_a_combined_format_and_another_lose_the_device`);
+  the restored W4 arms are now CAUGHT. The native copy takes every aspect. W13 (`!depth` in `drawn_resolve`) is
+  stated by `depth_formats_take_depth_uses_only` over all 6 depth formats. W9 and W10 (the encoder term of
+  `pending`) are equivalent (READ): every call that sets `used_in` to the serial records into the main encoder in
+  the same call, and only `submit` takes that encoder, moving to the next serial, so "used in this serial" never
+  holds while no encoder records. The added arm W4D (a depth-only source into a combined destination) is equivalent:
+  the stencil arm refuses any other source into a combined format, so the device is lost either way.
+- cargo-mutants 27.1.0 over the run's webgpu code diff: 3 caught, 0 missed (MEASURED, gi-r40e).
+- Suite at 379de7683, fresh clone (MEASURED, ARM64, gi-r40e): webgl on Mesa 228 passed, OpenGL ES direct 18,
+  recording, gpu and trace 603, webgpu on lavapipe 430 passed with the known 3 failed and 4 ignored, shaders 158
+  and 5 ignored; clippy (gpu, nir, shaders, recording, wasm32) and the wasm32 builds exit 0.
+- Open: recording's older guard-term list keeps 59 survivors (draw.rs, recorder.rs, program.rs, texel.rs,
+  compute.rs); gpu core's `sum == 0` (n06); 7 index plants in the occlusion counter's pool and the pass tracker's
+  store op; webgl's index audit 39 (host.rs decoders, copy loops); webgl's whole guard-term list.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -3524,3 +3558,8 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   written; no new dependency (the lock and manifests unchanged). Tools on the machine only (cargo-mutants 27.1.0,
   wasm-bindgen-cli, playwright-core, the condition tool), deleted at the end. No hostile-guest suite exists, none
   was run.
+- Fortieth run (e2fbcd17b to the record): the same 424 lines in the track's crates (MEASURED with count-unsafe.sh
+  at ea2e99d51 and 88318f569: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the
+  rest 0; BLOCK 0); the run's .rs diff adds no line naming `unsafe`; no marked exception written; no new
+  dependency of the track (the lock changed only by his main's merges). Tools on the machine only (cargo-mutants
+  27.1.0, the condition and index tools), deleted at the end. No hostile-guest suite exists, none was run.
