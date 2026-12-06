@@ -7,7 +7,7 @@ use wcontainers_processor_architecture::{MemoryDelta, MemorySink, ProcessorArchi
 
 use crate::behavior::{FaultAddressTag, MisalignedStackPointer, StoreAcrossFault};
 use crate::branch::to_untagged_address;
-use crate::encoding::{Field, FixedBits, RM, RN, RT};
+use crate::encoding::{Field, FixedBits, RM, RN, RT, concatenate};
 use crate::load_store::{load, store};
 use crate::operand::RegisterThirtyOne;
 use crate::registers::{read_register, write_register};
@@ -50,6 +50,10 @@ const SINGLE_OPCODE: Field = Field::new(13, 3);
 const REPEAT: Field = Field::new(21, 1);
 const LANE_S: Field = Field::new(12, 1);
 const SIZE: Field = Field::new(10, 2);
+/// size<1>, which ends a halfword lane's index.
+const SIZE_HIGH: Field = Field::new(11, 1);
+/// opcode<0>, which with R gives a single structure's registers less one.
+const OPCODE_LOW: Field = Field::new(13, 1);
 /// The bits of a single-structure encoding that may hold the lane's index, below Q.
 const INDEX_BITS: u32 = 0x1C00;
 /// The register number that makes a post-index the size of the access.
@@ -153,26 +157,30 @@ fn decode(word: u32) -> Result<Decoded, Exception> {
             register_bytes,
         });
     }
-    let opcode = SINGLE_OPCODE.read(word);
-    let s = LANE_S.read(word);
-    let structure_elements = (((opcode & 1) << 1) | REPEAT.read(word)) + 1;
-    let (form, scale) = match opcode >> 1 {
+    // Each concatenation is Arm's: selem is opcode<0>:R plus one, and a lane's index Q:S:size, Q:S:size<1>, Q:S or Q.
+    let value = |fields: &[Field]| concatenate(word, fields).0 as u32;
+    let structure_elements = value(&[OPCODE_LOW, REPEAT]) + 1;
+    let (form, scale) = match SINGLE_OPCODE.read(word) >> 1 {
         3 => (Form::Replicate, size),
         0 => (
             Form::Lane {
-                index: ((u32::from(!crate::planted::is(714)) * q) << 3) | (s << 2) | size,
+                index: if crate::planted::is(714) {
+                    value(&[LANE_S, SIZE])
+                } else {
+                    value(&[Q, LANE_S, SIZE])
+                },
             },
             0,
         ),
         1 => (
             Form::Lane {
-                index: (q << 2) | (s << 1) | (size >> 1),
+                index: value(&[Q, LANE_S, SIZE_HIGH]),
             },
             1,
         ),
         _ if size == 0 => (
             Form::Lane {
-                index: (q << 1) | s,
+                index: value(&[Q, LANE_S]),
             },
             2,
         ),
