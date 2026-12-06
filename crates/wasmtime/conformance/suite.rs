@@ -243,13 +243,16 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
             "a file {short_by:#x} bytes shorter than the memory was mapped"
         );
     }
-    // Each file holds exactly the length asked, so that only the length or the guard can refuse it.
+    // Each file holds exactly the length asked, so that only the length or the guard can refuse it; in the last two
+    // they are off in opposite ways, so that their sum is whole pages.
     for (taken, taken_guard) in [
         (length + misalignment, guard),
         (length - misalignment, guard),
         (length, guard + misalignment),
         (length, guard - misalignment),
         (length + misalignment, guard + misalignment),
+        (length + misalignment, guard - misalignment),
+        (length - misalignment, guard + misalignment),
     ] {
         let exact = sealed_file(taken);
         assert!(
