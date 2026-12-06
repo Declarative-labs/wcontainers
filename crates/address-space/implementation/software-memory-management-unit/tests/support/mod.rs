@@ -97,9 +97,16 @@ pub fn new_table() -> SoftwareMemoryCapabilityTable<LeakedBytes> {
     SoftwareMemoryCapabilityTable::new().expect("an empty table")
 }
 
+/// Returns a kind for each of `cores` cores, each its own: the core's number past the largest a byte holds.
+pub fn kinds_of(cores: u64) -> Vec<u64> {
+    (u64::MIN..cores)
+        .map(|number| number + u64::from(u8::MAX))
+        .collect()
+}
+
 /// Makes the last core of a new machine of `cores` cores, and the machine's numbers of address spaces.
 pub fn last_core(cores: u64) -> (SoftwareLogicalCore<LeakedBytes>, SpaceNumbers) {
-    let (mut made, numbers) = SoftwareLogicalCore::new_machine(cores, &new_table());
+    let (mut made, numbers) = SoftwareLogicalCore::new_machine(&kinds_of(cores), &new_table());
     assert_eq!(made.len() as u64, cores);
     let core = made.pop().expect("the machine has a core");
     (core, numbers)

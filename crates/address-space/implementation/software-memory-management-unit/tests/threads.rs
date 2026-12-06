@@ -3,7 +3,8 @@
 //! Each core stores its own bytes, the kernel narrows a shard, each core invalidates its own row over the shard's range
 //! and keeps its copy outside the range, and the kernel asks about every core until no row may still hold the shard.
 
-use std::sync::{Arc, Barrier, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use support::SPACE_LENGTH;
@@ -39,6 +40,18 @@ const RUNS: usize = 200;
 /// How many times a core invalidates, or the kernel asks, before the test gives up on a row that never clears.
 const ROUNDS_BEFORE_GIVING_UP: usize = 1 << u16::BITS;
 
+/// Yields until the condition holds; a core's thread that ends first, or one wait too many, fails the test.
+fn wait_until(condition: impl Fn() -> bool, ended: impl Fn() -> bool, what: &str) {
+    for _ in usize::MIN..ROUNDS_BEFORE_GIVING_UP {
+        if condition() {
+            return;
+        }
+        assert!(!ended(), "a core's thread ended before {what}");
+        thread::yield_now();
+    }
+    panic!("{what} never happened");
+}
+
 /// Returns the byte a core stores, its own.
 fn byte_of(core: u64) -> u8 {
     u8::try_from(core + 1).expect("a core number fits a byte")
@@ -59,8 +72,8 @@ fn run_core(
     space: Arc<Mutex<SoftwareAddressSpace<LeakedBytes>>>,
     table: SoftwareMemoryCapabilityTable<LeakedBytes>,
     start_in_task: u64,
-    stored: Arc<Barrier>,
-    narrowed: Arc<Barrier>,
+    stored: Arc<AtomicU64>,
+    narrowed: Arc<AtomicBool>,
 ) -> Seen {
     let number = core.core_index();
     let missing = core.set_memory_capabilities(&table, &mut [&mut *space.lock().unwrap()]);
@@ -75,8 +88,12 @@ fn run_core(
         };
         assert!(bytes.write_array_at(u64::MIN, [byte_of(number)]));
     }
-    stored.wait();
-    narrowed.wait();
+    stored.fetch_add(1, Ordering::SeqCst);
+    wait_until(
+        || narrowed.load(Ordering::SeqCst),
+        || false,
+        "the narrowing",
+    );
     let ranges = [AddressRange {
         address: NARROWED,
         length: SHARD_LENGTH,
@@ -133,7 +150,8 @@ fn three_cores_on_three_threads_store_and_clear_their_rows() {
     let mut most_invalidates = usize::MIN;
     for _ in usize::MIN..RUNS {
         let empty = SoftwareMemoryCapabilityTable::<LeakedBytes>::new().expect("an empty table");
-        let (cores, mut numbers) = SoftwareLogicalCore::new_machine(CORES, &empty);
+        let (cores, mut numbers) =
+            SoftwareLogicalCore::new_machine(&support::kinds_of(CORES), &empty);
         let mut space =
             SoftwareAddressSpace::new_on(&mut numbers, SPACE_LENGTH).expect("a number is left");
         let (narrowed_view, kept_view) = (leaked(SHARD_LENGTH), leaked(SHARD_LENGTH));
@@ -161,8 +179,8 @@ fn three_cores_on_three_threads_store_and_clear_their_rows() {
         );
         let space = Arc::new(Mutex::new(space));
         let (stored, narrowed) = (
-            Arc::new(Barrier::new(CORES as usize + 1)),
-            Arc::new(Barrier::new(CORES as usize + 1)),
+            Arc::new(AtomicU64::new(u64::MIN)),
+            Arc::new(AtomicBool::new(false)),
         );
         let runs: Vec<_> = cores
             .into_iter()
@@ -182,7 +200,11 @@ fn three_cores_on_three_threads_store_and_clear_their_rows() {
                 thread::spawn(move || run_core(core, space, table, start_in_task, stored, narrowed))
             })
             .collect();
-        stored.wait();
+        wait_until(
+            || stored.load(Ordering::SeqCst) == CORES,
+            || runs.iter().any(|run| run.is_finished()),
+            "every core stored",
+        );
         for number in u64::MIN..CORES {
             for view in [narrowed_view, kept_view] {
                 assert_eq!(view.read_array_at::<1>(number), Some([byte_of(number)]));
@@ -195,7 +217,7 @@ fn three_cores_on_three_threads_store_and_clear_their_rows() {
                 .set_permissions(&NARROWED, read_only)
                 .is_ok()
         );
-        narrowed.wait();
+        narrowed.store(true, Ordering::SeqCst);
         let ranges = [AddressRange {
             address: NARROWED,
             length: SHARD_LENGTH,

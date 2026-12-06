@@ -2834,6 +2834,7 @@ fn known_without(known: &Vec<SoftwareAddressSpaceCapability>, position: usize) -
 #[verifier::reject_recursive_types(V)]
 pub struct SoftwareLogicalCore<V: SharedVolatileBytes + Copy> {
     index: u64,
+    kind: u64,
     // VERUS: a field that only proofs read is erased from plain builds, so its never-read warning is allowed.
     #[allow(dead_code)]
     number: Tracked<Resource<CoreNumbers>>,
@@ -3302,9 +3303,10 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
         &&& core_parts_are_well_formed(self.parts, self.index as nat)
     }
 
-    /// Makes the core with the index, pointed at a task's table; the top level makes one per core of the machine.
+    /// Makes the core with the index and kind, pointed at a task's table; the top level makes one per core of the machine.
     pub fn new(
         index: u64,
+        kind: u64,
         memory: &SoftwareMemoryCapabilityTable<V>,
         Tracked(number): Tracked<Resource<CoreNumbers>>,
     ) -> (made: Self)
@@ -3314,6 +3316,7 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
             number.value()->Owned_1 is Some,
         ensures
             made.index() == index,
+            made.kind_value() == kind,
             made.machine() == MachineIdentifier(number.loc()),
             made.memory_capabilities() == *memory,
             made.translation_lookaside_buffer() == Map::<
@@ -3326,6 +3329,7 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
         }
         let made = SoftwareLogicalCore {
             index,
+            kind,
             number: Tracked(number),
             hits: 0,
             drops: 0,
@@ -3352,18 +3356,25 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
         made
     }
 
-    /// Makes a machine's `cores` cores, each pointed at a task's table, and the numbers of its address spaces.
-    pub fn new_machine(cores: u64, memory: &SoftwareMemoryCapabilityTable<V>) -> (made: (
+    /// The kind this core was made with.
+    pub closed spec fn kind_value(self) -> u64 {
+        self.kind
+    }
+
+    /// Makes a machine with one core of each kind given, in order, each pointed at a task's table, and the numbers of its address spaces.
+    pub fn new_machine(kinds: &[u64], memory: &SoftwareMemoryCapabilityTable<V>) -> (made: (
         Vec<Self>,
         SpaceNumbers,
     ))
         ensures
-            made.0@.len() == cores,
-            made.1.core_count() == cores,
+            made.0@.len() == kinds@.len(),
+            made.1.core_count() == kinds@.len(),
             forall|index: int|
-                0 <= index < cores ==> (#[trigger] made.0@[index]).index() == index as nat
-                    && made.0@[index].machine() == MachineIdentifier(made.1.machine()),
+                0 <= index < kinds@.len() ==> (#[trigger] made.0@[index]).index() == index as nat
+                    && made.0@[index].kind_value() == kinds@[index] && made.0@[index].machine()
+                    == MachineIdentifier(made.1.machine()),
     {
+        let cores = kinds.len() as u64;
         let (registry, numbers) = SpaceNumbers::new_machine(cores);
         let tracked mut registry = registry.get();
         let mut made: Vec<Self> = Vec::new();
@@ -3378,14 +3389,18 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
                     index <= number < cores ==> #[trigger] registry.value()->Owned_0.contains(
                         number,
                     ),
+                cores == kinds@.len(),
                 made@.len() == index,
                 forall|earlier: int|
                     0 <= earlier < index ==> (#[trigger] made@[earlier]).index() == earlier as nat
+                        && made@[earlier].kind_value() == kinds@[earlier]
                         && made@[earlier].machine() == MachineIdentifier(numbers.machine()),
             decreases cores - index,
         {
             let tracked number = take_number(&mut registry, index as nat);
-            made.push(SoftwareLogicalCore::new(index, memory, Tracked(number)));
+            made.push(
+                SoftwareLogicalCore::new(index, kinds[index as usize], memory, Tracked(number)),
+            );
             index = index + 1;
         }
         (made, numbers)
@@ -4679,11 +4694,11 @@ impl<V: SharedVolatileBytes + Copy + 'static> LogicalCore<
         }
     }
 
-    // Every software core is the same kind; the label promises nothing.
+    // The kind the core was made with, such as the identification its processor reports; the label promises nothing.
     type Kind = u64;
 
     fn kind(&self) -> Self::Kind {
-        0
+        self.kind
     }
 }
 

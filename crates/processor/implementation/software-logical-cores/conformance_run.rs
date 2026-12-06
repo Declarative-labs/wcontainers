@@ -89,12 +89,19 @@ const MANY_CORES: u64 = u8::BITS as u64;
 /// How many addresses the tests' address spaces cover.
 const SPACE_LENGTH: u64 = u16::MAX as u64 + 1;
 
+/// Returns a kind for each of `cores` cores, each its own: the core's number past the largest a byte holds.
+fn kinds_of(cores: u64) -> Vec<u64> {
+    (u64::MIN..cores)
+        .map(|number| number + u64::from(u8::MAX))
+        .collect()
+}
+
 /// Makes the processor of a machine of `cores` cores.
 fn processor(cores: u64) -> SoftwareProcessor<StaticBytes> {
     let Ok(table) = SoftwareMemoryCapabilityTable::<StaticBytes>::new() else {
         panic!("no table")
     };
-    SoftwareProcessor::new(cores, &table).0
+    SoftwareProcessor::new(&kinds_of(cores), &table).0
 }
 
 mod one_core {
@@ -110,7 +117,7 @@ mod many_cores {
 }
 
 #[test]
-fn lists_each_core_once_under_its_number_with_one_kind() {
+fn lists_each_core_once_under_its_number_with_the_kind_it_was_made_with() {
     for cores in [1, MANY_CORES] {
         let processor = processor(cores);
         let Ok(listed) = processor.list_cores() else {
@@ -118,9 +125,7 @@ fn lists_each_core_once_under_its_number_with_one_kind() {
         };
         assert_eq!(
             listed,
-            (u64::MIN..cores)
-                .map(|number| (number, u64::MIN))
-                .collect::<Vec<_>>()
+            (u64::MIN..cores).zip(kinds_of(cores)).collect::<Vec<_>>()
         );
         for (number, kind) in listed {
             let Ok((lent, lent_kind)) =
@@ -214,7 +219,7 @@ fn a_later_work_finds_what_an_earlier_one_joined_on_the_core() {
     let Ok(mut table) = SoftwareMemoryCapabilityTable::<StaticBytes>::new() else {
         panic!("no table")
     };
-    let (processor, mut numbers) = SoftwareProcessor::new(MANY_CORES, &table);
+    let (processor, mut numbers) = SoftwareProcessor::new(&kinds_of(MANY_CORES), &table);
     let Some(mut space) = SoftwareAddressSpace::new_on(&mut numbers, SPACE_LENGTH) else {
         panic!("the machine numbers no address space")
     };

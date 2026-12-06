@@ -32,8 +32,10 @@ fn setup() -> (
     let mut table = SoftwareMemoryCapabilityTable::<LeakedBytes>::new()
         .ok()
         .expect("table");
-    let (cores, mut numbers) =
-        SoftwareLogicalCore::<LeakedBytes>::new_machine(STARTS.len() as u64, &table);
+    let (cores, mut numbers) = SoftwareLogicalCore::<LeakedBytes>::new_machine(
+        &support::kinds_of(STARTS.len() as u64),
+        &table,
+    );
     for start_in_task in STARTS.iter() {
         let mut space = SoftwareAddressSpace::<LeakedBytes>::new_on(&mut numbers, VIEW_SIZE)
             .expect("a number is left");

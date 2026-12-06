@@ -49,6 +49,7 @@ pub struct Slot<V: SharedVolatileBytes + Copy + 'static> {
         LentPredicate,
     >,
     cell: PCell<SoftwareLogicalCore<V>>,
+    kind: u64,
 }
 
 /// The machine's processor: it keeps one value of each core and lends it to one work at a time.
@@ -89,17 +90,21 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
     pub closed spec fn core_count(self) -> nat {
         self.slots@.len()
     }
+}
 
-    /// Makes the processor of a machine of `cores` cores, each pointed at a task's table, and the numbers of its address spaces.
-    pub fn new(cores: u64, memory: &SoftwareMemoryCapabilityTable<V>) -> (made: (
+impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> SoftwareProcessor<V> {
+    /// Makes the processor of a machine with one core of each kind given, each pointed at a task's table, and the numbers of its address spaces.
+    pub fn new(kinds: &[u64], memory: &SoftwareMemoryCapabilityTable<V>) -> (made: (
         Self,
         SpaceNumbers,
     ))
         ensures
             made.0.machine_of() == made.1.machine(),
-            made.0.core_count() == cores,
-            made.1.core_count() == cores,
+            made.0.machine() == MachineIdentifier(made.1.machine()),
+            made.0.cores() == Seq::new(kinds@.len(), |number: int| (number as u64, kinds@[number])),
+            made.1.core_count() == kinds@.len(),
     {
+        let cores = kinds.len() as u64;
         let (registry, numbers) = SpaceNumbers::new_machine(cores);
         let tracked mut registry = registry.get();
         let ghost machine = registry.loc();
@@ -107,6 +112,7 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
         let mut number = u64::MIN;
         while number < cores
             invariant
+                cores == kinds@.len(),
                 number <= cores,
                 registry.loc() == machine,
                 registry.value() is Owned,
@@ -121,6 +127,7 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
                             made as u64,
                             machine,
                         )
+                        &&& slots@[made].kind == kinds@[made]
                     },
             decreases cores - number,
         {
@@ -130,7 +137,8 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
                 assert(Set::<nat>::range(number as nat, cores as nat).contains(number as nat));
             }
             let tracked token = take_number(&mut registry, number as nat);
-            let core = SoftwareLogicalCore::new(number, memory, Tracked(token));
+            let kind = kinds[number as usize];
+            let core = SoftwareLogicalCore::new(number, kind, memory, Tracked(token));
             let (cell, Tracked(permission)) = PCell::new(core);
             let lent = AtomicBool::new(
                 Ghost((cell.id(), number, machine)),
@@ -143,20 +151,25 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
                 assert(Set::<nat>::range(number as nat, cores as nat).remove(number as nat)
                     =~= Set::<nat>::range((number + 1) as nat, cores as nat));
             }
-            slots.push(Slot { lent, cell });
+            slots.push(Slot { lent, cell, kind });
             number = number + 1;
         }
         let made = SoftwareProcessor { slots, machine: Ghost(machine) };
+        proof {
+            assert(made.cores() =~= Seq::new(
+                kinds@.len(),
+                |number: int| (number as u64, kinds@[number]),
+            ));
+        }
         (made, numbers)
     }
 }
 
-/// The kind the listing gives each core: every software core is of one kind.
-pub const SOFTWARE_CORE_KIND: u64 = u64::MIN;
-
-/// The number and kind of each core of a machine of `cores` cores.
-pub open spec fn software_cores(cores: nat) -> Seq<(u64, u64)> {
-    Seq::new(cores, |number: int| (number as u64, SOFTWARE_CORE_KIND))
+/// The number and kind of each core kept in the slots.
+spec fn listed_cores<V: SharedVolatileBytes + Copy + 'static>(slots: Seq<Slot<V>>) -> Seq<
+    (u64, u64),
+> {
+    Seq::new(slots.len(), |number: int| (number as u64, slots[number].kind))
 }
 
 impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> MachineOwned for SoftwareProcessor<V> {
@@ -176,7 +189,7 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> Processor<
     type RunOnCoreError = NotHeld;
 
     closed spec fn cores(&self) -> Seq<(u64, u64)> {
-        software_cores(self.slots@.len())
+        listed_cores(self.slots@)
     }
 
     fn list_cores(&self) -> (listed: Result<Vec<(u64, u64)>, ()>) {
@@ -187,19 +200,17 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> Processor<
             invariant
                 cores == self.slots@.len(),
                 number <= cores,
-                listed@ =~= software_cores(cores as nat).take(number as int),
+                listed@ =~= listed_cores(self.slots@).take(number as int),
             decreases cores - number,
         {
-            listed.push((number as u64, SOFTWARE_CORE_KIND));
+            listed.push((number as u64, self.slots[number].kind));
             number = number + 1;
             proof {
-                assert(listed@ =~= software_cores(cores as nat).take(number as int));
+                assert(listed@ =~= listed_cores(self.slots@).take(number as int));
             }
         }
         proof {
-            assert(software_cores(cores as nat).take(cores as int) =~= software_cores(
-                cores as nat,
-            ));
+            assert(listed_cores(self.slots@).take(cores as int) =~= listed_cores(self.slots@));
         }
         Ok(listed)
     }
