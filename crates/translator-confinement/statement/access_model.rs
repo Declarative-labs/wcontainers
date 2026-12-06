@@ -442,6 +442,8 @@ proof fn lemma_pair_loads(
         }),
 {
     let op = eight_byte_load(alignment);
+    // LDP of X registers moves eight bytes to each (Arm ARM, LDP: `datasize = 64`, `dbytes = datasize DIV 8`).
+    assert(op.bytes == 8 && op.transfer == Transfer::Load(Signedness::Unsigned));
     let registers = seq![(r0, RegisterWidth::Bits64), (r1, RegisterWidth::Bits64)];
     if indexing != Indexing::Offset {
         lemma_base_written_keeps(r0, n, indexing);

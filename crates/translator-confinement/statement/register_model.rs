@@ -219,13 +219,31 @@ proof fn lemma_add_lsl_read(m: Machine, w: u32, d: nat, n: nat, k: nat, amount: 
             seq![if n < 31 { m.x[n as int] as int } else { 0 }, (m.x[k as int] as int * pow2(amount)) % (pow2(64) as int)],
         )),
 {
-    let p = processor_at(m);
-    let ops = add_operands();
-    let v = if n < 31 { m.x[n as int] as int } else { 0int };
-    let shifted = (m.x[k as int] as int * pow2(amount)) % (pow2(64) as int);
     lemma_add_reads_rd(m, w, d);
     lemma_add_reads_rn(m, w, n);
     lemma_add_reads_rm(m, w, k, amount);
+    lemma_add_reads_combine(m, w, d, if n < 31 { m.x[n as int] as int } else { 0int }, (m.x[k as int] as int * pow2(amount)) % (pow2(64) as int));
+}
+
+/// ADD's three operands read one at a time make its operand list's reading: Rd, then the values of Rn and Rm.
+proof fn lemma_add_reads_combine(m: Machine, w: u32, d: nat, v: int, shifted: int)
+    requires
+        operands_read(processor_at(m), w, seq![add_operands()[0]]) == Some((
+            Some((d as u32, RegisterThirtyOne::ZeroRegister)),
+            Some(RegisterWidth::Bits64),
+            Seq::<int>::empty(),
+        )),
+        source_value(processor_at(m), w, add_operands()[1]) == Some(v),
+        source_value(processor_at(m), w, add_operands()[2]) == Some(shifted),
+    ensures
+        operands_read(processor_at(m), w, add_operands()) == Some((
+            Some((d as u32, RegisterThirtyOne::ZeroRegister)),
+            Some(RegisterWidth::Bits64),
+            seq![v, shifted],
+        )),
+{
+    let p = processor_at(m);
+    let ops = add_operands();
     let s2 = seq![ops[0], ops[1]];
     assert(s2.drop_last() =~= seq![ops[0]]);
     assert(ops.drop_last() =~= s2);
@@ -352,6 +370,9 @@ proof fn lemma_add_outcome(p: Processor<Infallible>, w: u32, operands: Seq<Opera
     vstd::arithmetic::div_mod::lemma_small_mod(a as nat, pow2(64));
     vstd::arithmetic::div_mod::lemma_small_mod(b as nat, pow2(64));
     vstd::arithmetic::div_mod::lemma_small_mod(((a + b) % two_to_64()) as nat, pow2(64));
+    // The register written is the one read as Rd, with what its 31 names there (integer_effect copies both).
+    assert(integer_effect(p, w, operands, IntegerOperation::Add(FlagSetting::Preserves))->Ok_0.0
+        == Some((d as u32, ((a + b) % two_to_64()) as u64, RegisterThirtyOne::ZeroRegister)));
 }
 
 /// The fields of both ADD words, as the model reads them: Rd 1, Rn 1, Rm 2, imm6 0; shift 0, and 3 in the reserved one.
@@ -444,12 +465,23 @@ pub proof fn lemma_model_add_zero(m: Machine)
     assert(((0 + m.x[2]) % two_to_64()) as u64 == m.x[2]);
 }
 
+/// ADD (shifted register) reserves ROR (Arm ARM: `if shift == '11' then UNDEFINED`): its shifted operand says so.
+proof fn lemma_add_rotation_reserved()
+    ensures
+        match add_operands()[2] {
+            Operand::ShiftedRegister { rotation, .. } => rotation == Rotation::Reserved,
+            _ => false,
+        },
+{
+}
+
 /// The model reads no operands of `add x1, x1, x2, ror #0`: ShiftReg's ROR is reserved for ADD.
 proof fn lemma_reserved_unread(m: Machine)
     ensures
         operands_read(processor_at(m), ADD_X1_X1_X2_ROR, add_operands()) is None,
 {
     let w = ADD_X1_X1_X2_ROR;
+    lemma_add_rotation_reserved();
     lemma_add_fields();
     let p = processor_at(m);
     let ops = add_operands();
