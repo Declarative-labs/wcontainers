@@ -1162,11 +1162,9 @@ pub(crate) fn copy_texture_impl(
         forget_texture(gpu, &temp);
         return;
     }
-    // A combined format is copied with both aspects, only from and into itself: into depth from
-    // another format no `DepthSource` reads it and stencil takes only its own format, and into a
-    // colour format WebGPU refuses the copy.
-    let combined = FORMAT_FACTS[sf as usize].kind == FormatKind::DepthStencil
-        || FORMAT_FACTS[df as usize].kind == FormatKind::DepthStencil;
+    // A combined format is copied only from and into itself: into depth from another format no
+    // `DepthSource` reads it and stencil takes only its own format, and into a colour format
+    // WebGPU refuses the copy.
     // WebGPU copies depth and stencil only between equal formats and only whole; the rest
     // are draws writing each aspect.
     if FORMAT_FACTS[df as usize].depth_stencil && (sf != df || !whole) {
@@ -1236,12 +1234,12 @@ pub(crate) fn copy_texture_impl(
         return;
     }
     let (s_raw, d_raw) = (s.raw(), d.raw());
+    // Copied by WebGPU whole: every aspect, both of a combined format in one copy (a colour or a
+    // single-aspect format has only the one).
     let mut from = texel_copy(&s_raw, s, src.mip, src.layer, src.origin, src.stencil);
     let mut to = texel_copy(&d_raw, d, dst.mip, dst.layer, dst.origin, dst.stencil);
-    if combined {
-        from.aspect = wgpu::TextureAspect::All;
-        to.aspect = wgpu::TextureAspect::All;
-    }
+    from.aspect = wgpu::TextureAspect::All;
+    to.aspect = wgpu::TextureAspect::All;
     if FORMAT_FACTS[sf as usize].linear == FORMAT_FACTS[df as usize].linear && !within {
         gpu.encoder
             .get_or_insert_with(|| {
