@@ -1,0 +1,14 @@
+[package]
+name = "wcontainers-linux-cpu-affinity-conformance"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "suite.rs"
+
+[dependencies]
+wcontainers-linux-cpu-affinity = { path = ".." }
+
+[lints]
+workspace = true

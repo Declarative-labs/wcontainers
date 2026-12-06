@@ -1,0 +1,29 @@
+[package]
+name = "wcontainers-linux-cpu-affinity-direct"
+description = "Linux's own CPU affinity calls, through rustix, and the online CPUs and their identification, from sysfs and procfs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[[test]]
+name = "conformance"
+path = "conformance_run.rs"
+
+[dependencies]
+wcontainers-linux-cpu-affinity = { path = "../.." }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# sched_setaffinity, sched_getaffinity and sched_getcpu as safe functions (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT).
+rustix = { version = "1.1.6", features = ["thread"] }
+
+[dev-dependencies]
+wcontainers-linux-cpu-affinity-conformance = { path = "../../conformance" }
+
+[lints]
+workspace = true
