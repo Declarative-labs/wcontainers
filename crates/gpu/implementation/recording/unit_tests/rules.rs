@@ -1869,6 +1869,133 @@ fn a_draw_uses_every_level_and_layer_of_a_view_it_reads() {
     }
 }
 
+/// The subresources of a view of level 1 and layer 1 of a 2D array of three levels and three
+/// layers: the view and its neighbours, each (level, layer).
+const VIEWED: (u32, u32) = (1, 1);
+const BESIDE: [(u32, u32); 4] = [(0, 1), (2, 1), (1, 0), (1, 2)];
+
+/// A texture of three levels and three layers, with a view of level 1 and layer 1 bound for
+/// reading at binding 35.
+fn three_by_three(d: &mut Drawing) -> (Id, Id) {
+    let t =
+        d.r.create_texture(&TextureDesc {
+            mip_levels: 3,
+            depth_or_layers: 3,
+            ..texture_desc(Format::Rgba8Unorm, 4)
+        })
+        .unwrap();
+    let v =
+        d.r.create_view(
+            &t,
+            &TextureViewDesc {
+                format: Format::Rgba8Unorm,
+                dimension: ViewDimension::D2Array,
+                base_mip: VIEWED.0,
+                mip_count: 1,
+                base_layer: VIEWED.1,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .unwrap();
+    let set =
+        d.r.create_binding_set(&[BindingEntry {
+            binding: 35,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(&v),
+        }])
+        .unwrap();
+    (t, set)
+}
+
+/// A draw reads only the level and layer of its view (level 1 and layer 1 of three each): with
+/// that subresource attached the draw is refused; with a neighbouring level or layer attached
+/// (levels 0 and 2 of layer 1, layers 0 and 2 of level 1) it is drawn.
+#[test]
+fn a_draw_reads_only_the_level_and_layer_of_its_view() {
+    for (written, refused) in [(VIEWED, true)]
+        .into_iter()
+        .chain(BESIDE.map(|at| (at, false)))
+    {
+        let mut d = Drawing::new();
+        let p = d.program("loads_layer");
+        let (t, set) = three_by_three(&mut d);
+        let target =
+            d.r.create_view(
+                &t,
+                &TextureViewDesc {
+                    format: Format::Rgba8Unorm,
+                    dimension: ViewDimension::D2,
+                    base_mip: written.0,
+                    mip_count: 1,
+                    base_layer: written.1,
+                    layer_count: 1,
+                    stencil: false,
+                },
+            )
+            .unwrap();
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        pass.colors[0] = Some(ColorAttachment {
+            view: &target,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Load,
+            store: StoreOp::Store,
+        });
+        d.r.begin_pass(&pass);
+        d.draw(&p, Some(&set), Topology::TriangleList, false);
+        if refused {
+            d.refused("a subresource bound for reading while it is a written attachment");
+        } else {
+            d.r.end_pass();
+            assert!(
+                d.r.violations.is_empty(),
+                "{written:?}: {:?}",
+                d.r.violations
+            );
+        }
+    }
+}
+
+/// A draw uses only the level and layer of the view it reads (level 1 and layer 1 of three each):
+/// after the draw, a no-overwrite write into that subresource is refused until the work is waited
+/// for, and one into a neighbouring level or layer is not.
+#[test]
+fn a_draw_uses_only_the_level_and_layer_of_the_view_it_reads() {
+    for (written, refused) in [(VIEWED, true)]
+        .into_iter()
+        .chain(BESIDE.map(|at| (at, false)))
+    {
+        let mut d = Drawing::new();
+        let p = d.program("loads_layer");
+        let (t, set) = three_by_three(&mut d);
+        d.begin();
+        d.draw(&p, Some(&set), Topology::TriangleList, false);
+        d.r.end_pass();
+        assert!(d.r.violations.is_empty(), "{:?}", d.r.violations);
+        let at = TextureRegion {
+            mip: written.0,
+            layer: written.1,
+            ..region(&t)
+        };
+        d.r.write_texture(&at, extent(1), &[2; 4], 4, 1, WriteMode::NoOverwrite);
+        let want: Vec<String> = if refused {
+            vec![format!(
+                "a NoOverwrite write over texels of texture {} an unfinished command or an ordered write touches",
+                n(&t)
+            )]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(d.r.violations, want, "{written:?}");
+    }
+}
+
 #[test]
 fn a_no_overwrite_texture_write_keeps_off_texels_in_use() {
     let refusal = |t: &Id| {
@@ -2508,6 +2635,14 @@ fn stencil_references_differ_per_face_only_with_stencil_per_face() {
         c.stencil_reference = [1, 2]
     });
     d.refused("stencil references per face without STENCIL_PER_FACE");
+}
+
+/// The shared suite's per-face stencil test on a recorder with `STENCIL_PER_FACE`.
+#[test]
+fn stencil_references_and_masks_are_taken_per_face_with_the_feature() {
+    wcontainers_gpu_conformance::stencil_references_and_masks_are_taken_per_face(with_caps(|c| {
+        c.features.insert(Features::STENCIL_PER_FACE)
+    }));
 }
 
 /// A change made to a block's description.
