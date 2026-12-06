@@ -258,8 +258,12 @@ fn mapped_bytes_read_and_write_only_inside_their_length() {
 }
 
 /// The methods this front serves; every other answers as a method left out of the served form answers.
-const SERVED: [&str; 21] = [
+const SERVED: [&str; 25] = [
     "D3D11CreateDevice",
+    "ID3D11Device::CreateRenderTargetView",
+    "ID3D11RenderTargetView::GetDesc",
+    "ID3D11View::GetResource",
+    "ID3D11DeviceContext::ClearRenderTargetView",
     "ID3D11Device::CreateBuffer",
     "ID3D11Device::CreateTexture1D",
     "ID3D11Device::CreateTexture2D",
@@ -282,20 +286,17 @@ const SERVED: [&str; 21] = [
     "ID3D11Resource::GetType",
 ];
 
-/// The methods of the kinds this front makes that the suite cannot call on it, sorted: each takes an object of a kind
-/// this front does not make yet (the metadata's signatures): a fence (Signal, Wait), a context state
-/// (SwapDeviceContextState), a query, predicate or counter (Begin, End, GetData), a view (ClearView, DiscardView,
-/// DiscardView1, the four clears, CopyStructureCount, GenerateMips) or a command list (ExecuteCommandList).
-const UNCALLABLE: [&str; 16] = [
-    "ID3D11DeviceContext1::ClearView on DeviceContext",
-    "ID3D11DeviceContext1::DiscardView on DeviceContext",
-    "ID3D11DeviceContext1::DiscardView1 on DeviceContext",
+/// The methods of the kinds this front makes that the suite cannot call on it, sorted.
+///
+/// Each takes an object of a kind this front does not make yet (the metadata's signatures): a fence (Signal, Wait), a
+/// context state (SwapDeviceContextState), a query, predicate or counter (Begin, End, GetData), a view other than a
+/// render target view (three clears, CopyStructureCount, GenerateMips) or a command list (ExecuteCommandList).
+const UNCALLABLE: [&str; 12] = [
     "ID3D11DeviceContext1::SwapDeviceContextState on DeviceContext",
     "ID3D11DeviceContext4::Signal on DeviceContext",
     "ID3D11DeviceContext4::Wait on DeviceContext",
     "ID3D11DeviceContext::Begin on DeviceContext",
     "ID3D11DeviceContext::ClearDepthStencilView on DeviceContext",
-    "ID3D11DeviceContext::ClearRenderTargetView on DeviceContext",
     "ID3D11DeviceContext::ClearUnorderedAccessViewFloat on DeviceContext",
     "ID3D11DeviceContext::ClearUnorderedAccessViewUint on DeviceContext",
     "ID3D11DeviceContext::CopyStructureCount on DeviceContext",
@@ -305,14 +306,16 @@ const UNCALLABLE: [&str; 16] = [
     "ID3D11DeviceContext::GetData on DeviceContext",
 ];
 
-/// The arrays whose length the API fixes among the answers of methods not served (the metadata's own lengths): an
-/// answer holding one holds its elements, each of which must hold nothing. `OMGetBlendState`'s BlendFactor is a FLOAT[4].
+/// The arrays of a length the API fixes among the answers of methods not served, by method.
+///
+/// An answer holding one holds its elements, each of which must hold nothing; `OMGetBlendState`'s BlendFactor is a
+/// FLOAT[4].
 const FIXED_ARRAYS: [(&str, usize); 1] = [("ID3D11DeviceContext::OMGetBlendState", 4)];
 
-/// Whether the answer of `method` holds nothing, as the served crate documents a refusal (its first lines): a method of no
-/// result answers `nothing`; any other answers no object, no flag set, every count and number 0, every enumeration's value
-/// 0 and every list empty (a count of 0), but an array whose length the API fixes (`FIXED_ARRAYS`), each of whose elements
-/// holds nothing.
+/// Whether the answer of `method` holds nothing, as the served crate documents a refusal (its first lines).
+///
+/// A method of no result answers `nothing`; any other answers no object, no flag set, every number 0 and every list
+/// empty (a count of 0), but an array whose length the API fixes (`FIXED_ARRAYS`), each of whose elements holds nothing.
 fn holds_nothing(method: &str, answer: &str) -> bool {
     if answer == "nothing" {
         return true;
@@ -373,8 +376,8 @@ fn every_method_not_served_refuses_on_every_kind_made() {
     let answers = wcontainers_direct3d_11_conformance::every_answer_of(api());
     // The kinds this front makes; every method of each is called but one that takes an object of a kind no front of
     // ours makes (its type has no value, so no program can call it either), and none panics.
-    let made = ["Device", "DeviceContext", "Buffer", "Texture1D", "Texture2D", "Texture3D"];
-    let mut asked = [0_usize; 6];
+    let made = ["Device", "DeviceContext", "Buffer", "Texture1D", "Texture2D", "Texture3D", "RenderTargetView"];
+    let mut asked = [0_usize; 7];
     let mut uncallable = Vec::new();
     for line in &answers {
         assert!(!line.ends_with(": panicked"), "{line}");
@@ -396,7 +399,7 @@ fn every_method_not_served_refuses_on_every_kind_made() {
         let refuses = if answer.starts_with("Err(") || answer.starts_with("Ok(") { refused.iter().any(|refused| answer == refused) } else { holds_nothing(method, answer) };
         assert!(refuses, "{line}");
     }
-    println!("METHODS CALLED on the device, its context, a buffer and a texture of each dimension {asked:?}: {}", asked.iter().sum::<usize>());
+    println!("METHODS CALLED on the device, its context, a buffer, a texture of each dimension and a render target view {asked:?}: {}", asked.iter().sum::<usize>());
     println!("METHODS NOT CALLABLE on them, an argument's kind never made: {} {uncallable:?}", uncallable.len());
     uncallable.sort_unstable();
     assert_eq!(uncallable, UNCALLABLE);
@@ -1239,8 +1242,9 @@ fn front_3d(d: &wcontainers_direct3d_11::structures::Texture3DDesc) -> wcontaine
     }
 }
 
-/// A 3D texture of R8G8B8A8_UNORM, 4 x 2 x 3 texels of one level (each of width, height and depth its own number, so that
-/// one read for another is seen), of `usage` and the CPU's access `access`.
+/// A 3D texture of R8G8B8A8_UNORM, 4 x 2 x 3 texels of one level, of `usage` and the CPU's access `access`.
+///
+/// Each of width, height and depth is its own number, so that one read for another is seen.
 fn volume_4x2x3(usage: Usage, access: u32) -> wcontainers_direct3d_11::structures::Texture3DDesc {
     wcontainers_direct3d_11::structures::Texture3DDesc {
         width: 4,
@@ -1255,8 +1259,9 @@ fn volume_4x2x3(usage: Usage, access: u32) -> wcontainers_direct3d_11::structure
     }
 }
 
-/// Every texel of subresource 0 of a staging 3D texture of `width` x `height` x `depth`, read through a Map for reading at
-/// the pitches it answers, slice by slice and row by row.
+/// Every texel of subresource 0 of a staging 3D texture of `width` x `height` x `depth`, read through a Map for reading.
+///
+/// Slice by slice and row by row, at the pitches the Map answers.
 fn slices_of(context: &ServedDeviceContext<Translated<Recorder>>, texture: &wcontainers_direct3d_11_served::ServedTexture3D<Translated<Recorder>>, [width, height, depth]: [u32; 3]) -> Vec<u8> {
     let mapped = context.map(ResourceRef::Texture3D(texture), 0, D3D11_MAP_READ, 0).expect("a staging texture maps for reading");
     let held = mapped.data.held();
@@ -1311,8 +1316,9 @@ fn a_3d_update_and_3d_initial_data_short_in_a_later_slice_are_invalid_either_way
     assert!(invalid(front.update_subresource(&made, 0, Some(&front_column), &[0xc0; 67], TEXEL, depth_pitch)));
 }
 
-/// A 2D array of R8G8B8A8_UNORM, 8 x 4 texels, two levels, three layers (each of width, height, levels and layers its own
-/// number), of `usage` and the CPU's access `access`.
+/// A 2D array of R8G8B8A8_UNORM, 8 x 4 texels, two levels, three layers, of `usage` and the CPU's access `access`.
+///
+/// Each of width, height, levels and layers is its own number.
 fn array_8x4(usage: Usage, access: u32) -> Texture2DDesc {
     Texture2DDesc { width: 8, height: 4, mip_levels: 2, array_size: 3, usage, cpu_access_flags: access, ..staging_2d(8, 4, 3) }
 }
@@ -1490,4 +1496,196 @@ fn an_update_and_a_copy_take_each_edge_of_their_box() {
     let mut moved = vec![0; (4 * row) as usize];
     moved[(3 * row + TEXEL) as usize..][..texels.len()].copy_from_slice(&texels);
     assert_eq!(rows(&part), moved);
+}
+
+/// A render target view's description of `dimension` and union words `[first, second, third]`.
+///
+/// Every member is read from the same words, as D3D11_RENDER_TARGET_VIEW_DESC's union holds them (each member's fields
+/// in order from word 0).
+fn target_view(format: wcontainers_directx_graphics_infrastructure_interface::enumerations::Format, dimension: wcontainers_direct3d_11::enumerations::RtvDimension, [first, second, third]: [u32; 3]) -> wcontainers_direct3d_11::structures::RenderTargetViewDesc {
+    use wcontainers_direct3d_11::structures::*;
+    RenderTargetViewDesc {
+        format,
+        view_dimension: dimension,
+        anonymous: RenderTargetViewDescAnonymous {
+            buffer: BufferRtv { anonymous1: BufferRtvAnonymous1 { first_element: first, element_offset: first }, anonymous2: BufferRtvAnonymous2 { num_elements: second, element_width: second } },
+            texture_1d: Tex1DRtv { mip_slice: first },
+            texture_1d_array: Tex1DArrayRtv { mip_slice: first, first_array_slice: second, array_size: third },
+            texture_2d: Tex2DRtv { mip_slice: first },
+            texture_2d_array: Tex2DArrayRtv { mip_slice: first, first_array_slice: second, array_size: third },
+            texture_2dms: Tex2DmsRtv { unused_field_nothing_to_define: first },
+            texture_2dms_array: Tex2DmsArrayRtv { first_array_slice: first, array_size: second },
+            texture_3d: Tex3DRtv { mip_slice: first, first_w_slice: second, w_size: third },
+        },
+    }
+}
+
+/// A render target of R8G8B8A8_UNORM a shader reads too: 8 x 4 texels, three levels, four layers.
+fn target_8x4() -> Texture2DDesc {
+    use wcontainers_direct3d_11::enumerations::{D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE};
+    Texture2DDesc {
+        mip_levels: 3,
+        array_size: 4,
+        usage: D3D11_USAGE_DEFAULT,
+        bind_flags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0).cast_unsigned(),
+        cpu_access_flags: 0,
+        ..staging_2d(8, 4, 4)
+    }
+}
+
+#[test]
+fn a_render_target_view_answers_its_description_resource_and_device_either_way() {
+    // D3D11_RENDER_TARGET_VIEW_DESC's page: a 2D array's view names MipSlice, FirstArraySlice and ArraySize, the first
+    // three words of the union; a 3D texture's MipSlice, FirstWSlice and WSize; a buffer's FirstElement and
+    // NumElements. GetDesc answers the description, GetResource the resource viewed, GetDevice the device. Each number
+    // its own: level 2, layers 1 to 3.
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_direct3d_11::{RenderTargetView as _, ResourceObject, View as _};
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::DXGI_FORMAT_R32_FLOAT;
+    let (device, _, _) = at_11_0();
+    let texture = device.create_texture_2d(&target_8x4(), &[]).expect("a render target");
+    let asked = target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [2, 1, 3]);
+    let view = device.create_render_target_view(ResourceRef::Texture2D(&texture), Some(&asked)).expect("a render target view");
+    assert_eq!(view.get_desc(), asked);
+    assert!(matches!(view.get_resource(), Some(ResourceObject::Texture2D(viewed)) if viewed == texture));
+    assert!(view.get_device() == Some(device.clone()));
+    // With no description: the whole of the first level, every layer, as a 2D array.
+    let whole = device.create_render_target_view(ResourceRef::Texture2D(&texture), None).expect("a render target view");
+    assert_eq!(whole.get_desc(), target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [0, 0, 4]));
+    // A 3D texture's slices 1 and 2 of level 0.
+    let volume = device.create_texture_3d(&wcontainers_direct3d_11::structures::Texture3DDesc { bind_flags: D3D11_BIND_RENDER_TARGET.0.cast_unsigned(), ..volume_4x2x3(D3D11_USAGE_DEFAULT, 0) }, &[]).expect("a 3D render target");
+    let slices = target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE3D, [0, 1, 2]);
+    let view = device.create_render_target_view(ResourceRef::Texture3D(&volume), Some(&slices)).expect("a view of slices");
+    assert_eq!(view.get_desc(), slices);
+    // A buffer's elements 1 and 2 of R32_FLOAT, answered as given.
+    let elements = BufferDesc { bind_flags: D3D11_BIND_RENDER_TARGET.0.cast_unsigned(), ..desc(16, D3D11_USAGE_DEFAULT, 0) };
+    let buffer = device.create_buffer(&elements, None).expect("a buffer drawn into");
+    let span = target_view(DXGI_FORMAT_R32_FLOAT, D3D11_RTV_DIMENSION_BUFFER, [1, 2, 0]);
+    let view = device.create_render_target_view(ResourceRef::Buffer(&buffer), Some(&span)).expect("a view of elements");
+    assert_eq!(view.get_desc(), span);
+    assert!(matches!(view.get_resource(), Some(ResourceObject::Buffer(viewed)) if viewed == buffer));
+    // The front's way in, as directx/src/com reads the same words.
+    use wcontainers_direct3d_11_translated::desc::{ViewDesc, ViewDim};
+    use wcontainers_direct3d_11_translated::views::{Target, render_target, render_target_back};
+    let format = DXGI_FORMAT_R8G8B8A8_UNORM.0.cast_unsigned();
+    let named = render_target(format, D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [2, 1, 3]).expect("a 2D array's description");
+    let wanted = ViewDesc { format, dimension: ViewDim::Texture2DArray, first_mip: 2, mip_count: 1, first_layer: 1, layer_count: 3, read_only: 0 };
+    assert_eq!(named, Target::Texture(wanted));
+    let mut front = front();
+    let made = Resource::Texture(front.create_texture(&front_2d(&target_8x4()), &[]).expect("a render target"));
+    let view = front.create_render_target_view(&made, Some(named)).expect("a render target view");
+    assert_eq!(view.desc, wanted);
+    assert_eq!(render_target_back(&view.desc), (D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [2, 1, 3]));
+    assert_eq!(render_target(format, D3D11_RTV_DIMENSION_TEXTURE3D, [0, 1, 2]), Ok(Target::Texture(ViewDesc { dimension: ViewDim::Texture3D, first_mip: 0, first_layer: 1, layer_count: 2, ..wanted })));
+    assert_eq!(render_target(DXGI_FORMAT_R32_FLOAT.0.cast_unsigned(), D3D11_RTV_DIMENSION_BUFFER, [1, 2, 0]), Ok(Target::Buffer { format: DXGI_FORMAT_R32_FLOAT.0.cast_unsigned(), first: 1, count: 2 }));
+}
+
+#[test]
+fn each_render_target_view_dimension_reads_its_member_either_way() {
+    // D3D11_RENDER_TARGET_VIEW_DESC's page, member by member: TEXTURE1D and TEXTURE2D a MipSlice; their arrays MipSlice,
+    // FirstArraySlice, ArraySize; TEXTURE2DMS none; TEXTURE2DMSARRAY FirstArraySlice and ArraySize; TEXTURE3D MipSlice,
+    // FirstWSlice, WSize. GetDesc answers each dimension's own member, the other words zero.
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_direct3d_11_translated::desc::{ViewDesc, ViewDim};
+    use wcontainers_direct3d_11_translated::views::{Target, render_target, render_target_back};
+    let format = 28;
+    let view = |dimension, first_mip, first_layer, layer_count| ViewDesc { format, dimension, first_mip, mip_count: 1, first_layer, layer_count, read_only: 0 };
+    let rows = [
+        (D3D11_RTV_DIMENSION_TEXTURE1D, [5, 6, 7], view(ViewDim::Texture1D, 5, 0, 1), [5, 0, 0]),
+        (D3D11_RTV_DIMENSION_TEXTURE1DARRAY, [5, 6, 7], view(ViewDim::Texture1DArray, 5, 6, 7), [5, 6, 7]),
+        (D3D11_RTV_DIMENSION_TEXTURE2D, [5, 6, 7], view(ViewDim::Texture2D, 5, 0, 1), [5, 0, 0]),
+        (D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [5, 6, 7], view(ViewDim::Texture2DArray, 5, 6, 7), [5, 6, 7]),
+        (D3D11_RTV_DIMENSION_TEXTURE2DMS, [5, 6, 7], view(ViewDim::Texture2DMS, 0, 0, 1), [0, 0, 0]),
+        (D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY, [5, 6, 7], view(ViewDim::Texture2DMSArray, 0, 5, 6), [5, 6, 0]),
+        (D3D11_RTV_DIMENSION_TEXTURE3D, [5, 6, 7], view(ViewDim::Texture3D, 5, 6, 7), [5, 6, 7]),
+    ];
+    for (dimension, words, wanted, back) in rows {
+        assert_eq!(render_target(format, dimension, words), Ok(Target::Texture(wanted)), "{dimension:?}");
+        assert_eq!(render_target_back(&wanted), (dimension, back), "{dimension:?}");
+    }
+    // A cube, drawn as a 2D array, is answered as one.
+    assert_eq!(render_target_back(&view(ViewDim::TextureCube, 5, 6, 7)), (D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [5, 6, 7]));
+    assert_eq!(render_target_back(&view(ViewDim::TextureCubeArray, 5, 6, 7)), (D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [5, 6, 7]));
+    // No dimension, or one past D3D11_RTV_DIMENSION's last, is invalid.
+    for dimension in [D3D11_RTV_DIMENSION_UNKNOWN, RtvDimension(9), RtvDimension(-1)] {
+        assert!(invalid(render_target(format, dimension, [5, 6, 7])), "{dimension:?}");
+    }
+}
+
+#[test]
+fn a_render_target_view_the_resource_cannot_have_is_invalid_either_way() {
+    // CreateRenderTargetView's page: E_INVALIDARG for a description of no dimension, a dimension of another kind of
+    // resource than the one given, or a resource not bound as a render target.
+    use wcontainers_direct3d_11::enumerations::*;
+    let (device, _, _) = at_11_0();
+    let texture = device.create_texture_2d(&target_8x4(), &[]).expect("a render target");
+    for dimension in [D3D11_RTV_DIMENSION_UNKNOWN, RtvDimension(9), D3D11_RTV_DIMENSION_BUFFER] {
+        let asked = target_view(DXGI_FORMAT_R8G8B8A8_UNORM, dimension, [0, 0, 1]);
+        assert_eq!(device.create_render_target_view(ResourceRef::Texture2D(&texture), Some(&asked)).err(), Some(E_INVALIDARG), "{dimension:?}");
+    }
+    let unbound = device.create_texture_2d(&staging_2d(8, 4, 1), &[]).expect("a staging texture");
+    assert_eq!(device.create_render_target_view(ResourceRef::Texture2D(&unbound), None).err(), Some(E_INVALIDARG));
+    let buffer = device.create_buffer(&desc(16, D3D11_USAGE_DEFAULT, 0), None).expect("a buffer");
+    let asked = target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE2D, [0, 0, 0]);
+    assert_eq!(device.create_render_target_view(ResourceRef::Buffer(&buffer), Some(&asked)).err(), Some(E_INVALIDARG));
+    assert_eq!(device.create_render_target_view(ResourceRef::Buffer(&buffer), None).err(), Some(E_INVALIDARG));
+    let (other, _, _) = at_11_0();
+    let foreign = other.create_texture_2d(&target_8x4(), &[]).expect("a render target");
+    assert_eq!(device.create_render_target_view(ResourceRef::Texture2D(&foreign), None).err(), Some(E_INVALIDARG));
+    let mut front = front();
+    use wcontainers_direct3d_11_translated::views::Target;
+    let made = Resource::Texture(front.create_texture(&front_2d(&target_8x4()), &[]).expect("a render target"));
+    let span = Target::Buffer { format: 41, first: 0, count: 1 };
+    assert!(invalid(front.create_render_target_view(&made, Some(span))));
+    let staged = Resource::Texture(front.create_texture(&front_2d(&staging_2d(8, 4, 1)), &[]).expect("a staging texture"));
+    assert!(invalid(front.create_render_target_view(&staged, None)));
+    let plain = Resource::Buffer(front.create_buffer(&front_desc(&desc(16, D3D11_USAGE_DEFAULT, 0)), None).expect("a buffer"));
+    assert!(invalid(front.create_render_target_view(&plain, None)));
+}
+
+/// Every line the recording back ends of `a_render_target_view_is_cleared_to_its_color_either_way` wrote.
+static CLEAR_LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn note_clear_log(line: &str) {
+    CLEAR_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line.to_owned());
+}
+
+/// The level and layers of the view a pass of `log` clears to `color`: the pass's view as the back end made it.
+fn cleared_view(log: &[String], color: [f32; 4]) -> String {
+    let bits = color.map(f32::to_bits);
+    let pass = log.iter().find(|line| line.starts_with("begin_pass") && line.contains(&format!("Clear({bits:?})"))).unwrap_or_else(|| panic!("no pass clears to {color:?}: {log:#?}"));
+    let view = pass.split(" view ").nth(1).and_then(|rest| rest.split(' ').next()).expect("a pass's view");
+    let made = log.iter().find(|line| line.starts_with(&format!("create_view {view} of "))).expect("the view made");
+    made.split(" mips ").nth(1).expect("the view's levels and layers").to_owned()
+}
+
+#[test]
+fn a_render_target_view_is_cleared_to_its_color_either_way() {
+    // ClearRenderTargetView's page: every texel of the view set to the color, and only the view's level and layers:
+    // here level 0's layer 1 alone. The recording back end changes no bytes for a clear; the pass the front begins
+    // clears that layer of that level to the color, which a read back of the texture makes it begin.
+    use wcontainers_direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DARRAY;
+    let color = [0.2, 0.6, 1.0, 0.0];
+    let target = Texture2DDesc { mip_levels: 1, array_size: 2, ..target_8x4() };
+    let staged = Texture2DDesc { usage: D3D11_USAGE_STAGING, bind_flags: 0, cpu_access_flags: (D3D11_CPU_ACCESS_READ.0 | D3D11_CPU_ACCESS_WRITE.0).cast_unsigned(), ..target };
+    let api: Api = Translated::new(|| Some(Recorder::new(Some(note_clear_log))));
+    let (device, _, context) = create(&api, CreateDeviceFlag::default(), &[D3D_FEATURE_LEVEL_11_0]).expect("a device");
+    let texture = device.create_texture_2d(&target, &[]).expect("a render target");
+    let layer_1 = target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [0, 1, 1]);
+    let view = device.create_render_target_view(ResourceRef::Texture2D(&texture), Some(&layer_1)).expect("a render target view");
+    context.clear_render_target_view(&view, &color);
+    let copy = device.create_texture_2d(&staged, &[]).expect("a staging texture");
+    context.copy_resource(ResourceRef::Texture2D(&copy), ResourceRef::Texture2D(&texture));
+    let log = CLEAR_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    assert_eq!(cleared_view(&log, color), "0+1 layers 1+1");
+    // The front's way in, as directx/src/com clears.
+    use wcontainers_direct3d_11_translated::views::render_target;
+    let mut front = front();
+    let made = Resource::Texture(front.create_texture(&front_2d(&target), &[]).expect("a render target"));
+    let named = render_target(DXGI_FORMAT_R8G8B8A8_UNORM.0.cast_unsigned(), D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [0, 1, 1]).expect("layer 1");
+    let view = front.create_render_target_view(&made, Some(named)).expect("a render target view");
+    front.clear_render_target_view(&view, color);
+    let copied = Resource::Texture(front.create_texture(&front_2d(&staged), &[]).expect("a staging texture"));
+    front.copy_resource(&copied, &made).expect("a copy of one shape");
+    assert_eq!(cleared_view(&front.backend.log, color), "0+1 layers 1+1");
 }
