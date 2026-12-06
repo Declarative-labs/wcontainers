@@ -635,29 +635,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn host_memory_takes_each_bound_from_its_own_argument() {
-        let reservation = host_reservation();
+    /// Checks each row of a minimum, a maximum, a reservation and a guard asked over the host memory: whether it fits.
+    fn assert_bounds(reservation: &Arc<Reservation>, rows: &[(usize, usize, usize, usize, bool)]) {
         let creator = Arc::new(HostMemories::default());
-        let page = wasm_page();
-        let length = host_length();
-        // Each refused row before the last four passes one bound alone, its value told apart from the other arguments'.
-        for (minimum, maximum, reserved, guard, fits) in [
-            (page, length, length, page, true),
-            (length, length, length, page, true),
-            (page, length + 1, page, page, false),
-            (page, length + page, page, page, false),
-            (page, page, length + 1, page, false),
-            (page, page, length + page, page, false),
-            (page, length, length, page + 1, false),
-            (page, length, length, length, false),
-            // Each of these passes one bound while the other two are exactly at their own.
-            (page, length + 1, length, page, false),
-            (page, length + page, length, page, false),
-            (page, length, length + 1, page, false),
-            (page, length, length + page, page, false),
-        ] {
-            ask(&creator, &reservation, &one_page());
+        for &(minimum, maximum, reserved, guard, fits) in rows {
+            ask(&creator, reservation, &one_page());
             let made =
                 creator.new_memory(one_page(), minimum, Some(maximum), Some(reserved), guard);
             assert_eq!(
@@ -667,6 +649,58 @@ mod tests {
                  {guard:#x}"
             );
         }
+    }
+
+    #[test]
+    fn host_memory_takes_each_bound_from_its_own_argument() {
+        let page = wasm_page();
+        let length = host_length();
+        assert_bounds(
+            &host_reservation(),
+            &[
+                (page, length, length, page, true),
+                (length, length, length, page, true),
+                // A reservation past the maximum fits while it is inside the length.
+                (page, page, length, page, true),
+                // Each of the next six passes one bound alone, its value told apart from the other arguments'.
+                (page, length + 1, page, page, false),
+                (page, length + page, page, page, false),
+                (page, page, length + 1, page, false),
+                (page, page, length + page, page, false),
+                (page, length, length, page + 1, false),
+                (page, length, length, length, false),
+                // A reservation that wraps to the length when the maximum is taken from it.
+                (page, page, usize::MAX - page + 1, page, false),
+                // Each of these passes one bound while the other two are exactly at their own.
+                (page, length + 1, length, page, false),
+                (page, length + page, length, page, false),
+                (page, length, length + 1, page, false),
+                (page, length, length + page, page, false),
+                // Each of these passes one bound while the others are inside theirs, by as much as it passes.
+                (page, page, page, length, false),
+                (page, page, length + page, usize::MIN, false),
+            ],
+        );
+    }
+
+    #[test]
+    fn host_memory_with_a_guard_longer_than_its_length_takes_each_bound_from_its_own_argument() {
+        let page = wasm_page();
+        let guard = 2 * page;
+        let file = sealed_file(page);
+        let reservation = DirectWasmtime::default()
+            .new_host_memory(file.as_fd(), page, guard)
+            .expect("a host memory")
+            .0;
+        assert_bounds(
+            &reservation,
+            &[
+                (page, page, page, guard, true),
+                (page, guard, page, guard, false),
+                (page, page, guard, guard, false),
+                (page, page, page, guard + page, false),
+            ],
+        );
     }
 
     #[test]

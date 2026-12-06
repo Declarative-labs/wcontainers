@@ -243,16 +243,20 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
             "a file {short_by:#x} bytes shorter than the memory was mapped"
         );
     }
-    // Each file holds exactly the length asked, so that only the length or the guard can refuse it; in the last two
-    // they are off in opposite ways, so that their sum is whole pages.
+    // Each file holds exactly the length asked, so that only the length or the guard can refuse it.
     for (taken, taken_guard) in [
         (length + misalignment, guard),
         (length - misalignment, guard),
         (length, guard + misalignment),
         (length, guard - misalignment),
         (length + misalignment, guard + misalignment),
+        // Off in opposite ways, so that their sum is whole pages.
         (length + misalignment, guard - misalignment),
         (length - misalignment, guard + misalignment),
+        // Less than a page, and less than the other.
+        (misalignment, guard),
+        (length, misalignment),
+        (page(), guard + misalignment),
     ] {
         let exact = sealed_file(taken);
         assert!(
@@ -263,6 +267,13 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
             "a length of {taken:#x} with a guard of {taken_guard:#x}, part of a page, was taken"
         );
     }
+    let unguarded = sealed_file(length);
+    assert!(
+        wasmtime
+            .new_host_memory(unguarded.as_fd(), length, usize::MIN)
+            .is_ok(),
+        "a guard of no bytes, whole pages of none, was refused"
+    );
     let file = sealed_file(length);
     let memory = wasmtime
         .new_host_memory(file.as_fd(), length, guard)
