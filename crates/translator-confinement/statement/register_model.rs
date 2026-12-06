@@ -322,21 +322,22 @@ proof fn lemma_add_effect(m: Machine, w: u32, d: nat, a: int, b: int)
             system_call: false,
         }),
 {
-    lemma_add_outcome(processor_at(m), w, add_operands(), d, a, b);
+    // The values are 64-bit ones.
+    assert(seq![a, b] =~= seq![(a as u64) as int, (b as u64) as int]);
+    lemma_add_outcome(processor_at(m), w, add_operands(), d, a as u64, b as u64);
     lemma_integer_step_writes(processor_at(m), m, w, add_operands(), decoded_integer(word_bits(w))->Some_0, d as u32,
         ((a + b) % two_to_64()) as u64, RegisterThirtyOne::ZeroRegister);
 }
 
 /// The model's ADD (not setting the flags) on any operands it reads as Rd (31 the zero register), 64 bits and the
-/// values `a` and `b`: Rd is written with a + b modulo 2^64 (Arm ARM, ADD: `AddWithCarry(operand1, operand2, '0')`, its
-/// low 64 bits).
-proof fn lemma_add_outcome(p: Processor<Infallible>, w: u32, operands: Seq<Operand>, d: nat, a: int, b: int)
+/// 64-bit values `a` and `b`: Rd is written with a + b modulo 2^64 (Arm ARM, ADD: `AddWithCarry(operand1, operand2,
+/// '0')`, its low 64 bits).
+proof fn lemma_add_outcome(p: Processor<Infallible>, w: u32, operands: Seq<Operand>, d: nat, a: u64, b: u64)
     requires
-        0 <= a < 0x1_0000_0000_0000_0000 && 0 <= b < 0x1_0000_0000_0000_0000,
         operands_read(p, w, operands) == Some((
             Some((d as u32, RegisterThirtyOne::ZeroRegister)),
             Some(RegisterWidth::Bits64),
-            seq![a, b],
+            seq![a as int, b as int],
         )),
     ensures
         integer_effect(p, w, operands, IntegerOperation::Add(FlagSetting::Preserves)) is Ok,
@@ -346,8 +347,8 @@ proof fn lemma_add_outcome(p: Processor<Infallible>, w: u32, operands: Seq<Opera
     vstd::arithmetic::power2::lemma2_to64();
     vstd::arithmetic::power2::lemma2_to64_rest();
     assert(pow2(64) == 0x1_0000_0000_0000_0000);
-    let sources = seq![a, b].map_values(|value: int| value as u64);
-    assert(sources =~= seq![a as u64, b as u64]);
+    let sources = seq![a as int, b as int].map_values(|value: int| value as u64);
+    assert(sources =~= seq![a, b]);
     vstd::arithmetic::div_mod::lemma_small_mod(a as nat, pow2(64));
     vstd::arithmetic::div_mod::lemma_small_mod(b as nat, pow2(64));
     vstd::arithmetic::div_mod::lemma_small_mod(((a + b) % two_to_64()) as nat, pow2(64));
@@ -560,6 +561,19 @@ proof fn the_model_meets_register_only(a: Allowed)
         forall|rd: u32, half: u64, k: u64, keep: bool| rd < 31 && rd != 28 && half < 0x1_0000 && k < 3
             ==> #[trigger] copied_means(move_step(), move_word(rd, half, k, keep), rd as int),
 {
+    the_add_meets_register_only();
+    the_halting_add_meets_copied();
+    the_reserved_add_stops();
+    the_moves_keep_but_their_register();
+    the_moves_meet_copied();
+}
+
+/// `add x1, x1, x2` under the model meets `keeps_but` and `copied_means` with x1.
+proof fn the_add_meets_register_only()
+    ensures
+        keeps_but(add_step(), ADD_X1_X1_X2, 1, false),
+        copied_means(add_step(), ADD_X1_X1_X2, 1),
+{
     assert forall|m: Machine| m.x.len() == 31 implies {
         let s = #[trigger] add_step()(m, ADD_X1_X1_X2);
         &&& s.accesses.len() == 0 && !s.system_call && !s.after.ended
@@ -570,8 +584,14 @@ proof fn the_model_meets_register_only(a: Allowed)
     } by {
         lemma_model_add(running(m));
     }
-    assert(keeps_but(add_step(), ADD_X1_X1_X2, 1, false));
-    assert(copied_means(add_step(), ADD_X1_X1_X2, 1));
+}
+
+/// The same add, as a step that takes none once its run has ended and builds its 31 registers anew, meets
+/// `copied_means` with x1: only its running machines and registers below 31 let it.
+proof fn the_halting_add_meets_copied()
+    ensures
+        copied_means(halting(rebuilt(add_step())), ADD_X1_X1_X2, 1),
+{
     assert forall|m: Machine| m.x.len() == 31 && !m.ended implies {
         let s = #[trigger] halting(rebuilt(add_step()))(m, ADD_X1_X1_X2);
         &&& s.accesses.len() == 0 && !s.system_call
@@ -582,16 +602,28 @@ proof fn the_model_meets_register_only(a: Allowed)
         lemma_model_add(running(m));
         assert(running(m) == m);
     }
-    assert(copied_means(halting(rebuilt(add_step())), ADD_X1_X1_X2, 1));
-    assert(stops(add_step(), ADD_X1_X1_X2_ROR)) by {
-        assert forall|m: Machine| #[trigger] add_step()(m, ADD_X1_X1_X2_ROR) == (Stepped {
-            after: Machine { ended: true, ..m },
-            accesses: Seq::empty(),
-            system_call: false,
-        }) by {
-            lemma_model_add_reserved(running(m));
-        }
+}
+
+/// The reserved add stops.
+proof fn the_reserved_add_stops()
+    ensures
+        stops(add_step(), ADD_X1_X1_X2_ROR),
+{
+    assert forall|m: Machine| #[trigger] add_step()(m, ADD_X1_X1_X2_ROR) == (Stepped {
+        after: Machine { ended: true, ..m },
+        accesses: Seq::empty(),
+        system_call: false,
+    }) by {
+        lemma_model_add_reserved(running(m));
     }
+}
+
+/// Every `movz` and `movk` of a register below 31 meets `keeps_but` with it.
+proof fn the_moves_keep_but_their_register()
+    ensures
+        forall|rd: u32, half: u64, k: u64, keep: bool| rd < 31 && half < 0x1_0000 && k < 3
+            ==> #[trigger] keeps_but(move_step(), move_word(rd, half, k, keep), rd as int, false),
+{
     assert forall|rd: u32, half: u64, k: u64, keep: bool| rd < 31 && half < 0x1_0000 && k < 3
         implies #[trigger] keeps_but(move_step(), move_word(rd, half, k, keep), rd as int, false) by {
         assert forall|m: Machine| m.x.len() == 31 implies {
@@ -605,6 +637,14 @@ proof fn the_model_meets_register_only(a: Allowed)
             lemma_model_move(running(m), rd, half, k, keep);
         }
     }
+}
+
+/// Every `movz` and `movk` of a register below 31 but the frame's x28 meets `copied_means` with it.
+proof fn the_moves_meet_copied()
+    ensures
+        forall|rd: u32, half: u64, k: u64, keep: bool| rd < 31 && rd != 28 && half < 0x1_0000 && k < 3
+            ==> #[trigger] copied_means(move_step(), move_word(rd, half, k, keep), rd as int),
+{
     assert forall|rd: u32, half: u64, k: u64, keep: bool| rd < 31 && rd != 28 && half < 0x1_0000 && k < 3
         implies #[trigger] copied_means(move_step(), move_word(rd, half, k, keep), rd as int) by {
         assert forall|m: Machine| m.x.len() == 31 implies {
