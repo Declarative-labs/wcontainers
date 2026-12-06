@@ -793,12 +793,8 @@ fn finish_pass(rec: &mut Recorder) -> Result<(), String> {
         let format = view_obj(rec, from)?.desc.format;
         let (src, ..) = attachment(rec, from, 0)?;
         let (dst, sub, _) = attachment(rec, to, 0)?;
-        let src_sub = subresource(
-            &texture_obj(rec, src)?.desc,
-            view_obj(rec, from)?.desc.base_mip,
-            view_obj(rec, from)?.desc.base_layer,
-        );
-        average_of(rec, src, src_sub, dst, sub, format)?;
+        // A resolve's source is multisampled, so its one subresource is the first.
+        average_of(rec, src, 0, dst, sub, format)?;
     }
     for (view, slice, store) in pass.colors.into_iter().flatten() {
         if store == StoreOp::Discard {
