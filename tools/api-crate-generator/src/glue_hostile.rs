@@ -821,7 +821,7 @@ impl Writer<'_, '_> {
             return Some(if t.starts_with("Option<") { "Some(&lying)".to_string() } else { "&lying".to_string() });
         }
         if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
-            // An optional list the glue counts, listed: given, of the shaping's entries.
+            // An optional list, listed: given, of the shaping's entries.
             if shaping.listed && slice_element(inner).is_some() {
                 return self.argument(name, inner, scope, codecs, prelude, counter, skip, None, shaping).map(|list| format!("Some({list})"));
             }
@@ -1049,12 +1049,12 @@ impl Writer<'_, '_> {
     /// the call; none when an argument cannot be made.
     #[allow(clippy::too_many_arguments, reason = "the call's own parts")]
     fn driven_call(&self, bind: Option<usize>, receiver_type: &str, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs, skip: &str, riid: Option<(&str, &str)>) -> Option<(String, String)> {
-        self.driven_call_shaped(bind, receiver_type, trait_path, rust_name, inputs, scope, codecs, skip, riid, Shaping::BASE, &[])
+        self.driven_call_shaped(bind, receiver_type, trait_path, rust_name, inputs, scope, codecs, skip, riid, Shaping::BASE)
     }
 
     /// `driven_call`, with every list of `shaping.entries` entries and optional bytes given or not as it says.
     #[allow(clippy::too_many_arguments, reason = "the call's own parts")]
-    fn driven_call_shaped(&self, bind: Option<usize>, receiver_type: &str, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs, skip: &str, riid: Option<(&str, &str)>, shaping: Shaping, counted: &[String]) -> Option<(String, String)> {
+    fn driven_call_shaped(&self, bind: Option<usize>, receiver_type: &str, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs, skip: &str, riid: Option<(&str, &str)>, shaping: Shaping) -> Option<(String, String)> {
         let mut prelude = String::new();
         let receiver = match bind {
             Some(kind) => {
@@ -1071,7 +1071,7 @@ impl Writer<'_, '_> {
         let mut args = Vec::new();
         for (name, ty) in inputs {
             let iid = riid.filter(|(riid_name, _)| riid_name == name).map(|(_, iid)| iid);
-            args.push(self.argument(name, ty, scope, codecs, &mut prelude, &mut counter, skip, iid, shaping.for_input(name, ty, counted))?);
+            args.push(self.argument(name, ty, scope, codecs, &mut prelude, &mut counter, skip, iid, shaping)?);
         }
         // By the trait's path, the receiver's type inferred: the linter's conformance_untested_method reads a call of
         // `Trait::method(value)`, not one through a qualified self type (`<T as Trait>::method`).
@@ -1205,7 +1205,7 @@ impl Writer<'_, '_> {
                 let counted = counted_lists(Some(&glued));
                 optional_lists.extend(optional_of(&place, &inputs, &counted));
                 for shaping in Shaping::of(&inputs, &counted) {
-                    if let Some((prelude, call)) = self.driven_call_shaped(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", None, shaping, &counted) {
+                    if let Some((prelude, call)) = self.driven_call_shaped(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", None, shaping) {
                         calls.push((format!("{place} on {}", g.kinds[k].name), prelude, call, result.starts_with("Result<"), reached_of(Some(k)), shaping.expected(&inputs, &counted).map(|expected| (expected, shaping.is_base()))));
                     }
                 }
@@ -1227,7 +1227,7 @@ impl Writer<'_, '_> {
             let counted = counted_lists(Some(&glued));
             optional_lists.extend(optional_of(&function.name, &inputs, &counted));
             for shaping in Shaping::of(&inputs, &counted) {
-                if let Some((prelude, call)) = self.driven_call_shaped(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs, "false", None, shaping, &counted) {
+                if let Some((prelude, call)) = self.driven_call_shaped(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs, "false", None, shaping) {
                     calls.push((function.name.clone(), prelude, call, result.starts_with("Result<"), reached_of(None), shaping.expected(&inputs, &counted).map(|expected| (expected, shaping.is_base()))));
                 }
             }
@@ -1326,7 +1326,7 @@ impl Writer<'_, '_> {
 }
 
 /// How a driven call shapes its lists and optional bytes: every list (`&[T]`) of `entries` entries, every optional list
-/// the glue counts (`Option<&[T]>`) none or, where `listed`, of `entries` entries too, and optional bytes given or not.
+/// (`Option<&[T]>`) none or, where `listed`, of `entries` entries too, and optional bytes given or not.
 /// A list of optional entries (objects) gives its even entries and leaves its odd ones none (`o-`). The driver's base
 /// call passes empty lists, no optional lists, and gives every optional bytes.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1389,11 +1389,6 @@ impl Shaping {
         (!shown.is_empty()).then(|| shown.join(" "))
     }
 
-    /// This shaping for input `name` of type `ty`: an optional input the glue does not count as a list is never listed.
-    fn for_input(self, name: &str, ty: &str, counted: &[String]) -> Shaping {
-        let listed = self.listed && matches!(input_shape(name, ty, counted), Some(InputShape::OptionalList { .. }));
-        Shaping { listed, ..self }
-    }
 }
 
 /// One maker: the method, the lines binding its arguments, the call, whether it answers a `Result`, the pattern its
