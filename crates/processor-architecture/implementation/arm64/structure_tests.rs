@@ -94,7 +94,10 @@ fn to_instruction(name: &str) -> Instruction<Infallible> {
 }
 
 /// The structure behaviors of the instruction, with the choice of a misaligned SP the case names.
-fn to_behaviors(instruction: Instruction<Infallible>, choice: &str) -> Vec<PreciseInstruction<Infallible>> {
+fn to_behaviors(
+    instruction: Instruction<Infallible>,
+    choice: &str,
+) -> Vec<PreciseInstruction<Infallible>> {
     list_known_behaviors::<Infallible, Infallible>(instruction)
         .into_iter()
         .filter(|behavior| match behavior {
