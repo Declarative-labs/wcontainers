@@ -799,7 +799,7 @@ pub struct StencilRef {
 pub struct VertexBufferBuffer<'a, Resource> {
     /// The `resource` of `pipe_vertex_buffer.buffer`.
     pub resource: Option<&'a Arc<Resource>>,
-    // `user` is not carried: client memory as a vertex buffer: refused, the driver reports no user vertex buffers.
+    // `user` is not carried: client memory as a vertex buffer, never read: the driver reports no user vertex buffers (cso's u_vbuf uploads them first), and a buffer marked `is_user_buffer` reaches the implementation with no resource.
 }
 
 /// Mesa's `struct pipe_vertex_buffer`, owned, each object it names a reference of its kind.

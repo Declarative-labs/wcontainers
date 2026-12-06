@@ -50,6 +50,7 @@ unsafe extern "C" {
     fn wc_caller_mipmap(first: usize, second: usize, answers: *mut u8) -> i32;
     fn wc_caller_clear(address: usize) -> i32;
     fn wc_caller_clear_surfaces(first: usize, second: usize) -> i32;
+    fn wc_caller_buffers(first: usize, second: usize) -> i32;
     fn wc_caller_frontbuffer(first: usize, second: usize) -> i32;
     fn wc_caller_queries(first: usize, second: usize, ready: i32) -> i32;
     fn wc_caller_query_result_size() -> usize;
@@ -1203,6 +1204,61 @@ fn clear_surfaces_run(run: &str) -> Option<Result<(), String>> {
             depth_cleared(true),
             grid_launched(Some(&resource), None),
             grid_launched(None, Some(&resource)),
+            "destroy".to_string(),
+            "destroy".to_string(),
+        ];
+        let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+        same(after(&first_log), Some(expected), "the first screen's implementation")?;
+        same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
+        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
+}
+
+/// Vertex buffers and shader buffers set reach the implementation as given: each resource by the glue's handle of it, a
+/// user buffer with no resource (its memory never read), every number whole, the stage past Mesa's table too, and
+/// shader buffers none given with their count.
+///
+/// A buffer naming a resource its screen never made, and a count of vertex buffers with none given, reach nothing;
+/// nothing is left. A process of its own.
+#[test]
+fn vertex_and_shader_buffers_set_as_given() {
+    panicking_runs(&["buffers".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs the buffers' run in the process `one_panicking_run` makes for it; None for a run of another name.
+fn buffers_run(run: &str) -> Option<Result<(), String>> {
+    use wcontainers_gallium::values::MesaShaderStage;
+    use wcontainers_gallium::{ShaderBuffer, VertexBuffer, VertexBufferBuffer};
+    if run != "buffers" {
+        return None;
+    }
+    Some((|| -> Result<(), String> {
+        let (first, second) = (Recording::new(), Recording::new());
+        let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+        let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+        let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_buffers takes the two addresses serve returned (serve.c's live struct pipe_screen), sets vertex and shader buffers through a context of the first, and destroys both")]
+        // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+        let status = unsafe { wc_caller_buffers(one, two) };
+        same(status, 0, "C's status")?;
+        let resource = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
+        let top = TOP_BIT_32 + PAST_16_BITS;
+        let vertex = [
+            VertexBuffer { is_user_buffer: false, buffer_offset: top + 31, buffer: VertexBufferBuffer { resource: Some(&resource) } },
+            VertexBuffer { is_user_buffer: false, buffer_offset: top + 32, buffer: VertexBufferBuffer { resource: None } },
+            VertexBuffer { is_user_buffer: true, buffer_offset: top + 33, buffer: VertexBufferBuffer { resource: None } },
+        ];
+        let shader = [ShaderBuffer { buffer: Some(&resource), buffer_offset: top + 43, buffer_size: top + 44 }, ShaderBuffer { buffer: None, buffer_offset: top + 45, buffer_size: top + 46 }];
+        let stage = MesaShaderStage(i32::try_from(PAST_16_BITS + 4).unwrap_or(i32::MAX));
+        let none: Option<&[ShaderBuffer<'_, wcontainers_gallium_recording::Object>]> = None;
+        let expected = vec![
+            PLAIN_CONTEXT.to_string(),
+            RESOURCE_FILLED.to_string(),
+            format!("set_vertex_buffers arg2 {:?}", &vertex[..]),
+            format!("set_vertex_buffers arg2 {:?}", &[] as &[VertexBuffer<'_, wcontainers_gallium_recording::Object>]),
+            format!("set_shader_buffers shader {stage:?} start_slot {} count 2 buffers {:?} writable_bitmask {}", top + 41, Some(&shader[..]), top + 42),
+            format!("set_shader_buffers shader {stage:?} start_slot {} count 3 buffers {none:?} writable_bitmask {}", top + 47, top + 48),
             "destroy".to_string(),
             "destroy".to_string(),
         ];
@@ -2836,7 +2892,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| release_run(run)).or_else(|| clear_run(run)).or_else(|| clear_surfaces_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| release_run(run)).or_else(|| clear_run(run)).or_else(|| clear_surfaces_run(run)).or_else(|| buffers_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {

@@ -218,6 +218,10 @@ pub struct Table {
     clear_depth_stencil: extern "C" fn(usize, usize, FlatSurface, u32, f64, u32, u32, u32, u32, u32, u8),
     /// `pipe_context.launch_grid`.
     launch_grid: extern "C" fn(usize, usize, FlatGridInfo),
+    /// `pipe_context.set_vertex_buffers`.
+    set_vertex_buffers: extern "C" fn(usize, usize, *const FlatVertexBuffer, usize),
+    /// `pipe_context.set_shader_buffers`.
+    set_shader_buffers: extern "C" fn(usize, usize, i32, u32, u32, u8, *const FlatShaderBuffer, u32),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -378,6 +382,8 @@ impl<G: Servable> Served<G> {
             clear_render_target: clear_render_target::<G>,
             clear_depth_stencil: clear_depth_stencil::<G>,
             launch_grid: launch_grid::<G>,
+            set_vertex_buffers: set_vertex_buffers::<G>,
+            set_shader_buffers: set_shader_buffers::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -1474,6 +1480,40 @@ extern "C" fn launch_grid<G: Servable>(screen: usize, context: usize, info: Flat
         let held = served.held(&keys);
         let Some(info) = info.owned(&held) else { return };
         context.launch_grid(&info);
+    })
+}
+
+/// Mesa's `pipe_context.set_vertex_buffers`, from its trampoline in serve.c.
+extern "C" fn set_vertex_buffers<G: Servable>(screen: usize, context: usize, buffers: *const FlatVertexBuffer, count: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_set_vertex_buffers passes its own allocation of count flat copies of buffers, each written, freed only after this entry returns and written by nothing else meanwhile; none (and 0) where Mesa gave none")]
+        // SAFETY: the pointer and the count are those of serve.c's allocation of flat copies, live for this call; none is not read.
+        let buffers = if count == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(buffers, count) } };
+        let mut keys = Keys::default();
+        buffers.iter().for_each(|element| element.keys(&mut keys));
+        let held = served.held(&keys);
+        let Some(buffers) = buffers.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return };
+        context.set_vertex_buffers(&buffers);
+    })
+}
+
+/// Mesa's `pipe_context.set_shader_buffers`, from its trampoline in serve.c.
+extern "C" fn set_shader_buffers<G: Servable>(screen: usize, context: usize, shader: i32, start_slot: u32, count: u32, buffers_given: u8, buffers: *const FlatShaderBuffer, writable_bitmask: u32) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(buffers_given) = flag(buffers_given) else { return };
+        let Ok(buffers_count) = usize::try_from(count) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_set_shader_buffers passes its own allocation of count flat copies of buffers where Mesa gave them, each written, freed only after this entry returns and written by nothing else meanwhile; none where Mesa gave none or the count is 0, which is not read")]
+        // SAFETY: the pointer and the count are those of serve.c's allocation of flat copies, live for this call; none is not read.
+        let buffers = if !buffers_given || buffers_count == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(buffers, buffers_count) } };
+        let mut keys = Keys::default();
+        buffers.iter().for_each(|element| element.keys(&mut keys));
+        let held = served.held(&keys);
+        let Some(buffers) = buffers.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return };
+        context.set_shader_buffers(values::MesaShaderStage(shader), start_slot, count, buffers_given.then_some(&buffers[..]), writable_bitmask);
     })
 }
 
@@ -2834,6 +2874,57 @@ mod tests {
             format!("clear_depth_stencil dst {owned:?} clear_flags 2147549194 depth 0.75 stencil 2147549195 dstx 2147549196 dsty 2147549197 width 2147549198 height 2147549199 render_condition_enabled true"),
             format!("clear_depth_stencil dst {owned:?} clear_flags 2147549194 depth 0.75 stencil 2147549195 dstx 2147549196 dsty 2147549197 width 2147549198 height 2147549199 render_condition_enabled false"),
             format!("launch_grid info {launched:?}"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// `set_vertex_buffers` and `set_shader_buffers` refuse each key not held, a vertex buffer's user flag and the byte
+    /// saying whether shader buffers are given at other than 0 or 1, and carry the rest whole.
+    ///
+    /// With every key held the implementation receives the vertex buffers, then the shader buffers given (a count of 2),
+    /// then none given with a count of 3, the stage negative too.
+    #[test]
+    fn buffers_refuse_each_key_not_held() {
+        use crate::flat::{FlatShaderBuffer, FlatVertexBuffer, FlatVertexBufferBuffer};
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        assert!(context != 0, "a context made");
+        let resource = resource_create::<Recording>(key, 0, crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(resource != 0, "a resource made");
+        let made = log.calls().len();
+        let vertex = |user: u8, held: usize| [FlatVertexBuffer { is_user_buffer: user, buffer_offset: 0x8001_0001, buffer: FlatVertexBufferBuffer { resource: held } }, FlatVertexBuffer { is_user_buffer: 0, buffer_offset: 0x8001_0002, buffer: FlatVertexBufferBuffer { resource: 0 } }];
+        let shader = |held: usize| [FlatShaderBuffer { buffer: held, buffer_offset: 0x8001_0003, buffer_size: 0x8001_0004 }, FlatShaderBuffer { buffer: 0, buffer_offset: 0x8001_0005, buffer_size: 0x8001_0006 }];
+        let vertices = |screen: usize, through: usize, list: [FlatVertexBuffer; 2]| super::set_vertex_buffers::<Recording>(screen, through, list.as_ptr(), list.len());
+        let shaders = |screen: usize, through: usize, count: u32, given: u8, list: [FlatShaderBuffer; 2]| super::set_shader_buffers::<Recording>(screen, through, -3, 0x8001_0007, count, given, list.as_ptr(), 0x8001_0008);
+        vertices(NEVER_HANDED_OUT, context, vertex(0, resource));
+        vertices(key, NEVER_HANDED_OUT, vertex(0, resource));
+        vertices(key, context, vertex(0, NEVER_HANDED_OUT));
+        vertices(key, context, vertex(2, resource));
+        shaders(NEVER_HANDED_OUT, context, 2, 1, shader(resource));
+        shaders(key, NEVER_HANDED_OUT, 2, 1, shader(resource));
+        shaders(key, context, 2, 1, shader(NEVER_HANDED_OUT));
+        shaders(key, context, 2, 2, shader(resource));
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        vertices(key, context, vertex(0, resource));
+        shaders(key, context, 2, 1, shader(resource));
+        shaders(key, context, 3, 0, shader(NEVER_HANDED_OUT));
+        let object = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
+        let vertex_set = [
+            wcontainers_gallium::VertexBuffer { is_user_buffer: false, buffer_offset: 0x8001_0001, buffer: wcontainers_gallium::VertexBufferBuffer { resource: Some(&object) } },
+            wcontainers_gallium::VertexBuffer { is_user_buffer: false, buffer_offset: 0x8001_0002, buffer: wcontainers_gallium::VertexBufferBuffer { resource: None } },
+        ];
+        let shader_set = [wcontainers_gallium::ShaderBuffer { buffer: Some(&object), buffer_offset: 0x8001_0003, buffer_size: 0x8001_0004 }, wcontainers_gallium::ShaderBuffer { buffer: None, buffer_offset: 0x8001_0005, buffer_size: 0x8001_0006 }];
+        let none: Option<&[wcontainers_gallium::ShaderBuffer<'_, wcontainers_gallium_recording::Object>]> = None;
+        let expected = [
+            format!("set_vertex_buffers arg2 {:?}", &vertex_set[..]),
+            format!("set_shader_buffers shader MesaShaderStage(-3) start_slot 2147549191 count 2 buffers {:?} writable_bitmask 2147549192", Some(&shader_set[..])),
+            format!("set_shader_buffers shader MesaShaderStage(-3) start_slot 2147549191 count 3 buffers {none:?} writable_bitmask 2147549192"),
         ];
         assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
         assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");

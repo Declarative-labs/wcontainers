@@ -205,6 +205,8 @@ struct wc_table {
     void (*clear_render_target)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_surface dst, uint32_t color0, uint32_t color1, uint32_t color2, uint32_t color3, uint32_t dstx, uint32_t dsty, uint32_t width, uint32_t height, uint8_t render_condition_enabled);
     void (*clear_depth_stencil)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_surface dst, uint32_t clear_flags, double depth, uint32_t stencil, uint32_t dstx, uint32_t dsty, uint32_t width, uint32_t height, uint8_t render_condition_enabled);
     void (*launch_grid)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_grid_info info);
+    void (*set_vertex_buffers)(uintptr_t screen, uintptr_t context, const struct wc_flat_pipe_vertex_buffer *buffers, uintptr_t count);
+    void (*set_shader_buffers)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, uint32_t count, uint8_t buffers_given, const struct wc_flat_pipe_shader_buffer *buffers, uint32_t writable_bitmask);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -378,6 +380,8 @@ static void wc_clear(struct pipe_context *pipe, unsigned buffers, unsigned color
 static void wc_clear_render_target(struct pipe_context *pipe, struct pipe_surface *dst, const union pipe_color_union *color, unsigned dstx, unsigned dsty, unsigned width, unsigned height, bool render_condition_enabled);
 static void wc_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *dst, unsigned clear_flags, double depth, unsigned stencil, unsigned dstx, unsigned dsty, unsigned width, unsigned height, bool render_condition_enabled);
 static void wc_launch_grid(struct pipe_context *pipe, const struct pipe_grid_info *info);
+static void wc_set_vertex_buffers(struct pipe_context *pipe, unsigned count, const struct pipe_vertex_buffer *buffers);
+static void wc_set_shader_buffers(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, const struct pipe_shader_buffer *buffers, unsigned writable_bitmask);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
 static void wc_resource_reference(struct pipe_resource *object)
@@ -1289,6 +1293,38 @@ static void wc_launch_grid(struct pipe_context *pipe, const struct pipe_grid_inf
     c->screen->table->launch_grid(c->screen->key, c->key, flat_info);
 }
 
+static void wc_set_vertex_buffers(struct pipe_context *pipe, unsigned count, const struct pipe_vertex_buffer *buffers)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if ((count && !buffers))
+        return;
+    struct wc_flat_pipe_vertex_buffer *copied_buffers = NULL;
+    if (count) {
+        copied_buffers = wc_calloc(count, sizeof *copied_buffers);
+        if (!copied_buffers)
+            return;
+        for (unsigned i = 0; i < count; i++)
+            wc_flat_pipe_vertex_buffer_from(&buffers[i], &copied_buffers[i]);
+    }
+    c->screen->table->set_vertex_buffers(c->screen->key, c->key, copied_buffers, (uintptr_t)count);
+    free(copied_buffers);
+}
+
+static void wc_set_shader_buffers(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, const struct pipe_shader_buffer *buffers, unsigned writable_bitmask)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    struct wc_flat_pipe_shader_buffer *copied_buffers = NULL;
+    if (buffers && count) {
+        copied_buffers = wc_calloc(count, sizeof *copied_buffers);
+        if (!copied_buffers)
+            return;
+        for (unsigned i = 0; i < count; i++)
+            wc_flat_pipe_shader_buffer_from(&buffers[i], &copied_buffers[i]);
+    }
+    c->screen->table->set_shader_buffers(c->screen->key, c->key, (int32_t)shader, start_slot, count, buffers != NULL, copied_buffers, writable_bitmask);
+    free(copied_buffers);
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -1365,6 +1401,8 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->clear_render_target = wc_clear_render_target;
     pipe->clear_depth_stencil = wc_clear_depth_stencil;
     pipe->launch_grid = wc_launch_grid;
+    pipe->set_vertex_buffers = wc_set_vertex_buffers;
+    pipe->set_shader_buffers = wc_set_shader_buffers;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)

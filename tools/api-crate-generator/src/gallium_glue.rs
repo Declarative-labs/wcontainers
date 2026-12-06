@@ -513,6 +513,9 @@ const UNION_SELECTED: &[UnionSelected] = &[
     // ("If has_user_indices, use index.user, else use index.resource", p_state.h:896; "if 0, the draw is not indexed",
     // :870, and st/mesa then leaves the union unwritten, main/draw.c:1153 to 1171.)
     UnionSelected { union: "pipe_draw_info.index", none: Some("index_size == 0"), conditions: &[("has_user_indices", "user")], otherwise: "resource" },
+    // (`is_user_buffer` selects `user`, p_state.h's pipe_vertex_buffer, else `resource`. `user` is client memory the trait
+    // does not carry, so a user buffer selects no member the glue reads: its resource is none.)
+    UnionSelected { union: "pipe_vertex_buffer.buffer", none: Some("is_user_buffer"), conditions: &[], otherwise: "resource" },
 ];
 
 /// Each count a served structure holds of an array of its own: structure, count, array.

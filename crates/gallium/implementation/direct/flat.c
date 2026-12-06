@@ -30,9 +30,11 @@ void wc_flat_pipe_resource_from(const struct pipe_resource *in, struct wc_flat_p
 void wc_flat_pipe_sampler_state_from(const struct pipe_sampler_state *in, struct wc_flat_pipe_sampler_state *out);
 void wc_flat_pipe_sampler_view_from(const struct pipe_sampler_view *in, struct wc_flat_pipe_sampler_view *out);
 void wc_flat_pipe_scissor_state_from(const struct pipe_scissor_state *in, struct wc_flat_pipe_scissor_state *out);
+void wc_flat_pipe_shader_buffer_from(const struct pipe_shader_buffer *in, struct wc_flat_pipe_shader_buffer *out);
 void wc_flat_pipe_shader_state_from(const struct pipe_shader_state *in, struct wc_flat_pipe_shader_state *out);
 void wc_flat_pipe_stencil_ref_from(const struct pipe_stencil_ref *in, struct wc_flat_pipe_stencil_ref *out);
 void wc_flat_pipe_surface_from(const struct pipe_surface *in, struct wc_flat_pipe_surface *out);
+void wc_flat_pipe_vertex_buffer_from(const struct pipe_vertex_buffer *in, struct wc_flat_pipe_vertex_buffer *out);
 void wc_flat_pipe_vertex_element_from(const struct pipe_vertex_element *in, struct wc_flat_pipe_vertex_element *out);
 void wc_flat_pipe_viewport_state_from(const struct pipe_viewport_state *in, struct wc_flat_pipe_viewport_state *out);
 
@@ -798,6 +800,14 @@ void wc_flat_pipe_scissor_state_from(const struct pipe_scissor_state *in, struct
     out->maxy = in->maxy;
 }
 
+void wc_flat_pipe_shader_buffer_from(const struct pipe_shader_buffer *in, struct wc_flat_pipe_shader_buffer *out)
+{
+    memset(out, 0, sizeof *out);
+    out->buffer = wc_key_of_resource(in->buffer);
+    out->buffer_offset = in->buffer_offset;
+    out->buffer_size = in->buffer_size;
+}
+
 void wc_flat_pipe_shader_caps_to(const struct wc_flat_pipe_shader_caps *in, struct pipe_shader_caps *out)
 {
     out->max_instructions = in->max_instructions;
@@ -870,6 +880,18 @@ void wc_flat_pipe_surface_from(const struct pipe_surface *in, struct wc_flat_pip
     out->last_layer = in->last_layer;
     out->level = in->level;
     out->texture = wc_key_of_resource(in->texture);
+}
+
+void wc_flat_pipe_vertex_buffer_from(const struct pipe_vertex_buffer *in, struct wc_flat_pipe_vertex_buffer *out)
+{
+    memset(out, 0, sizeof *out);
+    out->is_user_buffer = in->is_user_buffer;
+    out->buffer_offset = in->buffer_offset;
+    if (out->is_user_buffer) {
+        /* No member selected: none read, each left zero. */
+    } else {
+        out->buffer.resource = wc_key_of_resource(in->buffer.resource);
+    }
 }
 
 void wc_flat_pipe_vertex_element_from(const struct pipe_vertex_element *in, struct wc_flat_pipe_vertex_element *out)

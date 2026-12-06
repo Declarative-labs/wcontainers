@@ -46,6 +46,7 @@ int wc_caller_copy(uintptr_t first, uintptr_t second);
 int wc_caller_mipmap(uintptr_t first, uintptr_t second, uint8_t *answers);
 int wc_caller_clear(uintptr_t address);
 int wc_caller_clear_surfaces(uintptr_t first, uintptr_t second);
+int wc_caller_buffers(uintptr_t first, uintptr_t second);
 int wc_caller_frontbuffer(uintptr_t first, uintptr_t second);
 int wc_caller_queries(uintptr_t first, uintptr_t second, int ready);
 uintptr_t wc_caller_query_result_size(void);
@@ -1788,6 +1789,62 @@ int wc_caller_clear_surfaces(uintptr_t first, uintptr_t second)
         filled_grid(&grid, NULL, other);
         ctx->launch_grid(ctx, &grid);
         ctx->launch_grid(ctx, NULL);
+    }
+    if (other)
+        resource_let_go(two, other);
+    if (a)
+        resource_let_go(one, a);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
+    return status;
+}
+
+/* Vertex buffers and shader buffers set through a context of the first screen, each number a value of its own: three
+ * vertex buffers (the first screen's resource, none, and a user buffer whose memory, an address never handed out, the
+ * glue must not read), then none; two shader buffers of a stage past Mesa's table (the resource and none), then a count
+ * with none given (the slots unbound). Then as Mesa never would, each refused (reaching nothing): a vertex buffer or a
+ * shader buffer naming the second screen's resource, and a count of vertex buffers with none given. 0 when the context
+ * and both resources were made, else 2; everything is let go of and both screens destroyed. */
+int wc_caller_buffers(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *a = one->resource_create(one, &templat);
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    if (!ctx || !a || !other) {
+        status = 2;
+    } else {
+        const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
+        struct pipe_vertex_buffer vertex[3];
+        memset(vertex, 0, sizeof vertex);
+        vertex[0].buffer_offset = top + 31;
+        vertex[0].buffer.resource = a;
+        vertex[1].buffer_offset = top + 32;
+        vertex[2].is_user_buffer = true;
+        vertex[2].buffer_offset = top + 33;
+        vertex[2].buffer.user = WC_NEVER_HANDED_OUT;
+        ctx->set_vertex_buffers(ctx, 3, vertex);
+        ctx->set_vertex_buffers(ctx, 0, NULL);
+        struct pipe_shader_buffer shader[2];
+        memset(shader, 0, sizeof shader);
+        shader[0].buffer = a;
+        shader[0].buffer_offset = top + 43;
+        shader[0].buffer_size = top + 44;
+        shader[1].buffer_offset = top + 45;
+        shader[1].buffer_size = top + 46;
+        const mesa_shader_stage stage = (mesa_shader_stage)(WC_PAST_16_BITS + 4);
+        ctx->set_shader_buffers(ctx, stage, top + 41, 2, shader, top + 42);
+        ctx->set_shader_buffers(ctx, stage, top + 47, 3, NULL, top + 48);
+        vertex[0].buffer.resource = other;
+        ctx->set_vertex_buffers(ctx, 1, vertex);
+        ctx->set_vertex_buffers(ctx, 2, NULL);
+        shader[0].buffer = other;
+        ctx->set_shader_buffers(ctx, stage, top + 41, 2, shader, top + 42);
     }
     if (other)
         resource_let_go(two, other);

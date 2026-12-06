@@ -1946,6 +1946,16 @@ impl FlatShaderBuffer {
         keys.object(ObjectKind::Resource, self.buffer);
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ShaderBuffer<'a, G::Resource>> {
+        Some(wcontainers_gallium::ShaderBuffer {
+            buffer: held.resource(self.buffer)?,
+            buffer_offset: self.buffer_offset,
+            buffer_size: self.buffer_size,
+        })
+    }
 }
 
 /// Mesa's `pipe_shader_caps` as the glue's C copies it (`struct wc_flat_pipe_shader_caps` of flat.h).
@@ -2146,6 +2156,14 @@ impl FlatVertexBufferBuffer {
         keys.object(ObjectKind::Resource, self.resource);
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::VertexBufferBuffer<'a, G::Resource>> {
+        Some(wcontainers_gallium::VertexBufferBuffer {
+            resource: held.resource(self.resource)?,
+        })
+    }
 }
 
 /// Mesa's `pipe_vertex_buffer` as the glue's C copies it (`struct wc_flat_pipe_vertex_buffer` of flat.h).
@@ -2163,6 +2181,16 @@ impl FlatVertexBuffer {
         self.buffer.keys(keys);
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::VertexBuffer<'a, G::Resource>> {
+        Some(wcontainers_gallium::VertexBuffer {
+            is_user_buffer: flag(self.is_user_buffer)?,
+            buffer_offset: self.buffer_offset,
+            buffer: self.buffer.owned(held)?,
+        })
+    }
 }
 
 /// Mesa's `pipe_vertex_element` as the glue's C copies it (`struct wc_flat_pipe_vertex_element` of flat.h).

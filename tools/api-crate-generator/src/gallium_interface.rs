@@ -57,7 +57,7 @@ const FIELDS_LEFT_OUT: &[(&str, &str, &str)] = &[
     ("pipe_compute_state", "ir_type", "always NIR from st/mesa, the received program's"),
     ("pipe_compute_state", "prog", "the program: the method's received program"),
     ("pipe_compute_state", "error_message", "a text the driver allocates for Mesa: the glue writes none"),
-    ("pipe_vertex_buffer.buffer", "user", "client memory as a vertex buffer: refused, the driver reports no user vertex buffers"),
+    ("pipe_vertex_buffer.buffer", "user", "client memory as a vertex buffer, never read: the driver reports no user vertex buffers (cso's u_vbuf uploads them first), and a buffer marked `is_user_buffer` reaches the implementation with no resource"),
 ];
 
 /// Fields holding client memory that Mesa may pass whatever the driver reports, each carried as the bytes read during

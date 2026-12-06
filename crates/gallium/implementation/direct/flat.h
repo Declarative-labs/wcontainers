@@ -931,6 +931,7 @@ void wc_flat_pipe_sampler_view_from(const struct pipe_sampler_view *in, struct w
 struct pipe_scissor_state;
 void wc_flat_pipe_scissor_state_from(const struct pipe_scissor_state *in, struct wc_flat_pipe_scissor_state *out);
 struct pipe_shader_buffer;
+void wc_flat_pipe_shader_buffer_from(const struct pipe_shader_buffer *in, struct wc_flat_pipe_shader_buffer *out);
 struct pipe_shader_caps;
 void wc_flat_pipe_shader_caps_to(const struct wc_flat_pipe_shader_caps *in, struct pipe_shader_caps *out);
 struct pipe_shader_state;
@@ -944,6 +945,7 @@ struct pipe_surface;
 void wc_flat_pipe_surface_from(const struct pipe_surface *in, struct wc_flat_pipe_surface *out);
 struct pipe_tex2d_from_buf;
 struct pipe_vertex_buffer;
+void wc_flat_pipe_vertex_buffer_from(const struct pipe_vertex_buffer *in, struct wc_flat_pipe_vertex_buffer *out);
 struct pipe_vertex_element;
 void wc_flat_pipe_vertex_element_from(const struct pipe_vertex_element *in, struct wc_flat_pipe_vertex_element *out);
 struct pipe_viewport_state;
