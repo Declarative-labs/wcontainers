@@ -127,9 +127,10 @@ impl Decoded {
 /// The shared decode of [LD1 (multiple structures)](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/LD1--multiple-structures---Load-multiple-single-element-structures-to-one--two--three--or-four-registers-)
 /// and [LD1 (single structure)](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/LD1--single-structure---Load-one-single-element-structure-to-one-lane-of-one-register-)
 /// and their families, or the undefined instruction of an unallocated encoding. Only a word of a listed structure
-/// encoding comes here, so the single-structure checks that only an unlisted word fails (a replicating store, S set for
-/// a replicate or a doubleword lane, size's low bit for a halfword lane, size's high bit for a word or doubleword lane)
-/// are the list's fixed bits, not code here.
+/// encoding comes here, so the checks that only an unlisted or reserved word fails (a replicating store, S set for a
+/// replicate or a doubleword lane, size's low bit for a halfword lane, size's high bit for a word or doubleword lane,
+/// and the .1D arrangement of LD2 to LD4 and ST2 to ST4, which the list's reserved patterns make undefined first) are
+/// the list's fixed bits, not code here.
 fn decode(word: u32) -> Result<Decoded, Exception> {
     let q = Q.read(word);
     let size = SIZE.read(word);
@@ -145,10 +146,6 @@ fn decode(word: u32) -> Result<Decoded, Exception> {
             0b1010 => (2, 1),
             _ => return Err(Exception::UndefinedInstruction),
         };
-        // The .1D arrangement only for LD1 and ST1.
-        if size == 0b11 && q == 0 && structure_elements != 1 {
-            return Err(Exception::UndefinedInstruction);
-        }
         return Ok(Decoded {
             form: Form::Multiple { repeats },
             structure_elements,
