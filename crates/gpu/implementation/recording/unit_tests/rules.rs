@@ -695,6 +695,90 @@ fn a_draw_reads_no_subresource_it_writes() {
     d.refused("a subresource bound for reading while it is a written attachment");
 }
 
+/// A draw reading a view of two levels writes neither: with the target at level 0, and again at
+/// level 1, the view of both levels bound for reading is refused.
+#[test]
+fn a_draw_reads_no_level_of_a_view_it_writes() {
+    for written in [0, 1] {
+        let mut d = Drawing::new();
+        let p = d.program("loads");
+        let t =
+            d.r.create_texture(&TextureDesc {
+                mip_levels: 2,
+                ..texture_desc(Format::Rgba8Unorm, 4)
+            })
+            .unwrap();
+        let level = |r: &mut Recorder, base_mip, mip_count| {
+            r.create_view(
+                &t,
+                &TextureViewDesc {
+                    format: Format::Rgba8Unorm,
+                    dimension: ViewDimension::D2,
+                    base_mip,
+                    mip_count,
+                    base_layer: 0,
+                    layer_count: 1,
+                    stencil: false,
+                },
+            )
+            .unwrap()
+        };
+        let (target, both) = (level(&mut d.r, written, 1), level(&mut d.r, 0, 2));
+        let set =
+            d.r.create_binding_set(&[BindingEntry {
+                binding: 32,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&both),
+            }])
+            .unwrap();
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        pass.colors[0] = Some(ColorAttachment {
+            view: &target,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Load,
+            store: StoreOp::Store,
+        });
+        d.r.begin_pass(&pass);
+        d.draw(&p, Some(&set), Topology::TriangleList, false);
+        d.refused("a subresource bound for reading while it is a written attachment");
+    }
+}
+
+/// One subresource attached twice is refused wherever the second comes: as targets 0 and 1 of
+/// three, the third another texture.
+#[test]
+fn one_subresource_attached_twice_is_refused_among_others() {
+    let mut d = Drawing::new();
+    let other = texture(&mut d.r, Format::Rgba8Unorm, 2, ALL);
+    let other_view = view(&mut d.r, &other, Format::Rgba8Unorm);
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    for (i, v) in [&d.target_view, &d.target_view, &other_view]
+        .into_iter()
+        .enumerate()
+    {
+        pass.colors[i] = Some(ColorAttachment {
+            view: v,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Load,
+            store: StoreOp::Store,
+        });
+    }
+    d.r.begin_pass(&pass);
+    d.refused("one subresource attached twice");
+}
+
 #[test]
 fn strips_alone_restart() {
     let mut d = Drawing::new();
