@@ -4187,6 +4187,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-address-space"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "vstd",
+ "wcontainers-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-arm64"
 version = "0.1.0"
 dependencies = [
@@ -5191,6 +5202,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-interrupter",
+ "wcontainers-logical-core",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
@@ -5328,8 +5340,8 @@ name = "wcontainers-kernel-core"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-address-space",
  "wcontainers-memory-capability-table",
- "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
 ]
 
@@ -5365,13 +5377,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-logical-core"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "vstd",
+ "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-memory-capability-table"
 version = "0.1.0"
 dependencies = [
  "thiserror",
  "vstd",
+ "wcontainers-address-space",
  "wcontainers-capability-table",
- "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
 ]
 
@@ -5635,6 +5660,16 @@ name = "wcontainers-privilege-level"
 version = "0.1.0"
 
 [[package]]
+name = "wcontainers-processor"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-logical-core",
+ "wcontainers-memory-capability-table",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-processor-architecture"
 version = "0.1.0"
 dependencies = [
@@ -5677,14 +5712,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-processor-cores"
-version = "0.1.0"
-
-[[package]]
-name = "wcontainers-processor-cores-conformance"
+name = "wcontainers-processor-conformance"
 version = "0.1.0"
 dependencies = [
- "wcontainers-processor-cores",
+ "wcontainers-logical-core",
+ "wcontainers-memory-capability-table",
+ "wcontainers-processor",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
