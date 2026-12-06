@@ -118,6 +118,23 @@ fn depth_formats_take_depth_uses_only() {
         depth(U::TEXTURE_BINDING | U::COPY_SRC),
         (FormatUse::SAMPLE | FormatUse::COPY_OUT, false)
     );
+    // Drawn multisampled and sampled with no resolve of WebGPU's, where a float colour format is
+    // resolved by a draw: no depth or stencil format is (WebGPU samples them as depth or
+    // integers, never as floats, so none averages).
+    let mut depth_formats = 0;
+    for i in 0..wcontainers_gpu::format::FORMAT_COUNT {
+        let format = crate::format_at(i);
+        if !wcontainers_gpu::format::FORMAT_FACTS[i].depth_stencil {
+            continue;
+        }
+        let raw = crate::convert::texture_format(format).expect("a depth format is held");
+        depth_formats += 1;
+        assert!(
+            !format_uses(format, raw, all_usages(), F::MULTISAMPLE_X4).1,
+            "{format:?} resolved by a draw"
+        );
+    }
+    assert_eq!(depth_formats, 6, "depth and stencil formats");
 }
 
 fn info(name: &str, device_type: wgpu::DeviceType, backend: wgpu::Backend) -> wgpu::AdapterInfo {

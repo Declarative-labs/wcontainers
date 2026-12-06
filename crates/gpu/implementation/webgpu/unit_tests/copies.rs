@@ -1017,6 +1017,63 @@ fn query_results_past_the_buffer_are_refused() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// A combined depth-stencil format is copied only from and into itself: the interface's typeless
+/// groups put it with no other format (Direct3D's `R32G8X24_TYPELESS` and `R24G8_TYPELESS` hold
+/// no `R32_FLOAT` or depth-only format), so a copy between it and `r32float`, `r32uint`,
+/// `r32sint` or a depth-only format breaks the interface's rule and loses the device (error), on
+/// a new device for each pair.
+#[test]
+fn copies_between_a_combined_format_and_another_lose_the_device() {
+    use Format::*;
+    let pairs = [
+        (R32Float, Depth32FloatStencil8),
+        (R32Uint, Depth32FloatStencil8),
+        (R32Sint, Depth32FloatStencil8),
+        (Depth32Float, Depth32FloatStencil8),
+        (Depth32FloatStencil8, Depth32Float),
+        (Depth24Plus, Depth24PlusStencil8),
+        (Depth24PlusStencil8, Depth24Plus),
+    ];
+    let mut run = 0;
+    for (src, dst) in pairs {
+        let mut b = device();
+        let held = depth_formats(&b);
+        if [src, dst]
+            .iter()
+            .any(|f| FORMAT_FACTS[*f as usize].depth_stencil && !held.contains(f))
+        {
+            continue;
+        }
+        let make = |b: &mut WebGpu, format: Format| {
+            if FORMAT_FACTS[format as usize].depth_stencil {
+                depth_texture(b, format).0
+            } else {
+                draw::texture_2d(
+                    b,
+                    format,
+                    W,
+                    H,
+                    TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+                )
+                .unwrap()
+                .0
+            }
+        };
+        let (s, d) = (make(&mut b, src), make(&mut b, dst));
+        assert_eq!(b.status(), DeviceStatus::Ok, "{src:?} into {dst:?}: made");
+        b.copy_texture(&region(&s, 0, 0), &region(&d, 0, 0), extent(W, H));
+        let fence = b.submit();
+        b.wait_fence(&fence);
+        assert_eq!(
+            b.status(),
+            DeviceStatus::Lost(wcontainers_gpu::error::LossReason::Error),
+            "{src:?} into {dst:?}"
+        );
+        run += 1;
+    }
+    assert!(run > 0, "no pair ran");
+}
+
 /// A 3D level written with more rows to a slice in the data than the extent has keeps every slice.
 #[test]
 fn volume_writes_with_padded_slices_keep_every_slice() {
