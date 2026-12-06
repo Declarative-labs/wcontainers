@@ -523,7 +523,7 @@ unsafe fn create_for_program(
         Ok(asked) => asked,
         Err(refused) => return HRESULT(refused.0),
     };
-    let (d, c, l) = match create_device(&asked, flags, false) {
+    let (d, c, l) = match create_device(&asked.levels, asked.flags.0, false) {
         Ok(made) => made,
         Err(e) => return e.code(),
     };

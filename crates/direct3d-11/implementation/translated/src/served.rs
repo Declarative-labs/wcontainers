@@ -118,7 +118,16 @@ impl<B: Gpu> Device<B> {
     }
 }
 
-/// The checks `D3D11CreateDevice` makes of its arguments before it makes anything, and the levels it asks the front for.
+/// What a device is made from: the levels asked of the front, in order, and the creation flags it keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceAsked {
+    /// The levels asked, in order; none is Direct3D's default list.
+    pub levels: Vec<u32>,
+    /// The creation flags, as given; `GetCreationFlags` answers them.
+    pub flags: CreateDeviceFlag,
+}
+
+/// The checks `D3D11CreateDevice` makes of its arguments before it makes anything, and what the device is made from.
 ///
 /// No levels asked is Direct3D's default list (the page's "If pFeatureLevels is set to NULL" list): the generated traits
 /// carry no list and a list of none as one empty list.
@@ -129,7 +138,7 @@ pub fn device_arguments(
     flags: CreateDeviceFlag,
     levels: &[FeatureLevel],
     sdk_version: u32,
-) -> Result<Vec<u32>, HResult> {
+) -> Result<DeviceAsked, HResult> {
     // With an adapter the driver type is unknown; without one it is named. A software rasteriser's module goes with the
     // software driver alone.
     if adapter == (driver_type != D3D_DRIVER_TYPE_UNKNOWN)
@@ -154,7 +163,7 @@ pub fn device_arguments(
     if levels.iter().any(|level| !KNOWN_LEVELS.contains(level)) {
         return Err(E_INVALIDARG);
     }
-    Ok(levels.iter().map(|level| level.0.cast_unsigned()).collect())
+    Ok(DeviceAsked { levels: levels.iter().map(|level| level.0.cast_unsigned()).collect(), flags })
 }
 
 /// A buffer's description in the front's terms.
@@ -799,7 +808,7 @@ impl<B: Gpu + 'static> Translated<B> {
     }
 
     /// Makes a device's front on a thread of its own, at the first of `levels` served; its feature level.
-    fn spawn(&self, levels: Vec<u32>, flags: CreateDeviceFlag) -> Result<TranslatedDevice<B>, HResult> {
+    fn spawn(&self, DeviceAsked { levels, flags }: DeviceAsked) -> Result<TranslatedDevice<B>, HResult> {
         let (jobs, received) = mpsc::channel::<Job<B>>();
         let (made, answered) = mpsc::channel();
         let make = Arc::clone(&self.make);
@@ -918,7 +927,7 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         sdk_version: u32,
     ) -> Result<(ServedDevice<Self>, FeatureLevel, ServedDeviceContext<Self>), HResult> {
         let asked = device_arguments(adapter.is_some(), driver_type, software, flags, feature_levels, sdk_version)?;
-        let device = self.spawn(asked, flags)?;
+        let device = self.spawn(asked)?;
         let level = device.shared.level;
         let context = TranslatedContext { device: device.clone() };
         Ok((ServedDevice(device), level, ServedDeviceContext(context)))

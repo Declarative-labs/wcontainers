@@ -36,7 +36,7 @@ use wcontainers_direct3d_11::{Device as _, DeviceContext as _};
 use wcontainers_direct3d_11_served::{Served, ServedBuffer, ServedDevice, ServedDeviceContext, ServedTexture2D};
 use wcontainers_direct3d_11_translated::desc::{BufferDesc as FrontDesc, SubresourceData as FrontData, map};
 use wcontainers_direct3d_11_translated::object::{Buffer as FrontBuffer, Resource};
-use wcontainers_direct3d_11_translated::served::{MappedBytes, NO_VIDEO, NOT_HARDWARE, Translated, device_arguments};
+use wcontainers_direct3d_11_translated::served::{DeviceAsked, MappedBytes, NO_VIDEO, NOT_HARDWARE, Translated, device_arguments};
 use wcontainers_direct3d_11_translated::{Device as Front, Error, warn_once, warned};
 use wcontainers_direct3d_common::enumerations::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_SOFTWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP,
@@ -130,11 +130,11 @@ fn the_arguments_direct3d_refuses_are_refused_before_anything_is_made() {
     assert_eq!(asked(false, hardware, Hmodule::default(), D3D11_CREATE_DEVICE_DEBUG, &[], D3D11_SDK_VERSION), Err(DXGI_ERROR_SDK_COMPONENT_MISSING));
     assert_eq!(asked(false, hardware, Hmodule::default(), D3D11_CREATE_DEVICE_VIDEO_SUPPORT, &[], D3D11_SDK_VERSION), Err(DXGI_ERROR_UNSUPPORTED));
     // No list, or a list of no levels, is the default list, which the front holds.
-    assert_eq!(asked(false, hardware, Hmodule::default(), none, &[], D3D11_SDK_VERSION), Ok(vec![]));
-    // An adapter goes with the unknown driver; the levels asked are passed on in order.
+    assert_eq!(asked(false, hardware, Hmodule::default(), none, &[], D3D11_SDK_VERSION), Ok(DeviceAsked { levels: vec![], flags: none }));
+    // An adapter goes with the unknown driver; the levels asked are passed on in order, the flags as given.
     assert_eq!(
         asked(true, D3D_DRIVER_TYPE_UNKNOWN, Hmodule::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, &[D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_11_0], D3D11_SDK_VERSION),
-        Ok(vec![0xa000, 0xb000])
+        Ok(DeviceAsked { levels: vec![0xa000, 0xb000], flags: D3D11_CREATE_DEVICE_BGRA_SUPPORT })
     );
 }
 
@@ -607,7 +607,7 @@ fn every_feature_level_d3d11createdevice_names_is_taken_and_no_other() {
     ];
     for (level, named) in rows {
         let answer = device_arguments(false, D3D_DRIVER_TYPE_HARDWARE, Hmodule::default(), CreateDeviceFlag::default(), &[level], D3D11_SDK_VERSION);
-        let wanted = if named { Ok(vec![level.0.cast_unsigned()]) } else { Err(E_INVALIDARG) };
+        let wanted = if named { Ok(DeviceAsked { levels: vec![level.0.cast_unsigned()], flags: CreateDeviceFlag::default() }) } else { Err(E_INVALIDARG) };
         assert_eq!(answer, wanted, "{level:?}");
     }
 }
@@ -1477,8 +1477,8 @@ fn a_list_of_no_feature_levels_is_the_default_list_either_way() {
     let (device, level, _) = create(&api(), CreateDeviceFlag::default(), &[]).expect("a device at the default list");
     assert_eq!((level, device.get_feature_level()), (D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_0));
     let asked = device_arguments(false, D3D_DRIVER_TYPE_HARDWARE, Hmodule::default(), CreateDeviceFlag::default(), &[], D3D11_SDK_VERSION).expect("the default list");
-    assert_eq!(asked, Vec::<u32>::new());
-    let front = Front::new(Recorder::new(None), &asked).expect("a front at the default list");
+    assert_eq!(asked.levels, Vec::<u32>::new());
+    let front = Front::new(Recorder::new(None), &asked.levels).expect("a front at the default list");
     assert_eq!(front.feature_level(), D3D_FEATURE_LEVEL_11_0.0.cast_unsigned());
 }
 
@@ -2204,4 +2204,185 @@ fn depth_stencil_views_compare_as_their_objects_and_one_let_go_is_gone() {
     drop(other);
     assert_eq!(device.0.views_held(), Some(0));
     assert_eq!(device.0.resources_held(), Some(0));
+}
+
+/// What each pass of `log` over a depth view of layer `layer` loads: its depth's load and its stencil's, as the back end
+/// was told them, one entry per pass.
+fn depth_pass_loads(log: &[String], layer: u32) -> Vec<String> {
+    let layers = format!(" layers {layer}+1");
+    log.iter()
+        .filter(|line| line.starts_with("begin_pass"))
+        .filter_map(|line| line.split(" depth view ").nth(1))
+        .filter_map(|rest| rest.split_once(' '))
+        .filter(|(view, _)| log.iter().any(|made| made.starts_with(&format!("create_view {view} of ")) && made.ends_with(&layers)))
+        .map(|(_, loads)| loads.to_owned())
+        .collect()
+}
+
+/// The load of a pass that clears an aspect to `value`, as the back end's pass names it.
+fn cleared<T: std::fmt::Display>(value: T) -> String {
+    format!("Some(Clear({value}))")
+}
+
+/// Every line the recording back end of `a_depth_stencil_clear_sets_only_the_aspects_its_flags_name_either_way` wrote.
+static ASPECT_CLEAR_LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn note_aspect_clear_log(line: &str) {
+    ASPECT_CLEAR_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line.to_owned());
+}
+
+#[test]
+fn a_depth_stencil_clear_sets_only_the_aspects_its_flags_name_either_way() {
+    // ClearDepthStencilView's page: ClearFlags names the aspects cleared, D3D11_CLEAR_DEPTH (1) the depth and
+    // D3D11_CLEAR_STENCIL (2) the stencil; an aspect not named keeps what it holds. Four views of one depth texture, of
+    // layers 0 to 3: layer 0 cleared for depth alone, layer 1 for stencil alone, layers 2 and 3 for both and then for
+    // depth alone or stencil alone. Each layer's one pass clears the aspects named and loads (keeps) the others; the
+    // second clear of layers 2 and 3 keeps the first clear's value of the aspect it does not name.
+    use wcontainers_direct3d_11::enumerations::{D3D11_CLEAR_DEPTH, D3D11_CLEAR_STENCIL, D3D11_DSV_DIMENSION_TEXTURE2DARRAY};
+    use wcontainers_direct3d_11_translated::views::depth_stencil;
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT;
+    let (depth_flag, stencil_flag) = (D3D11_CLEAR_DEPTH.0, D3D11_CLEAR_STENCIL.0);
+    let both = depth_flag | stencil_flag;
+    let load = String::from("Some(Load)");
+    // (layer, the clears in order as (flags, depth, stencil), the pass's depth load and stencil load)
+    let rows = [
+        (0, vec![(depth_flag, 0.5_f32, 5_u8)], (cleared(0.5_f32.to_bits()), load.clone())),
+        (1, vec![(stencil_flag, 0.25, 6)], (load.clone(), cleared(6))),
+        (2, vec![(both, 0.75, 9), (depth_flag, 0.125, 3)], (cleared(0.125_f32.to_bits()), cleared(9))),
+        (3, vec![(both, 0.625, 8), (stencil_flag, 0.375, 4)], (cleared(0.625_f32.to_bits()), cleared(4))),
+    ];
+    let target = Texture2DDesc { mip_levels: 1, array_size: 4, ..depth_8x4(0) };
+    let words = |layer| [0, layer, 1];
+    // Through the traits.
+    let api: Api = Translated::new(|| Some(Recorder::new(Some(note_aspect_clear_log))));
+    let (device, _, context) = create(&api, CreateDeviceFlag::default(), &[D3D_FEATURE_LEVEL_11_0]).expect("a device");
+    let texture = device.create_texture_2d(&target, &[]).expect("a depth texture");
+    for (layer, clears, _) in &rows {
+        let asked = stencil_view(DXGI_FORMAT_D24_UNORM_S8_UINT, D3D11_DSV_DIMENSION_TEXTURE2DARRAY, 0, words(*layer));
+        let view = device.create_depth_stencil_view(ResourceRef::Texture2D(&texture), Some(&asked)).expect("a depth stencil view");
+        for &(flags, depth, stencil) in clears {
+            context.clear_depth_stencil_view(&view, flags, depth, stencil);
+        }
+    }
+    // A draw-free read: a copy of the texture into another ends the pending clears' passes.
+    let copy = device.create_texture_2d(&target, &[]).expect("a depth texture");
+    context.copy_resource(ResourceRef::Texture2D(&copy), ResourceRef::Texture2D(&texture));
+    let log = ASPECT_CLEAR_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    for (layer, _, (depth, stencil)) in &rows {
+        assert_eq!(depth_pass_loads(&log, *layer), vec![format!("{depth} stencil {stencil}")], "layer {layer}: {log:#?}");
+    }
+    // The front's way in.
+    let mut front = front();
+    let made = Resource::Texture(front.create_texture(&front_2d(&target), &[]).expect("a depth texture"));
+    for (layer, clears, _) in &rows {
+        let named = depth_stencil(DXGI_FORMAT_D24_UNORM_S8_UINT.0.cast_unsigned(), D3D11_DSV_DIMENSION_TEXTURE2DARRAY, 0, words(*layer)).expect("a layer");
+        let view = front.create_depth_stencil_view(&made, Some(named)).expect("a depth stencil view");
+        for &(flags, depth, stencil) in clears {
+            front.clear_depth_stencil_view(&view, flags, depth, stencil);
+        }
+    }
+    let copied = Resource::Texture(front.create_texture(&front_2d(&target), &[]).expect("a depth texture"));
+    front.copy_resource(&copied, &made).expect("a copy of one shape");
+    for (layer, _, (depth, stencil)) in &rows {
+        assert_eq!(depth_pass_loads(&front.backend.log, *layer), vec![format!("{depth} stencil {stencil}")], "layer {layer}");
+    }
+}
+
+#[test]
+fn a_read_only_depth_stencil_view_needs_level_11_0_and_answers_its_flags_either_way() {
+    // D3D11_DSV_FLAG's page: a read-only depth stencil view (D3D11_DSV_READ_ONLY_DEPTH 1, D3D11_DSV_READ_ONLY_STENCIL 2,
+    // alone or together) is for feature level 11_0 and above; below it CreateDepthStencilView is E_INVALIDARG. A view
+    // with no read-only flag is made at every level. GetDesc answers the flags as given.
+    use wcontainers_direct3d_11::DepthStencilView as _;
+    use wcontainers_direct3d_11::enumerations::{D3D11_DSV_DIMENSION_TEXTURE2D, D3D11_DSV_READ_ONLY_DEPTH, D3D11_DSV_READ_ONLY_STENCIL};
+    use wcontainers_direct3d_11_translated::views::depth_stencil;
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT;
+    let (depth, stencil) = (D3D11_DSV_READ_ONLY_DEPTH.0.cast_unsigned(), D3D11_DSV_READ_ONLY_STENCIL.0.cast_unsigned());
+    let format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    let api = api();
+    for level in [D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_11_0] {
+        let (device, _, _) = create(&api, CreateDeviceFlag::default(), &[level]).expect("a device");
+        let texture = device.create_texture_2d(&depth_8x4(0), &[]).expect("a depth texture");
+        let mut front = Front::new(Recorder::new(None), &[level.0.cast_unsigned()]).expect("a front");
+        let made = Resource::Texture(front.create_texture(&front_2d(&depth_8x4(0)), &[]).expect("a depth texture"));
+        for flags in [0, depth, stencil, depth | stencil] {
+            let taken = flags == 0 || level.0 >= D3D_FEATURE_LEVEL_11_0.0;
+            let asked = stencil_view(format, D3D11_DSV_DIMENSION_TEXTURE2D, flags, [1, 0, 0]);
+            let view = device.create_depth_stencil_view(ResourceRef::Texture2D(&texture), Some(&asked));
+            assert_eq!(view.as_ref().err(), if taken { None } else { Some(&E_INVALIDARG) }, "{level:?} {flags}");
+            if let Ok(view) = view {
+                assert_eq!(view.get_desc().flags, flags, "{level:?}");
+            }
+            let named = depth_stencil(format.0.cast_unsigned(), D3D11_DSV_DIMENSION_TEXTURE2D, flags, [1, 0, 0]).expect("level 1");
+            match front.create_depth_stencil_view(&made, Some(named)) {
+                Ok(view) => assert_eq!((taken, view.desc.read_only), (true, flags), "{level:?} {flags}"),
+                Err(refused) => assert!(!taken && matches!(refused, Error::InvalidArg(_)), "{level:?} {flags}: {refused:?}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn a_device_is_made_with_each_creation_flag_alone_and_in_pairs_and_answers_them_as_given() {
+    // D3D11CreateDevice's page and D3D11_CREATE_DEVICE_FLAG's: the debug layer is an SDK component this library has not,
+    // so a device asked with D3D11_CREATE_DEVICE_DEBUG is DXGI_ERROR_SDK_COMPONENT_MISSING; a device that must have
+    // video is refused as an adapter without video refuses it, DXGI_ERROR_UNSUPPORTED (which of the two a request of
+    // both answers no page names: either); every other flag, alone or with another, makes a device whose
+    // GetCreationFlags answers the flags as given (ID3D11Device::GetCreationFlags's page).
+    use wcontainers_direct3d_11::enumerations::*;
+    let every = [
+        D3D11_CREATE_DEVICE_SINGLETHREADED, D3D11_CREATE_DEVICE_DEBUG, D3D11_CREATE_DEVICE_SWITCH_TO_REF,
+        D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+        D3D11_CREATE_DEVICE_DEBUGGABLE, D3D11_CREATE_DEVICE_PREVENT_ALTERING_LAYER_SETTINGS_FROM_REGISTRY,
+        D3D11_CREATE_DEVICE_DISABLE_GPU_TIMEOUT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+    ];
+    let mut asked: Vec<Vec<CreateDeviceFlag>> = every.iter().map(|flag| vec![*flag]).collect();
+    for (at, first) in every.iter().enumerate() {
+        asked.extend(every[at + 1..].iter().map(|second| vec![*first, *second]));
+    }
+    assert_eq!(asked.len(), 9 + 36);
+    let api = api();
+    for flags in asked {
+        let given = CreateDeviceFlag(flags.iter().map(|flag| flag.0).sum());
+        let mut answers = vec![];
+        if flags.contains(&D3D11_CREATE_DEVICE_DEBUG) {
+            answers.push(Err(DXGI_ERROR_SDK_COMPONENT_MISSING));
+        }
+        if flags.contains(&D3D11_CREATE_DEVICE_VIDEO_SUPPORT) {
+            answers.push(Err(DXGI_ERROR_UNSUPPORTED));
+        }
+        if answers.is_empty() {
+            answers.push(Ok(given.0));
+        }
+        let made = create(&api, given, &[D3D_FEATURE_LEVEL_11_0]).map(|(device, _, _)| device.get_creation_flags());
+        assert!(answers.contains(&made), "{flags:?}: {made:?}, not one of {answers:?}");
+    }
+}
+
+#[test]
+fn a_map_that_may_not_wait_is_told_the_copy_is_still_drawing_and_one_that_waits_is_not() {
+    // Map's page: with D3D11_MAP_FLAG_DO_NOT_WAIT a map of a resource the GPU still works on answers
+    // DXGI_ERROR_WAS_STILL_DRAWING; without it the map waits for that work. A back end whose read backs end only at a
+    // submit: a copy into a staging buffer is not done until then.
+    use wcontainers_direct3d_11::enumerations::D3D11_MAP_FLAG_DO_NOT_WAIT;
+    use wcontainers_directx_graphics_infrastructure_interface::constants::DXGI_ERROR_WAS_STILL_DRAWING;
+    let api: Api = Translated::new(|| {
+        let mut backend = Recorder::new(None);
+        backend.reads_need_submit = true;
+        Some(backend)
+    });
+    let (device, _, context) = create(&api, CreateDeviceFlag::default(), &[D3D_FEATURE_LEVEL_11_0]).expect("a device");
+    let source = device.create_buffer(&desc(16, D3D11_USAGE_DEFAULT, 0), Some(&initial(counting(16)))).expect("a buffer");
+    let flag = D3D11_MAP_FLAG_DO_NOT_WAIT.0.cast_unsigned();
+    let early = device.create_buffer(&staging(16), None).expect("a staging buffer");
+    context.copy_resource(ResourceRef::Buffer(&early), ResourceRef::Buffer(&source));
+    assert_eq!(context.map(ResourceRef::Buffer(&early), 0, D3D11_MAP_READ, flag).err(), Some(DXGI_ERROR_WAS_STILL_DRAWING));
+    // That answer submitted the work: the same map again is answered, with the bytes copied.
+    let mapped = context.map(ResourceRef::Buffer(&early), 0, D3D11_MAP_READ, flag).expect("the copy is done");
+    assert_eq!(mapped.data.held(), counting(16));
+    context.unmap(ResourceRef::Buffer(&early), 0);
+    // A map that waits is answered at once, with the bytes copied.
+    let waited = device.create_buffer(&staging(16), None).expect("a staging buffer");
+    context.copy_resource(ResourceRef::Buffer(&waited), ResourceRef::Buffer(&source));
+    assert_eq!(read(&context, &waited), counting(16));
 }
