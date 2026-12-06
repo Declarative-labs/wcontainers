@@ -95,7 +95,7 @@ proof fn lemma_holds(w: u32, high: nat, low: nat, l: u32, sh: u32, value: u32)
 }
 
 /// ARM'S DECODE OF A MOVE: bits <31:23> 110100101 are MOVZ (64 bits), 111100101 MOVK.
-proof fn lemma_decode_move(w: u32, keep: bool)
+pub proof fn lemma_decode_move(w: u32, keep: bool)
     requires
         w >> 23u32 == if keep { 0x1e5u32 } else { 0x1a5u32 },
     ensures

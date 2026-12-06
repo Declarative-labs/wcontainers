@@ -6,7 +6,12 @@
 //! `step` meeting those hypotheses. [`model`] binds `step` to the instruction-proof model (`f96cf8e52`, whose decode
 //! tables are inside `verus!` and proven equal to Arm's decode) where its decode covers a word: Arm's decode of the
 //! fixed words, and the meaning of `b`, `cbz`, `cbnz`, `br x23` and `blr x30` from the model's effect; the composition
-//! takes `b`, `cbz` and `cbnz` words either way. The [`process`] module states the host-process way's counterparts,
+//! takes `b`, `cbz` and `cbnz` words either way.
+//!
+//! [`arm_step`] is Arm's model as ONE step for every piece: what a word does is chosen by Arm's decode of the word
+//! alone, for the classes its table covers (add/subtract and logical (shifted register), move wide, branch (register)),
+//! and left unstated for every other word. Under it the piece of every copied word of those integer classes is
+//! confined with no hypothesis on `step` ([`arm_step::copied_register_only_is_confined_under_arm`]). The [`process`] module states the host-process way's counterparts,
 //! and [`process_compose`] proves them for every piece its blocks describe; [`process_looks`] proves its interrupt bound
 //! inside a piece.
 //!
@@ -457,3 +462,5 @@ mod move_model;
 mod register_model;
 #[cfg(verus_keep_ghost)]
 mod piece_model;
+#[cfg(verus_keep_ghost)]
+mod arm_step;
