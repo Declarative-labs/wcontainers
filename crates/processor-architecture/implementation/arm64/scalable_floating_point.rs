@@ -881,7 +881,6 @@ fn simulate_conversion<LevelSpecific>(
         let mask = (u128::MAX >> (u128::BITS - esize)) << (index * esize);
         result = (result & !mask) | (u128::from(value) << (index * esize));
     };
-    let source_bits = source.kind.to_bits();
     let conversion = match conversion {
         Conversion::FromInteger { unsigned, to, .. } if crate::planted::is(2029) => {
             Conversion::FromInteger {
@@ -893,12 +892,8 @@ fn simulate_conversion<LevelSpecific>(
         other => other,
     };
     for index in (0..elements).filter(|index| is_active(predicate, *index, esize)) {
-        let value = if crate::planted::is(2029) {
-            element(first, index)
-        } else {
-            element(first, index) & (u64::MAX >> (u64::BITS - source_bits))
-        };
-        let converted = convert_element(conversion, value, fpcr, &mut flags);
+        // The conversion reads only the low bits of its source width; the rest of the container is ignored there.
+        let converted = convert_element(conversion, element(first, index), fpcr, &mut flags);
         // A signed integer is sign-extended to its container; any other result is zero-extended.
         let converted = match (conversion, target.kind) {
             (
