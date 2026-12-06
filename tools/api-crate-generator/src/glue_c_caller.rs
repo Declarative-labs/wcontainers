@@ -1183,7 +1183,7 @@ static void add_ref_one(State *s) {
 /// The shapes pass's entry: on one thread, objects made as a run makes them, then every shaped case called with counts
 /// 0, 1 and 2, arrays given and null, each call's shape told to Rust.
 const C_SHAPES_ENTRY: &str = r#"
-/* The shapes pass, on one thread: the exports and sweeps of a run make objects; then each case of SHAPED is called on the
+/* The shapes pass, on one thread: a run's start (`start`) makes objects; then each case of SHAPED is called on the
    first object held as its interface with every count 0, 1 and 2, its arrays given and, where the header lets them be,
    null. `note` (Rust's) is asked before each call how many calls of its place reached the implementation and told after
    it the shape the implementation must have received. `report` gets the calls made and the cases skipped (no object
@@ -1194,11 +1194,7 @@ int hostile_c_shapes(uint64_t seed, const uintptr_t *exports, size_t count, Shap
     if (!s) return 2;
     s->rng = seed;
     s->forced_riid = -1;
-    for (int tries = 0; tries < 4096; tries++) {
-        call_export(s, exports, below(s, EXPORTS ? EXPORTS : 1));
-        if (any_held(s) && export_gives_held(s) && tries > 64) break;
-    }
-    sweep(s, exports);
+    start(s, exports);
     s->counted[SKIPPED] = 0;
     uint64_t called = 0;
     for (uint64_t at = 0; at < SHAPED_COUNT; at++) {
@@ -1304,20 +1300,24 @@ static int export_gives_held(State *s) {
     return 1;
 }
 
+/* The start of a run: the exports first, until an object is held as every interface an export hands one out as (the
+   sweeps reach only the cases of what is held, and an export that makes an object from a description of random bytes
+   may take many calls to make one); then the sweeps. */
+static void start(State *s, const uintptr_t *exports) {
+    for (int tries = 0; tries < 4096; tries++) {
+        call_export(s, exports, below(s, EXPORTS ? EXPORTS : 1));
+        s->counted[EXPORTS_CALLED]++;
+        if (any_held(s) && export_gives_held(s) && tries > 64) break;
+    }
+    sweep(s, exports);
+}
+
 static void *run_thread(void *argument) {
     Job *job = argument;
     State *s = job->state;
     s->rng = job->seed;
     s->forced_riid = -1;
-    /* The exports first, until an object is held as every interface an export hands one out as: the sweeps reach
-       only the cases of what is held, and an export that makes an object from a description of random bytes may take
-       many calls to make one. */
-    for (int tries = 0; tries < 4096; tries++) {
-        call_export(s, job->exports, below(s, EXPORTS ? EXPORTS : 1));
-        s->counted[EXPORTS_CALLED]++;
-        if (any_held(s) && export_gives_held(s) && tries > 64) break;
-    }
-    sweep(s, job->exports);
+    start(s, job->exports);
     for (uint64_t at = 0; at < job->calls; at++) {
         s->counted[CALLS]++;
         uint64_t roll = below(s, 256);
