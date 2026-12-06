@@ -135,3 +135,99 @@ impl LinuxCpuAffinity for DirectCpuAffinity {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fields of /proc/cpuinfo that make up the Main ID Register, with where each sits in it.
+    ///
+    /// https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/MIDR-EL1--Main-ID-Register
+    #[cfg(target_arch = "aarch64")]
+    const MAIN_IDENTIFICATION_FIELDS: [(&str, u32); 4] = [
+        ("CPU implementer", 24),
+        ("CPU variant", 20),
+        ("CPU part", 4),
+        ("CPU revision", 0),
+    ];
+
+    /// The architecture field of the Main ID Register, which every Armv8 CPU reports as all ones.
+    ///
+    /// https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/MIDR-EL1--Main-ID-Register
+    #[cfg(target_arch = "aarch64")]
+    const ARCHITECTURE: (u64, u32) = (0xf, 16);
+
+    /// The online CPUs' Main ID Registers as /proc/cpuinfo, a source apart from sysfs, reports their fields.
+    #[cfg(target_arch = "aarch64")]
+    fn identifications_from_cpu_information() -> Vec<(u64, u64)> {
+        let text = fs::read_to_string("/proc/cpuinfo").expect("/proc/cpuinfo is readable");
+        text.split("\n\n")
+            .filter(|section| section.starts_with("processor"))
+            .map(|section| {
+                let field = |name: &str| -> u64 {
+                    let line = section
+                        .lines()
+                        .find(|line| line.starts_with(name))
+                        .unwrap_or_else(|| panic!("no {name} in a section"));
+                    let value = line.split(':').nth(1).expect("a value").trim();
+                    match value.strip_prefix(HEXADECIMAL_PREFIX) {
+                        Some(digits) => u64::from_str_radix(digits, HEXADECIMAL).expect("a number"),
+                        None => value.parse().expect("a number"),
+                    }
+                };
+                let identification = MAIN_IDENTIFICATION_FIELDS
+                    .iter()
+                    .fold(ARCHITECTURE.0 << ARCHITECTURE.1, |register, (name, at)| {
+                        register | field(name) << at
+                    });
+                (field("processor"), identification)
+            })
+            .collect()
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    #[test]
+    fn reports_the_main_identification_register_procfs_gives_each_cpu() {
+        let online = DirectCpuAffinity
+            .online_cpus()
+            .expect("the online CPUs are listed");
+        assert_eq!(online, identifications_from_cpu_information());
+    }
+
+    #[test]
+    fn reads_single_cpus_and_ranges_and_refuses_what_the_kernel_never_writes() {
+        let path = PathBuf::from(ONLINE_CPUS);
+        assert_eq!(
+            parse_cpu_list(path.clone(), "0-3,5\n").ok(),
+            Some(vec![0, 1, 2, 3, 5])
+        );
+        assert_eq!(parse_cpu_list(path.clone(), "7").ok(), Some(vec![7]));
+        assert_eq!(parse_cpu_list(path.clone(), "4-4").ok(), Some(vec![4]));
+        for malformed in ["3-1", "x", "1-", "-1", "1,,2"] {
+            assert!(
+                matches!(
+                    parse_cpu_list(path.clone(), malformed),
+                    Err(CpuAffinityError::FileMalformed { .. })
+                ),
+                "{malformed:?} was read as a CPU list"
+            );
+        }
+    }
+
+    #[test]
+    fn makes_a_set_of_one_cpu_only_below_the_largest_set_linux_takes() {
+        let last = CpuSet::MAX_CPU as u64 - 1;
+        let Ok(set) = set_of_one(last) else {
+            panic!("the last CPU a set holds was refused");
+        };
+        assert_eq!(set.count(), 1);
+        assert!(set.is_set(CpuSet::MAX_CPU - 1));
+        assert!(
+            matches!(set_of_one(last + 1), Err(CpuAffinityError::CpuOutOfRange { cpu }) if cpu == last + 1)
+        );
+        assert!(matches!(
+            set_of_one(u64::MAX),
+            Err(CpuAffinityError::CpuOutOfRange { .. })
+        ));
+    }
+}
