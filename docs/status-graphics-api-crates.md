@@ -2566,3 +2566,42 @@ Measured on ARM64 from fresh clones of pushed commits:
   4, mine38-caller 2, check 39's D01 to D09 9, check 40's E02 to E07 6 (E01 left out: its code is gone), each caught.
 - cargo-mutants 27.1.0 over the generator's lines changed since e0e8abd30, at 07074193f (the generator's sources are the
   same at the tip): 67 mutants, 37 caught, 0 missed, 0 timeouts, 30 unviable.
+
+## Run 42 (2026-12-06): check 41's items, AC8 step 2 to 89 of 100 (logs in wcontainers-scratch/graphics-api-crates/r42/)
+Code tip 97e1af443 (pushed; his main e51fe2498 already merged, unchanged).
+- **The AddressSanitizer link failure, found and fixed.** zig 0.16's clang sometimes wrote the stand-ins' fuzz.o with
+  three records naming an undefined section where the good object names `.rodata.IID_IDXGISwapChain` (two objects only,
+  by hash). 5 of 18 clean builds failed so. With `-fno-data-sections` (every global in one data section) 20 of 20 gave
+  one object and linked. The bar's AddressSanitizer step is now one attempt, no retry.
+- **Counting unsafe lines**: check 41's method (a TOML comment line is a comment). The one-line gap was each direct
+  crate's Cargo.toml comment.
+- **The recording's hook** now runs in every method lent a copy only a change shows: client bytes, a structure holding
+  client memory, and a list whose flat copy has Mesa's own layout (`gallium_glue::mesa_layout`: flush_frontbuffer's
+  boxes, draw_vbo's draws). Scribbled runs for the boxes, the draws and the constants state the original values and the
+  hook's numbers.
+- **set_constant_buffer**: `Arg::GivenMemory`, a structure given or not that holds client memory. C copies the memory
+  once from its copy of the structure, `buffer_size` bytes from `user_buffer`'s start (Mesa's own reader,
+  u_inlines.h:754; the generator said "from buffer_offset" before, which no reader does); Rust holds that copy as the
+  memory the structure names. A length other than the structure's is refused.
+- **get_sample_position**: Mesa's u_default_get_sample_position (the plan's MesaFills), set by serve.c; the direct crate
+  now links Mesa's auxiliary library whenever Mesa is present. Tested against Direct3D's documented standard pattern.
+- **Open, H05, M05, M10** (C passes Mesa's memory instead of its copy): Rust's entry turns every lent list and range
+  into owned values before the implementation runs, so no value changes. The copy keeps Rust from forming a reference
+  to memory Mesa's side may change. Next: a C-level test whose stub table scribbles before it reads.
+
+Measured on ARM64 from fresh clones of pushed commits:
+- At 97e1af443: regen REPORT SAME (all three); Gallium 44 + 5 + 49 passed in debug and in release; clippy 0; plants
+  mine42-generic 23, mine42-leak 1, counts 52, gallium-recording 15, gallium-cleanup 14, mine41-gallium 150,
+  mine41b-gallium 50, mine40-gallium 11, texture 42, mine39-gallium 13, mipmap 20, release 6, clear 26, mine21c 8,
+  texture-leak 1, front-leak 1, mine38-front-asan 1, each caught; mine42-hand 7 of 11 (M04 caught by mine42-leak; H05,
+  M05, M10 open), mine38-front 8 of 9 (H05), front 16 of 17 (F09, caught by front-leak). cargo-mutants over the
+  generator's lines changed since 460b2fc74: 75 mutants, 73 caught, 0 missed, 2 unviable.
+- At 0c78b93b8 (the tip changes only serve.rs's unit tests): gallium-flags 984 of 984, gallium-caps 799 of 799.
+- At 460b2fc74: gallium-flags 984 of 984, gallium-caps 799 of 799 (check 41's item 4).
+- At 0c78b93b8 (the Direct3D 11 sets; the tip changes only Gallium files): check-output both sets 0 and IDENTICAL,
+  clippy 0 for both, generator clippy 0 and tests 92 + 3 (the held hashes, the slice's now d401f82bd9e8fe21), COM lib 45,
+  round trip 35, C caller honest 185 of 192 and 633 of 635, shapes 18 and 426 calls with 0 not as passed, harness 50 of
+  50, under AddressSanitizer 25 of 25 with 0 reports and 0 link failures on its one attempt, harness lib 17, recorder
+  hostile 64, lies 12 and effects 1 alone on each set, every conformance run 0; plants mine37-glue2c 4, lent 26,
+  mine37-slice 17, mine37-glue 12, map 7, mine38-lent 14, mine38-glue 4, mine38-caller 2, rules 7, D01 to D09 9, E02 to
+  E07 6, each caught.
