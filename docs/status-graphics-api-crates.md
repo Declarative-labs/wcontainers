@@ -2523,3 +2523,46 @@ Measured on ARM64 from fresh clones of pushed commits (logs r40/logs/):
 
 Commit 02b800b5f's message has 11 words: counted by a command, but in the same command as the commit, which did not stop
 on it. Every later commit is counted first and refused over 10.
+
+## Run 41 (2026-12-06): check 40's items, AC8 step 2 to 87 of 100 (logs in wcontainers-scratch/graphics-api-crates/r41/)
+
+His main e51fe2498 merged (32c9da823); every owner interface file and the data files beside them equal his main.
+crates/processor-cores and the packages naming it were already absent from this branch (nothing to remove).
+
+Check 40's items:
+- **The keep guard that decided nothing is removed** (933aef92a): under a keep value an object list's count is 0, so the
+  second `|| keep` never changed the result. Both Direct3D 11 sets are written anew (held hashes 5c46873fc0a032bc,
+  559f64a32a3d67d9). The rules list's S3 now plants the line as it reads.
+- **The AddressSanitizer step retries**: up to three attempts, each with zig caches of its own and a clean build, every
+  attempt reported (the runner, outside the repository). At ff5b944d2 the first attempt passed: 25 of 25, 0 reports,
+  0 "no symbol" lines.
+- H05 stays equivalent (the flat box has Mesa's layout); F09 stays caught only under LeakSanitizer (front-leak).
+
+AC8 step 2, five more pointers served (GALLIUM SERVED 87 of 100):
+- **clear_render_target, clear_depth_stencil**: the surface (Mesa declares its pointer without `const`; a structure's
+  argument now carries how Mesa declares it, `Declared`), and the render condition as a flag (`Arg::Flag`: a byte,
+  refused past 1 in Rust).
+- **launch_grid**: the grid, its two resources by the glue's handles. Its OpenCL globals are not carried (none from
+  st/mesa), as the trait says.
+- **set_vertex_buffers**: a list of a count. A user buffer selects no member the glue reads (a union rule,
+  `is_user_buffer`): its memory is never read and it reaches the implementation with no resource. The trait's note says
+  so (it said "refused", which no code did).
+- **set_shader_buffers**: a list given or not of a count passed beside it (`Arg::GivenStructures`: none given unbinds),
+  the stage a signed declared value (`Arg::SignedEnumerated`).
+
+Measured on ARM64 from fresh clones of pushed commits:
+- At 82325e997 (the tip): regen REPORT SAME for gallium, mesa-compiler and khronos; Gallium's tests 43 + 5 + 47 passed in
+  debug and in release; clippy 0; the generator's clippy 0, its tests 91 + 3 (the held hashes). Plants: mine41-gallium
+  150 (the three first pointers: each copy function's fields, each trampoline's arguments and guards, each Rust entry's
+  arguments and guards, the grid's owned value), mine41b-gallium 50 (the two setters, with their allocation guards),
+  counts 50, mine40-gallium 11, texture 42, mine39-gallium 13, mipmap 20, release 6, clear 26, mine21c 8,
+  gallium-recording 9, gallium-cleanup 14, each caught; mine38-front 8 of 9 (H05), front 16 of 17 and front-leak 1 (F09).
+  The rules list 7 of 7 (S3 as it now reads, K1).
+- At ff5b944d2 (the Direct3D 11 sets are byte-identical at the tip, the held hashes): the Direct3D 11 bar whole:
+  check-output both sets 0 and IDENTICAL, clippy 0 for both, COM lib 45, round trip 35, the C caller's honest run 185 of
+  192 and 633 of 635, its shapes pass 18 and 426 calls with 0 not as passed, harness 50 of 50, under AddressSanitizer 25
+  of 25 with 0 reports (attempt 1), harness lib 17, recorder hostile 64, lies 12 and effects 1 alone on each set, every
+  conformance run 0; plants mine37-glue2c 4, lent 26, mine37-slice 17, mine37-glue 12, map 7, mine38-lent 14, mine38-glue
+  4, mine38-caller 2, check 39's D01 to D09 9, check 40's E02 to E07 6 (E01 left out: its code is gone), each caught.
+- cargo-mutants 27.1.0 over the generator's lines changed since e0e8abd30, at 07074193f (the generator's sources are the
+  same at the tip): 67 mutants, 37 caught, 0 missed, 0 timeouts, 30 unviable.
