@@ -172,6 +172,42 @@ fn answered<T>(answer: T) -> bool {
     true
 }
 
+/// What an answer's summary writes for an object: its identity is no value to compare.
+const AN_OBJECT: &str = "an object";
+
+/// What an answer's summary writes for no value.
+const NONE: &str = "None";
+
+/// The summary of a success holding `value`'s summary.
+fn ok(value: String) -> String {
+    format!("Ok({value})")
+}
+
+/// The summary of a failure: its code in hexadecimal.
+fn err(code: impl core::fmt::LowerHex) -> String {
+    format!("Err({code:#x})")
+}
+
+/// The summary of a value given.
+fn some(value: String) -> String {
+    format!("Some({value})")
+}
+
+/// The summary of a list, each element's summary in order.
+fn list(each: Vec<String>) -> String {
+    format!("[{}]", each.join(", "))
+}
+
+/// The summary of a tuple, each part's summary in order.
+fn tuple(parts: Vec<String>) -> String {
+    format!("({})", parts.join(", "))
+}
+
+/// The summary of a mapping: its pitches (its memory is compared by what the caller reads and writes).
+fn mapped(row_pitch: impl core::fmt::Display, depth_pitch: impl core::fmt::Display) -> String {
+    format!("MappedSubresource {{ row_pitch: {row_pitch}, depth_pitch: {depth_pitch} }}")
+}
+
 /// What each method both glues carry to the implementation answered, in the order called: the place and the answer's
 /// every field (`Debug`), an object in it named only as one (its identity is no value); and the caller's bytes after a
 /// method that writes them. The same drive made on an implementation directly and through both glues must give the same.

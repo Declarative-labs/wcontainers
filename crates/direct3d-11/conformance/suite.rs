@@ -174,6 +174,42 @@ fn answered<T>(answer: T) -> bool {
     true
 }
 
+/// What an answer's summary writes for an object: its identity is no value to compare.
+const AN_OBJECT: &str = "an object";
+
+/// What an answer's summary writes for no value.
+const NONE: &str = "None";
+
+/// The summary of a success holding `value`'s summary.
+fn ok(value: String) -> String {
+    format!("Ok({value})")
+}
+
+/// The summary of a failure: its code in hexadecimal.
+fn err(code: impl core::fmt::LowerHex) -> String {
+    format!("Err({code:#x})")
+}
+
+/// The summary of a value given.
+fn some(value: String) -> String {
+    format!("Some({value})")
+}
+
+/// The summary of a list, each element's summary in order.
+fn list(each: Vec<String>) -> String {
+    format!("[{}]", each.join(", "))
+}
+
+/// The summary of a tuple, each part's summary in order.
+fn tuple(parts: Vec<String>) -> String {
+    format!("({})", parts.join(", "))
+}
+
+/// The summary of a mapping: its pitches (its memory is compared by what the caller reads and writes).
+fn mapped(row_pitch: impl core::fmt::Display, depth_pitch: impl core::fmt::Display) -> String {
+    format!("MappedSubresource {{ row_pitch: {row_pitch}, depth_pitch: {depth_pitch} }}")
+}
+
 /// What each method both glues carry to the implementation answered, in the order called: the place and the answer's
 /// every field (`Debug`), an object in it named only as one (its identity is no value); and the caller's bytes after a
 /// method that writes them. The same drive made on an implementation directly and through both glues must give the same.
@@ -18476,8 +18512,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on AuthenticatedChannel -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -18485,8 +18521,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -18843,8 +18879,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on BlendState -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -18852,8 +18888,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -19257,8 +19293,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on Buffer -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -19266,8 +19302,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -19677,8 +19713,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on Buffer -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -19686,8 +19722,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -19719,8 +19755,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIDeviceSubObject::GetDevice on Buffer -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -19728,8 +19764,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIDeviceSubObject::GetDevice -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -19878,8 +19914,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIResource1::CreateSubresourceSurface on Buffer -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -19887,8 +19923,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIResource1::CreateSubresourceSurface -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -20014,8 +20050,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11ClassInstance::GetClassLinkage on ClassInstance -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -20023,8 +20059,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11ClassInstance::GetClassLinkage -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -20133,8 +20169,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on ClassInstance -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -20142,8 +20178,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -20440,8 +20476,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11ClassLinkage::GetClassInstance on ClassLinkage -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -20449,8 +20485,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11ClassLinkage::GetClassInstance -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -20484,8 +20520,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11ClassLinkage::CreateClassInstance on ClassLinkage -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -20493,8 +20529,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11ClassLinkage::CreateClassInstance -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -20526,8 +20562,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on ClassLinkage -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -20535,8 +20571,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -20865,8 +20901,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on CommandList -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -20874,8 +20910,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -21171,8 +21207,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on ComputeShader -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -21180,8 +21216,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -21533,8 +21569,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on Counter -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -21542,8 +21578,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -22037,8 +22073,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on CryptoSession -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -22046,8 +22082,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -22508,14 +22544,11 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Debug::GetSwapChain on Debug -> {}",
                         match &answer {
-                            Ok(v0) => format!(
-                                "Ok({})",
-                                match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
-                                }
-                            ),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(match v0 {
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
+                            }),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -22523,14 +22556,11 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Debug::GetSwapChain -> {}",
                     match &answer {
-                        Ok(v0) => format!(
-                            "Ok({})",
-                            match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
-                            }
-                        ),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(match v0 {
+                            Some(v00) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
+                        }),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -22768,8 +22798,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on DepthStencilState -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -22777,8 +22807,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -23096,8 +23126,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.every(format!(
                     "ID3D11View::GetResource on DepthStencilView -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -23125,8 +23155,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on DepthStencilView -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -23134,8 +23164,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -23427,8 +23457,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device5::OpenSharedFence on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -23436,8 +23466,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device5::OpenSharedFence -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -23471,8 +23501,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device5::CreateFence on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -23480,8 +23510,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device5::CreateFence -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -23565,7 +23595,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let panics = driven.panicked;
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
-        failure_is_negative({ let answer = direct3d_11::Device3::create_texture_2d1(this, &direct3d_11::structures::Texture2DDesc1 { width: 81_u32, height: 88_u32, mip_levels: 95_u32, array_size: 102_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 123_u32, quality: 4_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_IMMUTABLE, bind_flags: 4_u32, cpu_access_flags: 11_u32, misc_flags: 18_u32, texture_layout: direct3d_11::enumerations::D3D11_TEXTURE_LAYOUT_ROW_MAJOR }, Some(&direct3d_11::structures::SubresourceData { sys_mem: vec![32_u8], sys_mem_pitch: 39_u32, sys_mem_slice_pitch: 46_u32 })); answers.every(format!("ID3D11Device3::CreateTexture2D1 on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = direct3d_11::Device3::create_texture_2d1(this, &direct3d_11::structures::Texture2DDesc1 { width: 81_u32, height: 88_u32, mip_levels: 95_u32, array_size: 102_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 123_u32, quality: 4_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_IMMUTABLE, bind_flags: 4_u32, cpu_access_flags: 11_u32, misc_flags: 18_u32, texture_layout: direct3d_11::enumerations::D3D11_TEXTURE_LAYOUT_ROW_MAJOR }, Some(&direct3d_11::structures::SubresourceData { sys_mem: vec![32_u8], sys_mem_pitch: 39_u32, sys_mem_slice_pitch: 46_u32 })); answers.every(format!("ID3D11Device3::CreateTexture2D1 on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.every_not_called_since(
             every,
@@ -23579,7 +23609,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let panics = driven.panicked;
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
-        failure_is_negative({ let answer = direct3d_11::Device3::create_texture_3d1(this, &direct3d_11::structures::Texture3DDesc1 { width: 81_u32, height: 88_u32, depth: 95_u32, mip_levels: 102_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, usage: direct3d_11::enumerations::D3D11_USAGE_IMMUTABLE, bind_flags: 123_u32, cpu_access_flags: 4_u32, misc_flags: 11_u32, texture_layout: direct3d_11::enumerations::D3D11_TEXTURE_LAYOUT_ROW_MAJOR }, Some(&direct3d_11::structures::SubresourceData { sys_mem: vec![32_u8], sys_mem_pitch: 39_u32, sys_mem_slice_pitch: 46_u32 })); answers.every(format!("ID3D11Device3::CreateTexture3D1 on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = direct3d_11::Device3::create_texture_3d1(this, &direct3d_11::structures::Texture3DDesc1 { width: 81_u32, height: 88_u32, depth: 95_u32, mip_levels: 102_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, usage: direct3d_11::enumerations::D3D11_USAGE_IMMUTABLE, bind_flags: 123_u32, cpu_access_flags: 4_u32, misc_flags: 11_u32, texture_layout: direct3d_11::enumerations::D3D11_TEXTURE_LAYOUT_ROW_MAJOR }, Some(&direct3d_11::structures::SubresourceData { sys_mem: vec![32_u8], sys_mem_pitch: 39_u32, sys_mem_slice_pitch: 46_u32 })); answers.every(format!("ID3D11Device3::CreateTexture3D1 on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.every_not_called_since(
             every,
@@ -23620,8 +23650,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device3::CreateRasterizerState2 on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -23629,8 +23659,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device3::CreateRasterizerState2 -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -23652,7 +23682,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device3::create_shader_resource_view1(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc1 { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::ShaderResourceViewDesc1Anonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: 0x6261605f_u32, element_offset: 0x6261605f_u32 }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: 0x66656463_u32, element_width: 0x66656463_u32 } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, first_array_slice: 0x6a696867_u32, array_size: 0x6e6d6c6b_u32 }, texture_2d: direct3d_11::structures::Tex2DSrv1 { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, plane_slice: 0x6a696867_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv1 { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, first_array_slice: 0x6a696867_u32, array_size: 0x6e6d6c6b_u32, plane_slice: 0x7271706f_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: 0x6261605f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: 0x6261605f_u32, array_size: 0x66656463_u32 }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32 }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32 }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, first_2d_array_face: 0x6a696867_u32, num_cubes: 0x6e6d6c6b_u32 }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: 0x6261605f_u32, num_elements: 0x66656463_u32, flags: 0x6a696867_u32 } } })); answers.every(format!("ID3D11Device3::CreateShaderResourceView1 on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11Device3::CreateShaderResourceView1 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device3::create_shader_resource_view1(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc1 { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::ShaderResourceViewDesc1Anonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: 0x6261605f_u32, element_offset: 0x6261605f_u32 }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: 0x66656463_u32, element_width: 0x66656463_u32 } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, first_array_slice: 0x6a696867_u32, array_size: 0x6e6d6c6b_u32 }, texture_2d: direct3d_11::structures::Tex2DSrv1 { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, plane_slice: 0x6a696867_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv1 { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, first_array_slice: 0x6a696867_u32, array_size: 0x6e6d6c6b_u32, plane_slice: 0x7271706f_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: 0x6261605f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: 0x6261605f_u32, array_size: 0x66656463_u32 }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32 }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32 }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, first_2d_array_face: 0x6a696867_u32, num_cubes: 0x6e6d6c6b_u32 }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: 0x6261605f_u32, num_elements: 0x66656463_u32, flags: 0x6a696867_u32 } } })); answers.every(format!("ID3D11Device3::CreateShaderResourceView1 on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11Device3::CreateShaderResourceView1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D11Device3::CreateShaderResourceView1 on Device");
         answers.every_not_called_since(
@@ -23670,7 +23700,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device3::create_unordered_access_view1(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc1 { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::UnorderedAccessViewDesc1Anonymous { buffer: direct3d_11::structures::BufferUav { first_element: 0x6261605f_u32, num_elements: 0x66656463_u32, flags: 0x6a696867_u32 }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: 0x6261605f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32 }, texture_2d: direct3d_11::structures::Tex2DUav1 { mip_slice: 0x6261605f_u32, plane_slice: 0x66656463_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav1 { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32, plane_slice: 0x6e6d6c6b_u32 }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: 0x6261605f_u32, first_w_slice: 0x66656463_u32, w_size: 0x6a696867_u32 } } })); answers.every(format!("ID3D11Device3::CreateUnorderedAccessView1 on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11Device3::CreateUnorderedAccessView1 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device3::create_unordered_access_view1(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc1 { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::UnorderedAccessViewDesc1Anonymous { buffer: direct3d_11::structures::BufferUav { first_element: 0x6261605f_u32, num_elements: 0x66656463_u32, flags: 0x6a696867_u32 }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: 0x6261605f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32 }, texture_2d: direct3d_11::structures::Tex2DUav1 { mip_slice: 0x6261605f_u32, plane_slice: 0x66656463_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav1 { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32, plane_slice: 0x6e6d6c6b_u32 }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: 0x6261605f_u32, first_w_slice: 0x66656463_u32, w_size: 0x6a696867_u32 } } })); answers.every(format!("ID3D11Device3::CreateUnorderedAccessView1 on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11Device3::CreateUnorderedAccessView1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D11Device3::CreateUnorderedAccessView1 on Device");
         answers.every_not_called_since(
@@ -23688,7 +23718,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device3::create_render_target_view1(this, v1, Some(&direct3d_11::structures::RenderTargetViewDesc1 { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::RenderTargetViewDesc1Anonymous { buffer: direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { first_element: 0x6261605f_u32, element_offset: 0x6261605f_u32 }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { num_elements: 0x66656463_u32, element_width: 0x66656463_u32 } }, texture_1d: direct3d_11::structures::Tex1DRtv { mip_slice: 0x6261605f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayRtv { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32 }, texture_2d: direct3d_11::structures::Tex2DRtv1 { mip_slice: 0x6261605f_u32, plane_slice: 0x66656463_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv1 { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32, plane_slice: 0x6e6d6c6b_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: 0x6261605f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: 0x6261605f_u32, array_size: 0x66656463_u32 }, texture_3d: direct3d_11::structures::Tex3DRtv { mip_slice: 0x6261605f_u32, first_w_slice: 0x66656463_u32, w_size: 0x6a696867_u32 } } })); answers.every(format!("ID3D11Device3::CreateRenderTargetView1 on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11Device3::CreateRenderTargetView1 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device3::create_render_target_view1(this, v1, Some(&direct3d_11::structures::RenderTargetViewDesc1 { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::RenderTargetViewDesc1Anonymous { buffer: direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { first_element: 0x6261605f_u32, element_offset: 0x6261605f_u32 }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { num_elements: 0x66656463_u32, element_width: 0x66656463_u32 } }, texture_1d: direct3d_11::structures::Tex1DRtv { mip_slice: 0x6261605f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayRtv { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32 }, texture_2d: direct3d_11::structures::Tex2DRtv1 { mip_slice: 0x6261605f_u32, plane_slice: 0x66656463_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv1 { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32, plane_slice: 0x6e6d6c6b_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: 0x6261605f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: 0x6261605f_u32, array_size: 0x66656463_u32 }, texture_3d: direct3d_11::structures::Tex3DRtv { mip_slice: 0x6261605f_u32, first_w_slice: 0x66656463_u32, w_size: 0x6a696867_u32 } } })); answers.every(format!("ID3D11Device3::CreateRenderTargetView1 on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11Device3::CreateRenderTargetView1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D11Device3::CreateRenderTargetView1 on Device");
         answers.every_not_called_since(
@@ -23720,8 +23750,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device3::CreateQuery1 on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -23729,8 +23759,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device3::CreateQuery1 -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -23759,8 +23789,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device3::GetImmediateContext3 on Device -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -23768,8 +23798,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device3::GetImmediateContext3 -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -23795,8 +23825,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.every(format!(
                     "ID3D11Device3::CreateDeferredContext3 on Device -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -23923,8 +23953,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device2::GetImmediateContext2 on Device -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -23932,8 +23962,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device2::GetImmediateContext2 -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -23959,8 +23989,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.every(format!(
                     "ID3D11Device2::CreateDeferredContext2 on Device -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24044,8 +24074,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device1::GetImmediateContext1 on Device -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -24053,8 +24083,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device1::GetImmediateContext1 -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -24080,8 +24110,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.every(format!(
                     "ID3D11Device1::CreateDeferredContext1 on Device -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24129,8 +24159,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device1::CreateBlendState1 on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24138,8 +24168,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device1::CreateBlendState1 -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24183,8 +24213,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device1::CreateRasterizerState1 on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24192,8 +24222,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device1::CreateRasterizerState1 -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24233,18 +24263,17 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device1::CreateDeviceContextState on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", {
+                            Ok(v0) => ok({
                                 let (v0t0, v0t1) = v0;
-                                format!(
-                                    "({}, {})",
+                                tuple(vec![
                                     format!("{:?}", v0t0),
                                     match v0t1 {
-                                        Some(v0t10) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
-                                    }
-                                )
+                                        Some(v0t10) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
+                                    },
+                                ])
                             }),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24252,18 +24281,17 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device1::CreateDeviceContextState -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", {
+                        Ok(v0) => ok({
                             let (v0t0, v0t1) = v0;
-                            format!(
-                                "({}, {})",
+                            tuple(vec![
                                 format!("{:?}", v0t0),
                                 match v0t1 {
-                                    Some(v0t10) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
-                                }
-                            )
+                                    Some(v0t10) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
+                                },
+                            ])
                         }),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24296,8 +24324,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device1::OpenSharedResource1 on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24305,8 +24333,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device1::OpenSharedResource1 -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24340,8 +24368,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device1::OpenSharedResourceByName on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24349,8 +24377,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device1::OpenSharedResourceByName -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24394,8 +24422,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateBuffer on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24403,8 +24431,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateBuffer -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24425,7 +24453,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_texture_1d(this, &direct3d_11::structures::Texture1DDesc { width: 8_u32, mip_levels: 1_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=32_u8).collect(), sys_mem_pitch: 32_u32, sys_mem_slice_pitch: 33_u32 }]); answers.every(format!("ID3D11Device::CreateTexture1D on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateTexture1D -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_texture_1d(this, &direct3d_11::structures::Texture1DDesc { width: 8_u32, mip_levels: 1_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=32_u8).collect(), sys_mem_pitch: 32_u32, sys_mem_slice_pitch: 33_u32 }]); answers.every(format!("ID3D11Device::CreateTexture1D on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateTexture1D -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D11Device::CreateTexture1D on Device");
         answers.every_not_called_since(
@@ -24442,7 +24470,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 2_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=32_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 33_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (33_u8..=64_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 34_u32 }]); answers.every(format!("ID3D11Device::CreateTexture2D on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateTexture2D -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 2_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=32_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 33_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (33_u8..=64_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 34_u32 }]); answers.every(format!("ID3D11Device::CreateTexture2D on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateTexture2D -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D11Device::CreateTexture2D on Device");
         answers.every_not_called_since(
@@ -24459,7 +24487,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_texture_3d(this, &direct3d_11::structures::Texture3DDesc { width: 2_u32, height: 2_u32, depth: 2_u32, mip_levels: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=32_u8).collect(), sys_mem_pitch: 8_u32, sys_mem_slice_pitch: 16_u32 }]); answers.every(format!("ID3D11Device::CreateTexture3D on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateTexture3D -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_texture_3d(this, &direct3d_11::structures::Texture3DDesc { width: 2_u32, height: 2_u32, depth: 2_u32, mip_levels: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=32_u8).collect(), sys_mem_pitch: 8_u32, sys_mem_slice_pitch: 16_u32 }]); answers.every(format!("ID3D11Device::CreateTexture3D on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateTexture3D -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D11Device::CreateTexture3D on Device");
         answers.every_not_called_since(
@@ -24477,7 +24505,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_shader_resource_view(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::ShaderResourceViewDescAnonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: 0x4b4a4948_u32, element_offset: 0x4b4a4948_u32 }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: 0x4f4e4d4c_u32, element_width: 0x4f4e4d4c_u32 } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32, first_array_slice: 0x53525150_u32, array_size: 0x57565554_u32 }, texture_2d: direct3d_11::structures::Tex2DSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32, first_array_slice: 0x53525150_u32, array_size: 0x57565554_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: 0x4b4a4948_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: 0x4b4a4948_u32, array_size: 0x4f4e4d4c_u32 }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32, first_2d_array_face: 0x53525150_u32, num_cubes: 0x57565554_u32 }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: 0x4b4a4948_u32, num_elements: 0x4f4e4d4c_u32, flags: 0x53525150_u32 } } })); answers.every(format!("ID3D11Device::CreateShaderResourceView on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateShaderResourceView -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_shader_resource_view(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::ShaderResourceViewDescAnonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: 0x4b4a4948_u32, element_offset: 0x4b4a4948_u32 }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: 0x4f4e4d4c_u32, element_width: 0x4f4e4d4c_u32 } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32, first_array_slice: 0x53525150_u32, array_size: 0x57565554_u32 }, texture_2d: direct3d_11::structures::Tex2DSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32, first_array_slice: 0x53525150_u32, array_size: 0x57565554_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: 0x4b4a4948_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: 0x4b4a4948_u32, array_size: 0x4f4e4d4c_u32 }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32, first_2d_array_face: 0x53525150_u32, num_cubes: 0x57565554_u32 }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: 0x4b4a4948_u32, num_elements: 0x4f4e4d4c_u32, flags: 0x53525150_u32 } } })); answers.every(format!("ID3D11Device::CreateShaderResourceView on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateShaderResourceView -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D11Device::CreateShaderResourceView on Device");
         answers.every_not_called_since(
@@ -24495,7 +24523,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_unordered_access_view(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::UnorderedAccessViewDescAnonymous { buffer: direct3d_11::structures::BufferUav { first_element: 0x4b4a4948_u32, num_elements: 0x4f4e4d4c_u32, flags: 0x53525150_u32 }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: 0x4b4a4948_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2d: direct3d_11::structures::Tex2DUav { mip_slice: 0x4b4a4948_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: 0x4b4a4948_u32, first_w_slice: 0x4f4e4d4c_u32, w_size: 0x53525150_u32 } } })); answers.every(format!("ID3D11Device::CreateUnorderedAccessView on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateUnorderedAccessView -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_unordered_access_view(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::UnorderedAccessViewDescAnonymous { buffer: direct3d_11::structures::BufferUav { first_element: 0x4b4a4948_u32, num_elements: 0x4f4e4d4c_u32, flags: 0x53525150_u32 }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: 0x4b4a4948_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2d: direct3d_11::structures::Tex2DUav { mip_slice: 0x4b4a4948_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: 0x4b4a4948_u32, first_w_slice: 0x4f4e4d4c_u32, w_size: 0x53525150_u32 } } })); answers.every(format!("ID3D11Device::CreateUnorderedAccessView on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateUnorderedAccessView -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D11Device::CreateUnorderedAccessView on Device");
         answers.every_not_called_since(
@@ -24513,7 +24541,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_render_target_view(this, v1, Some(&direct3d_11::structures::RenderTargetViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::RenderTargetViewDescAnonymous { buffer: direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { first_element: 0x4b4a4948_u32, element_offset: 0x4b4a4948_u32 }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { num_elements: 0x4f4e4d4c_u32, element_width: 0x4f4e4d4c_u32 } }, texture_1d: direct3d_11::structures::Tex1DRtv { mip_slice: 0x4b4a4948_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayRtv { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2d: direct3d_11::structures::Tex2DRtv { mip_slice: 0x4b4a4948_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: 0x4b4a4948_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: 0x4b4a4948_u32, array_size: 0x4f4e4d4c_u32 }, texture_3d: direct3d_11::structures::Tex3DRtv { mip_slice: 0x4b4a4948_u32, first_w_slice: 0x4f4e4d4c_u32, w_size: 0x53525150_u32 } } })); answers.every(format!("ID3D11Device::CreateRenderTargetView on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateRenderTargetView -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_render_target_view(this, v1, Some(&direct3d_11::structures::RenderTargetViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::RenderTargetViewDescAnonymous { buffer: direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { first_element: 0x4b4a4948_u32, element_offset: 0x4b4a4948_u32 }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { num_elements: 0x4f4e4d4c_u32, element_width: 0x4f4e4d4c_u32 } }, texture_1d: direct3d_11::structures::Tex1DRtv { mip_slice: 0x4b4a4948_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayRtv { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2d: direct3d_11::structures::Tex2DRtv { mip_slice: 0x4b4a4948_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: 0x4b4a4948_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: 0x4b4a4948_u32, array_size: 0x4f4e4d4c_u32 }, texture_3d: direct3d_11::structures::Tex3DRtv { mip_slice: 0x4b4a4948_u32, first_w_slice: 0x4f4e4d4c_u32, w_size: 0x53525150_u32 } } })); answers.every(format!("ID3D11Device::CreateRenderTargetView on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateRenderTargetView -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D11Device::CreateRenderTargetView on Device");
         answers.every_not_called_since(
@@ -24531,7 +24559,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_depth_stencil_view(this, v1, Some(&direct3d_11::structures::DepthStencilViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_DSV_DIMENSION_TEXTURE1D, flags: 72_u32, anonymous: direct3d_11::structures::DepthStencilViewDescAnonymous { texture_1d: direct3d_11::structures::Tex1DDsv { mip_slice: 0x5251504f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayDsv { mip_slice: 0x5251504f_u32, first_array_slice: 0x56555453_u32, array_size: 0x5a595857_u32 }, texture_2d: direct3d_11::structures::Tex2DDsv { mip_slice: 0x5251504f_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayDsv { mip_slice: 0x5251504f_u32, first_array_slice: 0x56555453_u32, array_size: 0x5a595857_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsDsv { unused_field_nothing_to_define: 0x5251504f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayDsv { first_array_slice: 0x5251504f_u32, array_size: 0x56555453_u32 } } })); answers.every(format!("ID3D11Device::CreateDepthStencilView on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateDepthStencilView -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_depth_stencil_view(this, v1, Some(&direct3d_11::structures::DepthStencilViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_DSV_DIMENSION_TEXTURE1D, flags: 72_u32, anonymous: direct3d_11::structures::DepthStencilViewDescAnonymous { texture_1d: direct3d_11::structures::Tex1DDsv { mip_slice: 0x5251504f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayDsv { mip_slice: 0x5251504f_u32, first_array_slice: 0x56555453_u32, array_size: 0x5a595857_u32 }, texture_2d: direct3d_11::structures::Tex2DDsv { mip_slice: 0x5251504f_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayDsv { mip_slice: 0x5251504f_u32, first_array_slice: 0x56555453_u32, array_size: 0x5a595857_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsDsv { unused_field_nothing_to_define: 0x5251504f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayDsv { first_array_slice: 0x5251504f_u32, array_size: 0x56555453_u32 } } })); answers.every(format!("ID3D11Device::CreateDepthStencilView on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateDepthStencilView -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D11Device::CreateDepthStencilView on Device");
         answers.every_not_called_since(
@@ -24548,7 +24576,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_input_layout(this, &[direct3d_11::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: 15_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: 29_u32, aligned_byte_offset: 36_u32, input_slot_class: direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, instance_data_step_rate: 50_u32 }], &[110_u8]); answers.every(format!("ID3D11Device::CreateInputLayout on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateInputLayout -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_input_layout(this, &[direct3d_11::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: 15_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: 29_u32, aligned_byte_offset: 36_u32, input_slot_class: direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, instance_data_step_rate: 50_u32 }], &[110_u8]); answers.every(format!("ID3D11Device::CreateInputLayout on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11Device::CreateInputLayout -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D11Device::CreateInputLayout on Device");
         answers.every_not_called_since(
@@ -24574,8 +24602,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateVertexShader on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24583,8 +24611,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateVertexShader -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24614,8 +24642,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateGeometryShader on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24623,8 +24651,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateGeometryShader -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24667,8 +24695,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateGeometryShaderWithStreamOutput on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24676,8 +24704,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateGeometryShaderWithStreamOutput -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24710,8 +24738,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreatePixelShader on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24719,8 +24747,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreatePixelShader -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24750,8 +24778,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateHullShader on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24759,8 +24787,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateHullShader -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24790,8 +24818,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateDomainShader on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24799,8 +24827,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateDomainShader -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24830,8 +24858,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateComputeShader on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24839,8 +24867,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateComputeShader -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24869,8 +24897,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateClassLinkage on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24878,8 +24906,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateClassLinkage -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24926,8 +24954,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateBlendState on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24935,8 +24963,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateBlendState -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -24989,8 +25017,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateDepthStencilState on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -24998,8 +25026,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateDepthStencilState -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -25042,8 +25070,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateRasterizerState on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -25051,8 +25079,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateRasterizerState -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -25096,8 +25124,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateSamplerState on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -25105,8 +25133,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateSamplerState -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -25141,8 +25169,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateQuery on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -25150,8 +25178,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateQuery -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -25186,8 +25214,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreatePredicate on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -25195,8 +25223,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreatePredicate -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -25231,8 +25259,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::CreateCounter on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -25240,8 +25268,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::CreateCounter -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -25267,8 +25295,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.every(format!(
                     "ID3D11Device::CreateDeferredContext on Device -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -25300,8 +25328,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::OpenSharedResource on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -25309,8 +25337,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::OpenSharedResource -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -25797,8 +25825,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11Device::GetImmediateContext on Device -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -25806,8 +25834,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11Device::GetImmediateContext -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -26062,8 +26090,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -26071,8 +26099,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -26101,8 +26129,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIDevice::GetAdapter on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -26110,8 +26138,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIDevice::GetAdapter -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -26132,7 +26160,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, 116_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.every(format!("IDXGIDevice::CreateSurface on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", format!("[{}]", v0.iter().map(|v00| match v00 { Some(v000) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", "))), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => format!("Ok({})", format!("[{}]", v0.iter().map(|v00| match v00 { Some(v000) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", "))), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, 116_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.every(format!("IDXGIDevice::CreateSurface on Device -> {}", match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "IDXGIDevice::CreateSurface on Device");
         answers.every_not_called_since(
@@ -28017,22 +28045,18 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         "ID3D11DeviceContext1::VSGetConstantBuffers1 on DeviceContext -> {}",
                         {
                             let (vt0, vt1, vt2) = &answer;
-                            format!(
-                                "({}, {}, {})",
-                                format!(
-                                    "[{}]",
+                            tuple(vec![
+                                list(
                                     vt0.iter()
                                         .map(|vt00| match vt00 {
-                                            Some(vt000) =>
-                                                format!("Some({})", "an object".to_string()),
-                                            None => "None".to_string(),
+                                            Some(vt000) => some(AN_OBJECT.to_string()),
+                                            None => NONE.to_string(),
                                         })
-                                        .collect::<Vec<String>>()
-                                        .join(", ")
+                                        .collect(),
                                 ),
                                 format!("{:?}", vt1),
-                                format!("{:?}", vt2)
-                            )
+                                format!("{:?}", vt2),
+                            ])
                         }
                     ));
                     answer
@@ -28041,21 +28065,18 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext1::VSGetConstantBuffers1 -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             format!("{:?}", vt1),
-                            format!("{:?}", vt2)
-                        )
+                            format!("{:?}", vt2),
+                        ])
                     }
                 ));
                 answer
@@ -28090,22 +28111,18 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         "ID3D11DeviceContext1::HSGetConstantBuffers1 on DeviceContext -> {}",
                         {
                             let (vt0, vt1, vt2) = &answer;
-                            format!(
-                                "({}, {}, {})",
-                                format!(
-                                    "[{}]",
+                            tuple(vec![
+                                list(
                                     vt0.iter()
                                         .map(|vt00| match vt00 {
-                                            Some(vt000) =>
-                                                format!("Some({})", "an object".to_string()),
-                                            None => "None".to_string(),
+                                            Some(vt000) => some(AN_OBJECT.to_string()),
+                                            None => NONE.to_string(),
                                         })
-                                        .collect::<Vec<String>>()
-                                        .join(", ")
+                                        .collect(),
                                 ),
                                 format!("{:?}", vt1),
-                                format!("{:?}", vt2)
-                            )
+                                format!("{:?}", vt2),
+                            ])
                         }
                     ));
                     answer
@@ -28114,21 +28131,18 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext1::HSGetConstantBuffers1 -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             format!("{:?}", vt1),
-                            format!("{:?}", vt2)
-                        )
+                            format!("{:?}", vt2),
+                        ])
                     }
                 ));
                 answer
@@ -28163,22 +28177,18 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         "ID3D11DeviceContext1::DSGetConstantBuffers1 on DeviceContext -> {}",
                         {
                             let (vt0, vt1, vt2) = &answer;
-                            format!(
-                                "({}, {}, {})",
-                                format!(
-                                    "[{}]",
+                            tuple(vec![
+                                list(
                                     vt0.iter()
                                         .map(|vt00| match vt00 {
-                                            Some(vt000) =>
-                                                format!("Some({})", "an object".to_string()),
-                                            None => "None".to_string(),
+                                            Some(vt000) => some(AN_OBJECT.to_string()),
+                                            None => NONE.to_string(),
                                         })
-                                        .collect::<Vec<String>>()
-                                        .join(", ")
+                                        .collect(),
                                 ),
                                 format!("{:?}", vt1),
-                                format!("{:?}", vt2)
-                            )
+                                format!("{:?}", vt2),
+                            ])
                         }
                     ));
                     answer
@@ -28187,21 +28197,18 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext1::DSGetConstantBuffers1 -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             format!("{:?}", vt1),
-                            format!("{:?}", vt2)
-                        )
+                            format!("{:?}", vt2),
+                        ])
                     }
                 ));
                 answer
@@ -28236,22 +28243,18 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         "ID3D11DeviceContext1::GSGetConstantBuffers1 on DeviceContext -> {}",
                         {
                             let (vt0, vt1, vt2) = &answer;
-                            format!(
-                                "({}, {}, {})",
-                                format!(
-                                    "[{}]",
+                            tuple(vec![
+                                list(
                                     vt0.iter()
                                         .map(|vt00| match vt00 {
-                                            Some(vt000) =>
-                                                format!("Some({})", "an object".to_string()),
-                                            None => "None".to_string(),
+                                            Some(vt000) => some(AN_OBJECT.to_string()),
+                                            None => NONE.to_string(),
                                         })
-                                        .collect::<Vec<String>>()
-                                        .join(", ")
+                                        .collect(),
                                 ),
                                 format!("{:?}", vt1),
-                                format!("{:?}", vt2)
-                            )
+                                format!("{:?}", vt2),
+                            ])
                         }
                     ));
                     answer
@@ -28260,21 +28263,18 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext1::GSGetConstantBuffers1 -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             format!("{:?}", vt1),
-                            format!("{:?}", vt2)
-                        )
+                            format!("{:?}", vt2),
+                        ])
                     }
                 ));
                 answer
@@ -28309,22 +28309,18 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         "ID3D11DeviceContext1::PSGetConstantBuffers1 on DeviceContext -> {}",
                         {
                             let (vt0, vt1, vt2) = &answer;
-                            format!(
-                                "({}, {}, {})",
-                                format!(
-                                    "[{}]",
+                            tuple(vec![
+                                list(
                                     vt0.iter()
                                         .map(|vt00| match vt00 {
-                                            Some(vt000) =>
-                                                format!("Some({})", "an object".to_string()),
-                                            None => "None".to_string(),
+                                            Some(vt000) => some(AN_OBJECT.to_string()),
+                                            None => NONE.to_string(),
                                         })
-                                        .collect::<Vec<String>>()
-                                        .join(", ")
+                                        .collect(),
                                 ),
                                 format!("{:?}", vt1),
-                                format!("{:?}", vt2)
-                            )
+                                format!("{:?}", vt2),
+                            ])
                         }
                     ));
                     answer
@@ -28333,21 +28329,18 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext1::PSGetConstantBuffers1 -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             format!("{:?}", vt1),
-                            format!("{:?}", vt2)
-                        )
+                            format!("{:?}", vt2),
+                        ])
                     }
                 ));
                 answer
@@ -28382,22 +28375,18 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         "ID3D11DeviceContext1::CSGetConstantBuffers1 on DeviceContext -> {}",
                         {
                             let (vt0, vt1, vt2) = &answer;
-                            format!(
-                                "({}, {}, {})",
-                                format!(
-                                    "[{}]",
+                            tuple(vec![
+                                list(
                                     vt0.iter()
                                         .map(|vt00| match vt00 {
-                                            Some(vt000) =>
-                                                format!("Some({})", "an object".to_string()),
-                                            None => "None".to_string(),
+                                            Some(vt000) => some(AN_OBJECT.to_string()),
+                                            None => NONE.to_string(),
                                         })
-                                        .collect::<Vec<String>>()
-                                        .join(", ")
+                                        .collect(),
                                 ),
                                 format!("{:?}", vt1),
-                                format!("{:?}", vt2)
-                            )
+                                format!("{:?}", vt2),
+                            ])
                         }
                     ));
                     answer
@@ -28406,21 +28395,18 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext1::CSGetConstantBuffers1 -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             format!("{:?}", vt1),
-                            format!("{:?}", vt2)
-                        )
+                            format!("{:?}", vt2),
+                        ])
                     }
                 ));
                 answer
@@ -28455,8 +28441,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceContext1::SwapDeviceContextState on DeviceContext -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -28464,8 +28450,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceContext1::SwapDeviceContextState -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -28846,14 +28832,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceContext::Map on DeviceContext -> {}",
                         match &answer {
-                            Ok(v0) => format!(
-                                "Ok({})",
-                                format!(
-                                    "MappedSubresource {{ row_pitch: {}, depth_pitch: {} }}",
-                                    v0.row_pitch, v0.depth_pitch
-                                )
-                            ),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(mapped(v0.row_pitch, v0.depth_pitch)),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -28861,14 +28841,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceContext::Map -> {}",
                     match &answer {
-                        Ok(v0) => format!(
-                            "Ok({})",
-                            format!(
-                                "MappedSubresource {{ row_pitch: {}, depth_pitch: {} }}",
-                                v0.row_pitch, v0.depth_pitch
-                            )
-                        ),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(mapped(v0.row_pitch, v0.depth_pitch)),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -30956,32 +30930,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         direct3d_11::DeviceContext::vs_get_constant_buffers(this, 41_u32, 126_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::VSGetConstantBuffers on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::VSGetConstantBuffers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -31013,32 +30983,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         direct3d_11::DeviceContext::ps_get_shader_resources(this, 41_u32, 120_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::PSGetShaderResources on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::PSGetShaderResources -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -31068,23 +31034,20 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext::PSGetShader on DeviceContext -> {}",
                     {
                         let (vt0, vt1) = &answer;
-                        format!(
-                            "({}, {})",
+                        tuple(vec![
                             match vt0 {
-                                Some(vt00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(vt00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             },
-                            format!(
-                                "[{}]",
+                            list(
                                 vt1.iter()
                                     .map(|vt10| match vt10 {
-                                        Some(vt100) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt100) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
-                            )
-                        )
+                                    .collect(),
+                            ),
+                        ])
                     }
                 ));
                 answer
@@ -31111,32 +31074,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     let answer = direct3d_11::DeviceContext::ps_get_samplers(this, 41_u32, 125_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::PSGetSamplers on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::PSGetSamplers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -31163,23 +31122,20 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext::VSGetShader on DeviceContext -> {}",
                     {
                         let (vt0, vt1) = &answer;
-                        format!(
-                            "({}, {})",
+                        tuple(vec![
                             match vt0 {
-                                Some(vt00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(vt00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             },
-                            format!(
-                                "[{}]",
+                            list(
                                 vt1.iter()
                                     .map(|vt10| match vt10 {
-                                        Some(vt100) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt100) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
-                            )
-                        )
+                                    .collect(),
+                            ),
+                        ])
                     }
                 ));
                 answer
@@ -31207,32 +31163,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         direct3d_11::DeviceContext::ps_get_constant_buffers(this, 41_u32, 126_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::PSGetConstantBuffers on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::PSGetConstantBuffers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -31264,8 +31216,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceContext::IAGetInputLayout on DeviceContext -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -31273,8 +31225,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceContext::IAGetInputLayout -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -31308,43 +31260,36 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         "ID3D11DeviceContext::IAGetVertexBuffers on DeviceContext -> {}",
                         {
                             let (vt0, vt1, vt2) = &answer;
-                            format!(
-                                "({}, {}, {})",
-                                format!(
-                                    "[{}]",
+                            tuple(vec![
+                                list(
                                     vt0.iter()
                                         .map(|vt00| match vt00 {
-                                            Some(vt000) =>
-                                                format!("Some({})", "an object".to_string()),
-                                            None => "None".to_string(),
+                                            Some(vt000) => some(AN_OBJECT.to_string()),
+                                            None => NONE.to_string(),
                                         })
-                                        .collect::<Vec<String>>()
-                                        .join(", ")
+                                        .collect(),
                                 ),
                                 format!("{:?}", vt1),
-                                format!("{:?}", vt2)
-                            )
+                                format!("{:?}", vt2),
+                            ])
                         }
                     ));
                     answer
                 };
                 answers.push(format!("ID3D11DeviceContext::IAGetVertexBuffers -> {}", {
                     let (vt0, vt1, vt2) = &answer;
-                    format!(
-                        "({}, {}, {})",
-                        format!(
-                            "[{}]",
+                    tuple(vec![
+                        list(
                             vt0.iter()
                                 .map(|vt00| match vt00 {
-                                    Some(vt000) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(vt000) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect(),
                         ),
                         format!("{:?}", vt1),
-                        format!("{:?}", vt2)
-                    )
+                        format!("{:?}", vt2),
+                    ])
                 }));
                 answer
             })
@@ -31376,30 +31321,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         "ID3D11DeviceContext::IAGetIndexBuffer on DeviceContext -> {}",
                         {
                             let (vt0, vt1, vt2) = &answer;
-                            format!(
-                                "({}, {}, {})",
+                            tuple(vec![
                                 match vt0 {
-                                    Some(vt00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(vt00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 },
                                 format!("{:?}", vt1),
-                                format!("{:?}", vt2)
-                            )
+                                format!("{:?}", vt2),
+                            ])
                         }
                     ));
                     answer
                 };
                 answers.push(format!("ID3D11DeviceContext::IAGetIndexBuffer -> {}", {
                     let (vt0, vt1, vt2) = &answer;
-                    format!(
-                        "({}, {}, {})",
+                    tuple(vec![
                         match vt0 {
-                            Some(vt00) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(vt00) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         },
                         format!("{:?}", vt1),
-                        format!("{:?}", vt2)
-                    )
+                        format!("{:?}", vt2),
+                    ])
                 }));
                 answer
             })
@@ -31430,32 +31373,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         direct3d_11::DeviceContext::gs_get_constant_buffers(this, 41_u32, 126_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::GSGetConstantBuffers on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::GSGetConstantBuffers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -31485,23 +31424,20 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext::GSGetShader on DeviceContext -> {}",
                     {
                         let (vt0, vt1) = &answer;
-                        format!(
-                            "({}, {})",
+                        tuple(vec![
                             match vt0 {
-                                Some(vt00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(vt00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             },
-                            format!(
-                                "[{}]",
+                            list(
                                 vt1.iter()
                                     .map(|vt10| match vt10 {
-                                        Some(vt100) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt100) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
-                            )
-                        )
+                                    .collect(),
+                            ),
+                        ])
                     }
                 ));
                 answer
@@ -31565,32 +31501,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         direct3d_11::DeviceContext::vs_get_shader_resources(this, 41_u32, 120_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::VSGetShaderResources on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::VSGetShaderResources -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -31621,32 +31553,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     let answer = direct3d_11::DeviceContext::vs_get_samplers(this, 41_u32, 125_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::VSGetSamplers on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::VSGetSamplers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -31676,28 +31604,26 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         "ID3D11DeviceContext::GetPredication on DeviceContext -> {}",
                         {
                             let (vt0, vt1) = &answer;
-                            format!(
-                                "({}, {})",
+                            tuple(vec![
                                 match vt0 {
-                                    Some(vt00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(vt00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 },
-                                format!("{:?}", vt1)
-                            )
+                                format!("{:?}", vt1),
+                            ])
                         }
                     ));
                     answer
                 };
                 answers.push(format!("ID3D11DeviceContext::GetPredication -> {}", {
                     let (vt0, vt1) = &answer;
-                    format!(
-                        "({}, {})",
+                    tuple(vec![
                         match vt0 {
-                            Some(vt00) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(vt00) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         },
-                        format!("{:?}", vt1)
-                    )
+                        format!("{:?}", vt1),
+                    ])
                 }));
                 answer
             })
@@ -31728,32 +31654,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         direct3d_11::DeviceContext::gs_get_shader_resources(this, 41_u32, 120_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::GSGetShaderResources on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::GSGetShaderResources -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -31784,32 +31706,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     let answer = direct3d_11::DeviceContext::gs_get_samplers(this, 41_u32, 125_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::GSGetSamplers on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::GSGetSamplers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -31839,47 +31757,40 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         "ID3D11DeviceContext::OMGetRenderTargets on DeviceContext -> {}",
                         {
                             let (vt0, vt1) = &answer;
-                            format!(
-                                "({}, {})",
-                                format!(
-                                    "[{}]",
+                            tuple(vec![
+                                list(
                                     vt0.iter()
                                         .map(|vt00| match vt00 {
-                                            Some(vt000) =>
-                                                format!("Some({})", "an object".to_string()),
-                                            None => "None".to_string(),
+                                            Some(vt000) => some(AN_OBJECT.to_string()),
+                                            None => NONE.to_string(),
                                         })
-                                        .collect::<Vec<String>>()
-                                        .join(", ")
+                                        .collect(),
                                 ),
                                 match vt1 {
-                                    Some(vt10) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
-                                }
-                            )
+                                    Some(vt10) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
+                                },
+                            ])
                         }
                     ));
                     answer
                 };
                 answers.push(format!("ID3D11DeviceContext::OMGetRenderTargets -> {}", {
                     let (vt0, vt1) = &answer;
-                    format!(
-                        "({}, {})",
-                        format!(
-                            "[{}]",
+                    tuple(vec![
+                        list(
                             vt0.iter()
                                 .map(|vt00| match vt00 {
-                                    Some(vt000) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(vt000) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect(),
                         ),
                         match vt1 {
-                            Some(vt10) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
-                        }
-                    )
+                            Some(vt10) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
+                        },
+                    ])
                 }));
                 answer
             })
@@ -31902,7 +31813,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::om_get_render_targets_and_unordered_access_views(this, 95_u32, 15_u32, 85_u32); answers.every(format!("ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews on DeviceContext -> {}", { let (vt0, vt1, vt2) = &answer; format!("({}, {}, {})", format!("[{}]", vt0.iter().map(|vt00| match vt00 { Some(vt000) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", ")), match vt1 { Some(vt10) => format!("Some({})", "an object".to_string()), None => "None".to_string() }, format!("[{}]", vt2.iter().map(|vt20| match vt20 { Some(vt200) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", "))) })); answer }; answers.push(format!("ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews -> {}", { let (vt0, vt1, vt2) = &answer; format!("({}, {}, {})", format!("[{}]", vt0.iter().map(|vt00| match vt00 { Some(vt000) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", ")), match vt1 { Some(vt10) => format!("Some({})", "an object".to_string()), None => "None".to_string() }, format!("[{}]", vt2.iter().map(|vt20| match vt20 { Some(vt200) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", "))) })); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::om_get_render_targets_and_unordered_access_views(this, 95_u32, 15_u32, 85_u32); answers.every(format!("ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews on DeviceContext -> {}", { let (vt0, vt1, vt2) = &answer; tuple(vec![list(vt0.iter().map(|vt00| match vt00 { Some(vt000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect()), match vt1 { Some(vt10) => some(AN_OBJECT.to_string()), None => NONE.to_string() }, list(vt2.iter().map(|vt20| match vt20 { Some(vt200) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())]) })); answer }; answers.push(format!("ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews -> {}", { let (vt0, vt1, vt2) = &answer; tuple(vec![list(vt0.iter().map(|vt00| match vt00 { Some(vt000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect()), match vt1 { Some(vt10) => some(AN_OBJECT.to_string()), None => NONE.to_string() }, list(vt2.iter().map(|vt20| match vt20 { Some(vt200) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())]) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -31931,30 +31842,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         "ID3D11DeviceContext::OMGetBlendState on DeviceContext -> {}",
                         {
                             let (vt0, vt1, vt2) = &answer;
-                            format!(
-                                "({}, {}, {})",
+                            tuple(vec![
                                 match vt0 {
-                                    Some(vt00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(vt00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 },
                                 format!("{:?}", vt1),
-                                format!("{:?}", vt2)
-                            )
+                                format!("{:?}", vt2),
+                            ])
                         }
                     ));
                     answer
                 };
                 answers.push(format!("ID3D11DeviceContext::OMGetBlendState -> {}", {
                     let (vt0, vt1, vt2) = &answer;
-                    format!(
-                        "({}, {}, {})",
+                    tuple(vec![
                         match vt0 {
-                            Some(vt00) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(vt00) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         },
                         format!("{:?}", vt1),
-                        format!("{:?}", vt2)
-                    )
+                        format!("{:?}", vt2),
+                    ])
                 }));
                 answer
             })
@@ -31986,14 +31895,13 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         "ID3D11DeviceContext::OMGetDepthStencilState on DeviceContext -> {}",
                         {
                             let (vt0, vt1) = &answer;
-                            format!(
-                                "({}, {})",
+                            tuple(vec![
                                 match vt0 {
-                                    Some(vt00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(vt00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 },
-                                format!("{:?}", vt1)
-                            )
+                                format!("{:?}", vt1),
+                            ])
                         }
                     ));
                     answer
@@ -32002,14 +31910,13 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext::OMGetDepthStencilState -> {}",
                     {
                         let (vt0, vt1) = &answer;
-                        format!(
-                            "({}, {})",
+                        tuple(vec![
                             match vt0 {
-                                Some(vt00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(vt00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             },
-                            format!("{:?}", vt1)
-                        )
+                            format!("{:?}", vt1),
+                        ])
                     }
                 ));
                 answer
@@ -32040,32 +31947,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     let answer = direct3d_11::DeviceContext::so_get_targets(this, 126_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::SOGetTargets on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::SOGetTargets -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -32094,8 +31997,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceContext::RSGetState on DeviceContext -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -32103,8 +32006,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceContext::RSGetState -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -32205,32 +32108,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         direct3d_11::DeviceContext::hs_get_shader_resources(this, 41_u32, 120_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::HSGetShaderResources on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::HSGetShaderResources -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -32260,23 +32159,20 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext::HSGetShader on DeviceContext -> {}",
                     {
                         let (vt0, vt1) = &answer;
-                        format!(
-                            "({}, {})",
+                        tuple(vec![
                             match vt0 {
-                                Some(vt00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(vt00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             },
-                            format!(
-                                "[{}]",
+                            list(
                                 vt1.iter()
                                     .map(|vt10| match vt10 {
-                                        Some(vt100) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt100) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
-                            )
-                        )
+                                    .collect(),
+                            ),
+                        ])
                     }
                 ));
                 answer
@@ -32303,32 +32199,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     let answer = direct3d_11::DeviceContext::hs_get_samplers(this, 41_u32, 125_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::HSGetSamplers on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::HSGetSamplers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -32357,32 +32249,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         direct3d_11::DeviceContext::hs_get_constant_buffers(this, 41_u32, 126_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::HSGetConstantBuffers on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::HSGetConstantBuffers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -32414,32 +32302,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         direct3d_11::DeviceContext::ds_get_shader_resources(this, 41_u32, 120_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::DSGetShaderResources on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::DSGetShaderResources -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -32469,23 +32353,20 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext::DSGetShader on DeviceContext -> {}",
                     {
                         let (vt0, vt1) = &answer;
-                        format!(
-                            "({}, {})",
+                        tuple(vec![
                             match vt0 {
-                                Some(vt00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(vt00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             },
-                            format!(
-                                "[{}]",
+                            list(
                                 vt1.iter()
                                     .map(|vt10| match vt10 {
-                                        Some(vt100) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt100) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
-                            )
-                        )
+                                    .collect(),
+                            ),
+                        ])
                     }
                 ));
                 answer
@@ -32512,32 +32393,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     let answer = direct3d_11::DeviceContext::ds_get_samplers(this, 41_u32, 125_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::DSGetSamplers on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::DSGetSamplers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -32566,32 +32443,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         direct3d_11::DeviceContext::ds_get_constant_buffers(this, 41_u32, 126_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::DSGetConstantBuffers on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::DSGetConstantBuffers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -32623,32 +32496,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         direct3d_11::DeviceContext::cs_get_shader_resources(this, 41_u32, 120_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::CSGetShaderResources on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::CSGetShaderResources -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -32681,32 +32550,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     );
                     answers.every(format!(
                         "ID3D11DeviceContext::CSGetUnorderedAccessViews on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::CSGetUnorderedAccessViews -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -32736,23 +32601,20 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     "ID3D11DeviceContext::CSGetShader on DeviceContext -> {}",
                     {
                         let (vt0, vt1) = &answer;
-                        format!(
-                            "({}, {})",
+                        tuple(vec![
                             match vt0 {
-                                Some(vt00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(vt00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             },
-                            format!(
-                                "[{}]",
+                            list(
                                 vt1.iter()
                                     .map(|vt10| match vt10 {
-                                        Some(vt100) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt100) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
-                            )
-                        )
+                                    .collect(),
+                            ),
+                        ])
                     }
                 ));
                 answer
@@ -32779,32 +32641,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     let answer = direct3d_11::DeviceContext::cs_get_samplers(this, 41_u32, 125_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::CSGetSamplers on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::CSGetSamplers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -32833,32 +32691,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         direct3d_11::DeviceContext::cs_get_constant_buffers(this, 41_u32, 126_u32);
                     answers.every(format!(
                         "ID3D11DeviceContext::CSGetConstantBuffers on DeviceContext -> {}",
-                        format!(
-                            "[{}]",
-                            &answer
+                        list(
+                            answer
                                 .iter()
                                 .map(|v0| match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(v00) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect()
                         )
                     ));
                     answer
                 };
                 answers.push(format!(
                     "ID3D11DeviceContext::CSGetConstantBuffers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -33017,8 +32871,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceContext::FinishCommandList on DeviceContext -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -33026,8 +32880,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceContext::FinishCommandList -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -33059,8 +32913,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on DeviceContext -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -33068,8 +32922,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -33605,8 +33459,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on DomainShader -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -33614,8 +33468,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -34013,8 +33867,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on Fence -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -34022,8 +33876,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -34335,8 +34189,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on GeometryShader -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -34344,8 +34198,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -34641,8 +34495,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on HullShader -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -34650,8 +34504,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -36010,8 +35864,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on InputLayout -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -36019,8 +35873,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -36461,8 +36315,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on PixelShader -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -36470,8 +36324,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -36813,8 +36667,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on Predicate -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -36822,8 +36676,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -37217,8 +37071,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on Query -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -37226,8 +37080,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -37638,8 +37492,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on RasterizerState -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -37647,8 +37501,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -38140,8 +37994,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.every(format!(
                     "ID3D11View::GetResource on RenderTargetView -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -38169,8 +38023,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on RenderTargetView -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -38178,8 +38032,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -38500,8 +38354,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on SamplerState -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -38509,8 +38363,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -38875,8 +38729,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.every(format!(
                     "ID3D11View::GetResource on ShaderResourceView -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -38904,8 +38758,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on ShaderResourceView -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -38913,8 +38767,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -39675,8 +39529,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11ShaderTraceFactory::CreateShaderTrace on ShaderTraceFactory -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -39684,8 +39538,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11ShaderTraceFactory::CreateShaderTrace -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -39962,8 +39816,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on Texture1D -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -39971,8 +39825,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -40382,8 +40236,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on Texture1D -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -40391,8 +40245,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -40424,8 +40278,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIDeviceSubObject::GetDevice on Texture1D -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -40433,8 +40287,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIDeviceSubObject::GetDevice -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -40583,8 +40437,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIResource1::CreateSubresourceSurface on Texture1D -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -40592,8 +40446,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIResource1::CreateSubresourceSurface -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -40863,8 +40717,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on Texture2D -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -40872,8 +40726,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -41283,8 +41137,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on Texture2D -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -41292,8 +41146,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -41325,8 +41179,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIDeviceSubObject::GetDevice on Texture2D -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -41334,8 +41188,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIDeviceSubObject::GetDevice -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -41484,8 +41338,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIResource1::CreateSubresourceSurface on Texture2D -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -41493,8 +41347,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIResource1::CreateSubresourceSurface -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -41692,11 +41546,11 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGISurface2::GetResource on Texture2D -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", {
+                            Ok(v0) => ok({
                                 let (v0t0, v0t1) = v0;
-                                format!("({}, {})", "an object".to_string(), format!("{:?}", v0t1))
+                                tuple(vec![AN_OBJECT.to_string(), format!("{:?}", v0t1)])
                             }),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -41704,11 +41558,11 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGISurface2::GetResource -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", {
+                        Ok(v0) => ok({
                             let (v0t0, v0t1) = v0;
-                            format!("({}, {})", "an object".to_string(), format!("{:?}", v0t1))
+                            tuple(vec![AN_OBJECT.to_string(), format!("{:?}", v0t1)])
                         }),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -41943,8 +41797,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on Texture3D -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -41952,8 +41806,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -42363,8 +42217,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on Texture3D -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -42372,8 +42226,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -42405,8 +42259,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIDeviceSubObject::GetDevice on Texture3D -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -42414,8 +42268,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIDeviceSubObject::GetDevice -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -42564,8 +42418,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIResource1::CreateSubresourceSurface on Texture3D -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -42573,8 +42427,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIResource1::CreateSubresourceSurface -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -42978,8 +42832,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.every(format!(
                     "ID3D11View::GetResource on UnorderedAccessView -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -43007,8 +42861,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on UnorderedAccessView -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -43016,8 +42870,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -43305,8 +43159,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on VertexShader -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -43314,8 +43168,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -45735,8 +45589,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on VideoContext -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -45744,8 +45598,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -46110,8 +45964,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on VideoDecoder -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -46119,8 +45973,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -46449,8 +46303,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.every(format!(
                     "ID3D11View::GetResource on VideoDecoderOutputView -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -46478,8 +46332,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on VideoDecoderOutputView -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -46487,8 +46341,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -46863,7 +46717,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k44.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::VideoDevice::create_video_decoder(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: 96_u32, data2: 103_u16, data3: 110_u16, data4: core::array::from_fn(|_| 117_u8) }, sample_width: 96_u32, sample_height: 103_u32, output_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS }, &direct3d_11::structures::VideoDecoderConfig { guid_config_bitstream_encryption: component_object_model::structures::Guid { data1: 57_u32, data2: 64_u16, data3: 71_u16, data4: core::array::from_fn(|_| 78_u8) }, guid_config_m_bcontrol_encryption: component_object_model::structures::Guid { data1: 64_u32, data2: 71_u16, data3: 78_u16, data4: core::array::from_fn(|_| 85_u8) }, guid_config_resid_diff_encryption: component_object_model::structures::Guid { data1: 71_u32, data2: 78_u16, data3: 85_u16, data4: core::array::from_fn(|_| 92_u8) }, config_bitstream_raw: 71_u32, config_m_bcontrol_raster_order: 78_u32, config_resid_diff_host: 85_u32, config_spatial_resid8: 92_u32, config_resid8_subtraction: 99_u32, config_spatial_host8or9_clipping: 106_u32, config_spatial_resid_interleaved: 113_u32, config_intra_resid_unsigned: 120_u32, config_resid_diff_accelerator: 1_u32, config_host_inverse_scan: 8_u32, config_specific_idct: 15_u32, config4_grouped_coefs: 22_u32, config_min_render_target_buff_count: 29_u16, config_decoder_specific: 36_u16 }); answers.every(format!("ID3D11VideoDevice::CreateVideoDecoder on VideoDevice -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11VideoDevice::CreateVideoDecoder -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::VideoDevice::create_video_decoder(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: 96_u32, data2: 103_u16, data3: 110_u16, data4: core::array::from_fn(|_| 117_u8) }, sample_width: 96_u32, sample_height: 103_u32, output_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS }, &direct3d_11::structures::VideoDecoderConfig { guid_config_bitstream_encryption: component_object_model::structures::Guid { data1: 57_u32, data2: 64_u16, data3: 71_u16, data4: core::array::from_fn(|_| 78_u8) }, guid_config_m_bcontrol_encryption: component_object_model::structures::Guid { data1: 64_u32, data2: 71_u16, data3: 78_u16, data4: core::array::from_fn(|_| 85_u8) }, guid_config_resid_diff_encryption: component_object_model::structures::Guid { data1: 71_u32, data2: 78_u16, data3: 85_u16, data4: core::array::from_fn(|_| 92_u8) }, config_bitstream_raw: 71_u32, config_m_bcontrol_raster_order: 78_u32, config_resid_diff_host: 85_u32, config_spatial_resid8: 92_u32, config_resid8_subtraction: 99_u32, config_spatial_host8or9_clipping: 106_u32, config_spatial_resid_interleaved: 113_u32, config_intra_resid_unsigned: 120_u32, config_resid_diff_accelerator: 1_u32, config_host_inverse_scan: 8_u32, config_specific_idct: 15_u32, config4_grouped_coefs: 22_u32, config_min_render_target_buff_count: 29_u16, config_decoder_specific: 36_u16 }); answers.every(format!("ID3D11VideoDevice::CreateVideoDecoder on VideoDevice -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11VideoDevice::CreateVideoDecoder -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -46894,8 +46748,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11VideoDevice::CreateVideoProcessor on VideoDevice -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -46903,8 +46757,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11VideoDevice::CreateVideoProcessor -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -46939,8 +46793,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11VideoDevice::CreateAuthenticatedChannel on VideoDevice -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -46948,8 +46802,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11VideoDevice::CreateAuthenticatedChannel -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -47001,8 +46855,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11VideoDevice::CreateCryptoSession on VideoDevice -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -47010,8 +46864,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11VideoDevice::CreateCryptoSession -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -47075,8 +46929,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11VideoDevice::CreateVideoDecoderOutputView on VideoDevice -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -47084,8 +46938,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11VideoDevice::CreateVideoDecoderOutputView -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -47149,8 +47003,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11VideoDevice::CreateVideoProcessorInputView on VideoDevice -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -47158,8 +47012,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11VideoDevice::CreateVideoProcessorInputView -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -47226,8 +47080,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11VideoDevice::CreateVideoProcessorOutputView on VideoDevice -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -47235,8 +47089,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11VideoDevice::CreateVideoProcessorOutputView -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -47260,7 +47114,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k44.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::VideoDevice::create_video_processor_enumerator(this, &direct3d_11::structures::VideoProcessorContentDesc { input_frame_format: direct3d_11::enumerations::D3D11_VIDEO_FRAME_FORMAT_INTERLACED_TOP_FIELD_FIRST, input_frame_rate: directx_graphics_infrastructure::structures::Rational { numerator: 72_u32, denominator: 79_u32 }, input_width: 72_u32, input_height: 79_u32, output_frame_rate: directx_graphics_infrastructure::structures::Rational { numerator: 93_u32, denominator: 100_u32 }, output_width: 93_u32, output_height: 100_u32, usage: direct3d_11::enumerations::D3D11_VIDEO_USAGE_OPTIMAL_SPEED }); answers.every(format!("ID3D11VideoDevice::CreateVideoProcessorEnumerator on VideoDevice -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D11VideoDevice::CreateVideoProcessorEnumerator -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::VideoDevice::create_video_processor_enumerator(this, &direct3d_11::structures::VideoProcessorContentDesc { input_frame_format: direct3d_11::enumerations::D3D11_VIDEO_FRAME_FORMAT_INTERLACED_TOP_FIELD_FIRST, input_frame_rate: directx_graphics_infrastructure::structures::Rational { numerator: 72_u32, denominator: 79_u32 }, input_width: 72_u32, input_height: 79_u32, output_frame_rate: directx_graphics_infrastructure::structures::Rational { numerator: 93_u32, denominator: 100_u32 }, output_width: 93_u32, output_height: 100_u32, usage: direct3d_11::enumerations::D3D11_VIDEO_USAGE_OPTIMAL_SPEED }); answers.every(format!("ID3D11VideoDevice::CreateVideoProcessorEnumerator on VideoDevice -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D11VideoDevice::CreateVideoProcessorEnumerator -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -47827,8 +47681,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on VideoProcessor -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -47836,8 +47690,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -48238,8 +48092,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on VideoProcessorEnumerator -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -48247,8 +48101,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -48447,8 +48301,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.every(format!(
                     "ID3D11View::GetResource on VideoProcessorInputView -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -48476,8 +48330,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on VideoProcessorInputView -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -48485,8 +48339,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -48685,8 +48539,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.every(format!(
                     "ID3D11View::GetResource on VideoProcessorOutputView -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -48714,8 +48568,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on VideoProcessorOutputView -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -48723,8 +48577,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -48890,8 +48744,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D11DeviceChild::GetDevice on DeviceContextState -> {}",
                         match &answer {
-                            Some(v0) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
+                            Some(v0) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
                         }
                     ));
                     answer
@@ -48899,8 +48753,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D11DeviceChild::GetDevice -> {}",
                     match &answer {
-                        Some(v0) => format!("Some({})", "an object".to_string()),
-                        None => "None".to_string(),
+                        Some(v0) => some(AN_OBJECT.to_string()),
+                        None => NONE.to_string(),
                     }
                 ));
                 answer
@@ -49565,8 +49419,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIAdapter::EnumOutputs on DirectXGraphicsInfrastructureAdapter -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -49574,8 +49428,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIAdapter::EnumOutputs -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -49765,8 +49619,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on DirectXGraphicsInfrastructureAdapter -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -49774,8 +49628,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -50292,8 +50146,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIDevice::GetAdapter on DirectXGraphicsInfrastructureDevice -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -50301,8 +50155,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIDevice::GetAdapter -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -50326,7 +50180,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k64.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, 116_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.every(format!("IDXGIDevice::CreateSurface on DirectXGraphicsInfrastructureDevice -> {}", match &answer { Ok(v0) => format!("Ok({})", format!("[{}]", v0.iter().map(|v00| match v00 { Some(v000) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", "))), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => format!("Ok({})", format!("[{}]", v0.iter().map(|v00| match v00 { Some(v000) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", "))), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, 116_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.every(format!("IDXGIDevice::CreateSurface on DirectXGraphicsInfrastructureDevice -> {}", match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -50510,8 +50364,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on DirectXGraphicsInfrastructureDevice -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -50519,8 +50373,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -50624,7 +50478,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIFactory6::EnumAdapterByGpuPreference on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactory6::EnumAdapterByGpuPreference -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIFactory6::EnumAdapterByGpuPreference on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory6::EnumAdapterByGpuPreference -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -50663,7 +50517,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let panics = driven.panicked;
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::Factory4::enum_adapter_by_luid(this, component_object_model::structures::Luid { low_part: 5_u32, high_part: 12_i32 }, &component_object_model::structures::Guid { data1: 3_u32, data2: 10_u16, data3: 17_u16, data4: core::array::from_fn(|_| 24_u8) }); answers.every(format!("IDXGIFactory4::EnumAdapterByLuid on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Factory4::enum_adapter_by_luid(this, component_object_model::structures::Luid { low_part: 5_u32, high_part: 12_i32 }, &component_object_model::structures::Guid { data1: 3_u32, data2: 10_u16, data3: 17_u16, data4: core::array::from_fn(|_| 24_u8) }); answers.every(format!("IDXGIFactory4::EnumAdapterByLuid on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.every_not_called_since(
             every,
@@ -50679,7 +50533,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIFactory4::EnumWarpAdapter on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactory4::EnumWarpAdapter -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIFactory4::EnumWarpAdapter on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory4::EnumWarpAdapter -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -50740,7 +50594,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(98), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 87_u32, denominator: 94_u32 }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForHwnd on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForHwnd -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(98), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 87_u32, denominator: 94_u32 }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForHwnd on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForHwnd -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -50762,7 +50616,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
         let Some(v2) = (if let Some(x) = o.s61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.s62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.s63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.s64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.s65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.s66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.s67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.s68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.s69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.s70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.s71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.s72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.s73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.s74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.s75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.s76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForCoreWindow on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForCoreWindow -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForCoreWindow on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForCoreWindow -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -50923,7 +50777,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForComposition on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForComposition -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForComposition on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForComposition -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -50943,7 +50797,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory1::enum_adapters1(this, 9_u32); answers.every(format!("IDXGIFactory1::EnumAdapters1 on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactory1::EnumAdapters1 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory1::enum_adapters1(this, 9_u32); answers.every(format!("IDXGIFactory1::EnumAdapters1 on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory1::EnumAdapters1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -51008,8 +50862,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIFactory::EnumAdapters on DirectXGraphicsInfrastructureFactory -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -51017,8 +50871,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIFactory::EnumAdapters -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -51083,7 +50937,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 65_u32, height: 72_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 86_u32, denominator: 93_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 72_u32, quality: 79_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 79_u32, output_window: component_object_model::structures::Hwnd(86), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: 107_u32 }); answers.every(format!("IDXGIFactory::CreateSwapChain on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactory::CreateSwapChain -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 65_u32, height: 72_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 86_u32, denominator: 93_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 72_u32, quality: 79_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 79_u32, output_window: component_object_model::structures::Hwnd(86), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: 107_u32 }); answers.every(format!("IDXGIFactory::CreateSwapChain on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory::CreateSwapChain -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -51101,7 +50955,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let panics = driven.panicked;
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::Factory::create_software_adapter(this, component_object_model::structures::Hmodule(0)); answers.every(format!("IDXGIFactory::CreateSoftwareAdapter on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Factory::create_software_adapter(this, component_object_model::structures::Hmodule(0)); answers.every(format!("IDXGIFactory::CreateSoftwareAdapter on DirectXGraphicsInfrastructureFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.every_not_called_since(
             every,
@@ -51227,8 +51081,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on DirectXGraphicsInfrastructureFactory -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -51236,8 +51090,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -51262,7 +51116,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k67.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle on DirectXGraphicsInfrastructureFactoryMedia -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle on DirectXGraphicsInfrastructureFactoryMedia -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle on DirectXGraphicsInfrastructureFactoryMedia");
         answers.every_not_called_since(every, "IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle on DirectXGraphicsInfrastructureFactoryMedia", driven.panicked > panics);
@@ -51277,7 +51131,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k67.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
         let Some(v2) = o.s72.as_ref().or(o.k72.as_ref()) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: 58_u32 }, v2, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle on DirectXGraphicsInfrastructureFactoryMedia -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: 58_u32 }, v2, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle on DirectXGraphicsInfrastructureFactoryMedia -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle on DirectXGraphicsInfrastructureFactoryMedia");
         answers.every_not_called_since(every, "IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle on DirectXGraphicsInfrastructureFactoryMedia", driven.panicked > panics);
@@ -52022,7 +51876,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k69.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIDeviceSubObject::GetDevice on DirectXGraphicsInfrastructureKeyedMutex -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIDeviceSubObject::GetDevice -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIDeviceSubObject::GetDevice on DirectXGraphicsInfrastructureKeyedMutex -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIDeviceSubObject::GetDevice -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -52127,8 +51981,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on DirectXGraphicsInfrastructureKeyedMutex -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -52136,8 +51990,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -52218,7 +52072,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, 31_u32, &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]); answers.every(format!("IDXGIOutput5::DuplicateOutput1 on DirectXGraphicsInfrastructureOutput -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIOutput5::DuplicateOutput1 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, 31_u32, &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]); answers.every(format!("IDXGIOutput5::DuplicateOutput1 on DirectXGraphicsInfrastructureOutput -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIOutput5::DuplicateOutput1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -52363,7 +52217,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output1::duplicate_output(this, v1); answers.every(format!("IDXGIOutput1::DuplicateOutput on DirectXGraphicsInfrastructureOutput -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIOutput1::DuplicateOutput -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output1::duplicate_output(this, v1); answers.every(format!("IDXGIOutput1::DuplicateOutput on DirectXGraphicsInfrastructureOutput -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIOutput1::DuplicateOutput -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -52879,8 +52733,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on DirectXGraphicsInfrastructureOutput -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -52888,8 +52742,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -52933,7 +52787,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::acquire_next_frame(this, 24_u32); answers.every(format!("IDXGIOutputDuplication::AcquireNextFrame on DirectXGraphicsInfrastructureOutputDuplication -> {}", match &answer { Ok(v0) => format!("Ok({})", { let (v0t0, v0t1) = v0; format!("({}, {})", format!("{:?}", v0t0), "an object".to_string()) }), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIOutputDuplication::AcquireNextFrame -> {}", match &answer { Ok(v0) => format!("Ok({})", { let (v0t0, v0t1) = v0; format!("({}, {})", format!("{:?}", v0t0), "an object".to_string()) }), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::acquire_next_frame(this, 24_u32); answers.every(format!("IDXGIOutputDuplication::AcquireNextFrame on DirectXGraphicsInfrastructureOutputDuplication -> {}", match &answer { Ok(v0) => ok({ let (v0t0, v0t1) = v0; tuple(vec![format!("{:?}", v0t0), AN_OBJECT.to_string()]) }), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIOutputDuplication::AcquireNextFrame -> {}", match &answer { Ok(v0) => ok({ let (v0t0, v0t1) = v0; tuple(vec![format!("{:?}", v0t0), AN_OBJECT.to_string()]) }), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "IDXGIOutputDuplication::AcquireNextFrame on DirectXGraphicsInfrastructureOutputDuplication");
         answers.every_not_called_since(every, "IDXGIOutputDuplication::AcquireNextFrame on DirectXGraphicsInfrastructureOutputDuplication", driven.panicked > panics);
@@ -53070,7 +52924,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Object::get_parent(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIObject::GetParent on DirectXGraphicsInfrastructureOutputDuplication -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIObject::GetParent -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Object::get_parent(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIObject::GetParent on DirectXGraphicsInfrastructureOutputDuplication -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIObject::GetParent -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -53090,7 +52944,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k72.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Resource1::create_subresource_surface(this, 35_u32); answers.every(format!("IDXGIResource1::CreateSubresourceSurface on DirectXGraphicsInfrastructureResource -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIResource1::CreateSubresourceSurface -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Resource1::create_subresource_surface(this, 35_u32); answers.every(format!("IDXGIResource1::CreateSubresourceSurface on DirectXGraphicsInfrastructureResource -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIResource1::CreateSubresourceSurface -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -53220,7 +53074,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k72.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIDeviceSubObject::GetDevice on DirectXGraphicsInfrastructureResource -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIDeviceSubObject::GetDevice -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIDeviceSubObject::GetDevice on DirectXGraphicsInfrastructureResource -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIDeviceSubObject::GetDevice -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -53325,8 +53179,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on DirectXGraphicsInfrastructureResource -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -53334,8 +53188,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -53375,11 +53229,11 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGISurface2::GetResource on DirectXGraphicsInfrastructureSurface -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", {
+                            Ok(v0) => ok({
                                 let (v0t0, v0t1) = v0;
-                                format!("({}, {})", "an object".to_string(), format!("{:?}", v0t1))
+                                tuple(vec![AN_OBJECT.to_string(), format!("{:?}", v0t1)])
                             }),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -53387,11 +53241,11 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGISurface2::GetResource -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", {
+                        Ok(v0) => ok({
                             let (v0t0, v0t1) = v0;
-                            format!("({}, {})", "an object".to_string(), format!("{:?}", v0t1))
+                            tuple(vec![AN_OBJECT.to_string(), format!("{:?}", v0t1)])
                         }),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -53541,7 +53395,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k73.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIDeviceSubObject::GetDevice on DirectXGraphicsInfrastructureSurface -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIDeviceSubObject::GetDevice -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIDeviceSubObject::GetDevice on DirectXGraphicsInfrastructureSurface -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIDeviceSubObject::GetDevice -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -53671,8 +53525,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on DirectXGraphicsInfrastructureSurface -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -53680,8 +53534,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -54024,7 +53878,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGISwapChain1::GetCoreWindow on DirectXGraphicsInfrastructureSwapChain -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGISwapChain1::GetCoreWindow -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGISwapChain1::GetCoreWindow on DirectXGraphicsInfrastructureSwapChain -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGISwapChain1::GetCoreWindow -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -54110,7 +53964,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain1::get_restrict_to_output(this); answers.every(format!("IDXGISwapChain1::GetRestrictToOutput on DirectXGraphicsInfrastructureSwapChain -> {}", match &answer { Ok(v0) => format!("Ok({})", match v0 { Some(v00) => format!("Some({})", "an object".to_string()), None => "None".to_string() }), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGISwapChain1::GetRestrictToOutput -> {}", match &answer { Ok(v0) => format!("Ok({})", match v0 { Some(v00) => format!("Some({})", "an object".to_string()), None => "None".to_string() }), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain1::get_restrict_to_output(this); answers.every(format!("IDXGISwapChain1::GetRestrictToOutput on DirectXGraphicsInfrastructureSwapChain -> {}", match &answer { Ok(v0) => ok(match v0 { Some(v00) => some(AN_OBJECT.to_string()), None => NONE.to_string() }), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGISwapChain1::GetRestrictToOutput -> {}", match &answer { Ok(v0) => ok(match v0 { Some(v00) => some(AN_OBJECT.to_string()), None => NONE.to_string() }), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -54259,8 +54113,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGISwapChain::GetBuffer on DirectXGraphicsInfrastructureSwapChain -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -54268,8 +54122,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGISwapChain::GetBuffer -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -54313,7 +54167,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain::get_fullscreen_state(this); answers.every(format!("IDXGISwapChain::GetFullscreenState on DirectXGraphicsInfrastructureSwapChain -> {}", match &answer { Ok(v0) => format!("Ok({})", { let (v0t0, v0t1) = v0; format!("({}, {})", format!("{:?}", v0t0), "an object".to_string()) }), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGISwapChain::GetFullscreenState -> {}", match &answer { Ok(v0) => format!("Ok({})", { let (v0t0, v0t1) = v0; format!("({}, {})", format!("{:?}", v0t0), "an object".to_string()) }), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain::get_fullscreen_state(this); answers.every(format!("IDXGISwapChain::GetFullscreenState on DirectXGraphicsInfrastructureSwapChain -> {}", match &answer { Ok(v0) => ok({ let (v0t0, v0t1) = v0; tuple(vec![format!("{:?}", v0t0), AN_OBJECT.to_string()]) }), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGISwapChain::GetFullscreenState -> {}", match &answer { Ok(v0) => ok({ let (v0t0, v0t1) = v0; tuple(vec![format!("{:?}", v0t0), AN_OBJECT.to_string()]) }), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -54396,7 +54250,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain::get_containing_output(this); answers.every(format!("IDXGISwapChain::GetContainingOutput on DirectXGraphicsInfrastructureSwapChain -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGISwapChain::GetContainingOutput -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain::get_containing_output(this); answers.every(format!("IDXGISwapChain::GetContainingOutput on DirectXGraphicsInfrastructureSwapChain -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGISwapChain::GetContainingOutput -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -54456,7 +54310,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIDeviceSubObject::GetDevice on DirectXGraphicsInfrastructureSwapChain -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIDeviceSubObject::GetDevice -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(this, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIDeviceSubObject::GetDevice on DirectXGraphicsInfrastructureSwapChain -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIDeviceSubObject::GetDevice -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -54561,8 +54415,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "IDXGIObject::GetParent on DirectXGraphicsInfrastructureSwapChain -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -54570,8 +54424,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -54687,16 +54541,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "D3D11CreateDevice -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", {
+                            Ok(v0) => ok({
                                 let (v0t0, v0t1, v0t2) = v0;
-                                format!(
-                                    "({}, {}, {})",
-                                    "an object".to_string(),
+                                tuple(vec![
+                                    AN_OBJECT.to_string(),
                                     format!("{:?}", v0t1),
-                                    "an object".to_string()
-                                )
+                                    AN_OBJECT.to_string(),
+                                ])
                             }),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -54704,16 +54557,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "D3D11CreateDevice -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", {
+                        Ok(v0) => ok({
                             let (v0t0, v0t1, v0t2) = v0;
-                            format!(
-                                "({}, {}, {})",
-                                "an object".to_string(),
+                            tuple(vec![
+                                AN_OBJECT.to_string(),
                                 format!("{:?}", v0t1),
-                                "an object".to_string()
-                            )
+                                AN_OBJECT.to_string(),
+                            ])
                         }),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -54729,7 +54581,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-        failure_is_negative({ let answer = { let answer = direct3d_11::Direct3D11::create_device_and_swap_chain(&o.api, o.k61.as_ref(), direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE, component_object_model::structures::Hmodule(0), direct3d_11::enumerations::D3D11_CREATE_DEVICE_SWITCH_TO_REF, &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC], 124_u32, Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 32_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 60_u32, denominator: 1_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 2_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 2_u32, output_window: component_object_model::structures::Hwnd(29), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 })); answers.every(format!("D3D11CreateDeviceAndSwapChain -> {}", match &answer { Ok(v0) => format!("Ok({})", { let (v0t0, v0t1, v0t2, v0t3) = v0; format!("({}, {}, {}, {})", "an object".to_string(), "an object".to_string(), format!("{:?}", v0t2), "an object".to_string()) }), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("D3D11CreateDeviceAndSwapChain -> {}", match &answer { Ok(v0) => format!("Ok({})", { let (v0t0, v0t1, v0t2, v0t3) = v0; format!("({}, {}, {}, {})", "an object".to_string(), "an object".to_string(), format!("{:?}", v0t2), "an object".to_string()) }), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Direct3D11::create_device_and_swap_chain(&o.api, o.k61.as_ref(), direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE, component_object_model::structures::Hmodule(0), direct3d_11::enumerations::D3D11_CREATE_DEVICE_SWITCH_TO_REF, &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC], 124_u32, Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 32_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 60_u32, denominator: 1_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 2_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 2_u32, output_window: component_object_model::structures::Hwnd(29), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 })); answers.every(format!("D3D11CreateDeviceAndSwapChain -> {}", match &answer { Ok(v0) => ok({ let (v0t0, v0t1, v0t2, v0t3) = v0; tuple(vec![AN_OBJECT.to_string(), AN_OBJECT.to_string(), format!("{:?}", v0t2), AN_OBJECT.to_string()]) }), Err(v0) => err(v0.0) })); answer }; answers.push(format!("D3D11CreateDeviceAndSwapChain -> {}", match &answer { Ok(v0) => ok({ let (v0t0, v0t1, v0t2, v0t3) = v0; tuple(vec![AN_OBJECT.to_string(), AN_OBJECT.to_string(), format!("{:?}", v0t2), AN_OBJECT.to_string()]) }), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "D3D11CreateDeviceAndSwapChain");
         answers.every_not_called_since(
@@ -55151,18 +55003,17 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 answers.push(format!(
                     "ID3D11Device1::CreateDeviceContextState -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", {
+                        Ok(v0) => ok({
                             let (v0t0, v0t1) = v0;
-                            format!(
-                                "({}, {})",
+                            tuple(vec![
                                 format!("{:?}", v0t0),
                                 match v0t1 {
-                                    Some(v0t10) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
-                                }
-                            )
+                                    Some(v0t10) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
+                                },
+                            ])
                         }),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -55182,7 +55033,7 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
-        let _ = { let answer = direct3d_11::Device::create_input_layout(this, &(0..at).map(|_| direct3d_11::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: 15_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: 29_u32, aligned_byte_offset: 36_u32, input_slot_class: direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, instance_data_step_rate: 50_u32 }).collect::<Vec<_>>()[..], &[110_u8]); answers.push(format!("ID3D11Device::CreateInputLayout -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer };
+        let _ = { let answer = direct3d_11::Device::create_input_layout(this, &(0..at).map(|_| direct3d_11::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: 15_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: 29_u32, aligned_byte_offset: 36_u32, input_slot_class: direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, instance_data_step_rate: 50_u32 }).collect::<Vec<_>>()[..], &[110_u8]); answers.push(format!("ID3D11Device::CreateInputLayout -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
         answers.not_called_since(noted, "ID3D11Device::CreateInputLayout count NumElements");
@@ -55195,7 +55046,7 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
-        let _ = { let answer = direct3d_11::Device::create_input_layout(this, &[direct3d_11::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: 15_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: 29_u32, aligned_byte_offset: 36_u32, input_slot_class: direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, instance_data_step_rate: 50_u32 }], &(0..at).map(|_| 110_u8).collect::<Vec<_>>()[..]); answers.push(format!("ID3D11Device::CreateInputLayout -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer };
+        let _ = { let answer = direct3d_11::Device::create_input_layout(this, &[direct3d_11::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: 15_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: 29_u32, aligned_byte_offset: 36_u32, input_slot_class: direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, instance_data_step_rate: 50_u32 }], &(0..at).map(|_| 110_u8).collect::<Vec<_>>()[..]); answers.push(format!("ID3D11Device::CreateInputLayout -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
         answers.not_called_since(
@@ -55222,8 +55073,8 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 answers.push(format!(
                     "ID3D11Device::CreateVertexShader -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -55254,8 +55105,8 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 answers.push(format!(
                     "ID3D11Device::CreateGeometryShader -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -55296,8 +55147,8 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 answers.push(format!(
                     "ID3D11Device::CreateGeometryShaderWithStreamOutput -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -55340,8 +55191,8 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 answers.push(format!(
                     "ID3D11Device::CreateGeometryShaderWithStreamOutput -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -55382,8 +55233,8 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 answers.push(format!(
                     "ID3D11Device::CreateGeometryShaderWithStreamOutput -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -55414,8 +55265,8 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 answers.push(format!(
                     "ID3D11Device::CreatePixelShader -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -55446,8 +55297,8 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 answers.push(format!(
                     "ID3D11Device::CreateHullShader -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -55475,8 +55326,8 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 answers.push(format!(
                     "ID3D11Device::CreateDomainShader -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -55507,8 +55358,8 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 answers.push(format!(
                     "ID3D11Device::CreateComputeShader -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -55590,7 +55441,7 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
-        let _ = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, at_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => format!("Ok({})", format!("[{}]", v0.iter().map(|v00| match v00 { Some(v000) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", "))), Err(v0) => format!("Err({:#x})", v0.0) })); answer };
+        let _ = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, at_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer };
         true
         });
         answers.not_called_since(noted, "IDXGIDevice::CreateSurface count NumSurfaces");
@@ -55902,21 +55753,18 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     "ID3D11DeviceContext1::VSGetConstantBuffers1 -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             format!("{:?}", vt1),
-                            format!("{:?}", vt2)
-                        )
+                            format!("{:?}", vt2),
+                        ])
                     }
                 ));
                 answer
@@ -55945,21 +55793,18 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     "ID3D11DeviceContext1::HSGetConstantBuffers1 -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             format!("{:?}", vt1),
-                            format!("{:?}", vt2)
-                        )
+                            format!("{:?}", vt2),
+                        ])
                     }
                 ));
                 answer
@@ -55988,21 +55833,18 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     "ID3D11DeviceContext1::DSGetConstantBuffers1 -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             format!("{:?}", vt1),
-                            format!("{:?}", vt2)
-                        )
+                            format!("{:?}", vt2),
+                        ])
                     }
                 ));
                 answer
@@ -56031,21 +55873,18 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     "ID3D11DeviceContext1::GSGetConstantBuffers1 -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             format!("{:?}", vt1),
-                            format!("{:?}", vt2)
-                        )
+                            format!("{:?}", vt2),
+                        ])
                     }
                 ));
                 answer
@@ -56074,21 +55913,18 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     "ID3D11DeviceContext1::PSGetConstantBuffers1 -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             format!("{:?}", vt1),
-                            format!("{:?}", vt2)
-                        )
+                            format!("{:?}", vt2),
+                        ])
                     }
                 ));
                 answer
@@ -56117,21 +55953,18 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     "ID3D11DeviceContext1::CSGetConstantBuffers1 -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             format!("{:?}", vt1),
-                            format!("{:?}", vt2)
-                        )
+                            format!("{:?}", vt2),
+                        ])
                     }
                 ));
                 answer
@@ -56975,16 +56808,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::vs_get_constant_buffers(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::VSGetConstantBuffers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57011,16 +56842,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::ps_get_shader_resources(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::PSGetShaderResources -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57046,16 +56875,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 let answer = direct3d_11::DeviceContext::ps_get_samplers(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::PSGetSamplers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57082,16 +56909,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::ps_get_constant_buffers(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::PSGetConstantBuffers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57118,21 +56943,18 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::ia_get_vertex_buffers(this, 41_u32, at_u32);
                 answers.push(format!("ID3D11DeviceContext::IAGetVertexBuffers -> {}", {
                     let (vt0, vt1, vt2) = &answer;
-                    format!(
-                        "({}, {}, {})",
-                        format!(
-                            "[{}]",
+                    tuple(vec![
+                        list(
                             vt0.iter()
                                 .map(|vt00| match vt00 {
-                                    Some(vt000) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(vt000) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect(),
                         ),
                         format!("{:?}", vt1),
-                        format!("{:?}", vt2)
-                    )
+                        format!("{:?}", vt2),
+                    ])
                 }));
                 answer
             };
@@ -57158,16 +56980,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::gs_get_constant_buffers(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::GSGetConstantBuffers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57194,16 +57014,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::vs_get_shader_resources(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::VSGetShaderResources -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57229,16 +57047,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 let answer = direct3d_11::DeviceContext::vs_get_samplers(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::VSGetSamplers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57265,16 +57081,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::gs_get_shader_resources(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::GSGetShaderResources -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57300,16 +57114,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 let answer = direct3d_11::DeviceContext::gs_get_samplers(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::GSGetSamplers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57335,23 +57147,20 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 let answer = direct3d_11::DeviceContext::om_get_render_targets(this, at_u32);
                 answers.push(format!("ID3D11DeviceContext::OMGetRenderTargets -> {}", {
                     let (vt0, vt1) = &answer;
-                    format!(
-                        "({}, {})",
-                        format!(
-                            "[{}]",
+                    tuple(vec![
+                        list(
                             vt0.iter()
                                 .map(|vt00| match vt00 {
-                                    Some(vt000) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
+                                    Some(vt000) => some(AN_OBJECT.to_string()),
+                                    None => NONE.to_string(),
                                 })
-                                .collect::<Vec<String>>()
-                                .join(", ")
+                                .collect(),
                         ),
                         match vt1 {
-                            Some(vt10) => format!("Some({})", "an object".to_string()),
-                            None => "None".to_string(),
-                        }
-                    )
+                            Some(vt10) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
+                        },
+                    ])
                 }));
                 answer
             };
@@ -57381,33 +57190,28 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     "ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             match vt1 {
-                                Some(vt10) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(vt10) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             },
-                            format!(
-                                "[{}]",
+                            list(
                                 vt2.iter()
                                     .map(|vt20| match vt20 {
-                                        Some(vt200) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt200) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
-                            )
-                        )
+                                    .collect(),
+                            ),
+                        ])
                     }
                 ));
                 answer
@@ -57438,33 +57242,28 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     "ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews -> {}",
                     {
                         let (vt0, vt1, vt2) = &answer;
-                        format!(
-                            "({}, {}, {})",
-                            format!(
-                                "[{}]",
+                        tuple(vec![
+                            list(
                                 vt0.iter()
                                     .map(|vt00| match vt00 {
-                                        Some(vt000) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt000) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
+                                    .collect(),
                             ),
                             match vt1 {
-                                Some(vt10) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(vt10) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             },
-                            format!(
-                                "[{}]",
+                            list(
                                 vt2.iter()
                                     .map(|vt20| match vt20 {
-                                        Some(vt200) => format!("Some({})", "an object".to_string()),
-                                        None => "None".to_string(),
+                                        Some(vt200) => some(AN_OBJECT.to_string()),
+                                        None => NONE.to_string(),
                                     })
-                                    .collect::<Vec<String>>()
-                                    .join(", ")
-                            )
-                        )
+                                    .collect(),
+                            ),
+                        ])
                     }
                 ));
                 answer
@@ -57490,16 +57289,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 let answer = direct3d_11::DeviceContext::so_get_targets(this, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::SOGetTargets -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57577,16 +57374,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::hs_get_shader_resources(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::HSGetShaderResources -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57612,16 +57407,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 let answer = direct3d_11::DeviceContext::hs_get_samplers(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::HSGetSamplers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57648,16 +57441,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::hs_get_constant_buffers(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::HSGetConstantBuffers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57684,16 +57475,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::ds_get_shader_resources(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::DSGetShaderResources -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57719,16 +57508,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 let answer = direct3d_11::DeviceContext::ds_get_samplers(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::DSGetSamplers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57755,16 +57542,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::ds_get_constant_buffers(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::DSGetConstantBuffers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57791,16 +57576,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::cs_get_shader_resources(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::CSGetShaderResources -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57827,16 +57610,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::cs_get_unordered_access_views(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::CSGetUnorderedAccessViews -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57862,16 +57643,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 let answer = direct3d_11::DeviceContext::cs_get_samplers(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::CSGetSamplers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer
@@ -57898,16 +57677,14 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     direct3d_11::DeviceContext::cs_get_constant_buffers(this, 41_u32, at_u32);
                 answers.push(format!(
                     "ID3D11DeviceContext::CSGetConstantBuffers -> {}",
-                    format!(
-                        "[{}]",
-                        &answer
+                    list(
+                        answer
                             .iter()
                             .map(|v0| match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
                             })
-                            .collect::<Vec<String>>()
-                            .join(", ")
+                            .collect()
                     )
                 ));
                 answer

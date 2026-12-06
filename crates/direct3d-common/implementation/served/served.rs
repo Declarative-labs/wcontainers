@@ -26,11 +26,9 @@ pub struct Served<S>(pub S);
 /// What an implementation serves: a type per object kind, a function per method it serves (each one left out
 /// refuses).
 pub trait Serve: Sized + Send + Sync + 'static {
-    /// The implementation's object of the kind `Blob` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Blob` (`Infallible` if none is made).
     type Blob: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DestructionNotifier` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DestructionNotifier` (`Infallible` if none is made).
     type DestructionNotifier: Clone + Eq + Hash + Send + Sync + 'static;
 
     /// `ID3DBlob::GetBufferPointer`: left out, it refuses.

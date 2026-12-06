@@ -2360,6 +2360,42 @@ fn answered<T>(answer: T) -> bool {
     true
 }
 
+/// What an answer's summary writes for an object: its identity is no value to compare.
+const AN_OBJECT: &str = "an object";
+
+/// What an answer's summary writes for no value.
+const NONE: &str = "None";
+
+/// The summary of a success holding `value`'s summary.
+fn ok(value: String) -> String {
+    format!("Ok({value})")
+}
+
+/// The summary of a failure: its code in hexadecimal.
+fn err(code: impl core::fmt::LowerHex) -> String {
+    format!("Err({code:#x})")
+}
+
+/// The summary of a value given.
+fn some(value: String) -> String {
+    format!("Some({value})")
+}
+
+/// The summary of a list, each element's summary in order.
+fn list(each: Vec<String>) -> String {
+    format!("[{}]", each.join(", "))
+}
+
+/// The summary of a tuple, each part's summary in order.
+fn tuple(parts: Vec<String>) -> String {
+    format!("({})", parts.join(", "))
+}
+
+/// The summary of a mapping: its pitches (its memory is compared by what the caller reads and writes).
+fn mapped(row_pitch: impl core::fmt::Display, depth_pitch: impl core::fmt::Display) -> String {
+    format!("MappedSubresource {{ row_pitch: {row_pitch}, depth_pitch: {depth_pitch} }}")
+}
+
 /// What each method both glues carry to the implementation answered, in the order called: the place and the answer's
 /// every field (`Debug`), an object in it named only as one (its identity is no value); and the caller's bytes after a
 /// method that writes them. The same drive made on an implementation directly and through both glues must give the same.
@@ -2916,30 +2952,32 @@ fn answer_summary(ty: &str, expr: &str, name: &str) -> (String, &'static str) {
         let parts = super::record::split_types(inner);
         let (ok, what) = answer_summary(parts.first().map_or("", String::as_str), &v, &v);
         let what = if what.starts_with("an object only") { "an object, or a failure: compared, its success and the failure's code" } else { what };
-        return (format!("match {expr} {{ Ok({v}) => format!(\"Ok({{}})\", {ok}), Err({v}) => format!(\"Err({{:#x}})\", {v}.0) }}"), what);
+        return (format!("match {expr} {{ Ok({v}) => ok({ok}), Err({v}) => err({v}.0) }}"), what);
     }
     if let Some(inner) = ty.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
         let (some, what) = answer_summary(inner, &v, &v);
         let what = if what.starts_with("an object only") { "an object or none: compared, whether there is one" } else { what };
-        return (format!("match {expr} {{ Some({v}) => format!(\"Some({{}})\", {some}), None => \"None\".to_string() }}"), what);
+        return (format!("match {expr} {{ Some({v}) => some({some}), None => NONE.to_string() }}"), what);
     }
     if let Some(inner) = ty.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
         let (each, what) = answer_summary(inner, &v, &v);
         let what = if what.starts_with("an object") { "a list of objects: compared, its length and which are none" } else { holding };
-        return (format!("format!(\"[{{}}]\", {expr}.iter().map(|{v}| {each}).collect::<Vec<String>>().join(\", \"))"), what);
+        // (A borrowed answer's method and field are reached through the answer itself, which auto-borrows.)
+        let owner = expr.strip_prefix('&').unwrap_or(expr);
+        return (format!("list({owner}.iter().map(|{v}| {each}).collect())"), what);
     }
     if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
         let parts = super::record::split_types(inner);
         let names: Vec<String> = (0..parts.len()).map(|at| format!("{name}t{at}")).collect();
         let shown: Vec<String> = parts.iter().zip(&names).map(|(part, part_name)| answer_summary(part, part_name, part_name).0).collect();
-        let holes = vec!["{}"; parts.len()].join(", ");
-        return (format!("{{ let ({}) = {expr}; format!(\"({holes})\", {}) }}", names.join(", "), shown.join(", ")), holding);
+        return (format!("{{ let ({}) = {expr}; tuple(vec![{}]) }}", names.join(", "), shown.join(", ")), holding);
     }
     // A mapping: its pitches are values; its memory is the lent bytes, compared by what the caller reads and writes.
     if ty.contains("::MappedSubresource<") {
-        return (format!("format!(\"MappedSubresource {{{{ row_pitch: {{}}, depth_pitch: {{}} }}}}\", {expr}.row_pitch, {expr}.depth_pitch)"), holding);
+        let owner = expr.strip_prefix('&').unwrap_or(expr);
+        return (format!("mapped({owner}.row_pitch, {owner}.depth_pitch)"), holding);
     }
-    ("\"an object\".to_string()".to_string(), "an object only: its identity is no value to compare")
+    ("AN_OBJECT.to_string()".to_string(), "an object only: its identity is no value to compare")
 }
 
 /// Reads the set's structures and enumerations from the interface crates' text (src/glue_hostile.rs `Shapes`).

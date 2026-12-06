@@ -28,41 +28,29 @@ pub struct Served<S>(pub S);
 /// What an implementation serves: a type per object kind, a function per method it serves (each one left out
 /// refuses).
 pub trait Serve: Sized + Send + Sync + 'static {
-    /// The implementation's object of the kind `CommandAllocator` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `CommandAllocator` (`Infallible` if none is made).
     type CommandAllocator: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `CommandQueue` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `CommandQueue` (`Infallible` if none is made).
     type CommandQueue: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DescriptorHeap` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DescriptorHeap` (`Infallible` if none is made).
     type DescriptorHeap: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Device` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Device` (`Infallible` if none is made).
     type Device: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Fence` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Fence` (`Infallible` if none is made).
     type Fence: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `GraphicsCommandList` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `GraphicsCommandList` (`Infallible` if none is made).
     type GraphicsCommandList: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `PipelineState` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `PipelineState` (`Infallible` if none is made).
     type PipelineState: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `QueryHeap` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `QueryHeap` (`Infallible` if none is made).
     type QueryHeap: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Resource` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Resource` (`Infallible` if none is made).
     type Resource: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `RootSignature` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `RootSignature` (`Infallible` if none is made).
     type RootSignature: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Blob` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Blob` (`Infallible` if none is made).
     type Direct3DCommonBlob: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DestructionNotifier` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DestructionNotifier` (`Infallible` if none is made).
     type Direct3DCommonDestructionNotifier: Clone + Eq + Hash + Send + Sync + 'static;
     /// Memory a Map of `direct3d-12` lends until its Unmap.
     type Mapped: wcontainers_volatile_bytes::VolatileBytesMut + Send + Sync + 'static;

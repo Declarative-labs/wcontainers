@@ -174,6 +174,42 @@ fn answered<T>(answer: T) -> bool {
     true
 }
 
+/// What an answer's summary writes for an object: its identity is no value to compare.
+const AN_OBJECT: &str = "an object";
+
+/// What an answer's summary writes for no value.
+const NONE: &str = "None";
+
+/// The summary of a success holding `value`'s summary.
+fn ok(value: String) -> String {
+    format!("Ok({value})")
+}
+
+/// The summary of a failure: its code in hexadecimal.
+fn err(code: impl core::fmt::LowerHex) -> String {
+    format!("Err({code:#x})")
+}
+
+/// The summary of a value given.
+fn some(value: String) -> String {
+    format!("Some({value})")
+}
+
+/// The summary of a list, each element's summary in order.
+fn list(each: Vec<String>) -> String {
+    format!("[{}]", each.join(", "))
+}
+
+/// The summary of a tuple, each part's summary in order.
+fn tuple(parts: Vec<String>) -> String {
+    format!("({})", parts.join(", "))
+}
+
+/// The summary of a mapping: its pitches (its memory is compared by what the caller reads and writes).
+fn mapped(row_pitch: impl core::fmt::Display, depth_pitch: impl core::fmt::Display) -> String {
+    format!("MappedSubresource {{ row_pitch: {row_pitch}, depth_pitch: {depth_pitch} }}")
+}
+
 /// What each method both glues carry to the implementation answered, in the order called: the place and the answer's
 /// every field (`Debug`), an object in it named only as one (its identity is no value); and the caller's bytes after a
 /// method that writes them. The same drive made on an implementation directly and through both glues must give the same.
@@ -7265,7 +7301,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k54.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: 65_i32, flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: 79_u32 }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.every(format!("ID3D12Device::CreateCommandQueue on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D12Device::CreateCommandQueue -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: 65_i32, flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: 79_u32 }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.every(format!("ID3D12Device::CreateCommandQueue on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D12Device::CreateCommandQueue -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D12Device::CreateCommandQueue on Device");
         answers.every_not_called_since(
@@ -7294,8 +7330,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D12Device::CreateCommandAllocator on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -7303,8 +7339,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D12Device::CreateCommandAllocator -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -7325,7 +7361,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k54.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_12::Device::create_graphics_pipeline_state(this, &{ let mut desc = direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: None, vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![72_u8] }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![79_u8] }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![86_u8] }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![93_u8] }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![100_u8] }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: vec![direct3d_12::structures::SoDeclarationEntry { stream: 114_u32, semantic_name: Some(std::ffi::CString::from(c"known")), semantic_index: 2_u32, start_component: 9_u8, component_count: 16_u8, output_slot: 23_u8 }], buffer_strides: vec![114_u32], rasterized_stream: 121_u32 }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: true, independent_blend_enable: true, render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: true, logic_op_enable: true, src_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, src_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op_alpha: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, logic_op: direct3d_12::enumerations::D3D12_LOGIC_OP_SET, render_target_write_mask: 72_u8 }) }, sample_mask: 114_u32, rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::D3D12_FILL_MODE_WIREFRAME, cull_mode: direct3d_12::enumerations::D3D12_CULL_MODE_NONE, front_counter_clockwise: true, depth_bias: 23_i32, depth_bias_clamp: 30.5_f32, slope_scaled_depth_bias: 37.5_f32, depth_clip_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: 65_u32, conservative_raster: direct3d_12::enumerations::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: true, depth_write_mask: direct3d_12::enumerations::D3D12_DEPTH_WRITE_MASK_ALL, depth_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER, stencil_enable: true, stencil_read_mask: 37_u8, stencil_write_mask: 44_u8, front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: vec![direct3d_12::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: 30_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: 44_u32, aligned_byte_offset: 51_u32, input_slot_class: direct3d_12::enumerations::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, instance_data_step_rate: 65_u32 }] }, ib_strip_cut_value: direct3d_12::enumerations::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0XFFFF, primitive_topology_type: direct3d_12::enumerations::D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT, num_render_targets: 30_u32, rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS), dsv_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 58_u32, quality: 65_u32 }, node_mask: 58_u32, cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: vec![72_u8] }, flags: direct3d_12::enumerations::D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG }; desc.root_signature = o.k60.as_ref(); desc }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.every(format!("ID3D12Device::CreateGraphicsPipelineState on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D12Device::CreateGraphicsPipelineState -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_12::Device::create_graphics_pipeline_state(this, &{ let mut desc = direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: None, vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![72_u8] }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![79_u8] }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![86_u8] }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![93_u8] }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![100_u8] }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: vec![direct3d_12::structures::SoDeclarationEntry { stream: 114_u32, semantic_name: Some(std::ffi::CString::from(c"known")), semantic_index: 2_u32, start_component: 9_u8, component_count: 16_u8, output_slot: 23_u8 }], buffer_strides: vec![114_u32], rasterized_stream: 121_u32 }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: true, independent_blend_enable: true, render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: true, logic_op_enable: true, src_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, src_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op_alpha: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, logic_op: direct3d_12::enumerations::D3D12_LOGIC_OP_SET, render_target_write_mask: 72_u8 }) }, sample_mask: 114_u32, rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::D3D12_FILL_MODE_WIREFRAME, cull_mode: direct3d_12::enumerations::D3D12_CULL_MODE_NONE, front_counter_clockwise: true, depth_bias: 23_i32, depth_bias_clamp: 30.5_f32, slope_scaled_depth_bias: 37.5_f32, depth_clip_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: 65_u32, conservative_raster: direct3d_12::enumerations::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: true, depth_write_mask: direct3d_12::enumerations::D3D12_DEPTH_WRITE_MASK_ALL, depth_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER, stencil_enable: true, stencil_read_mask: 37_u8, stencil_write_mask: 44_u8, front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: vec![direct3d_12::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: 30_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: 44_u32, aligned_byte_offset: 51_u32, input_slot_class: direct3d_12::enumerations::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, instance_data_step_rate: 65_u32 }] }, ib_strip_cut_value: direct3d_12::enumerations::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0XFFFF, primitive_topology_type: direct3d_12::enumerations::D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT, num_render_targets: 30_u32, rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS), dsv_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 58_u32, quality: 65_u32 }, node_mask: 58_u32, cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: vec![72_u8] }, flags: direct3d_12::enumerations::D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG }; desc.root_signature = o.k60.as_ref(); desc }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.every(format!("ID3D12Device::CreateGraphicsPipelineState on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D12Device::CreateGraphicsPipelineState -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D12Device::CreateGraphicsPipelineState on Device");
         answers.every_not_called_since(
@@ -7369,8 +7405,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D12Device::CreateComputePipelineState on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -7378,8 +7414,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D12Device::CreateComputePipelineState -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -7418,8 +7454,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D12Device::CreateCommandList on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -7427,8 +7463,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D12Device::CreateCommandList -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -7449,7 +7485,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k54.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: 41_u32, flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: 55_u32 }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.every(format!("ID3D12Device::CreateDescriptorHeap on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D12Device::CreateDescriptorHeap -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: 41_u32, flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: 55_u32 }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.every(format!("ID3D12Device::CreateDescriptorHeap on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D12Device::CreateDescriptorHeap -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D12Device::CreateDescriptorHeap on Device");
         answers.every_not_called_since(
@@ -7479,8 +7515,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D12Device::CreateRootSignature on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -7488,8 +7524,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D12Device::CreateRootSignature -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -7546,7 +7582,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k54.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: 81_u32, visible_node_mask: 88_u32 }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: 65_u64, width: 72_u64, height: 79_u32, depth_or_array_size: 86_u16, mip_levels: 93_u16, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 114_u32, quality: 121_u32 }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.every(format!("ID3D12Device::CreateCommittedResource on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("ID3D12Device::CreateCommittedResource -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: 81_u32, visible_node_mask: 88_u32 }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: 65_u64, width: 72_u64, height: 79_u32, depth_or_array_size: 86_u16, mip_levels: 93_u16, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 114_u32, quality: 121_u32 }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.every(format!("ID3D12Device::CreateCommittedResource on Device -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("ID3D12Device::CreateCommittedResource -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "ID3D12Device::CreateCommittedResource on Device");
         answers.every_not_called_since(
@@ -7576,8 +7612,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D12Device::CreateFence on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -7585,8 +7621,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D12Device::CreateFence -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -7640,8 +7676,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "ID3D12Device::CreateQueryHeap on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -7649,8 +7685,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "ID3D12Device::CreateQueryHeap -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -8388,8 +8424,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.every(format!(
                     "ID3D12Resource::Map on Resource -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -8502,8 +8538,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                     answers.every(format!(
                         "D3D12CreateDevice -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -8511,8 +8547,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                 answers.push(format!(
                     "D3D12CreateDevice -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -8587,8 +8623,8 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
                 answers.push(format!(
                     "ID3D12Device::CreateRootSignature -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer

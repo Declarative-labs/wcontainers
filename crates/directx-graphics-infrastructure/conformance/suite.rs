@@ -172,6 +172,42 @@ fn answered<T>(answer: T) -> bool {
     true
 }
 
+/// What an answer's summary writes for an object: its identity is no value to compare.
+const AN_OBJECT: &str = "an object";
+
+/// What an answer's summary writes for no value.
+const NONE: &str = "None";
+
+/// The summary of a success holding `value`'s summary.
+fn ok(value: String) -> String {
+    format!("Ok({value})")
+}
+
+/// The summary of a failure: its code in hexadecimal.
+fn err(code: impl core::fmt::LowerHex) -> String {
+    format!("Err({code:#x})")
+}
+
+/// The summary of a value given.
+fn some(value: String) -> String {
+    format!("Some({value})")
+}
+
+/// The summary of a list, each element's summary in order.
+fn list(each: Vec<String>) -> String {
+    format!("[{}]", each.join(", "))
+}
+
+/// The summary of a tuple, each part's summary in order.
+fn tuple(parts: Vec<String>) -> String {
+    format!("({})", parts.join(", "))
+}
+
+/// The summary of a mapping: its pitches (its memory is compared by what the caller reads and writes).
+fn mapped(row_pitch: impl core::fmt::Display, depth_pitch: impl core::fmt::Display) -> String {
+    format!("MappedSubresource {{ row_pitch: {row_pitch}, depth_pitch: {depth_pitch} }}")
+}
+
 /// What each method both glues carry to the implementation answered, in the order called: the place and the answer's
 /// every field (`Debug`), an object in it named only as one (its identity is no value); and the caller's bytes after a
 /// method that writes them. The same drive made on an implementation directly and through both glues must give the same.
@@ -8692,8 +8728,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIAdapter::EnumOutputs on Adapter -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -8701,8 +8737,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIAdapter::EnumOutputs -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -8965,8 +9001,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIObject::GetParent on Adapter -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -8974,8 +9010,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -9705,8 +9741,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIDevice::GetAdapter on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -9714,8 +9750,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIDevice::GetAdapter -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -9736,7 +9772,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k64.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, 116_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.every(format!("IDXGIDevice::CreateSurface on Device -> {}", match &answer { Ok(v0) => format!("Ok({})", format!("[{}]", v0.iter().map(|v00| match v00 { Some(v000) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", "))), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => format!("Ok({})", format!("[{}]", v0.iter().map(|v00| match v00 { Some(v000) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", "))), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, 116_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.every(format!("IDXGIDevice::CreateSurface on Device -> {}", match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "IDXGIDevice::CreateSurface on Device");
         answers.every_not_called_since(
@@ -10054,8 +10090,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIObject::GetParent on Device -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -10063,8 +10099,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -10218,7 +10254,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIFactory6::EnumAdapterByGpuPreference on Factory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactory6::EnumAdapterByGpuPreference -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIFactory6::EnumAdapterByGpuPreference on Factory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory6::EnumAdapterByGpuPreference -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -10294,8 +10330,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.every(format!(
                     "IDXGIFactory4::EnumAdapterByLuid on Factory -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -10326,8 +10362,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIFactory4::EnumWarpAdapter on Factory -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -10335,8 +10371,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIFactory4::EnumWarpAdapter -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -10426,7 +10462,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(98), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 87_u32, denominator: 94_u32 }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForHwnd on Factory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForHwnd -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(98), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 87_u32, denominator: 94_u32 }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForHwnd on Factory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForHwnd -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "IDXGIFactory2::CreateSwapChainForHwnd on Factory");
         answers.every_not_called_since(
@@ -10445,7 +10481,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
         let Some(v2) = (if let Some(x) = o.s61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.s62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.s63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.s64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.s65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.s66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.s67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.s68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.s69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.s70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.s71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.s72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.s73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.s74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.s75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.s76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForCoreWindow on Factory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForCoreWindow -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForCoreWindow on Factory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForCoreWindow -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -10730,7 +10766,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForComposition on Factory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForComposition -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForComposition on Factory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForComposition -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -10759,8 +10795,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIFactory1::EnumAdapters1 on Factory -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -10768,8 +10804,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIFactory1::EnumAdapters1 -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -10832,8 +10868,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIFactory::EnumAdapters on Factory -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -10841,8 +10877,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIFactory::EnumAdapters -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -10935,7 +10971,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 65_u32, height: 72_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 86_u32, denominator: 93_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 72_u32, quality: 79_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 79_u32, output_window: component_object_model::structures::Hwnd(86), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: 107_u32 }); answers.every(format!("IDXGIFactory::CreateSwapChain on Factory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactory::CreateSwapChain -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 65_u32, height: 72_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 86_u32, denominator: 93_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 72_u32, quality: 79_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 79_u32, output_window: component_object_model::structures::Hwnd(86), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: 107_u32 }); answers.every(format!("IDXGIFactory::CreateSwapChain on Factory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory::CreateSwapChain -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "IDXGIFactory::CreateSwapChain on Factory");
         answers.every_not_called_since(
@@ -10960,8 +10996,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.every(format!(
                     "IDXGIFactory::CreateSoftwareAdapter on Factory -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -11149,8 +11185,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIObject::GetParent on Factory -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -11158,8 +11194,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -11181,7 +11217,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         driven.attempt(|| {
         let Some(this) = o.k67.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle on FactoryMedia -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle on FactoryMedia -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -11203,7 +11239,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let Some(this) = o.k67.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
         let Some(v2) = o.s72.as_ref().or(o.k72.as_ref()) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: 58_u32 }, v2, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle on FactoryMedia -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: 58_u32 }, v2, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle on FactoryMedia -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(
             noted,
@@ -12474,8 +12510,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIDeviceSubObject::GetDevice on KeyedMutex -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -12483,8 +12519,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIDeviceSubObject::GetDevice -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -12673,8 +12709,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIObject::GetParent on KeyedMutex -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -12682,8 +12718,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -12758,7 +12794,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, 31_u32, &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]); answers.every(format!("IDXGIOutput5::DuplicateOutput1 on Output -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("IDXGIOutput5::DuplicateOutput1 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, 31_u32, &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]); answers.every(format!("IDXGIOutput5::DuplicateOutput1 on Output -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIOutput5::DuplicateOutput1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "IDXGIOutput5::DuplicateOutput1 on Output");
         answers.every_not_called_since(
@@ -12971,8 +13007,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIOutput1::DuplicateOutput on Output -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -12980,8 +13016,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIOutput1::DuplicateOutput -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -13604,8 +13640,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIObject::GetParent on Output -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -13613,8 +13649,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -13682,11 +13718,11 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIOutputDuplication::AcquireNextFrame on OutputDuplication -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", {
+                            Ok(v0) => ok({
                                 let (v0t0, v0t1) = v0;
-                                format!("({}, {})", format!("{:?}", v0t0), "an object".to_string())
+                                tuple(vec![format!("{:?}", v0t0), AN_OBJECT.to_string()])
                             }),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -13694,11 +13730,11 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIOutputDuplication::AcquireNextFrame -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", {
+                        Ok(v0) => ok({
                             let (v0t0, v0t1) = v0;
-                            format!("({}, {})", format!("{:?}", v0t0), "an object".to_string())
+                            tuple(vec![format!("{:?}", v0t0), AN_OBJECT.to_string()])
                         }),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -14103,8 +14139,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIObject::GetParent on OutputDuplication -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -14112,8 +14148,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -14145,8 +14181,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIResource1::CreateSubresourceSurface on Resource -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -14154,8 +14190,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIResource1::CreateSubresourceSurface -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -14339,8 +14375,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIDeviceSubObject::GetDevice on Resource -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -14348,8 +14384,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIDeviceSubObject::GetDevice -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -14538,8 +14574,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIObject::GetParent on Resource -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -14547,8 +14583,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -14585,11 +14621,11 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGISurface2::GetResource on Surface -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", {
+                            Ok(v0) => ok({
                                 let (v0t0, v0t1) = v0;
-                                format!("({}, {})", "an object".to_string(), format!("{:?}", v0t1))
+                                tuple(vec![AN_OBJECT.to_string(), format!("{:?}", v0t1)])
                             }),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -14597,11 +14633,11 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGISurface2::GetResource -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", {
+                        Ok(v0) => ok({
                             let (v0t0, v0t1) = v0;
-                            format!("({}, {})", "an object".to_string(), format!("{:?}", v0t1))
+                            tuple(vec![AN_OBJECT.to_string(), format!("{:?}", v0t1)])
                         }),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -14759,8 +14795,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIDeviceSubObject::GetDevice on Surface -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -14768,8 +14804,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIDeviceSubObject::GetDevice -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -14958,8 +14994,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIObject::GetParent on Surface -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -14967,8 +15003,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -15470,8 +15506,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGISwapChain1::GetCoreWindow on SwapChain -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -15479,8 +15515,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGISwapChain1::GetCoreWindow -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -15595,14 +15631,11 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGISwapChain1::GetRestrictToOutput on SwapChain -> {}",
                         match &answer {
-                            Ok(v0) => format!(
-                                "Ok({})",
-                                match v0 {
-                                    Some(v00) => format!("Some({})", "an object".to_string()),
-                                    None => "None".to_string(),
-                                }
-                            ),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(match v0 {
+                                Some(v00) => some(AN_OBJECT.to_string()),
+                                None => NONE.to_string(),
+                            }),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -15610,14 +15643,11 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGISwapChain1::GetRestrictToOutput -> {}",
                     match &answer {
-                        Ok(v0) => format!(
-                            "Ok({})",
-                            match v0 {
-                                Some(v00) => format!("Some({})", "an object".to_string()),
-                                None => "None".to_string(),
-                            }
-                        ),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(match v0 {
+                            Some(v00) => some(AN_OBJECT.to_string()),
+                            None => NONE.to_string(),
+                        }),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -15828,8 +15858,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGISwapChain::GetBuffer on SwapChain -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -15837,8 +15867,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGISwapChain::GetBuffer -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -15905,11 +15935,11 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGISwapChain::GetFullscreenState on SwapChain -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", {
+                            Ok(v0) => ok({
                                 let (v0t0, v0t1) = v0;
-                                format!("({}, {})", format!("{:?}", v0t0), "an object".to_string())
+                                tuple(vec![format!("{:?}", v0t0), AN_OBJECT.to_string()])
                             }),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -15917,11 +15947,11 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGISwapChain::GetFullscreenState -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", {
+                        Ok(v0) => ok({
                             let (v0t0, v0t1) = v0;
-                            format!("({}, {})", format!("{:?}", v0t0), "an object".to_string())
+                            tuple(vec![format!("{:?}", v0t0), AN_OBJECT.to_string()])
                         }),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -16008,8 +16038,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGISwapChain::GetContainingOutput on SwapChain -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -16017,8 +16047,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGISwapChain::GetContainingOutput -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -16118,8 +16148,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIDeviceSubObject::GetDevice on SwapChain -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -16127,8 +16157,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIDeviceSubObject::GetDevice -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -16317,8 +16347,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answers.every(format!(
                         "IDXGIObject::GetParent on SwapChain -> {}",
                         match &answer {
-                            Ok(v0) => format!("Ok({})", "an object".to_string()),
-                            Err(v0) => format!("Err({:#x})", v0.0),
+                            Ok(v0) => ok(AN_OBJECT.to_string()),
+                            Err(v0) => err(v0.0),
                         }
                     ));
                     answer
@@ -16326,8 +16356,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answers.push(format!(
                     "IDXGIObject::GetParent -> {}",
                     match &answer {
-                        Ok(v0) => format!("Ok({})", "an object".to_string()),
-                        Err(v0) => format!("Err({:#x})", v0.0),
+                        Ok(v0) => ok(AN_OBJECT.to_string()),
+                        Err(v0) => err(v0.0),
                     }
                 ));
                 answer
@@ -16510,7 +16540,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("CreateDXGIFactory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("CreateDXGIFactory -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("CreateDXGIFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("CreateDXGIFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "CreateDXGIFactory");
         answers.every_not_called_since(every, "CreateDXGIFactory", driven.panicked > panics);
@@ -16522,7 +16552,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("CreateDXGIFactory1 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("CreateDXGIFactory1 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("CreateDXGIFactory1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("CreateDXGIFactory1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "CreateDXGIFactory1");
         answers.every_not_called_since(every, "CreateDXGIFactory1", driven.panicked > panics);
@@ -16534,7 +16564,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("CreateDXGIFactory2 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("CreateDXGIFactory2 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("CreateDXGIFactory2 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("CreateDXGIFactory2 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "CreateDXGIFactory2");
         answers.every_not_called_since(every, "CreateDXGIFactory2", driven.panicked > panics);
@@ -16578,7 +16608,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("DXGIGetDebugInterface1 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer }; answers.push(format!("DXGIGetDebugInterface1 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("DXGIGetDebugInterface1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("DXGIGetDebugInterface1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, "DXGIGetDebugInterface1");
         answers.every_not_called_since(every, "DXGIGetDebugInterface1", driven.panicked > panics);
@@ -16635,7 +16665,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k64.as_ref() else { return false; };
-        let _ = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, at_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => format!("Ok({})", format!("[{}]", v0.iter().map(|v00| match v00 { Some(v000) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", "))), Err(v0) => format!("Err({:#x})", v0.0) })); answer };
+        let _ = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, at_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer };
         true
         });
         answers.not_called_since(noted, "IDXGIDevice::CreateSurface count NumSurfaces");
@@ -16742,7 +16772,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        let _ = { let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, 31_u32, &(0..at).map(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS).collect::<Vec<_>>()[..]); answers.push(format!("IDXGIOutput5::DuplicateOutput1 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer };
+        let _ = { let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, 31_u32, &(0..at).map(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS).collect::<Vec<_>>()[..]); answers.push(format!("IDXGIOutput5::DuplicateOutput1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
         answers.not_called_since(

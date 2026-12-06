@@ -56,7 +56,7 @@ fn refusal(writer: &Writer<'_, '_>, result: &str) -> Option<String> {
 
 /// A value of `ty` that holds nothing, written with no literal: no object, an empty list, and every number, flag and
 /// enumeration its type's default (a structure's or C union's every field so, a union's members all reading the same
-/// zero bytes); a structure generic over the API as the recorder makes it.
+/// zero bytes).
 fn nothing(writer: &Writer<'_, '_>, ty: &str) -> Option<String> {
     let ty = ty.trim();
     if ty.starts_with("Vec<") {
@@ -71,9 +71,6 @@ fn nothing(writer: &Writer<'_, '_>, ty: &str) -> Option<String> {
     }
     if let Some((element, _)) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
         return nothing(writer, element).map(|value| format!("core::array::from_fn(|_| {value})"));
-    }
-    if ty.contains('<') || ty.contains(" as ") {
-        return writer.made_value(ty);
     }
     if writer.struct_values.borrow().get(ty).is_some_and(|value| value == DEFAULT) {
         return Some(DEFAULT.to_string());
@@ -237,7 +234,7 @@ impl Writer<'_, '_> {
         for &kind in &kinds {
             let prefix = kind_prefix(self, kind, api);
             let wrapper = format!("Served{prefix}");
-            let _ = writeln!(serve_types, "    /// The implementation's object of the kind `{}` (`core::convert::Infallible` if it makes\n    /// none).\n    type {prefix}: Clone + Eq + Hash + Send + Sync + 'static;", g.kinds[kind].name);
+            let _ = writeln!(serve_types, "    /// The object of the kind `{}` (`Infallible` if none is made).\n    type {prefix}: Clone + Eq + Hash + Send + Sync + 'static;", g.kinds[kind].name);
             let _ = writeln!(wrappers, "\n/// An object of the kind `{}`, as the implementation made it.\npub struct {wrapper}<S: Serve>(pub S::{prefix});\n", g.kinds[kind].name);
             let _ = writeln!(wrappers, "impl<S: Serve> Clone for {wrapper}<S> {{\n    fn clone(&self) -> {wrapper}<S> {{\n        {wrapper}(self.0.clone())\n    }}\n}}\n");
             let _ = writeln!(wrappers, "impl<S: Serve> PartialEq for {wrapper}<S> {{\n    fn eq(&self, other: &{wrapper}<S>) -> bool {{\n        self.0 == other.0\n    }}\n}}\n\nimpl<S: Serve> Eq for {wrapper}<S> {{}}\n");

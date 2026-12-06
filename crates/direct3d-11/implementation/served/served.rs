@@ -28,206 +28,139 @@ pub struct Served<S>(pub S);
 /// What an implementation serves: a type per object kind, a function per method it serves (each one left out
 /// refuses).
 pub trait Serve: Sized + Send + Sync + 'static {
-    /// The implementation's object of the kind `AuthenticatedChannel` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `AuthenticatedChannel` (`Infallible` if none is made).
     type AuthenticatedChannel: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `BlendState` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `BlendState` (`Infallible` if none is made).
     type BlendState: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Buffer` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Buffer` (`Infallible` if none is made).
     type Buffer: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `ClassInstance` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `ClassInstance` (`Infallible` if none is made).
     type ClassInstance: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `ClassLinkage` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `ClassLinkage` (`Infallible` if none is made).
     type ClassLinkage: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `CommandList` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `CommandList` (`Infallible` if none is made).
     type CommandList: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `ComputeShader` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `ComputeShader` (`Infallible` if none is made).
     type ComputeShader: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Counter` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Counter` (`Infallible` if none is made).
     type Counter: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `CryptoSession` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `CryptoSession` (`Infallible` if none is made).
     type CryptoSession: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Debug` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Debug` (`Infallible` if none is made).
     type Debug: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DepthStencilState` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DepthStencilState` (`Infallible` if none is made).
     type DepthStencilState: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DepthStencilView` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DepthStencilView` (`Infallible` if none is made).
     type DepthStencilView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Device` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Device` (`Infallible` if none is made).
     type Device: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DeviceContext` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DeviceContext` (`Infallible` if none is made).
     type DeviceContext: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DomainShader` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DomainShader` (`Infallible` if none is made).
     type DomainShader: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Fence` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Fence` (`Infallible` if none is made).
     type Fence: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `GeometryShader` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `GeometryShader` (`Infallible` if none is made).
     type GeometryShader: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `HullShader` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `HullShader` (`Infallible` if none is made).
     type HullShader: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `InfoQueue` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `InfoQueue` (`Infallible` if none is made).
     type InfoQueue: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `InputLayout` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `InputLayout` (`Infallible` if none is made).
     type InputLayout: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Multithread` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Multithread` (`Infallible` if none is made).
     type Multithread: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `PixelShader` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `PixelShader` (`Infallible` if none is made).
     type PixelShader: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Predicate` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Predicate` (`Infallible` if none is made).
     type Predicate: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Query` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Query` (`Infallible` if none is made).
     type Query: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `RasterizerState` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `RasterizerState` (`Infallible` if none is made).
     type RasterizerState: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `RefDefaultTrackingOptions` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `RefDefaultTrackingOptions` (`Infallible` if none is made).
     type RefDefaultTrackingOptions: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `RefTrackingOptions` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `RefTrackingOptions` (`Infallible` if none is made).
     type RefTrackingOptions: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `RenderTargetView` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `RenderTargetView` (`Infallible` if none is made).
     type RenderTargetView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `SamplerState` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `SamplerState` (`Infallible` if none is made).
     type SamplerState: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `ShaderResourceView` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `ShaderResourceView` (`Infallible` if none is made).
     type ShaderResourceView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `ShaderTrace` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `ShaderTrace` (`Infallible` if none is made).
     type ShaderTrace: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `ShaderTraceFactory` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `ShaderTraceFactory` (`Infallible` if none is made).
     type ShaderTraceFactory: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `SwitchToRef` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `SwitchToRef` (`Infallible` if none is made).
     type SwitchToRef: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Texture1D` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Texture1D` (`Infallible` if none is made).
     type Texture1D: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Texture2D` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Texture2D` (`Infallible` if none is made).
     type Texture2D: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Texture3D` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Texture3D` (`Infallible` if none is made).
     type Texture3D: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `TracingDevice` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `TracingDevice` (`Infallible` if none is made).
     type TracingDevice: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `UnorderedAccessView` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `UnorderedAccessView` (`Infallible` if none is made).
     type UnorderedAccessView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VertexShader` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `VertexShader` (`Infallible` if none is made).
     type VertexShader: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoContext` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `VideoContext` (`Infallible` if none is made).
     type VideoContext: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoDecoder` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `VideoDecoder` (`Infallible` if none is made).
     type VideoDecoder: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoDecoderOutputView` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `VideoDecoderOutputView` (`Infallible` if none is made).
     type VideoDecoderOutputView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoDevice` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `VideoDevice` (`Infallible` if none is made).
     type VideoDevice: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoProcessor` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `VideoProcessor` (`Infallible` if none is made).
     type VideoProcessor: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoProcessorEnumerator` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `VideoProcessorEnumerator` (`Infallible` if none is made).
     type VideoProcessorEnumerator: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoProcessorInputView` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `VideoProcessorInputView` (`Infallible` if none is made).
     type VideoProcessorInputView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `VideoProcessorOutputView` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `VideoProcessorOutputView` (`Infallible` if none is made).
     type VideoProcessorOutputView: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DeviceContextState` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DeviceContextState` (`Infallible` if none is made).
     type DeviceContextState: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `UserDefinedAnnotation` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `UserDefinedAnnotation` (`Infallible` if none is made).
     type UserDefinedAnnotation: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Blob` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Blob` (`Infallible` if none is made).
     type Direct3DCommonBlob: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DestructionNotifier` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DestructionNotifier` (`Infallible` if none is made).
     type Direct3DCommonDestructionNotifier: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Adapter` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Adapter` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureAdapter: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Debug` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Debug` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureDebug: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DecodeSwapChain` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DecodeSwapChain` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureDecodeSwapChain: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Device` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Device` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureDevice: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DisplayControl` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DisplayControl` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureDisplayControl: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Factory` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Factory` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureFactory: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `FactoryMedia` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `FactoryMedia` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureFactoryMedia: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `InfoQueue` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `InfoQueue` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureInfoQueue: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `KeyedMutex` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `KeyedMutex` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureKeyedMutex: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Output` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Output` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureOutput: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `OutputDuplication` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `OutputDuplication` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureOutputDuplication: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Resource` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Resource` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureResource: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Surface` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Surface` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureSurface: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `SwapChain` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `SwapChain` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureSwapChain: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `SwapChainMedia` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `SwapChainMedia` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureSwapChainMedia: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `GraphicsAnalysis` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `GraphicsAnalysis` (`Infallible` if none is made).
     type DirectXGraphicsInfrastructureGraphicsAnalysis: Clone + Eq + Hash + Send + Sync + 'static;
     /// Memory a Map of `direct3d-11` lends until its Unmap.
     type Mapped: wcontainers_volatile_bytes::VolatileBytesMut + Send + Sync + 'static;

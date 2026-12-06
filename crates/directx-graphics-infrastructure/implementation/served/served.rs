@@ -26,53 +26,37 @@ pub struct Served<S>(pub S);
 /// What an implementation serves: a type per object kind, a function per method it serves (each one left out
 /// refuses).
 pub trait Serve: Sized + Send + Sync + 'static {
-    /// The implementation's object of the kind `Adapter` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Adapter` (`Infallible` if none is made).
     type Adapter: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Debug` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Debug` (`Infallible` if none is made).
     type Debug: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DecodeSwapChain` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DecodeSwapChain` (`Infallible` if none is made).
     type DecodeSwapChain: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Device` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Device` (`Infallible` if none is made).
     type Device: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `DisplayControl` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `DisplayControl` (`Infallible` if none is made).
     type DisplayControl: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Factory` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Factory` (`Infallible` if none is made).
     type Factory: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `FactoryMedia` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `FactoryMedia` (`Infallible` if none is made).
     type FactoryMedia: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `InfoQueue` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `InfoQueue` (`Infallible` if none is made).
     type InfoQueue: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `KeyedMutex` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `KeyedMutex` (`Infallible` if none is made).
     type KeyedMutex: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Output` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Output` (`Infallible` if none is made).
     type Output: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `OutputDuplication` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `OutputDuplication` (`Infallible` if none is made).
     type OutputDuplication: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Resource` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Resource` (`Infallible` if none is made).
     type Resource: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `Surface` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `Surface` (`Infallible` if none is made).
     type Surface: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `SwapChain` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `SwapChain` (`Infallible` if none is made).
     type SwapChain: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `SwapChainMedia` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `SwapChainMedia` (`Infallible` if none is made).
     type SwapChainMedia: Clone + Eq + Hash + Send + Sync + 'static;
-    /// The implementation's object of the kind `GraphicsAnalysis` (`core::convert::Infallible` if it makes
-    /// none).
+    /// The object of the kind `GraphicsAnalysis` (`Infallible` if none is made).
     type GraphicsAnalysis: Clone + Eq + Hash + Send + Sync + 'static;
 
     /// `IDXGIAdapter4::GetDesc3`: left out, it refuses.
