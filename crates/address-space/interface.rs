@@ -3,6 +3,7 @@
 use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_capability_table::{CapabilityConfig, CapabilityTable};
+use wcontainers_machine_owned::MachineOwned;
 use wcontainers_memory_shard::{MemoryPermissions, MemoryShard};
 use wcontainers_volatile_bytes::VolatileBytes;
 
@@ -10,7 +11,7 @@ verus! {
 
 /// A table of memory shards under the addresses they start at, which the cores that joined it read through.
 // TODO: state how the memory of a dropped memory shard comes back, which waits on the views' shares of their memory.
-pub trait AddressSpace<MemoryView: VolatileBytes>: CapabilityTable<
+pub trait AddressSpace<MemoryView: VolatileBytes>: MachineOwned + CapabilityTable<
     u64,
     MemoryShard<MemoryView>,
     MemoryShard<MemoryView>,
@@ -20,7 +21,7 @@ pub trait AddressSpace<MemoryView: VolatileBytes>: CapabilityTable<
     MemoryError,
 > {
     /// A type that refers to this address space, as a capability that can be placed in some separate capability table.
-    type AddressSpaceCapability: CapabilityConfig<Self::AddressSpaceCapability>;
+    type AddressSpaceCapability: CapabilityConfig<Self::AddressSpaceCapability> + PartialEq;
 
     /// How many addresses the address space that a capability reaches covers, from zero.
     spec fn length_of(capability: Self::AddressSpaceCapability) -> u64;
@@ -38,6 +39,7 @@ pub trait AddressSpace<MemoryView: VolatileBytes>: CapabilityTable<
             self.ensures_on_change(after),
         ensures
             after.capability() == self.capability(),
+            after.machine() == self.machine(),
             keeps_presumed_translation_lookaside_buffers(
                 self.state(),
                 self.presumed_translation_lookaside_buffers(),
