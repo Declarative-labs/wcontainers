@@ -34,7 +34,7 @@ use wcontainers_direct3d_11::structures::{Box as BoxDesc, BufferDesc, Subresourc
 use wcontainers_direct3d_11::{Buffer as _, DeviceChild as _, Direct3D11, Resource as _, ResourceRef};
 use wcontainers_direct3d_11::{Device as _, DeviceContext as _};
 use wcontainers_direct3d_11_served::{Served, ServedBuffer, ServedDevice, ServedDeviceContext, ServedTexture2D};
-use wcontainers_direct3d_11_translated::desc::{BufferDesc as FrontDesc, map};
+use wcontainers_direct3d_11_translated::desc::{BufferDesc as FrontDesc, SubresourceData as FrontData, map};
 use wcontainers_direct3d_11_translated::object::{Buffer as FrontBuffer, Resource};
 use wcontainers_direct3d_11_translated::served::{MappedBytes, NO_VIDEO, NOT_HARDWARE, Translated, device_arguments};
 use wcontainers_direct3d_11_translated::{Device as Front, Error, warn_once, warned};
@@ -321,9 +321,12 @@ fn holds_nothing(method: &str, answer: &str) -> bool {
         return true;
     }
     let fixed = FIXED_ARRAYS.iter().find(|(fixed, _)| *fixed == method).map(|(_, length)| *length);
-    // Every word: a number must be 0, a flag false; a value is no object, no success and no Some.
+    // Every word: a number must be written as 0 (Debug writes a zero as `0` or `0.0`, never with a sign), a flag false; a
+    // value is no object, no success and no Some. A word is a number if it starts as one or reads as one, as `inf`,
+    // `-inf` and `NaN` (Debug's forms of the floats that are not finite) do.
     let words: Vec<&str> = answer.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')).filter(|word| !word.is_empty()).collect();
-    let numbers_zero = words.iter().filter(|word| word.starts_with(|c: char| c.is_ascii_digit() || c == '-')).all(|word| word.trim_start_matches('-').parse::<f64>() == Ok(0.0));
+    let is_number = |word: &&&str| word.starts_with(|c: char| c.is_ascii_digit() || c == '-') || word.parse::<f64>().is_ok();
+    let numbers_zero = words.iter().filter(is_number).all(|word| !word.starts_with('-') && word.parse::<f64>() == Ok(0.0));
     let no_value = !words.iter().any(|word| ["true", "Some", "Ok", "an", "object"].contains(word));
     // Every list: empty, but a fixed array of its length.
     let mut lists_empty = true;
@@ -363,6 +366,15 @@ fn a_refusal_holds_nothing_and_any_value_is_seen() {
         "(None, [0.0, 0.0, 0.0], 0)",
         "(None, [0.0, 0.0, 0.0, 0.0, 0.0], 0)",
         "(None, [0.0, 0.0, 0.0, 0.5], 0)",
+        // The floats that are not finite, a negative zero and the least float, as Debug writes them.
+        "inf",
+        "-inf",
+        "NaN",
+        "-0.0",
+        "1e-45",
+        "(None, [0.0, 0.0, NaN, 0.0], 0)",
+        "(None, [0.0, 0.0, 0.0, 0.0], -0)",
+        "CounterInfo { last_device_dependent_counter: CounterKind(0), num_simultaneous_counters: inf, num_detectable_parallel_units: 0 }",
     ] {
         assert!(!holds_nothing("ID3D11DeviceContext::OMGetBlendState", value), "{value}");
     }
@@ -936,18 +948,19 @@ fn a_1d_and_a_3d_texture_hold_their_data_and_answer_their_descriptions() {
 
 #[test]
 fn a_map_of_a_textures_subresource_past_its_last_is_invalid_either_way() {
-    // Map's page: a subresource the resource lacks is E_INVALIDARG; a 2D array of two layers of one level has two.
-    let desc = staging_2d(4, 2, 2);
+    // Map's page: a subresource the resource lacks is E_INVALIDARG; a 2D array of three layers of one level has three
+    // (each field of the description its own number: 4 x 2, one level, three layers).
+    let desc = staging_2d(4, 2, 3);
     let (device, _, context) = at_11_0();
     let texture = device.create_texture_2d(&desc, &[]).expect("a staging texture");
-    assert_eq!(context.map(ResourceRef::Texture2D(&texture), 2, D3D11_MAP_READ, 0).err(), Some(E_INVALIDARG));
-    assert!(context.map(ResourceRef::Texture2D(&texture), 1, D3D11_MAP_READ, 0).is_ok());
-    context.unmap(ResourceRef::Texture2D(&texture), 1);
+    assert_eq!(context.map(ResourceRef::Texture2D(&texture), 3, D3D11_MAP_READ, 0).err(), Some(E_INVALIDARG));
+    assert!(context.map(ResourceRef::Texture2D(&texture), 2, D3D11_MAP_READ, 0).is_ok());
+    context.unmap(ResourceRef::Texture2D(&texture), 2);
     let mut front = front();
     let made = Resource::Texture(front.create_texture(&front_2d(&desc), &[]).expect("a staging texture"));
-    assert!(invalid(front.map(&made, 2, map::READ, 0)));
-    assert!(front.map(&made, 1, map::READ, 0).is_ok());
-    front.unmap(&made, 1);
+    assert!(invalid(front.map(&made, 3, map::READ, 0)));
+    assert!(front.map(&made, 2, map::READ, 0).is_ok());
+    front.unmap(&made, 2);
 }
 
 #[test]
@@ -1103,7 +1116,8 @@ fn a_multisampled_textures_count_and_standard_pattern_are_answered() {
         usage: D3D11_USAGE_DEFAULT,
         bind_flags: D3D11_BIND_RENDER_TARGET.0.cast_unsigned(),
         cpu_access_flags: 0,
-        ..staging_2d(4, 4, 1)
+        // 8 x 2 and 4 samples, each its own number; one level and one layer, as a multisampled texture of this front is.
+        ..staging_2d(8, 2, 1)
     };
     let (device, _, _) = at_11_0();
     let made = device.create_texture_2d(&desc, &[]).expect("a multisampled render target");
@@ -1520,16 +1534,17 @@ fn target_view(format: wcontainers_directx_graphics_infrastructure_interface::en
     }
 }
 
-/// A render target of R8G8B8A8_UNORM a shader reads too: 8 x 4 texels, three levels, four layers.
+/// A render target of R8G8B8A8_UNORM a shader reads too: 8 x 4 texels, three levels, five layers (each field its own
+/// number).
 fn target_8x4() -> Texture2DDesc {
     use wcontainers_direct3d_11::enumerations::{D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE};
     Texture2DDesc {
         mip_levels: 3,
-        array_size: 4,
+        array_size: 5,
         usage: D3D11_USAGE_DEFAULT,
         bind_flags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0).cast_unsigned(),
         cpu_access_flags: 0,
-        ..staging_2d(8, 4, 4)
+        ..staging_2d(8, 4, 5)
     }
 }
 
@@ -1551,7 +1566,7 @@ fn a_render_target_view_answers_its_description_resource_and_device_either_way()
     assert!(view.get_device() == Some(device.clone()));
     // With no description: the whole of the first level, every layer, as a 2D array.
     let whole = device.create_render_target_view(ResourceRef::Texture2D(&texture), None).expect("a render target view");
-    assert_eq!(whole.get_desc(), target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [0, 0, 4]));
+    assert_eq!(whole.get_desc(), target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [0, 0, 5]));
     // A 3D texture's slices 1 and 2 of level 0.
     let volume = device.create_texture_3d(&wcontainers_direct3d_11::structures::Texture3DDesc { bind_flags: D3D11_BIND_RENDER_TARGET.0.cast_unsigned(), ..volume_4x2x3(D3D11_USAGE_DEFAULT, 0) }, &[]).expect("a 3D render target");
     let slices = target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE3D, [0, 1, 2]);
@@ -1641,6 +1656,173 @@ fn a_render_target_view_the_resource_cannot_have_is_invalid_either_way() {
     assert!(invalid(front.create_render_target_view(&staged, None)));
     let plain = Resource::Buffer(front.create_buffer(&front_desc(&desc(16, D3D11_USAGE_DEFAULT, 0)), None).expect("a buffer"));
     assert!(invalid(front.create_render_target_view(&plain, None)));
+}
+
+#[test]
+fn a_render_target_view_of_a_resource_bound_for_something_else_is_invalid_either_way() {
+    // CreateRenderTargetView's page: the resource must have been made with D3D11_BIND_RENDER_TARGET. A texture bound
+    // for shader resources or unordered access alone, and a buffer bound as a vertex buffer or for shader resources
+    // alone, are each E_INVALIDARG, with a description or without; the same resources bound as render targets too are
+    // taken.
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::DXGI_FORMAT_R32_FLOAT;
+    use wcontainers_direct3d_11_translated::views::{Target, render_target};
+    let target = D3D11_BIND_RENDER_TARGET.0.cast_unsigned();
+    let layer_1 = target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [0, 1, 1]);
+    let elements = target_view(DXGI_FORMAT_R32_FLOAT, D3D11_RTV_DIMENSION_BUFFER, [1, 2, 0]);
+    let (device, _, _) = at_11_0();
+    let mut front = front();
+    for other in [D3D11_BIND_SHADER_RESOURCE, D3D11_BIND_UNORDERED_ACCESS] {
+        for (bind, taken) in [(other.0.cast_unsigned(), false), (other.0.cast_unsigned() | target, true)] {
+            let desc = Texture2DDesc { bind_flags: bind, ..target_8x4() };
+            let texture = device.create_texture_2d(&desc, &[]).expect("a texture");
+            let refused = if taken { None } else { Some(E_INVALIDARG) };
+            assert_eq!(device.create_render_target_view(ResourceRef::Texture2D(&texture), None).err(), refused, "{other:?} {taken}");
+            assert_eq!(device.create_render_target_view(ResourceRef::Texture2D(&texture), Some(&layer_1)).err(), refused, "{other:?} {taken}");
+            let made = Resource::Texture(front.create_texture(&front_2d(&desc), &[]).expect("a texture"));
+            assert_eq!(invalid(front.create_render_target_view(&made, None)), !taken, "{other:?} {taken}");
+            let named = render_target(DXGI_FORMAT_R8G8B8A8_UNORM.0.cast_unsigned(), D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [0, 1, 1]).expect("layer 1");
+            assert_eq!(invalid(front.create_render_target_view(&made, Some(named))), !taken, "{other:?} {taken}");
+        }
+    }
+    for other in [D3D11_BIND_VERTEX_BUFFER, D3D11_BIND_SHADER_RESOURCE] {
+        for (bind, taken) in [(other.0.cast_unsigned(), false), (other.0.cast_unsigned() | target, true)] {
+            let desc = BufferDesc { bind_flags: bind, ..desc(16, D3D11_USAGE_DEFAULT, 0) };
+            let buffer = device.create_buffer(&desc, None).expect("a buffer");
+            let refused = if taken { None } else { Some(E_INVALIDARG) };
+            assert_eq!(device.create_render_target_view(ResourceRef::Buffer(&buffer), Some(&elements)).err(), refused, "{other:?} {taken}");
+            let made = Resource::Buffer(front.create_buffer(&front_desc(&desc), None).expect("a buffer"));
+            let span = Target::Buffer { format: DXGI_FORMAT_R32_FLOAT.0.cast_unsigned(), first: 1, count: 2 };
+            assert_eq!(invalid(front.create_render_target_view(&made, Some(span))), !taken, "{other:?} {taken}");
+        }
+    }
+}
+
+#[test]
+fn a_render_target_view_past_the_textures_levels_or_layers_is_invalid_either_way() {
+    // CreateRenderTargetView's page: E_INVALIDARG for a view the resource cannot have. Of 3 levels and 5 layers: level 2
+    // and layers 3 and 4 are the last there are (taken); level 3, layers 3 to 5 and layer 5 alone are past them. Of a
+    // volume 3 slices deep: slices 1 and 2 taken, slices 1 to 3 past.
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_direct3d_11_translated::views::render_target;
+    let format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    let (device, _, _) = at_11_0();
+    let mut front = front();
+    let texture = device.create_texture_2d(&target_8x4(), &[]).expect("a render target");
+    let made = Resource::Texture(front.create_texture(&front_2d(&target_8x4()), &[]).expect("a render target"));
+    for (words, taken) in [([2, 3, 2], true), ([3, 0, 1], false), ([0, 3, 3], false), ([0, 5, 1], false), ([0, 4, 1], true)] {
+        let asked = target_view(format, D3D11_RTV_DIMENSION_TEXTURE2DARRAY, words);
+        let refused = if taken { None } else { Some(E_INVALIDARG) };
+        assert_eq!(device.create_render_target_view(ResourceRef::Texture2D(&texture), Some(&asked)).err(), refused, "{words:?}");
+        let named = render_target(format.0.cast_unsigned(), D3D11_RTV_DIMENSION_TEXTURE2DARRAY, words).expect("a 2D array's description");
+        assert_eq!(invalid(front.create_render_target_view(&made, Some(named))), !taken, "{words:?}");
+    }
+    let volume_desc = wcontainers_direct3d_11::structures::Texture3DDesc { bind_flags: D3D11_BIND_RENDER_TARGET.0.cast_unsigned(), ..volume_4x2x3(D3D11_USAGE_DEFAULT, 0) };
+    let volume = device.create_texture_3d(&volume_desc, &[]).expect("a 3D render target");
+    let deep = Resource::Texture(front.create_texture(&front_3d(&volume_desc), &[]).expect("a 3D render target"));
+    for (words, taken) in [([0, 1, 2], true), ([0, 1, 3], false)] {
+        let asked = target_view(format, D3D11_RTV_DIMENSION_TEXTURE3D, words);
+        let refused = if taken { None } else { Some(E_INVALIDARG) };
+        assert_eq!(device.create_render_target_view(ResourceRef::Texture3D(&volume), Some(&asked)).err(), refused, "{words:?}");
+        let named = render_target(format.0.cast_unsigned(), D3D11_RTV_DIMENSION_TEXTURE3D, words).expect("a volume's description");
+        assert_eq!(invalid(front.create_render_target_view(&deep, Some(named))), !taken, "{words:?}");
+    }
+}
+
+/// Every line the recording back end of `a_clear_of_one_render_target_view_leaves_the_other_either_way` wrote.
+static TWO_CLEARS_LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn note_two_clears_log(line: &str) {
+    TWO_CLEARS_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line.to_owned());
+}
+
+#[test]
+fn a_clear_of_one_render_target_view_leaves_the_other_either_way() {
+    // ClearRenderTargetView's page: the view NAMED is cleared. Two views of one texture, of layers 0 and 1, each cleared
+    // to a color of its own: each color's pass clears its own view's layer, whichever view was made first.
+    use wcontainers_direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DARRAY;
+    let (first, second) = ([0.2, 0.6, 1.0, 0.0], [0.8, 0.4, 0.0, 1.0]);
+    let target = Texture2DDesc { mip_levels: 1, array_size: 2, ..target_8x4() };
+    let staged = Texture2DDesc { usage: D3D11_USAGE_STAGING, bind_flags: 0, cpu_access_flags: (D3D11_CPU_ACCESS_READ.0 | D3D11_CPU_ACCESS_WRITE.0).cast_unsigned(), ..target };
+    let api: Api = Translated::new(|| Some(Recorder::new(Some(note_two_clears_log))));
+    let (device, _, context) = create(&api, CreateDeviceFlag::default(), &[D3D_FEATURE_LEVEL_11_0]).expect("a device");
+    let texture = device.create_texture_2d(&target, &[]).expect("a render target");
+    let layer = |at| target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [0, at, 1]);
+    let layer_0 = device.create_render_target_view(ResourceRef::Texture2D(&texture), Some(&layer(0))).expect("a render target view");
+    let layer_1 = device.create_render_target_view(ResourceRef::Texture2D(&texture), Some(&layer(1))).expect("a render target view");
+    context.clear_render_target_view(&layer_1, &first);
+    context.clear_render_target_view(&layer_0, &second);
+    let copy = device.create_texture_2d(&staged, &[]).expect("a staging texture");
+    context.copy_resource(ResourceRef::Texture2D(&copy), ResourceRef::Texture2D(&texture));
+    let log = TWO_CLEARS_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    assert_eq!(cleared_view(&log, first), "0+1 layers 1+1");
+    assert_eq!(cleared_view(&log, second), "0+1 layers 0+1");
+    // The front's way in: each view is the one cleared.
+    use wcontainers_direct3d_11_translated::views::render_target;
+    let mut front = front();
+    let made = Resource::Texture(front.create_texture(&front_2d(&target), &[]).expect("a render target"));
+    let view = |front: &mut Front<Recorder>, at| {
+        let named = render_target(DXGI_FORMAT_R8G8B8A8_UNORM.0.cast_unsigned(), D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [0, at, 1]).expect("a layer");
+        front.create_render_target_view(&made, Some(named)).expect("a render target view")
+    };
+    let (zero, one) = (view(&mut front, 0), view(&mut front, 1));
+    front.clear_render_target_view(&one, first);
+    front.clear_render_target_view(&zero, second);
+    let copied = Resource::Texture(front.create_texture(&front_2d(&staged), &[]).expect("a staging texture"));
+    front.copy_resource(&copied, &made).expect("a copy of one shape");
+    assert_eq!(cleared_view(&front.backend.log, first), "0+1 layers 1+1");
+    assert_eq!(cleared_view(&front.backend.log, second), "0+1 layers 0+1");
+}
+
+#[test]
+fn two_mappings_open_at_once_each_keep_what_was_written_either_way() {
+    // Map's page: each subresource is mapped and unmapped on its own. Layers 0 and 2 of a staging array of zeros mapped
+    // at once, each written with its own bytes, then unmapped, the later layer first: each holds its own bytes, layer 1
+    // its zeros.
+    let desc = staging_2d(4, 2, 3);
+    let row = 4 * TEXEL;
+    let zeros: Vec<SubresourceData> = (0..3).map(|_| SubresourceData { sys_mem: vec![0; (2 * row) as usize], sys_mem_pitch: row, sys_mem_slice_pitch: 2 * row }).collect();
+    let layer = |at: u32| -> Vec<u8> { (0..2 * row).map(|byte| (at * 64 + byte) as u8).collect() };
+    let (device, _, context) = at_11_0();
+    let texture = device.create_texture_2d(&desc, &zeros).expect("a staging texture");
+    let mut lent = Vec::new();
+    for at in [0, 2] {
+        let mut mapped = context.map(ResourceRef::Texture2D(&texture), at, D3D11_MAP_WRITE, 0).expect("a layer maps for writing");
+        for y in 0..2 {
+            let written = &layer(at)[(y * row) as usize..][..row as usize];
+            assert_eq!(mapped.data.write_at(u64::from(y * mapped.row_pitch), written), row as usize);
+        }
+        lent.push(mapped);
+    }
+    context.unmap(ResourceRef::Texture2D(&texture), 2);
+    context.unmap(ResourceRef::Texture2D(&texture), 0);
+    for (at, wanted) in [(0, layer(0)), (1, vec![0; (2 * row) as usize]), (2, layer(2))] {
+        let mapped = context.map(ResourceRef::Texture2D(&texture), at, D3D11_MAP_READ, 0).expect("a layer maps for reading");
+        assert_eq!(rows_of(&mapped, 2, row), wanted, "layer {at}");
+        context.unmap(ResourceRef::Texture2D(&texture), at);
+    }
+    // The front's way in: its own Map of each layer.
+    let mut front = front();
+    let data: Vec<FrontData<'_>> = zeros.iter().map(|data| FrontData { bytes: &data.sys_mem, row_pitch: row, slice_pitch: 2 * row }).collect();
+    let made = Resource::Texture(front.create_texture(&front_2d(&desc), &data).expect("a staging texture"));
+    let mut open = Vec::new();
+    for at in [0, 2] {
+        let mapped = front.map(&made, at, map::WRITE, 0).expect("a layer maps for writing");
+        for y in 0..2 {
+            for (x, byte) in layer(at)[(y * row) as usize..][..row as usize].iter().enumerate() {
+                mapped.data[(y * mapped.row_pitch) as usize + x].set(*byte);
+            }
+        }
+        open.push(mapped);
+    }
+    front.unmap(&made, 2);
+    front.unmap(&made, 0);
+    for (at, wanted) in [(0, layer(0)), (1, vec![0; (2 * row) as usize]), (2, layer(2))] {
+        let mapped = front.map(&made, at, map::READ, 0).expect("a layer maps for reading");
+        let held: Vec<u8> = (0..2).flat_map(|y| mapped.data[(y * mapped.row_pitch) as usize..][..row as usize].iter().map(Cell::get).collect::<Vec<_>>()).collect();
+        assert_eq!(held, wanted, "layer {at}");
+        front.unmap(&made, at);
+    }
 }
 
 /// Every line the recording back ends of `a_render_target_view_is_cleared_to_its_color_either_way` wrote.
