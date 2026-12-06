@@ -331,86 +331,35 @@ pub fn rtv_back(v: &ViewDesc) -> D3D11_RENDER_TARGET_VIEW_DESC {
     d
 }
 
+/// What a depth stencil view's description names, read by the front (`wcontainers_direct3d_11::views`) from its flags
+/// and the words of its union: the member of three holds every word.
 pub fn dsv(d: &D3D11_DEPTH_STENCIL_VIEW_DESC) -> Result<ViewDesc> {
-    let f = d.Format;
-    let mut v = unsafe {
-        let u = &d.Anonymous;
-        match d.ViewDimension {
-            D3D11_DSV_DIMENSION_TEXTURE1D => {
-                view(f, ViewDim::Texture1D, (u.Texture1D.MipSlice, 1), (0, 1))
-            }
-            D3D11_DSV_DIMENSION_TEXTURE1DARRAY => {
-                let a = u.Texture1DArray;
-                let layers = (a.FirstArraySlice, a.ArraySize);
-                view(f, ViewDim::Texture1DArray, (a.MipSlice, 1), layers)
-            }
-            D3D11_DSV_DIMENSION_TEXTURE2D => {
-                view(f, ViewDim::Texture2D, (u.Texture2D.MipSlice, 1), (0, 1))
-            }
-            D3D11_DSV_DIMENSION_TEXTURE2DARRAY => {
-                let a = u.Texture2DArray;
-                let layers = (a.FirstArraySlice, a.ArraySize);
-                view(f, ViewDim::Texture2DArray, (a.MipSlice, 1), layers)
-            }
-            D3D11_DSV_DIMENSION_TEXTURE2DMS => view(f, ViewDim::Texture2DMS, (0, 1), (0, 1)),
-            D3D11_DSV_DIMENSION_TEXTURE2DMSARRAY => {
-                let a = u.Texture2DMSArray;
-                let layers = (a.FirstArraySlice, a.ArraySize);
-                view(f, ViewDim::Texture2DMSArray, (0, 1), layers)
-            }
-            other => {
-                return Err(other_view(
-                    other == D3D11_DSV_DIMENSION_UNKNOWN,
-                    "depth-stencil views of an unknown dimension",
-                ));
-            }
-        }
-    };
-    v.read_only = d.Flags;
-    Ok(v)
+    let words = unsafe { d.Anonymous.Texture2DArray };
+    wcontainers_direct3d_11::views::depth_stencil(
+        d.Format.0 as u32,
+        wcontainers_direct3d_11_interface::enumerations::DsvDimension(d.ViewDimension.0),
+        d.Flags,
+        [words.MipSlice, words.FirstArraySlice, words.ArraySize],
+    )
+    .map_err(super::hresult)
 }
 
+/// The description `GetDesc` answers for a depth stencil view, as the front answers it
+/// (`wcontainers_direct3d_11::views`): its dimension, its flags, and the words of its union written through the member
+/// of three.
 pub fn dsv_back(v: &ViewDesc) -> D3D11_DEPTH_STENCIL_VIEW_DESC {
+    let (dimension, flags, [first, second, third]) = wcontainers_direct3d_11::views::depth_stencil_back(v);
     let mut d = D3D11_DEPTH_STENCIL_VIEW_DESC {
         Format: DXGI_FORMAT(v.format as i32),
-        Flags: v.read_only,
+        ViewDimension: D3D11_DSV_DIMENSION(dimension.0),
+        Flags: flags,
         ..Default::default()
     };
-    let (mip, first, size) = (v.first_mip, v.first_layer, v.layer_count);
-    match v.dimension {
-        ViewDim::Texture1D => {
-            d.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE1D;
-            d.Anonymous.Texture1D = D3D11_TEX1D_DSV { MipSlice: mip };
-        }
-        ViewDim::Texture1DArray => {
-            d.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE1DARRAY;
-            d.Anonymous.Texture1DArray = D3D11_TEX1D_ARRAY_DSV {
-                MipSlice: mip,
-                FirstArraySlice: first,
-                ArraySize: size,
-            };
-        }
-        ViewDim::Texture2D => {
-            d.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
-            d.Anonymous.Texture2D = D3D11_TEX2D_DSV { MipSlice: mip };
-        }
-        ViewDim::Texture2DMS => d.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DMS,
-        ViewDim::Texture2DMSArray => {
-            d.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DMSARRAY;
-            d.Anonymous.Texture2DMSArray = D3D11_TEX2DMS_ARRAY_DSV {
-                FirstArraySlice: first,
-                ArraySize: size,
-            };
-        }
-        _ => {
-            d.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY;
-            d.Anonymous.Texture2DArray = D3D11_TEX2D_ARRAY_DSV {
-                MipSlice: mip,
-                FirstArraySlice: first,
-                ArraySize: size,
-            };
-        }
-    }
+    d.Anonymous.Texture2DArray = D3D11_TEX2D_ARRAY_DSV {
+        MipSlice: first,
+        FirstArraySlice: second,
+        ArraySize: third,
+    };
     d
 }
 
