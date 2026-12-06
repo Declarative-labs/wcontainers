@@ -1,6 +1,6 @@
 //! A processor that keeps the machine's software logical cores, numbered once each, and lends each to one work at a time.
-// VERUS: plain builds erase the code only proofs read, so imports, variables and fields used by proofs alone are allowed to look unused.
-#![allow(unused_imports, unused_variables, dead_code)]
+// VERUS: plain builds erase the code only proofs read, so imports and arguments used by proofs alone are allowed to look unused.
+#![allow(unused_imports, unused_variables)]
 use vstd::atomic_ghost::*;
 use vstd::cell::pcell::{PCell, PointsTo};
 use vstd::cell::CellId;
@@ -14,7 +14,6 @@ use wcontainers_volatile_bytes::SharedVolatileBytes;
 
 use wcontainers_address_space_software_memory_management_unit::machine::SoftwareLogicalCore;
 use wcontainers_address_space_software_memory_management_unit::numbers::*;
-use wcontainers_address_space_software_memory_management_unit::shared::CORES;
 use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
 
 verus! {
@@ -56,6 +55,8 @@ pub struct Slot<V: SharedVolatileBytes + Copy + 'static> {
 #[verifier::reject_recursive_types(V)]
 pub struct SoftwareProcessor<V: SharedVolatileBytes + Copy + 'static> {
     slots: Vec<Slot<V>>,
+    // VERUS: a field that only proofs read is erased from plain builds, so its never-read warning is allowed.
+    #[allow(dead_code)]
     machine: Ghost<InstanceId>,
 }
 
@@ -68,9 +69,8 @@ pub enum NotHeld {
 impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
     #[verifier::type_invariant]
     spec fn is_well_formed(self) -> bool {
-        &&& self.slots.len() == CORES
         &&& forall|number: int|
-            0 <= number < CORES ==> {
+            0 <= number < self.slots@.len() ==> {
                 &&& (#[trigger] self.slots@[number]).lent.well_formed()
                 &&& self.slots@[number].lent.constant() == (
                     self.slots@[number].cell.id(),
@@ -85,22 +85,32 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
         self.machine@
     }
 
-    /// Makes the machine's processor with its cores, each pointed at a task's table, and the numbers of its address spaces.
-    pub fn new(memory: &SoftwareMemoryCapabilityTable<V>) -> (made: (Self, SpaceNumbers))
+    /// The number of cores the processor keeps.
+    pub closed spec fn core_count(self) -> nat {
+        self.slots@.len()
+    }
+
+    /// Makes the processor of a machine of `cores` cores, each pointed at a task's table, and the numbers of its address spaces.
+    pub fn new(cores: u64, memory: &SoftwareMemoryCapabilityTable<V>) -> (made: (
+        Self,
+        SpaceNumbers,
+    ))
         ensures
             made.0.machine_of() == made.1.machine(),
+            made.0.core_count() == cores,
+            made.1.core_count() == cores,
     {
-        let (registry, numbers) = SpaceNumbers::new_machine(Ghost(CORES as nat));
+        let (registry, numbers) = SpaceNumbers::new_machine(cores);
         let tracked mut registry = registry.get();
         let ghost machine = registry.loc();
         let mut slots: Vec<Slot<V>> = Vec::new();
-        let mut number: u64 = 0;
-        while number < CORES
+        let mut number = u64::MIN;
+        while number < cores
             invariant
-                number <= CORES,
+                number <= cores,
                 registry.loc() == machine,
                 registry.value() is Owned,
-                registry.value()->Owned_0 == Set::<nat>::range(number as nat, CORES as nat),
+                registry.value()->Owned_0 == Set::<nat>::range(number as nat, cores as nat),
                 registry.value()->Owned_1 is Some,
                 slots@.len() == number,
                 forall|made: int|
@@ -112,12 +122,12 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
                             machine,
                         )
                     },
-            decreases CORES - number,
+            decreases cores - number,
         {
             proof {
                 broadcast use vstd::set_lib::range_set_properties;
 
-                assert(Set::<nat>::range(number as nat, CORES as nat).contains(number as nat));
+                assert(Set::<nat>::range(number as nat, cores as nat).contains(number as nat));
             }
             let tracked token = take_number(&mut registry, number as nat);
             let core = SoftwareLogicalCore::new(number, memory, Tracked(token));
@@ -130,8 +140,8 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
             proof {
                 broadcast use vstd::set_lib::range_set_properties;
 
-                assert(Set::<nat>::range(number as nat, CORES as nat).remove(number as nat)
-                    =~= Set::<nat>::range((number + 1) as nat, CORES as nat));
+                assert(Set::<nat>::range(number as nat, cores as nat).remove(number as nat)
+                    =~= Set::<nat>::range((number + 1) as nat, cores as nat));
             }
             slots.push(Slot { lent, cell });
             number = number + 1;
@@ -141,15 +151,12 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
     }
 }
 
-/// How many cores the listing names.
-pub const LISTED: u64 = CORES;
+/// The kind the listing gives each core: every software core is of one kind.
+pub const SOFTWARE_CORE_KIND: u64 = u64::MIN;
 
-/// The kind the listing gives each core.
-pub const LISTED_KIND: u64 = 0;
-
-/// The number and kind of each core: every software core is one kind.
-pub open spec fn software_cores() -> Seq<(u64, u64)> {
-    Seq::new(LISTED as nat, |number: int| (number as u64, LISTED_KIND))
+/// The number and kind of each core of a machine of `cores` cores.
+pub open spec fn software_cores(cores: nat) -> Seq<(u64, u64)> {
+    Seq::new(cores, |number: int| (number as u64, SOFTWARE_CORE_KIND))
 }
 
 impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> MachineOwned for SoftwareProcessor<V> {
@@ -168,27 +175,31 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> Processor<
 
     type RunOnCoreError = NotHeld;
 
-    open spec fn cores(&self) -> Seq<(u64, u64)> {
-        software_cores()
+    closed spec fn cores(&self) -> Seq<(u64, u64)> {
+        software_cores(self.slots@.len())
     }
 
     fn list_cores(&self) -> (listed: Result<Vec<(u64, u64)>, ()>) {
+        let cores = self.slots.len();
         let mut listed: Vec<(u64, u64)> = Vec::new();
-        let mut number: u64 = 0;
-        while number < LISTED
+        let mut number = usize::MIN;
+        while number < cores
             invariant
-                number <= LISTED,
-                listed@ =~= software_cores().take(number as int),
-            decreases LISTED - number,
+                cores == self.slots@.len(),
+                number <= cores,
+                listed@ =~= software_cores(cores as nat).take(number as int),
+            decreases cores - number,
         {
-            listed.push((number, LISTED_KIND));
+            listed.push((number as u64, SOFTWARE_CORE_KIND));
             number = number + 1;
             proof {
-                assert(listed@ =~= software_cores().take(number as int));
+                assert(listed@ =~= software_cores(cores as nat).take(number as int));
             }
         }
         proof {
-            assert(software_cores().take(LISTED as int) =~= software_cores());
+            assert(software_cores(cores as nat).take(cores as int) =~= software_cores(
+                cores as nat,
+            ));
         }
         Ok(listed)
     }
@@ -203,7 +214,7 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> Processor<
             let ghost listed = self.cores();
             use_type_invariant(self);
         }
-        if core_index >= CORES {
+        if core_index >= self.slots.len() as u64 {
             return Err(NotHeld::NoSuchCore);
         }
         let slot = &self.slots[core_index as usize];

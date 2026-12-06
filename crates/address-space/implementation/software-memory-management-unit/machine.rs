@@ -25,9 +25,6 @@ use crate::shared::*;
 use crate::table::{
     clone_capability, SoftwareAddressSpaceCapability, SoftwareMemoryCapabilityTable,
 };
-// VERUS: proof functions exist only when Verus checks the crate, so their import is left out of plain builds.
-#[cfg(verus_keep_ghost)]
-use crate::table::lemma_eq_is_same;
 use crate::window::Window;
 
 verus! {
@@ -88,9 +85,9 @@ pub open spec fn ghost_is_well_formed<V: VolatileBytes>(
             &&& shards_are_disjoint(#[trigger] records[position].0)
             &&& memory_shards_lie_within(records[position].0, predicate.covers)
         }
-    &&& space_ghost.members@.dom().subset_of(core_indexes())
+    &&& space_ghost.members@.dom().subset_of(core_indexes(predicate.cores))
     &&& forall|core: nat|
-        core < CORES ==> {
+        core < predicate.cores ==> {
             &&& #[trigger] space_ghost.floors.contains_key(core)
             &&& space_ghost.floors[core].id() == predicate.floors[core]
             &&& space_ghost.floors[core].frac() == space_part()
@@ -252,21 +249,24 @@ pub open spec fn parts_are_well_formed<V: VolatileBytes>(
     &&& ghost_is_well_formed(space_ghost, predicate)
     &&& keys_unique(parts.shards@)
     &&& view_of(parts.shards@) == newest_of(space_ghost)
-    &&& parts.members@.len() == CORES
-    &&& parts.rows@.len() == CORES
-    &&& parts.cleared@.len() == CORES
+    &&& parts.members@.len() == predicate.cores
+    &&& parts.rows@.len() == predicate.cores
+    &&& parts.cleared@.len() == predicate.cores
     &&& forall|core: int|
-        0 <= core < CORES ==> (#[trigger] parts.members@[core]
+        0 <= core < predicate.cores ==> (#[trigger] parts.members@[core]
             <==> space_ghost.members@.contains_key(core as nat))
     &&& forall|core: nat|
-        core < CORES && #[trigger] space_ghost.members@.contains_key(core) ==> row_covers(
+        core < predicate.cores && #[trigger] space_ghost.members@.contains_key(core) ==> row_covers(
             space_ghost.history@,
             space_ghost.length@ as int,
             space_ghost.floors[core]@,
             row_of(parts, core),
         )
     &&& forall|core: int|
-        0 <= core < CORES && #[trigger] parts.members@[core] ==> counters_hold(parts, core)
+        0 <= core < predicate.cores && #[trigger] parts.members@[core] ==> counters_hold(
+            parts,
+            core,
+        )
 }
 
 #[verifier::reject_recursive_types(V)]
@@ -275,7 +275,11 @@ pub struct SoftwareAddressSpace<V: SharedVolatileBytes + Copy> {
     parts: SpaceParts<V>,
     length: u64,
     number: u64,
+    // VERUS: a field that only proofs read is erased from plain builds, so its never-read warning is allowed.
+    #[allow(dead_code)]
     name: Tracked<GhostPersistentPointsTo<u64, BoardPredicate>>,
+    // VERUS: a field that only proofs read is erased from plain builds, so its never-read warning is allowed.
+    #[allow(dead_code)]
     tie: Tracked<Resource<CoreNumbers>>,
 }
 
@@ -342,7 +346,7 @@ proof fn publish<V: VolatileBytes>(
             assert(records[position] == old(space_ghost).history@[position]);
         }
     }
-    assert forall|core: nat| core < CORES implies {
+    assert forall|core: nat| core < predicate.cores implies {
         &&& #[trigger] space_ghost.floors.contains_key(core)
         &&& space_ghost.floors[core].id() == predicate.floors[core]
         &&& space_ghost.floors[core].frac() == space_part()
@@ -412,7 +416,7 @@ proof fn set_floor<V: VolatileBytes>(
 )
     requires
         ghost_is_well_formed(*old(space_ghost), predicate),
-        core < CORES,
+        core < predicate.cores,
         floor_is_placed(floor, old(space_ghost).length@),
         old(board_floors).contains_key(core),
         old(board_floors)[core].id() == predicate.floors[core],
@@ -450,7 +454,7 @@ proof fn set_floor<V: VolatileBytes>(
     vstd::modes::tracked_swap(part, &mut back);
     space_ghost.floors.tracked_insert(core, space_share);
     board_floors.tracked_insert(core, board_share);
-    assert forall|other: nat| other < CORES implies {
+    assert forall|other: nat| other < predicate.cores implies {
         &&& #[trigger] space_ghost.floors.contains_key(other)
         &&& space_ghost.floors[other].id() == predicate.floors[other]
         &&& space_ghost.floors[other].frac() == space_part()
@@ -479,9 +483,9 @@ proof fn lemma_floors_agree<V>(
     count: nat,
 )
     requires
-        count <= CORES,
+        count <= predicate.cores,
         forall|core: nat|
-            core < CORES ==> {
+            core < predicate.cores ==> {
                 &&& #[trigger] board_floors.contains_key(core)
                 &&& space_floors.contains_key(core)
                 &&& board_floors[core].id() == predicate.floors[core]
@@ -498,20 +502,20 @@ proof fn lemma_floors_agree<V>(
     }
 }
 
-/// Builds a vector of `CORES` copies of a flag.
-fn per_core(value: bool) -> (made: Vec<bool>)
+/// Builds a vector of `cores` copies of a flag.
+fn per_core(cores: u64, value: bool) -> (made: Vec<bool>)
     ensures
-        made@.len() == CORES,
-        forall|core: int| 0 <= core < CORES ==> #[trigger] made@[core] == value,
+        made@.len() == cores,
+        forall|core: int| 0 <= core < cores ==> #[trigger] made@[core] == value,
 {
     let mut made = Vec::new();
-    let mut index = 0;
-    while index < CORES
+    let mut index = u64::MIN;
+    while index < cores
         invariant
-            index <= CORES,
+            index <= cores,
             made@.len() == index,
             forall|core: int| 0 <= core < index ==> #[trigger] made@[core] == value,
-        decreases CORES - index,
+        decreases cores - index,
     {
         made.push(value);
         index = index + 1;
@@ -653,17 +657,14 @@ proof fn lemma_to_set_append<X>(first: Seq<X>, second: Seq<X>)
 
 /// Copies the flags, with one core's flag set to `value`.
 fn flags_with(flags: &Vec<bool>, replaced: u64, value: bool) -> (made: Vec<bool>)
-    requires
-        flags@.len() == CORES,
     ensures
         made@ == flags@.update(replaced as int, value),
 {
     let mut made = Vec::new();
-    let mut index = 0;
-    while index < CORES
+    let mut index = usize::MIN;
+    while index < flags.len()
         invariant
-            index <= CORES,
-            flags@.len() == CORES,
+            index <= flags@.len(),
             made@.len() == index,
             forall|earlier: int|
                 0 <= earlier < index ==> #[trigger] made@[earlier] == if earlier == replaced {
@@ -671,12 +672,12 @@ fn flags_with(flags: &Vec<bool>, replaced: u64, value: bool) -> (made: Vec<bool>
                 } else {
                     flags@[earlier]
                 },
-        decreases CORES - index,
+        decreases flags@.len() - index,
     {
-        if index == replaced {
+        if index as u64 == replaced {
             made.push(value);
         } else {
-            made.push(flags[index as usize]);
+            made.push(flags[index]);
         }
         index = index + 1;
     }
@@ -686,20 +687,20 @@ fn flags_with(flags: &Vec<bool>, replaced: u64, value: bool) -> (made: Vec<bool>
     made
 }
 
-/// Builds a vector of `CORES` copies of a number.
-fn per_core_number(value: u64) -> (made: Vec<u64>)
+/// Builds a vector of `cores` copies of a number.
+fn per_core_number(cores: u64, value: u64) -> (made: Vec<u64>)
     ensures
-        made@.len() == CORES,
-        forall|core: int| 0 <= core < CORES ==> #[trigger] made@[core] == value,
+        made@.len() == cores,
+        forall|core: int| 0 <= core < cores ==> #[trigger] made@[core] == value,
 {
     let mut made = Vec::new();
-    let mut index = 0;
-    while index < CORES
+    let mut index = u64::MIN;
+    while index < cores
         invariant
-            index <= CORES,
+            index <= cores,
             made@.len() == index,
             forall|core: int| 0 <= core < index ==> #[trigger] made@[core] == value,
-        decreases CORES - index,
+        decreases cores - index,
     {
         made.push(value);
         index = index + 1;
@@ -709,17 +710,14 @@ fn per_core_number(value: u64) -> (made: Vec<u64>)
 
 /// Copies the numbers, with one core's number set to `value`.
 fn numbers_with(numbers: &Vec<u64>, replaced: u64, value: u64) -> (made: Vec<u64>)
-    requires
-        numbers@.len() == CORES,
     ensures
         made@ == numbers@.update(replaced as int, value),
 {
     let mut made = Vec::new();
-    let mut index = 0;
-    while index < CORES
+    let mut index = usize::MIN;
+    while index < numbers.len()
         invariant
-            index <= CORES,
-            numbers@.len() == CORES,
+            index <= numbers@.len(),
             made@.len() == index,
             forall|earlier: int|
                 0 <= earlier < index ==> #[trigger] made@[earlier] == if earlier == replaced {
@@ -727,12 +725,12 @@ fn numbers_with(numbers: &Vec<u64>, replaced: u64, value: u64) -> (made: Vec<u64
                 } else {
                     numbers@[earlier]
                 },
-        decreases CORES - index,
+        decreases numbers@.len() - index,
     {
-        if index == replaced {
+        if index as u64 == replaced {
             made.push(value);
         } else {
-            made.push(numbers[index as usize]);
+            made.push(numbers[index]);
         }
         index = index + 1;
     }
@@ -998,7 +996,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
             view_of(opened.0.newest@) == newest_of(self.ghost_parts()),
             opened.0.length@@ == self.ghost_parts().length@,
             forall|core: nat|
-                core < CORES ==> #[trigger] opened.0.floors@[core]@
+                core < self.shared.pred().cores ==> #[trigger] opened.0.floors@[core]@
                     == self.ghost_parts().floors[core]@,
     {
         proof {
@@ -1012,7 +1010,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
                 board.floors.borrow(),
                 &self.parts.ghost_parts.borrow().floors,
                 self.shared.pred(),
-                CORES as nat,
+                self.shared.pred().cores,
             );
         }
         (board, handle)
@@ -1077,7 +1075,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
         proof {
             let space_ghost = parts.ghost_parts@;
             let after = space_ghost.history@;
-            assert forall|core: nat| core < CORES implies {
+            assert forall|core: nat| core < predicate.cores implies {
                 &&& #[trigger] board.floors@.contains_key(core)
                 &&& board.floors@[core].id() == predicate.floors[core]
                 &&& board.floors@[core].frac() == board_part()
@@ -1091,8 +1089,10 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
                 }
             }
             assert(board_is_well_formed(predicate, *board));
-            assert forall|core: int| 0 <= core < CORES implies (#[trigger] parts.members@[core]
-                <==> space_ghost.members@.contains_key(core as nat)) by {
+            assert forall|core: int| 0 <= core < predicate.cores implies (
+            #[trigger] parts.members@[core] <==> space_ghost.members@.contains_key(
+                core as nat,
+            )) by {
                 assert(before.members@[core] <==> before.ghost_parts@.members@.contains_key(
                     core as nat,
                 ));
@@ -1102,12 +1102,12 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
                 before,
                 core,
             ).union(taken) by {
-                assert(space_ghost.members@.dom().subset_of(core_indexes()));
-                assert(core_indexes().contains(core));
+                assert(space_ghost.members@.dom().subset_of(core_indexes(predicate.cores)));
+                assert(core_indexes(predicate.cores).contains(core));
                 assert(before.members@[core as int]);
             }
             assert forall|core: nat|
-                core < CORES && #[trigger] space_ghost.members@.contains_key(
+                core < predicate.cores && #[trigger] space_ghost.members@.contains_key(
                     core,
                 ) implies row_covers(
                 after,
@@ -1135,10 +1135,8 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
                 }
             }
             assert forall|core: int|
-                0 <= core < CORES && #[trigger] parts.members@[core] implies counters_hold(
-                *parts,
-                core,
-            ) by {
+                0 <= core < predicate.cores
+                    && #[trigger] parts.members@[core] implies counters_hold(*parts, core) by {
                 assert(before.members@[core]);
                 assert(counters_hold(before, core));
                 let row = parts.rows@[core];
@@ -1331,7 +1329,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
     ) -> (joined: Tracked<JoinedSpace<V>>)
         requires
             parts_are_well_formed(*old(parts), predicate),
-            core < CORES,
+            core < predicate.cores,
             !old(parts).members@[core as int],
             members@ == old(parts).members@.update(core as int, true),
             cleared@ == old(parts).cleared@.update(core as int, old(parts).changes),
@@ -1349,10 +1347,8 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
             ),
             row_of(*final(parts), core as nat) == fresh_row(row_of(*old(parts), core as nat)),
             forall|other: nat|
-                other < CORES && other != core as nat ==> row_of(*final(parts), other) == row_of(
-                    *old(parts),
-                    other,
-                ),
+                other < predicate.cores && other != core as nat ==> row_of(*final(parts), other)
+                    == row_of(*old(parts), other),
             joined_is_well_formed(joined@, predicate, core as nat),
             joined@.name == name,
         no_unwind
@@ -1368,7 +1364,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
                 core as nat,
             );
             let fresh = parts.ghost_parts@;
-            assert forall|other: nat| other < CORES implies {
+            assert forall|other: nat| other < predicate.cores implies {
                 &&& #[trigger] fresh.floors.contains_key(other)
                 &&& fresh.floors[other].id() == predicate.floors[other]
                 &&& fresh.floors[other].frac() == space_part()
@@ -1381,8 +1377,8 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
             } by {
                 assert(space_ghost.floors.contains_key(other));
             }
-            assert(fresh.members@.dom().subset_of(core_indexes())) by {
-                assert(core_indexes().contains(core as nat));
+            assert(fresh.members@.dom().subset_of(core_indexes(predicate.cores))) by {
+                assert(core_indexes(predicate.cores).contains(core as nat));
             }
             assert(ghost_is_well_formed(fresh, predicate));
             assert(board.floors@.contains_key(core as nat));
@@ -1413,18 +1409,19 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
         parts.rows = Ghost(parts.rows@.update(core as int, fresh_row(parts.rows@[core as int])));
         proof {
             let space_ghost = parts.ghost_parts@;
-            assert forall|other: int| 0 <= other < CORES implies (#[trigger] parts.members@[other]
-                <==> space_ghost.members@.contains_key(other as nat)) by {
+            assert forall|other: int| 0 <= other < predicate.cores implies (
+            #[trigger] parts.members@[other] <==> space_ghost.members@.contains_key(
+                other as nat,
+            )) by {
                 assert(before.members@[other] <==> before.ghost_parts@.members@.contains_key(
                     other as nat,
                 ));
             }
-            assert forall|other: nat| other < CORES && other != core as nat implies row_of(
-                *parts,
-                other,
-            ) == row_of(before, other) by {}
             assert forall|other: nat|
-                other < CORES && #[trigger] space_ghost.members@.contains_key(
+                other < predicate.cores && other != core as nat implies row_of(*parts, other)
+                == row_of(before, other) by {}
+            assert forall|other: nat|
+                other < predicate.cores && #[trigger] space_ghost.members@.contains_key(
                     other,
                 ) implies row_covers(
                 space_ghost.history@,
@@ -1439,16 +1436,14 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
                 }
             }
             assert forall|other: int|
-                0 <= other < CORES && #[trigger] parts.members@[other] implies counters_hold(
-                *parts,
-                other,
-            ) by {
+                0 <= other < predicate.cores
+                    && #[trigger] parts.members@[other] implies counters_hold(*parts, other) by {
                 if other != core as int {
                     assert(before.members@[other]);
                     assert(counters_hold(before, other));
                 }
             }
-            assert forall|other: nat| other < CORES implies {
+            assert forall|other: nat| other < predicate.cores implies {
                 &&& #[trigger] board.floors@.contains_key(other)
                 &&& board.floors@[other].id() == predicate.floors[other]
                 &&& board.floors@[other].frac() == board_part()
@@ -1466,7 +1461,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
     /// Gives core `core` its share of its floor and an empty row, unless that core already caches the address space.
     fn admit(&mut self, core: u64) -> (admitted: Option<Tracked<JoinedSpace<V>>>)
         requires
-            core < CORES,
+            (core as nat) < old(self).shared.pred().cores,
         ensures
             final(self).shared == old(self).shared,
             final(self).length == old(self).length,
@@ -1493,6 +1488,10 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
     {
         proof {
             use_type_invariant(&*self);
+        }
+        let count = self.parts.members.len();
+        proof {
+            assert((core as int) < count);
         }
         // A second core value with an index that already caches the address space is enrolled again.
         if self.parts.members[core as usize] {
@@ -1531,7 +1530,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
     /// Takes a core's membership and share of its floor back, and drops its row.
     fn release(&mut self, core: u64, Tracked(joined): Tracked<JoinedSpace<V>>)
         requires
-            core < CORES,
+            (core as nat) < old(self).shared.pred().cores,
             joined_is_well_formed(joined, old(self).shared.pred(), core as nat),
         ensures
             final(self).shared == old(self).shared,
@@ -1568,7 +1567,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
     )
         requires
             parts_are_well_formed(*old(parts), predicate),
-            core < CORES,
+            core < predicate.cores,
             members@ == old(parts).members@.update(core as int, false),
             joined_is_well_formed(joined, predicate, core as nat),
         ensures
@@ -1580,7 +1579,10 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
                 core as nat,
             ),
             forall|other: nat|
-                other < CORES ==> row_of(*final(parts), other) == row_of(*old(parts), other),
+                other < predicate.cores ==> row_of(*final(parts), other) == row_of(
+                    *old(parts),
+                    other,
+                ),
         no_unwind
     {
         let ghost before = *parts;
@@ -1590,7 +1592,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
             parts.ghost_parts.borrow_mut().members.delete_points_to(member);
             parts.ghost_parts.borrow_mut().unclaimed.tracked_insert(core as nat, part);
             let space_ghost = parts.ghost_parts@;
-            assert forall|other: nat| other < CORES implies {
+            assert forall|other: nat| other < predicate.cores implies {
                 &&& #[trigger] space_ghost.floors.contains_key(other)
                 &&& space_ghost.floors[other].id() == predicate.floors[other]
                 &&& space_ghost.floors[other].frac() == space_part()
@@ -1603,19 +1605,21 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
             } by {
                 assert(before.ghost_parts@.floors.contains_key(other));
             }
-            assert(space_ghost.members@.dom().subset_of(core_indexes()));
+            assert(space_ghost.members@.dom().subset_of(core_indexes(predicate.cores)));
         }
         parts.members = members;
         proof {
             let space_ghost = parts.ghost_parts@;
-            assert forall|other: int| 0 <= other < CORES implies (#[trigger] parts.members@[other]
-                <==> space_ghost.members@.contains_key(other as nat)) by {
+            assert forall|other: int| 0 <= other < predicate.cores implies (
+            #[trigger] parts.members@[other] <==> space_ghost.members@.contains_key(
+                other as nat,
+            )) by {
                 assert(before.members@[other] <==> before.ghost_parts@.members@.contains_key(
                     other as nat,
                 ));
             }
             assert forall|other: nat|
-                other < CORES && #[trigger] space_ghost.members@.contains_key(
+                other < predicate.cores && #[trigger] space_ghost.members@.contains_key(
                     other,
                 ) implies row_covers(
                 space_ghost.history@,
@@ -1626,10 +1630,8 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
                 assert(before.ghost_parts@.members@.contains_key(other));
             }
             assert forall|other: int|
-                0 <= other < CORES && #[trigger] parts.members@[other] implies counters_hold(
-                *parts,
-                other,
-            ) by {
+                0 <= other < predicate.cores
+                    && #[trigger] parts.members@[other] implies counters_hold(*parts, other) by {
                 assert(before.members@[other]);
                 assert(counters_hold(before, other));
             }
@@ -1639,13 +1641,17 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
     /// Plans a core's invalidate from the counters: a range one that may raise the core's count, or a full one when the core is further behind.
     fn invalidate_plan(&self, core: u64, ranges: &[AddressRange]) -> (plan: (bool, u64, Vec<u64>))
         requires
-            core < CORES,
+            (core as nat) < self.shared.pred().cores,
         ensures
             plan_is_sound(self.parts, core as int, ranges@, plan.0, plan.1),
             plan.2@ == self.parts.cleared@.update(core as int, plan.1),
     {
         proof {
             use_type_invariant(self);
+        }
+        let count = self.parts.cleared.len();
+        proof {
+            assert((core as int) < count);
         }
         let cleared = self.parts.cleared[core as usize];
         let changes = self.parts.changes;
@@ -1676,7 +1682,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
     )
         requires
             parts_are_well_formed(*old(parts), predicate),
-            core < CORES,
+            core < predicate.cores,
             old(parts).ghost_parts@.members@.contains_key(core as nat),
             old(part).id() == predicate.floors[core as nat],
             old(part).frac() == core_part(),
@@ -1697,10 +1703,8 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
                 full,
             ),
             forall|other: nat|
-                other < CORES && other != core as nat ==> row_of(*final(parts), other) == row_of(
-                    *old(parts),
-                    other,
-                ),
+                other < predicate.cores && other != core as nat ==> row_of(*final(parts), other)
+                    == row_of(*old(parts), other),
             final(part).id() == old(part).id(),
             final(part).frac() == core_part(),
             forall|held: (u64, MemoryShard<V>)|
@@ -1742,12 +1746,11 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
         proof {
             let space_ghost = parts.ghost_parts@;
             let new_row = row_of(*parts, core as nat);
-            assert forall|other: nat| other < CORES && other != core as nat implies row_of(
-                *parts,
-                other,
-            ) == row_of(before, other) by {}
             assert forall|other: nat|
-                other < CORES && #[trigger] space_ghost.members@.contains_key(
+                other < predicate.cores && other != core as nat implies row_of(*parts, other)
+                == row_of(before, other) by {}
+            assert forall|other: nat|
+                other < predicate.cores && #[trigger] space_ghost.members@.contains_key(
                     other,
                 ) implies row_covers(
                 space_ghost.history@,
@@ -1779,10 +1782,8 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
                 }
             }
             assert forall|other: int|
-                0 <= other < CORES && #[trigger] parts.members@[other] implies counters_hold(
-                *parts,
-                other,
-            ) by {
+                0 <= other < predicate.cores
+                    && #[trigger] parts.members@[other] implies counters_hold(*parts, other) by {
                 assert(before.members@[other]);
                 assert(counters_hold(before, other));
                 if other == core as int {
@@ -1807,7 +1808,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
                     assert(row_of(*parts, other as nat) == row_of(before, other as nat));
                 }
             }
-            assert forall|other: nat| other < CORES implies {
+            assert forall|other: nat| other < predicate.cores implies {
                 &&& #[trigger] board.floors@.contains_key(other)
                 &&& board.floors@[other].id() == predicate.floors[other]
                 &&& board.floors@[other].frac() == board_part()
@@ -1824,24 +1825,6 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
 }
 
 impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
-    /// Returns the board behind the address space's lock, for host tests that hold every lock.
-    pub fn board(&self) -> &Shared<V> {
-        &self.shared
-    }
-
-    /// Says whether a core has a row here; for host tests that count the end of an address space.
-    pub fn has_row(&self, core: u64) -> (has: bool)
-        requires
-            core < CORES,
-        ensures
-            has == self.presumed_translation_lookaside_buffers().contains_key(core as nat),
-    {
-        proof {
-            use_type_invariant(self);
-        }
-        self.parts.members[core as usize]
-    }
-
     /// Makes an empty address space of the machine `numbers` belongs to, covering `length_covered` addresses.
     ///
     /// It makes none when the machine has no number left.
@@ -1874,7 +1857,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
             >::empty(),
             Self::length_of(made.capability()) == length_covered,
     {
-        let (_no_cores, mut numbers) = SpaceNumbers::new_machine(Ghost(0));
+        let (_no_cores, mut numbers) = SpaceNumbers::new_machine(u64::MIN);
         Self::make(&mut numbers, length_covered)
     }
 
@@ -1896,13 +1879,15 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
         let tracked (mut history, _empty) = GhostMapAuth::<int, Record<V>>::new(Map::empty());
         let tracked (length, board_length) = GhostVarAuth::<nat>::new(1);
         let tracked (members, _no_members) = GhostMapAuth::<nat, ()>::new(Map::empty());
-        let tracked (space_floors, board_floors, unclaimed) = make_floors::<V>(CORES as nat);
+        let cores = numbers.cores();
+        let tracked (space_floors, board_floors, unclaimed) = make_floors::<V>(cores as nat);
         let ghost predicate = BoardPredicate {
             history: history.id(),
             length: length.id(),
-            floors: Map::new(core_indexes(), |core: nat| space_floors[core].id()),
+            floors: Map::new(core_indexes(cores as nat), |core: nat| space_floors[core].id()),
             members: members.id(),
             covers: length_covered,
+            cores: cores as nat,
         };
         let tracked board_record: GhostPersistentPointsTo<int, Record<V>>;
         let tracked newest_record: GhostPersistentPointsTo<int, Record<V>>;
@@ -1920,16 +1905,16 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
         proof {
             assert(view_of(board.newest@) =~= Map::<u64, MemoryShard<V>>::empty());
             assert(floors_are_placed(predicate)) by {
-                assert(predicate.floors.dom() =~= core_indexes());
+                assert(predicate.floors.dom() =~= core_indexes(predicate.cores));
             }
-            assert forall|core: nat| core < CORES implies {
+            assert forall|core: nat| core < predicate.cores implies {
                 &&& #[trigger] board.floors@.contains_key(core)
                 &&& board.floors@[core].id() == predicate.floors[core]
                 &&& board.floors@[core].frac() == board_part()
                 &&& floor_is_placed(board.floors@[core]@, board.length@@)
             } by {
                 assert(space_floors.contains_key(core));
-                assert(core_indexes().contains(core));
+                assert(core_indexes(predicate.cores).contains(core));
             }
             assert(board_is_well_formed(predicate, board));
         }
@@ -1944,11 +1929,11 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
         };
         let parts = SpaceParts {
             shards: Vec::new(),
-            members: per_core(false),
-            rows: Ghost(Seq::new(CORES as nat, |core: int| Set::<(u64, MemoryShard<V>)>::empty())),
+            members: per_core(cores, false),
+            rows: Ghost(Seq::new(cores as nat, |core: int| Set::<(u64, MemoryShard<V>)>::empty())),
             changes: 0,
             last_change: AddressRange { address: 0, length: 0 },
-            cleared: per_core_number(0),
+            cleared: per_core_number(cores, 0),
             ghost_parts: Tracked(space_ghost),
         };
         proof {
@@ -1958,7 +1943,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
             assert(shards_are_disjoint(records[0].0));
             assert(view_of(parts.shards@) =~= Map::<u64, MemoryShard<V>>::empty());
             assert(space_ghost.members@ =~= Map::<nat, ()>::empty());
-            assert forall|core: nat| core < CORES implies {
+            assert forall|core: nat| core < predicate.cores implies {
                 &&& #[trigger] space_ghost.floors.contains_key(core)
                 &&& space_ghost.floors[core].id() == predicate.floors[core]
                 &&& space_ghost.floors[core].frac() == space_part()
@@ -1969,7 +1954,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
                     &&& space_ghost.unclaimed[core].frac() == core_part()
                 }
             } by {
-                assert(core_indexes().contains(core));
+                assert(core_indexes(predicate.cores).contains(core));
             }
             assert(parts_are_well_formed(parts, predicate));
         }
@@ -2027,7 +2012,8 @@ impl<V: SharedVolatileBytes + Copy> CapabilityTable<
     }
 
     fn new() -> (made: Result<Self, MemoryError>) {
-        let made = Self::new_covering(SPACE_LENGTH);
+        // An address space made alone covers every address a `u64` names below the last.
+        let made = Self::new_covering(u64::MAX);
         Ok(made)
     }
 
@@ -2420,10 +2406,11 @@ impl<V: SharedVolatileBytes + Copy> AddressSpace<V> for SoftwareAddressSpace<V> 
         proof {
             use_type_invariant(self);
         }
-        if core >= CORES {
+        if core >= self.parts.members.len() as u64 {
             proof {
-                assert(self.parts.ghost_parts@.members@.dom().subset_of(core_indexes()));
-                assert(!core_indexes().contains(core as nat));
+                let cores = self.shared.pred().cores;
+                assert(self.parts.ghost_parts@.members@.dom().subset_of(core_indexes(cores)));
+                assert(!core_indexes(cores).contains(core as nat));
             }
             return false;
         }
@@ -2470,6 +2457,7 @@ pub open spec fn joined_is_well_formed<V>(
     core: nat,
 ) -> bool {
     &&& floors_are_placed(predicate)
+    &&& core < predicate.cores
     &&& joined.board_record.id() == predicate.history
     &&& joined.board_record.key() == board_key()
     &&& joined.board_record.value().1 == predicate
@@ -2846,6 +2834,8 @@ fn known_without(known: &Vec<SoftwareAddressSpaceCapability>, position: usize) -
 #[verifier::reject_recursive_types(V)]
 pub struct SoftwareLogicalCore<V: SharedVolatileBytes + Copy> {
     index: u64,
+    // VERUS: a field that only proofs read is erased from plain builds, so its never-read warning is allowed.
+    #[allow(dead_code)]
     number: Tracked<Resource<CoreNumbers>>,
     hits: u64,
     // How many times this core dropped copies (a pass over its entries, or dropping them all).
@@ -3202,7 +3192,7 @@ impl<V: SharedVolatileBytes + Copy> CoreParts<V> {
     )
         requires
             core_parts_are_well_formed(*old(parts), core as nat),
-            core < CORES,
+            (core as nat) < board_of(old(parts).joined@[capability]).cores,
             row_core == core,
             old(parts).joined@.contains_key(capability),
             parts_are_well_formed(*old(space_parts), board_of(old(parts).joined@[capability])),
@@ -3245,8 +3235,8 @@ impl<V: SharedVolatileBytes + Copy> CoreParts<V> {
                 full,
             ),
             forall|other: nat|
-                other < CORES && other != row_core as nat ==> row_of(*final(space_parts), other)
-                    == row_of(*old(space_parts), other),
+                other < board_of(old(parts).joined@[capability]).cores && other != row_core as nat
+                    ==> row_of(*final(space_parts), other) == row_of(*old(space_parts), other),
         no_unwind
     {
         let ghost before = *parts;
@@ -3304,8 +3294,8 @@ impl<V: SharedVolatileBytes + Copy> CoreParts<V> {
 impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
     #[verifier::type_invariant]
     spec fn is_well_formed(self) -> bool {
-        &&& self.index < CORES
-        &&& (false || holds_number(self.number@, self.index as nat))
+        &&& (self.index as nat) < cores_of(self.number@)
+        &&& holds_number(self.number@, self.index as nat)
         &&& self.number@.value() is Owned
         &&& self.number@.value()->Owned_1 is Some
         &&& self.parts.spaces@ == spaces_of(self.number@)
@@ -3319,7 +3309,6 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
         Tracked(number): Tracked<Resource<CoreNumbers>>,
     ) -> (made: Self)
         requires
-            index < CORES,
             holds_number(number, index as nat),
             number.value() is Owned,
             number.value()->Owned_1 is Some,
@@ -3332,6 +3321,9 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
                 Set<(u64, MemoryShard<V>)>,
             >::empty(),
     {
+        proof {
+            lemma_number_lies_below_cores(&number, index as nat);
+        }
         let made = SoftwareLogicalCore {
             index,
             number: Tracked(number),
@@ -3360,62 +3352,43 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
         made
     }
 
-    /// Makes the core with the index as the one core taken from a listing of its own; for host tests that need a single core.
-    pub fn new_alone(index: u64, memory: &SoftwareMemoryCapabilityTable<V>) -> (made: Self)
-        requires
-            index < CORES,
-        ensures
-            made.index() == index,
-            made.memory_capabilities() == *memory,
-            made.translation_lookaside_buffer() == Map::<
-                SoftwareAddressSpaceCapability,
-                Set<(u64, MemoryShard<V>)>,
-            >::empty(),
-    {
-        let tracked mut registry = new_registry(CORES as nat);
-        proof {
-            assert(core_indexes().contains(index as nat));
-        }
-        let tracked number = take_number(&mut registry, index as nat);
-        SoftwareLogicalCore::new(index, memory, Tracked(number))
-    }
-
-    /// Makes a machine's cores, each pointed at a task's table, and the numbers of its address spaces.
-    pub fn new_machine(memory: &SoftwareMemoryCapabilityTable<V>) -> (made: (
+    /// Makes a machine's `cores` cores, each pointed at a task's table, and the numbers of its address spaces.
+    pub fn new_machine(cores: u64, memory: &SoftwareMemoryCapabilityTable<V>) -> (made: (
         Vec<Self>,
         SpaceNumbers,
     ))
         ensures
-            made.0@.len() == CORES,
+            made.0@.len() == cores,
+            made.1.core_count() == cores,
             forall|index: int|
-                0 <= index < CORES ==> (#[trigger] made.0@[index]).index() == index as nat
+                0 <= index < cores ==> (#[trigger] made.0@[index]).index() == index as nat
                     && made.0@[index].machine() == MachineIdentifier(made.1.machine()),
     {
-        let (registry, numbers) = SpaceNumbers::new_machine(Ghost(CORES as nat));
+        let (registry, numbers) = SpaceNumbers::new_machine(cores);
         let tracked mut registry = registry.get();
-        let mut cores: Vec<Self> = Vec::new();
-        let mut index: u64 = 0;
-        while index < CORES
+        let mut made: Vec<Self> = Vec::new();
+        let mut index = u64::MIN;
+        while index < cores
             invariant
-                index <= CORES,
+                index <= cores,
                 registry.loc() == numbers.machine(),
                 registry.value() is Owned,
                 registry.value()->Owned_1 is Some,
                 forall|number: nat|
-                    index <= number < CORES ==> #[trigger] registry.value()->Owned_0.contains(
+                    index <= number < cores ==> #[trigger] registry.value()->Owned_0.contains(
                         number,
                     ),
-                cores@.len() == index,
-                forall|made: int|
-                    0 <= made < index ==> (#[trigger] cores@[made]).index() == made as nat
-                        && cores@[made].machine() == MachineIdentifier(numbers.machine()),
-            decreases CORES - index,
+                made@.len() == index,
+                forall|earlier: int|
+                    0 <= earlier < index ==> (#[trigger] made@[earlier]).index() == earlier as nat
+                        && made@[earlier].machine() == MachineIdentifier(numbers.machine()),
+            decreases cores - index,
         {
             let tracked number = take_number(&mut registry, index as nat);
-            cores.push(SoftwareLogicalCore::new(index, memory, Tracked(number)));
+            made.push(SoftwareLogicalCore::new(index, memory, Tracked(number)));
             index = index + 1;
         }
-        (cores, numbers)
+        (made, numbers)
     }
 
     /// Counts the accesses this core lent through an entry it already held, without a lock.
@@ -3796,7 +3769,7 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
             decreases self.parts.known@.len() - position,
         {
             proof {
-                lemma_eq_is_same();
+                crate::table::lemma_eq_is_same();
             }
             if self.parts.known[position] == *capability {
                 return Some(position);
@@ -4015,7 +3988,7 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
     }
 
     /// Today's one-address-space invalidate: takes the memory shards over the ranges out of this core's row, dropping its copies of them.
-    pub fn invalidate_one(
+    fn invalidate_one(
         &mut self,
         address_space: &mut SoftwareAddressSpace<V>,
         ranges: &[AddressRange],
@@ -4134,7 +4107,7 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
         }
     }
 
-    /// Returns the copies this core holds that lie outside the ranges.
+    /// Returns the copies this core holds that lie outside the ranges, of whichever address space; copies of other address spaces over the ranges' addresses go too.
     #[verifier::loop_isolation(false)]
     fn entries_outside(&self, ranges: &[AddressRange]) -> (kept: Vec<CachedShard<V>>)
         ensures
@@ -4258,8 +4231,10 @@ impl<V: SharedVolatileBytes + Copy + 'static> LogicalCore<
         assert(joined_holds_copies(*joined, capability, core, self.parts.spaces@));
         assert(board_of(*joined) == address_space.shared.pred());
         joined.member.agree(&space_ghost.members);
-        assert(space_ghost.members@.dom().subset_of(core_indexes()));
-        assert(core_indexes().contains(core));
+        assert(space_ghost.members@.dom().subset_of(
+            core_indexes(address_space.shared.pred().cores),
+        ));
+        assert(core_indexes(address_space.shared.pred().cores).contains(core));
         assert(space_ghost.floors.contains_key(core));
         joined.part.agree(space_ghost.floors.tracked_borrow(core));
         joined.seen.agree(&space_ghost.history);

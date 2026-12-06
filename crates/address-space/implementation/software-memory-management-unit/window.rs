@@ -1,7 +1,5 @@
 //! A window of `length` bytes into a view, `offset` bytes in: what a table lends for one access.
 use vstd::prelude::*;
-#[cfg(verus_keep_ghost)]
-use wcontainers_volatile_bytes::{copied, ever_holds, MemoryViewTarget};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 verus! {
@@ -29,8 +27,8 @@ impl<V: VolatileBytes> Window<V> {
 }
 
 impl<V: VolatileBytes> VolatileBytes for Window<V> {
-    closed spec fn spec_view_target(&self) -> MemoryViewTarget {
-        MemoryViewTarget {
+    closed spec fn spec_view_target(&self) -> wcontainers_volatile_bytes::MemoryViewTarget {
+        wcontainers_volatile_bytes::MemoryViewTarget {
             allocation: self.view.spec_view_target().allocation,
             start: (self.view.spec_view_target().start + self.offset) as nat,
             length: self.length,
@@ -125,8 +123,16 @@ impl<V: VolatileBytesMut + Copy> VolatileBytesMut for Window<V> {
         };
         let count = total as usize;
         proof {
-            assert(into == copied(start.spec_view_target().length, offset, length as nat));
-            assert(total == copied(source.spec_view_target().length, source_offset, into as nat));
+            assert(into == wcontainers_volatile_bytes::copied(
+                start.spec_view_target().length,
+                offset,
+                length as nat,
+            ));
+            assert(total == wcontainers_volatile_bytes::copied(
+                source.spec_view_target().length,
+                source_offset,
+                into as nat,
+            ));
             assert(total <= length);
         }
         let ghost mut moved: Seq<u8> = Seq::empty();
@@ -170,13 +176,18 @@ impl<V: VolatileBytesMut + Copy> VolatileBytesMut for Window<V> {
             let written = self.write_array_at::<1>(offset + at, byte);
             proof {
                 assert(written);
-                assert(ever_holds(
+                assert(wcontainers_volatile_bytes::ever_holds(
                     source.spec_view_target(),
                     (source_offset + at) as u64,
                     byte@,
                     1,
                 ));
-                assert(ever_holds(before_write.spec_view_target(), (offset + at) as u64, byte@, 1));
+                assert(wcontainers_volatile_bytes::ever_holds(
+                    before_write.spec_view_target(),
+                    (offset + at) as u64,
+                    byte@,
+                    1,
+                ));
                 assert(wcontainers_volatile_bytes::memory_allocation::allocation_ever_holds(
                     source.spec_view_target().allocation,
                     source.spec_view_target().start as int + (source_offset + at) as u64 + 0,
@@ -216,8 +227,18 @@ impl<V: VolatileBytesMut + Copy> VolatileBytesMut for Window<V> {
             index = index + 1;
         }
         proof {
-            assert(ever_holds(source.spec_view_target(), source_offset, moved, count));
-            assert(ever_holds(start.spec_view_target(), offset, moved, count));
+            assert(wcontainers_volatile_bytes::ever_holds(
+                source.spec_view_target(),
+                source_offset,
+                moved,
+                count,
+            ));
+            assert(wcontainers_volatile_bytes::ever_holds(
+                start.spec_view_target(),
+                offset,
+                moved,
+                count,
+            ));
         }
         count
     }

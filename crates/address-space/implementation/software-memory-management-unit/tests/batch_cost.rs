@@ -1,9 +1,6 @@
 //! The cost of the batched invalidate, as the core's drops and row updates.
 //!
-//! It counts them for the one-address-space body, a batch of one and a batch of three, and asks each address space about the core after.
-#![allow(unused_imports)]
-use std::sync::atomic::{AtomicU8, Ordering};
-
+//! It counts them for a batch of one, a batch of three and an empty batch, and asks each address space about the core after.
 use wcontainers_address_space::*;
 use wcontainers_address_space_software_memory_management_unit::machine::{
     SoftwareAddressSpace, SoftwareLogicalCore,
@@ -11,105 +8,36 @@ use wcontainers_address_space_software_memory_management_unit::machine::{
 use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
 use wcontainers_capability_table::*;
 use wcontainers_logical_core::*;
-use wcontainers_memory_capability_table::*;
 use wcontainers_memory_shard::{DataPermission, MemoryPermissions, MemoryShard};
-use wcontainers_volatile_bytes::{SharedVolatileBytes, VolatileBytes, VolatileBytesMut};
+mod support;
 
-const VIEW_SIZE: usize = 0x1000;
+use support::{LeakedBytes, leaked};
 
-static MEMORY: [AtomicU8; 3 * VIEW_SIZE] = [const { AtomicU8::new(0) }; 3 * VIEW_SIZE];
-
-/// A view of a range of one static array of atomic bytes.
-#[derive(Clone, Copy)]
-struct StaticBytes {
-    start: usize,
-    length: usize,
-}
-
-impl VolatileBytes for StaticBytes {
-    fn len(&self) -> u64 {
-        self.length as u64
-    }
-
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
-        let offset = usize::try_from(offset).ok()?;
-        if offset.checked_add(LENGTH)? > self.length {
-            return None;
-        }
-        Some(std::array::from_fn(|index| {
-            MEMORY[self.start + offset + index].load(Ordering::SeqCst)
-        }))
-    }
-}
-
-impl VolatileBytesMut for StaticBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        let Ok(offset) = usize::try_from(offset) else {
-            return false;
-        };
-        if offset
-            .checked_add(LENGTH)
-            .is_none_or(|end| end > self.length)
-        {
-            return false;
-        }
-        for (index, byte) in bytes.into_iter().enumerate() {
-            MEMORY[self.start + offset + index].store(byte, Ordering::SeqCst);
-        }
-        true
-    }
-
-    fn copy_from(
-        &mut self,
-        offset: u64,
-        source: &Self,
-        source_offset: u64,
-        length: usize,
-    ) -> usize {
-        let mut count = 0;
-        while count < length {
-            match source.read_array_at::<1>(source_offset + count as u64) {
-                Some(byte) if self.write_array_at(offset + count as u64, byte) => count += 1,
-                _ => break,
-            }
-        }
-        count
-    }
-}
-
-impl SharedVolatileBytes for StaticBytes {
-    fn narrow(&mut self, offset: u64, length: u64) -> Self {
-        StaticBytes {
-            start: self.start + offset as usize,
-            length: length as usize,
-        }
-    }
-}
+/// How many addresses each address space covers, and how many bytes its one shard holds.
+const VIEW_SIZE: u64 = support::SPACE_LENGTH / u8::BITS as u64;
 
 /// Where each address space starts in the task.
-const STARTS: [u64; 3] = [0x1_0000, 0x2_0000, 0x3_0000];
+const STARTS: [u64; 3] = [VIEW_SIZE, VIEW_SIZE * 2, VIEW_SIZE * 3];
 
 /// Makes three address spaces of one shard each, a task that holds all three, and core 0 holding a copy of each shard.
 fn setup() -> (
-    SoftwareLogicalCore<StaticBytes>,
-    Vec<SoftwareAddressSpace<StaticBytes>>,
+    SoftwareLogicalCore<LeakedBytes>,
+    Vec<SoftwareAddressSpace<LeakedBytes>>,
 ) {
     let writable = MemoryPermissions {
         data: DataPermission::ReadWrite,
         execute: false,
     };
     let mut spaces = Vec::new();
-    let mut table = SoftwareMemoryCapabilityTable::<StaticBytes>::new()
+    let mut table = SoftwareMemoryCapabilityTable::<LeakedBytes>::new()
         .ok()
         .expect("table");
-    let (cores, mut numbers) = SoftwareLogicalCore::<StaticBytes>::new_machine(&table);
-    for (number, start_in_task) in STARTS.iter().enumerate() {
-        let mut space = SoftwareAddressSpace::<StaticBytes>::new_on(&mut numbers, VIEW_SIZE as u64)
+    let (cores, mut numbers) =
+        SoftwareLogicalCore::<LeakedBytes>::new_machine(STARTS.len() as u64, &table);
+    for start_in_task in STARTS.iter() {
+        let mut space = SoftwareAddressSpace::<LeakedBytes>::new_on(&mut numbers, VIEW_SIZE)
             .expect("a number is left");
-        let backing = StaticBytes {
-            start: number * VIEW_SIZE,
-            length: VIEW_SIZE,
-        };
+        let backing = leaked(VIEW_SIZE);
         assert!(
             space
                 .create(
@@ -131,7 +59,7 @@ fn setup() -> (
         spaces.push(space);
     }
     let mut core = cores.into_iter().next().expect("core 0");
-    let mut handed: Vec<&mut SoftwareAddressSpace<StaticBytes>> = spaces.iter_mut().collect();
+    let mut handed: Vec<&mut SoftwareAddressSpace<LeakedBytes>> = spaces.iter_mut().collect();
     let missing = core.set_memory_capabilities(&table, &mut handed);
     assert!(missing.is_empty(), "joined every address space in one load");
     for start_in_task in STARTS {
@@ -144,23 +72,13 @@ fn setup() -> (
 fn whole() -> Vec<AddressRange> {
     vec![AddressRange {
         address: 0,
-        length: VIEW_SIZE as u64,
+        length: VIEW_SIZE,
     }]
 }
 
 #[test]
 fn batch_cost() {
     let ranges = whole();
-    // Today's one-address-space body, called directly.
-    let (mut core, mut spaces) = setup();
-    let (drops, updates) = (core.drops(), core.row_updates());
-    core.invalidate_one(&mut spaces[0], ranges.as_slice());
-    let today = (
-        core.drops() - drops,
-        core.row_updates() - updates,
-        core.copy_count(),
-    );
-
     // A batch of one.
     let (mut core, mut spaces) = setup();
     let (drops, updates) = (core.drops(), core.row_updates());
@@ -222,15 +140,15 @@ fn batch_cost() {
     );
 
     println!("(drops, row updates, copies left)");
-    println!("today's one-address-space body: {today:?}");
     println!("batch of one: {one:?}");
     println!("batch of three: {three:?}");
     println!("empty batch: {none:?}");
     println!("may overlap after the batch of three, per address space: {answers:?}");
 
     assert_eq!(
-        one, today,
-        "a batch of one does the same work as today's call"
+        one,
+        (1, 1, 0),
+        "a batch of one drops and updates once, and drops every copy over the range's addresses, of any address space"
     );
     assert_eq!(
         answers,

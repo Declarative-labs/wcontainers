@@ -3,9 +3,6 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 use vstd::prelude::*;
-// VERUS: the spec side of `==` exists only when Verus checks the crate, so its import is left out of plain builds.
-#[cfg(verus_keep_ghost)]
-use vstd::std_specs::cmp::PartialEqSpec;
 use wcontainers_address_space::*;
 use wcontainers_capability_table::*;
 use wcontainers_memory_capability_table::*;
@@ -61,7 +58,7 @@ pub proof fn lemma_eq_is_same()
     ensures
         forall|first: SoftwareAddressSpaceCapability, second: SoftwareAddressSpaceCapability|
          #[trigger]
-            first.eq_spec(&second) <==> first == second,
+            vstd::std_specs::cmp::PartialEqSpec::eq_spec(&first, &second) <==> first == second,
 {
     lemma_capability_obeys_concrete_eq();
     reveal(vstd::laws_eq::obeys_concrete_eq);

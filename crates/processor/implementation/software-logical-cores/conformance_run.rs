@@ -1,11 +1,10 @@
-//! Runs the owner's processor suite, and two checks of lending, on the software processor (scaffolding, not verified).
+//! Runs the processor suite on software processors of one and of many cores, and checks how this one lends its cores.
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::thread;
 
 use wcontainers_address_space::AddressSpace;
 use wcontainers_address_space_software_memory_management_unit::machine::SoftwareAddressSpace;
-use wcontainers_address_space_software_memory_management_unit::shared::SPACE_LENGTH;
 use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
 use wcontainers_capability_table::CapabilityTable;
 use wcontainers_logical_core::LogicalCore;
@@ -84,51 +83,106 @@ impl SharedVolatileBytes for StaticBytes {
     }
 }
 
-fn processor() -> SoftwareProcessor<StaticBytes> {
+/// How many cores the larger test machine has.
+const MANY_CORES: u64 = u8::BITS as u64;
+
+/// How many addresses the tests' address spaces cover.
+const SPACE_LENGTH: u64 = u16::MAX as u64 + 1;
+
+/// Makes the processor of a machine of `cores` cores.
+fn processor(cores: u64) -> SoftwareProcessor<StaticBytes> {
     let Ok(table) = SoftwareMemoryCapabilityTable::<StaticBytes>::new() else {
         panic!("no table")
     };
-    SoftwareProcessor::new(&table).0
+    SoftwareProcessor::new(cores, &table).0
 }
 
-wcontainers_processor_conformance::tests!(processor());
+mod one_core {
+    use super::*;
+
+    wcontainers_processor_conformance::tests!(processor(1));
+}
+
+mod many_cores {
+    use super::*;
+
+    wcontainers_processor_conformance::tests!(processor(MANY_CORES));
+}
+
+#[test]
+fn lists_each_core_once_under_its_number_with_one_kind() {
+    for cores in [1, MANY_CORES] {
+        let processor = processor(cores);
+        let Ok(listed) = processor.list_cores() else {
+            panic!("the cores could not be listed");
+        };
+        assert_eq!(
+            listed,
+            (u64::MIN..cores)
+                .map(|number| (number, u64::MIN))
+                .collect::<Vec<_>>()
+        );
+        for (number, kind) in listed {
+            let Ok((lent, lent_kind)) =
+                processor.run_on_core(number, |core| (core.core_index(), core.kind()))
+            else {
+                panic!("the work could not be run on core {number}");
+            };
+            assert_eq!((lent, lent_kind), (number, kind));
+        }
+        assert!(matches!(
+            processor.run_on_core(cores, |core| core.core_index()),
+            Err(NotHeld::NoSuchCore)
+        ));
+        assert!(matches!(
+            processor.run_on_core(u64::MAX, |core| core.core_index()),
+            Err(NotHeld::NoSuchCore)
+        ));
+    }
+}
 
 #[test]
 fn a_second_work_on_a_lent_core_is_refused() {
-    let processor = processor();
-    let inner = processor.run_on_core(1, |outer| {
-        let again = processor.run_on_core(1, |_| ());
-        let other = processor.run_on_core(2, |core| core.core_index());
-        (
-            outer.core_index(),
-            matches!(again, Err(NotHeld::Busy)),
-            other.ok(),
-        )
-    });
-    let Ok((outer, refused, other)) = inner else {
-        panic!("core 1 was not lent")
-    };
-    println!(
-        "nested: outer core {outer}, second work on core 1 refused: {refused}, core 2 lent at once with number {other:?}"
-    );
-    assert!(outer == 1 && refused && other == Some(2));
-    assert!(processor.run_on_core(1, |core| core.core_index()).ok() == Some(1));
+    let processor = processor(MANY_CORES);
+    for (held, other) in [(MANY_CORES - 1, u64::MIN), (u64::MIN + 1, MANY_CORES - 1)] {
+        let inner = processor.run_on_core(held, |outer| {
+            let again = processor.run_on_core(held, |_| ());
+            let other_core = processor.run_on_core(other, |core| core.core_index());
+            (
+                outer.core_index(),
+                matches!(again, Err(NotHeld::Busy)),
+                other_core.ok(),
+            )
+        });
+        let Ok((outer, refused, other_core)) = inner else {
+            panic!("core {held} was not lent")
+        };
+        assert!(outer == held && refused && other_core == Some(other));
+        assert!(processor.run_on_core(held, |core| core.core_index()).ok() == Some(held));
+    }
 }
 
 #[test]
 fn two_threads_never_hold_one_core() {
-    let processor = processor();
-    let mut both_held = 0;
-    let mut refused = 0;
-    for _ in 0..1000 {
+    let processor = processor(MANY_CORES);
+    let mut refused = usize::MIN;
+    for round in u64::MIN..u64::from(u16::MAX >> u8::BITS) {
+        let number = round % MANY_CORES;
         let barrier = Barrier::new(2);
+        let holding = std::sync::atomic::AtomicU8::new(u8::MIN);
         let results: Vec<_> = thread::scope(|scope| {
             let runs: Vec<_> = (0..2)
                 .map(|_| {
                     scope.spawn(|| {
                         barrier.wait();
-                        processor.run_on_core(0, |core| {
+                        processor.run_on_core(number, |core| {
+                            assert_eq!(
+                                holding.fetch_add(1, Ordering::SeqCst),
+                                u8::MIN,
+                                "two works hold core {number}"
+                            );
                             thread::yield_now();
+                            holding.fetch_sub(1, Ordering::SeqCst);
                             core.core_index()
                         })
                     })
@@ -136,23 +190,23 @@ fn two_threads_never_hold_one_core() {
                 .collect();
             runs.into_iter().map(|run| run.join().unwrap()).collect()
         });
-        let held = results.iter().filter(|result| result.is_ok()).count();
         refused += results
             .iter()
             .filter(|result| matches!(result, Err(NotHeld::Busy)))
             .count();
-        if held == 2 {
-            both_held += 1;
-        }
         assert!(
             results
                 .iter()
-                .all(|result| matches!(result, Ok(0) | Err(NotHeld::Busy)))
+                .any(|result| matches!(result, Ok(lent) if *lent == number))
+        );
+        assert!(
+            results
+                .iter()
+                .all(|result| matches!(result, Ok(lent) if *lent == number)
+                    || matches!(result, Err(NotHeld::Busy)))
         );
     }
-    println!(
-        "1000 rounds of two threads asking for core 0 at once: {refused} refused as busy, {both_held} rounds where both ran one after the other"
-    );
+    println!("rounds of two threads asking for one core at once: {refused} refused as busy");
 }
 
 #[test]
@@ -160,18 +214,28 @@ fn a_later_work_finds_what_an_earlier_one_joined_on_the_core() {
     let Ok(mut table) = SoftwareMemoryCapabilityTable::<StaticBytes>::new() else {
         panic!("no table")
     };
-    let (processor, mut numbers) = SoftwareProcessor::new(&table);
+    let (processor, mut numbers) = SoftwareProcessor::new(MANY_CORES, &table);
     let Some(mut space) = SoftwareAddressSpace::new_on(&mut numbers, SPACE_LENGTH) else {
         panic!("the machine numbers no address space")
     };
     assert!(table.create(SPACE_LENGTH, space.make_capability()).is_ok());
-    let joined = processor.run_on_core(1, |core| {
-        core.set_memory_capabilities(&table, &mut [&mut space])
+    for number in [u64::MIN + 1, MANY_CORES - 1] {
+        let joined = processor.run_on_core(number, |core| {
+            core.set_memory_capabilities(&table, &mut [&mut space])
+        });
+        assert!(joined.is_ok_and(|missing| missing.is_empty()));
+        let later =
+            processor.run_on_core(number, |core| core.set_memory_capabilities(&table, &mut []));
+        assert!(
+            later.is_ok_and(|missing| missing.is_empty()),
+            "core {number} forgot the address space it joined"
+        );
+    }
+    let never = processor.run_on_core(u64::MIN, |core| {
+        core.set_memory_capabilities(&table, &mut [])
     });
-    assert!(joined.is_ok_and(|missing| missing.is_empty()));
-    let later = processor.run_on_core(1, |core| core.set_memory_capabilities(&table, &mut []));
     assert!(
-        later.is_ok_and(|missing| missing.is_empty()),
-        "the core forgot the address space it joined"
+        never.is_ok_and(|missing| missing == vec![SPACE_LENGTH]),
+        "core 0 has the address space another core joined"
     );
 }

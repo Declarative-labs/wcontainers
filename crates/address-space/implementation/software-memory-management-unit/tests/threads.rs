@@ -1,137 +1,246 @@
-//! Runs the verified scenario on real threads: three cores, one address space, changes, a copy kept outside the range, the kernel's questions.
-use std::sync::atomic::{AtomicU8, Ordering};
+//! Runs three cores on three threads that share one address space through three tasks while it changes.
+//!
+//! Each core stores its own bytes, the kernel narrows a shard, each core invalidates its own row over the shard's range
+//! and keeps its copy outside the range, and the kernel asks about every core until no row may still hold the shard.
 
-use wcontainers_address_space_software_memory_management_unit::scenario::{
-    Reached, STORED_BYTE, three_cores_one_address_space,
+use std::sync::{Arc, Barrier, Mutex};
+use std::thread;
+
+use support::SPACE_LENGTH;
+use wcontainers_address_space::{AddressRange, AddressSpace};
+use wcontainers_address_space_software_memory_management_unit::machine::{
+    SoftwareAddressSpace, SoftwareLogicalCore,
 };
-use wcontainers_volatile_bytes::{SharedVolatileBytes, VolatileBytes, VolatileBytesMut};
+use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
+use wcontainers_capability_table::CapabilityTable;
+use wcontainers_logical_core::{AddressSpaceRanges, LogicalCore};
+use wcontainers_memory_shard::{Access, DataPermission, MemoryPermissions, MemoryShard};
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
-const MEMORY_SIZE: usize = 0x3000;
-const VIEW_SIZE: usize = 0x1000;
-const RUNS: usize = 1000;
+mod support;
 
-static MEMORY: [AtomicU8; MEMORY_SIZE] = [const { AtomicU8::new(0) }; MEMORY_SIZE];
+use support::{LeakedBytes, leaked};
 
-/// A view of a range of one static array of atomic bytes.
-#[derive(Clone, Copy)]
-struct StaticBytes {
-    start: usize,
-    length: usize,
+/// How many cores, and threads, the machine has.
+const CORES: u64 = 3;
+
+/// How many bytes each shard holds.
+const SHARD_LENGTH: u64 = SPACE_LENGTH / u8::BITS as u64;
+
+/// Where the shard the kernel narrows starts.
+const NARROWED: u64 = SHARD_LENGTH;
+
+/// Where the shard outside the narrowed range starts.
+const KEPT: u64 = SHARD_LENGTH * 3;
+
+/// How many times the scenario runs.
+const RUNS: usize = 200;
+
+/// How many times a core invalidates, or the kernel asks, before the test gives up on a row that never clears.
+const ROUNDS_BEFORE_GIVING_UP: usize = 1 << u16::BITS;
+
+/// Returns the byte a core stores, its own.
+fn byte_of(core: u64) -> u8 {
+    u8::try_from(core + 1).expect("a core number fits a byte")
 }
 
-impl VolatileBytes for StaticBytes {
-    fn len(&self) -> u64 {
-        self.length as u64
-    }
-
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
-        let offset = usize::try_from(offset).ok()?;
-        if offset.checked_add(LENGTH)? > self.length {
-            return None;
-        }
-        Some(std::array::from_fn(|index| {
-            MEMORY[self.start + offset + index].load(Ordering::SeqCst)
-        }))
-    }
+/// What a core saw on its thread.
+struct Seen {
+    core: u64,
+    refused_after_narrowing: bool,
+    kept_copy_hit: bool,
+    invalidates: usize,
 }
 
-impl VolatileBytesMut for StaticBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        let Ok(offset) = usize::try_from(offset) else {
-            return false;
+/// Runs one core's thread: it joins, stores at its own offsets in both shards, waits for the narrowing, then
+/// invalidates its own row over the narrowed shard under the kernel's lock until the row is clear.
+fn run_core(
+    mut core: SoftwareLogicalCore<LeakedBytes>,
+    space: Arc<Mutex<SoftwareAddressSpace<LeakedBytes>>>,
+    table: SoftwareMemoryCapabilityTable<LeakedBytes>,
+    start_in_task: u64,
+    stored: Arc<Barrier>,
+    narrowed: Arc<Barrier>,
+) -> Seen {
+    let number = core.core_index();
+    let missing = core.set_memory_capabilities(&table, &mut [&mut *space.lock().unwrap()]);
+    assert!(
+        missing.is_empty(),
+        "core {number} lacks {missing:?} it was handed"
+    );
+    for shard in [NARROWED, KEPT] {
+        let address = start_in_task + shard + number;
+        let Ok(mut bytes) = core.borrow_for_write(address, 1) else {
+            panic!("core {number} could not store at {address:#x}");
         };
-        if offset
-            .checked_add(LENGTH)
-            .is_none_or(|end| end > self.length)
-        {
-            return false;
-        }
-        for (index, byte) in bytes.into_iter().enumerate() {
-            MEMORY[self.start + offset + index].store(byte, Ordering::SeqCst);
-        }
-        true
+        assert!(bytes.write_array_at(u64::MIN, [byte_of(number)]));
     }
-
-    fn copy_from(
-        &mut self,
-        offset: u64,
-        source: &Self,
-        source_offset: u64,
-        length: usize,
-    ) -> usize {
-        let mut count = 0;
-        while count < length {
-            match source.read_array_at::<1>(source_offset + count as u64) {
-                Some(byte) if self.write_array_at(offset + count as u64, byte) => count += 1,
-                _ => break,
-            }
+    stored.wait();
+    narrowed.wait();
+    let ranges = [AddressRange {
+        address: NARROWED,
+        length: SHARD_LENGTH,
+    }];
+    let mut invalidates = usize::MIN;
+    loop {
+        assert!(
+            invalidates < ROUNDS_BEFORE_GIVING_UP,
+            "core {number}'s row never cleared"
+        );
+        let mut space = space.lock().unwrap();
+        core.invalidate_translation_lookaside_buffer(&mut [AddressSpaceRanges {
+            address_space: &mut *space,
+            ranges: &ranges,
+        }]);
+        invalidates += 1;
+        if !space.presumed_translation_lookaside_buffer_may_overlap(number, &ranges) {
+            break;
         }
-        count
     }
-}
-
-impl SharedVolatileBytes for StaticBytes {
-    fn narrow(&mut self, offset: u64, length: u64) -> Self {
-        StaticBytes {
-            start: self.start + offset as usize,
-            length: length as usize,
-        }
+    let hits = core.hits();
+    let read = core
+        .borrow_for_read(start_in_task + KEPT + number, 1, Access::Read)
+        .ok()
+        .and_then(|bytes| bytes.read_array_at::<1>(u64::MIN));
+    assert_eq!(
+        read,
+        Some([byte_of(number)]),
+        "core {number} read another byte"
+    );
+    let kept_copy_hit = core.hits() - hits == 1;
+    let refused_after_narrowing = core
+        .borrow_for_write(start_in_task + NARROWED + number, 1)
+        .is_err();
+    Seen {
+        core: number,
+        refused_after_narrowing,
+        kept_copy_hit,
+        invalidates,
     }
 }
 
 #[test]
-fn three_cores_on_three_threads_wait_for_rows_to_clear() {
-    let mut most_questions = 0;
-    let mut kept_copy_hits = 0;
-    let mut fewest_hits = u64::MAX;
-    let mut most_hits = 0;
-    let started = std::time::Instant::now();
-    for _ in 0..RUNS {
-        MEMORY
-            .iter()
-            .for_each(|byte| byte.store(0, Ordering::SeqCst));
-        let reached = three_cores_one_address_space(
-            StaticBytes {
-                start: 0,
-                length: VIEW_SIZE,
-            },
-            StaticBytes {
-                start: VIEW_SIZE,
-                length: VIEW_SIZE,
-            },
-            StaticBytes {
-                start: 2 * VIEW_SIZE,
-                length: VIEW_SIZE,
-            },
-        );
-        let Reached::Done {
-            hits,
-            kept_outside_range,
-            kept_copy_hit,
-            questions,
-        } = reached
-        else {
-            panic!("the scenario stopped at {reached:?}");
-        };
-        assert!(hits >= 2, "the first core did not hit its copies");
+fn three_cores_on_three_threads_store_and_clear_their_rows() {
+    let read_write = MemoryPermissions {
+        data: DataPermission::ReadWrite,
+        execute: false,
+    };
+    let read_only = MemoryPermissions {
+        data: DataPermission::Read,
+        execute: false,
+    };
+    let mut most_questions = usize::MIN;
+    let mut most_invalidates = usize::MIN;
+    for _ in usize::MIN..RUNS {
+        let empty = SoftwareMemoryCapabilityTable::<LeakedBytes>::new().expect("an empty table");
+        let (cores, mut numbers) = SoftwareLogicalCore::new_machine(CORES, &empty);
+        let mut space =
+            SoftwareAddressSpace::new_on(&mut numbers, SPACE_LENGTH).expect("a number is left");
+        let (narrowed_view, kept_view) = (leaked(SHARD_LENGTH), leaked(SHARD_LENGTH));
         assert!(
-            kept_outside_range,
-            "the range invalidate dropped the copy outside the range"
+            space
+                .create(
+                    NARROWED,
+                    MemoryShard {
+                        backing: narrowed_view,
+                        permissions: read_write
+                    }
+                )
+                .is_ok()
         );
-        kept_copy_hits += usize::from(kept_copy_hit);
-        fewest_hits = fewest_hits.min(hits);
-        most_hits = most_hits.max(hits);
+        assert!(
+            space
+                .create(
+                    KEPT,
+                    MemoryShard {
+                        backing: kept_view,
+                        permissions: read_write
+                    }
+                )
+                .is_ok()
+        );
+        let space = Arc::new(Mutex::new(space));
+        let (stored, narrowed) = (
+            Arc::new(Barrier::new(CORES as usize + 1)),
+            Arc::new(Barrier::new(CORES as usize + 1)),
+        );
+        let runs: Vec<_> = cores
+            .into_iter()
+            .map(|core| {
+                let start_in_task = SPACE_LENGTH * (core.core_index() + 1);
+                let mut table = SoftwareMemoryCapabilityTable::new().expect("an empty table");
+                assert!(
+                    table
+                        .create(start_in_task, space.lock().unwrap().make_capability())
+                        .is_ok()
+                );
+                let (space, stored, narrowed) = (
+                    Arc::clone(&space),
+                    Arc::clone(&stored),
+                    Arc::clone(&narrowed),
+                );
+                thread::spawn(move || run_core(core, space, table, start_in_task, stored, narrowed))
+            })
+            .collect();
+        stored.wait();
+        for number in u64::MIN..CORES {
+            for view in [narrowed_view, kept_view] {
+                assert_eq!(view.read_array_at::<1>(number), Some([byte_of(number)]));
+            }
+        }
+        assert!(
+            space
+                .lock()
+                .unwrap()
+                .set_permissions(&NARROWED, read_only)
+                .is_ok()
+        );
+        narrowed.wait();
+        let ranges = [AddressRange {
+            address: NARROWED,
+            length: SHARD_LENGTH,
+        }];
+        let mut questions = usize::MIN;
+        loop {
+            assert!(
+                questions < ROUNDS_BEFORE_GIVING_UP,
+                "a core's row never cleared"
+            );
+            questions += 1;
+            let space = space.lock().unwrap();
+            if (u64::MIN..CORES).all(|number| {
+                !space.presumed_translation_lookaside_buffer_may_overlap(number, &ranges)
+            }) {
+                break;
+            }
+            drop(space);
+            thread::yield_now();
+        }
+        let mut seen: Vec<Seen> = runs
+            .into_iter()
+            .map(|run| run.join().expect("a core's thread ended"))
+            .collect();
+        seen.sort_by_key(|seen| seen.core);
+        assert_eq!(
+            seen.iter().map(|seen| seen.core).collect::<Vec<_>>(),
+            (u64::MIN..CORES).collect::<Vec<_>>()
+        );
+        for seen in &seen {
+            assert!(
+                seen.refused_after_narrowing,
+                "core {} wrote the narrowed shard",
+                seen.core
+            );
+            assert!(
+                seen.kept_copy_hit,
+                "core {} dropped its copy outside the range",
+                seen.core
+            );
+            most_invalidates = most_invalidates.max(seen.invalidates);
+        }
         most_questions = most_questions.max(questions);
-        assert_eq!(MEMORY[0].load(Ordering::SeqCst), STORED_BYTE);
     }
     println!(
-        "most rounds of questions the kernel asked before every row cleared: {most_questions}"
-    );
-    println!(
-        "first core hits per scenario: fewest {fewest_hits}, most {most_hits}; 1000 scenarios took {:?}",
-        started.elapsed()
-    );
-    println!(
-        "runs whose store in the copy kept outside the range hit it: {kept_copy_hits} of {RUNS}"
+        "most rounds of questions before every row cleared: {most_questions}; most invalidates by one core: {most_invalidates}"
     );
 }

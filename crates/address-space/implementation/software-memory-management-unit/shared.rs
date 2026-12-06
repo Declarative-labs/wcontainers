@@ -17,15 +17,9 @@ verus! {
 
 broadcast use vstd::set_lib::range_set_properties;
 
-/// How many cores the software machine has.
-pub const CORES: u64 = 3;
-
-/// How many addresses an address space made by `new` covers, from zero; `new_covering` makes one of another length.
-pub const SPACE_LENGTH: u64 = 0x1_0000;
-
-/// The indexes of the machine's cores.
-pub open spec fn core_indexes() -> Set<nat> {
-    Set::<nat>::range(0, CORES as nat)
+/// The indexes of the cores of a machine of `cores` cores.
+pub open spec fn core_indexes(cores: nat) -> Set<nat> {
+    Set::<nat>::range(0, cores)
 }
 
 /// A state of an address space, kept in its record with the places its board uses.
@@ -54,13 +48,14 @@ pub open spec fn core_part() -> real {
     (1 as real) / (2 as real)
 }
 
-/// The places of an address space's ghost records, and how many addresses it covers.
+/// The places of an address space's ghost records, how many addresses it covers, and how many cores its machine has.
 pub ghost struct BoardPredicate {
     pub history: Loc,
     pub length: Loc,
     pub floors: Map<nat, Loc>,
     pub members: Loc,
     pub covers: u64,
+    pub cores: nat,
 }
 
 /// The newest shards, and the board's shares of the record, the length and each core's floor.
@@ -74,7 +69,7 @@ pub struct Board<V> {
 }
 
 pub open spec fn floors_are_placed(predicate: BoardPredicate) -> bool {
-    predicate.floors.dom() == core_indexes()
+    predicate.floors.dom() == core_indexes(predicate.cores)
 }
 
 /// Whether every value of a floor is a recorded position below `length`.
@@ -100,7 +95,7 @@ pub open spec fn board_is_well_formed<V: VolatileBytes>(
     &&& board.length@.id() == predicate.length
     &&& length >= 1
     &&& forall|core: nat|
-        core < CORES ==> {
+        core < predicate.cores ==> {
             &&& #[trigger] board.floors@.contains_key(core)
             &&& board.floors@[core].id() == predicate.floors[core]
             &&& board.floors@[core].frac() == board_part()
