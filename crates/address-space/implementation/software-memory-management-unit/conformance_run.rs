@@ -260,6 +260,21 @@ mod choices_of_this_implementation {
     }
 
     #[test]
+    fn an_address_space_made_alone_says_no_for_every_core_after_changes() {
+        let mut space = SoftwareAddressSpace::<LeakedBytes>::new().expect("an empty address space");
+        assert!(space.create(SHARD_LENGTH, shard(READ_WRITE)).is_ok());
+        assert!(space.set_permissions(&SHARD_LENGTH, READ_ONLY).is_ok());
+        space.drop(&SHARD_LENGTH);
+        let ranges = all_of(&space);
+        for index in u64::MIN..CORES {
+            assert!(
+                !space.presumed_translation_lookaside_buffer_may_overlap(index, &ranges),
+                "core {index} never joined"
+            );
+        }
+    }
+
+    #[test]
     fn keeps_what_it_joined_across_task_switches() {
         let (mut core, mut space, table) = joined();
         let Ok(empty) = SoftwareMemoryCapabilityTable::new() else {
