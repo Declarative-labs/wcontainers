@@ -1396,18 +1396,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gdt-cpus"
-version = "0.2606.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f60f6baf9eb03f64b3b2c0ab79160b535c7460f12252e9965a4a67e22c518c27"
-dependencies = [
- "bitflags 2.13.2",
- "libc",
- "raw-cpuid",
- "windows",
-]
-
-[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4249,6 +4237,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-address-space"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "vstd",
+ "wcontainers-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-arm64"
 version = "0.1.0"
 dependencies = [
@@ -4424,29 +4423,6 @@ dependencies = [
  "rand_chacha",
  "wcontainers-clock",
  "wcontainers-clock-conformance",
-]
-
-[[package]]
-name = "wcontainers-collect-observations"
-version = "0.1.0"
-dependencies = [
- "databake",
- "wcontainers-behavior-source",
- "wcontainers-behavior-source-kvm-single-step",
- "wcontainers-behavior-source-kvm-single-step-x86-64",
- "wcontainers-distinguishing-state-generator",
- "wcontainers-distinguishing-state-generator-arm64",
- "wcontainers-distinguishing-state-generator-x86-64",
- "wcontainers-instruction-input-domain-x86-64",
- "wcontainers-machine-labels",
- "wcontainers-observation-collector",
- "wcontainers-observation-collector-pinned-behavior-sources",
- "wcontainers-precise-instruction-set-collected",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-arm64",
- "wcontainers-processor-architecture-x86-64",
- "wcontainers-processor-cores",
- "wcontainers-processor-cores-linux",
 ]
 
 [[package]]
@@ -4899,6 +4875,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-interrupter",
+ "wcontainers-logical-core",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
@@ -5060,8 +5037,8 @@ name = "wcontainers-kernel-core"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-address-space",
  "wcontainers-memory-capability-table",
- "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
 ]
 
@@ -5128,6 +5105,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-logical-core"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "vstd",
+ "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-machine-labels"
 version = "0.1.0"
 dependencies = [
@@ -5141,8 +5131,8 @@ version = "0.1.0"
 dependencies = [
  "thiserror",
  "vstd",
+ "wcontainers-address-space",
  "wcontainers-capability-table",
- "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
 ]
 
@@ -5206,21 +5196,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-observation-collector-pinned-behavior-sources"
-version = "0.1.0"
-dependencies = [
- "wcontainers-behavior-source",
- "wcontainers-distinguishing-state-generator",
- "wcontainers-distinguishing-state-generator-input-domain",
- "wcontainers-instruction-input-domain-accumulator-machine",
- "wcontainers-observation-collector",
- "wcontainers-observation-collector-conformance",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-accumulator-machine",
- "wcontainers-processor-cores",
-]
-
-[[package]]
 name = "wcontainers-opengl"
 version = "0.1.0"
 dependencies = [
@@ -5265,9 +5240,7 @@ dependencies = [
  "prettyplease",
  "syn 2.0.119",
  "wcontainers-behavior-source",
- "wcontainers-behavior-source-kvm-single-step",
  "wcontainers-distinguishing-state-generator",
- "wcontainers-distinguishing-state-generator-arm64",
  "wcontainers-distinguishing-state-generator-input-domain",
  "wcontainers-instruction-input-domain-accumulator-machine",
  "wcontainers-observation-collector",
@@ -5276,8 +5249,6 @@ dependencies = [
  "wcontainers-processor-architecture",
  "wcontainers-processor-architecture-accumulator-machine",
  "wcontainers-processor-architecture-arm64",
- "wcontainers-processor-cores",
- "wcontainers-processor-cores-linux",
 ]
 
 [[package]]
@@ -5357,6 +5328,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-processor"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-logical-core",
+ "wcontainers-memory-capability-table",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-processor-architecture"
 version = "0.1.0"
 dependencies = [
@@ -5418,49 +5399,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-processor-cores"
-version = "0.1.0"
-
-[[package]]
-name = "wcontainers-processor-cores-conformance"
+name = "wcontainers-processor-conformance"
 version = "0.1.0"
 dependencies = [
- "wcontainers-processor-cores",
-]
-
-[[package]]
-name = "wcontainers-processor-cores-linux"
-version = "0.1.0"
-dependencies = [
- "rustix",
- "wcontainers-processor-architecture-arm64",
- "wcontainers-processor-architecture-x86-64",
- "wcontainers-processor-cores",
- "wcontainers-processor-cores-conformance",
-]
-
-[[package]]
-name = "wcontainers-processor-cores-macos"
-version = "0.1.0"
-dependencies = [
- "gdt-cpus",
- "sysctl",
- "wcontainers-processor-architecture-arm64",
- "wcontainers-processor-architecture-x86-64",
- "wcontainers-processor-cores",
- "wcontainers-processor-cores-conformance",
-]
-
-[[package]]
-name = "wcontainers-processor-cores-windows"
-version = "0.1.0"
-dependencies = [
- "gdt-cpus",
- "wcontainers-processor-architecture-arm64",
- "wcontainers-processor-architecture-x86-64",
- "wcontainers-processor-cores",
- "wcontainers-processor-cores-conformance",
- "windows-registry",
+ "wcontainers-logical-core",
+ "wcontainers-memory-capability-table",
+ "wcontainers-processor",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]

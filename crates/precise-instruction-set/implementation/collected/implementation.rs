@@ -30,7 +30,7 @@ mod accumulator_machine {
     include!(concat!(env!("OUT_DIR"), "/accumulator-machine.rs"));
 }
 
-/// The samples of ARM64 cores, as `tools/collect-observations` wrote them.
+/// The samples of ARM64 cores, as the observation collector wrote them.
 #[cfg(test)]
 mod arm64 {
     use wcontainers_processor_architecture_arm64::{Arm64, CoreIdentity, User};

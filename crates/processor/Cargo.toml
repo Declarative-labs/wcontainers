@@ -1,0 +1,19 @@
+[package]
+name = "wcontainers-processor"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "interface.rs"
+
+[dependencies]
+wcontainers-memory-capability-table = { path = "../memory-capability-table" }
+wcontainers-logical-core = { path = "../logical-core" }
+wcontainers-volatile-bytes = { path = "../volatile-bytes" }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["std"] }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true
