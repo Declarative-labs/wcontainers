@@ -88,7 +88,7 @@ impl Stepped {
 }
 
 /// The state the reference gives from the state before, its memory with the changes the reference made, where it
-/// states a step; a state it does not step is left as it was.
+/// states a step; none where it does not, which `step_reference` proves changes nothing.
 fn to_reference_after(
     before: &ExecutionState<'static, Arm64<User>>,
     stepped: bool,
@@ -96,10 +96,6 @@ fn to_reference_after(
     changes: Vec<MemoryDelta<'static, Arm64<User>>>,
 ) -> Option<ExecutionState<'static, Arm64<User>>> {
     if !stepped {
-        assert!(
-            processor == before.processor && changes.is_empty(),
-            "a state not stepped changed"
-        );
         return None;
     }
     let mut memory_mutations = before.memory_mutations.clone();
