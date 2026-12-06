@@ -1191,7 +1191,8 @@ fn new_decoded_textures_sample_as_their_zero_blocks() {
 /// keep every layer's blocks; copies of no rows or no layers change nothing.
 ///
 /// Natively and decoded: a BC1 texture of 8 by 8 texels (2 by 2 blocks) in 3 layers takes layers
-/// 1 and 2 from an `rg32uint` texture of 2 by 2 texels in 2 layers (a texel a block), then layers
+/// 1 and 2 from level 1 (2 by 2 texels, a texel a block) of layers 1 and 2 of a 4 by 4 `rg32uint`
+/// texture of 2 levels and 3 layers, then layers
 /// 0 and 1 from a buffer, rows 256 bytes apart and layers 3 rows apart. Then copies from the buffer
 /// of no rows and of no layers. Every layer reads back as the model holds it.
 #[test]
@@ -1205,14 +1206,16 @@ fn copies_of_several_layers_keep_each_layers_blocks() {
         let b = &mut b;
         let t = bc1_texture(b, (8, 8, 3, 1), false);
         let mut held = Held::default();
+        // The source is level 1 (2 by 2) of layers 1 and 2 of a 4 by 4 texture of 2 levels and 3
+        // layers.
         let u = b
             .create_texture(&TextureDesc {
                 dimension: TextureDimension::D2,
                 format: Format::Rg32Uint,
-                width: 2,
-                height: 2,
-                depth_or_layers: 2,
-                mip_levels: 1,
+                width: 4,
+                height: 4,
+                depth_or_layers: 3,
+                mip_levels: 2,
                 samples: 1,
                 usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
                 cube: false,
@@ -1233,8 +1236,12 @@ fn copies_of_several_layers_keep_each_layers_blocks() {
             height: 2,
             depth_or_layers: 2,
         };
+        let source = Blocks {
+            mip: 1,
+            ..whole(1, 2)
+        };
         b.write_texture(
-            &whole(0, 2).region(&u, false),
+            &source.region(&u, false),
             two,
             &texel_data,
             16,
@@ -1242,7 +1249,7 @@ fn copies_of_several_layers_keep_each_layers_blocks() {
             WriteMode::Ordered,
         );
         b.copy_texture(
-            &whole(0, 2).region(&u, false),
+            &source.region(&u, false),
             &whole(1, 2).region(&t, false),
             two,
         );

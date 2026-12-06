@@ -5075,17 +5075,18 @@ const DEPTH24_COPIED: [u32; 8] = [
 /// came back otherwise.
 fn copy_within_one_depth_subresource<B: Gpu>(b: &mut B, format: Format) {
     let has_stencil = format != Format::Depth24Plus;
+    // Level 1 and layer 1 of an 8 by 4 texture of two levels and two layers: 4 by 2.
     let t = texture(
         b,
         format,
-        (4, 2),
-        1,
-        1,
+        (8, 4),
+        2,
+        2,
         TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
     );
     let aspect = |stencil| TextureRegion {
         stencil,
-        ..region(&t, 0, 0, 0, 0)
+        ..region(&t, 1, 1, 0, 0)
     };
     let eighth = |i: usize| i as f64 / 8.0;
     let unorm24 = matches!(format, Format::Depth24Plus | Format::Depth24PlusStencil8);
@@ -5120,8 +5121,8 @@ fn copy_within_one_depth_subresource<B: Gpu>(b: &mut B, format: Format) {
         );
     }
     b.copy_texture(
-        &region(&t, 0, 0, 0, 0),
-        &region(&t, 0, 0, 2, 0),
+        &region(&t, 1, 1, 0, 0),
+        &region(&t, 1, 1, 2, 0),
         extent(2, 2, 1),
     );
     // Texel i holds what texel `from(i)` held: the right half of each row takes its left half.
@@ -5151,31 +5152,37 @@ fn copy_within_one_depth_subresource<B: Gpu>(b: &mut B, format: Format) {
     ok(b);
 }
 
-/// Writes a 4 by 2 texture of `format`, copies its left half onto its right half, and reads back
-/// the left half twice.
+/// Writes level 1 of layer 1 (4 by 2) of an 8 by 4 texture of `format` with two levels and two
+/// layers, copies its left half onto its right half, and reads back the left half twice; layer 0
+/// of that level, written with the same bytes, keeps them.
 fn copy_within_one_subresource<B: Gpu>(b: &mut B, format: Format, texel: u32, bytes: Vec<u8>) {
+    // Level 1 and layer 1 of an 8 by 4 texture of two levels and two layers: 4 by 2.
     let t = texture(
         b,
         format,
-        (4, 2),
-        1,
-        1,
+        (8, 4),
+        2,
+        2,
         TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
     );
-    b.write_texture(
-        &region(&t, 0, 0, 0, 0),
-        extent(4, 2, 1),
-        &bytes,
-        4 * texel,
-        2,
-        WriteMode::Ordered,
-    );
+    for layer in [0, 1] {
+        b.write_texture(
+            &region(&t, 1, layer, 0, 0),
+            extent(4, 2, 1),
+            &bytes,
+            4 * texel,
+            2,
+            WriteMode::Ordered,
+        );
+    }
     b.copy_texture(
-        &region(&t, 0, 0, 0, 0),
-        &region(&t, 0, 0, 2, 0),
+        &region(&t, 1, 1, 0, 0),
+        &region(&t, 1, 1, 2, 0),
         extent(2, 2, 1),
     );
-    let got = read_texture(b, region(&t, 0, 0, 0, 0), extent(4, 2, 1), texel as usize);
+    let kept = read_texture(b, region(&t, 1, 0, 0, 0), extent(4, 2, 1), texel as usize);
+    assert_eq!(kept, bytes, "{format:?} level 1, layer 0 kept");
+    let got = read_texture(b, region(&t, 1, 1, 0, 0), extent(4, 2, 1), texel as usize);
     let (row, half) = (4 * texel as usize, 2 * texel as usize);
     let mut expected = bytes;
     for y in 0..2 {
@@ -6277,6 +6284,160 @@ pub fn texture_writes_from_changing_bytes_land_as_held<B: Gpu>(mut b: B) {
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
     guest.held(&first, &got);
     ok(&mut b);
+}
+
+/// A texture write lands in the level and layer its region names on every route a back end
+/// takes: a 4 by 4 `rgba8unorm` texture of two levels and two layers, each subresource first
+/// written with its own texel; then, after a copy out of level 0's layer 0 that work recorded
+/// uses, level 1's layer 1 written over in order, and level 1's layer 0 from bytes another party
+/// changes. Level 0's two layers keep their texels, level 1's take the new ones (the changing
+/// bytes each a value they held).
+pub fn texture_writes_land_in_the_level_and_layer_they_name<B: Gpu>(mut b: B) {
+    needs(&b, Format::Rgba8Unorm, FormatUse::COPY_OUT);
+    let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let t = texture(&mut b, Format::Rgba8Unorm, (4, 4), 2, 2, usage);
+    let other = texture(&mut b, Format::Rgba8Unorm, (4, 4), 1, 1, usage);
+    let side = |mip: u32| 4 >> mip;
+    let texels = |mip: u32, layer: u32, round: u8| -> Vec<u8> {
+        [
+            10 + 50 * mip as u8 + 100 * round,
+            20 + 50 * layer as u8,
+            30 + 60 * round,
+            255,
+        ]
+        .repeat((side(mip) * side(mip)) as usize)
+    };
+    let write = |b: &mut B, mip: u32, layer: u32, bytes: &[u8]| {
+        b.write_texture(
+            &region(&t, mip, layer, 0, 0),
+            extent(side(mip), side(mip), 1),
+            bytes,
+            4 * side(mip),
+            side(mip),
+            WriteMode::Ordered,
+        );
+    };
+    for mip in 0..2 {
+        for layer in 0..2 {
+            write(&mut b, mip, layer, &texels(mip, layer, 0));
+        }
+    }
+    b.copy_texture(
+        &region(&t, 0, 0, 0, 0),
+        &region(&other, 0, 0, 0, 0),
+        extent(4, 4, 1),
+    );
+    write(&mut b, 1, 1, &texels(1, 1, 1));
+    let first = texels(1, 0, 1);
+    let guest = Drifting::new(first.clone());
+    b.write_texture_from(
+        &region(&t, 1, 0, 0, 0),
+        extent(2, 2, 1),
+        &guest,
+        8,
+        2,
+        WriteMode::Ordered,
+    );
+    let got = |b: &mut B, mip, layer| {
+        read_texture(
+            b,
+            region(&t, mip, layer, 0, 0),
+            extent(side(mip), side(mip), 1),
+            4,
+        )
+    };
+    assert_eq!(got(&mut b, 0, 0), texels(0, 0, 0), "level 0, layer 0");
+    assert_eq!(got(&mut b, 0, 1), texels(0, 1, 0), "level 0, layer 1");
+    assert_eq!(got(&mut b, 1, 1), texels(1, 1, 1), "level 1, layer 1");
+    guest.held(&first, &got(&mut b, 1, 0));
+    ok(&mut b);
+}
+
+/// Writes and copies between a buffer and a texture reach the 3D slices or the layers their
+/// region names: a 2 by 2 by 3 3D texture and a 2 by 2 2D array of 3 layers, each of
+/// `rgba8unorm` and of `b5g6r5unorm` where the back end copies it out, are written whole, then
+/// slice or layer 1 written from bytes and 2 copied from a buffer (rows packed tight). Slice or
+/// layer 0 keeps its texels and 1 and 2 hold the new ones; 1 and 2 copied into a buffer give the
+/// same bytes.
+pub fn buffer_and_texture_copies_reach_the_3d_slices_they_name<B: Gpu>(mut b: B) {
+    let cases = [TextureDimension::D3, TextureDimension::D2]
+        .into_iter()
+        .flat_map(|d| [(d, Format::Rgba8Unorm, 4u32), (d, Format::B5g6r5Unorm, 2)]);
+    for (dimension, format, texel) in cases {
+        if !b.caps().formats.uses[format as usize].contains(FormatUse::COPY_OUT) {
+            continue;
+        }
+        let t = b
+            .create_texture(&TextureDesc {
+                dimension,
+                format,
+                width: 2,
+                height: 2,
+                depth_or_layers: 3,
+                mip_levels: 1,
+                samples: 1,
+                usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        let slice = (4 * texel) as usize;
+        let row = 2 * texel;
+        let whole = pattern(3 * slice, 41);
+        let at = |n| match dimension {
+            TextureDimension::D3 => TextureRegion {
+                origin: Origin { x: 0, y: 0, z: n },
+                ..region(&t, 0, 0, 0, 0)
+            },
+            _ => region(&t, 0, n, 0, 0),
+        };
+        b.write_texture(&at(0), extent(2, 2, 3), &whole, row, 2, WriteMode::Ordered);
+        let second = pattern(slice, 97);
+        b.write_texture(&at(1), extent(2, 2, 1), &second, row, 2, WriteMode::Ordered);
+        let third = pattern(slice, 173);
+        let src = buffer(
+            &mut b,
+            slice as u64,
+            BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+        );
+        b.write_buffer(&src, 0, &third, WriteMode::Ordered);
+        b.copy_buffer_to_texture(
+            &CopyBufferTexture {
+                buffer: &src,
+                offset: 0,
+                row_pitch: row,
+                rows_per_layer: 2,
+            },
+            &at(2),
+            extent(2, 2, 1),
+        );
+        let mut want = whole[..slice].to_vec();
+        want.extend(&second);
+        want.extend(&third);
+        let got = read_texture(&mut b, at(0), extent(2, 2, 3), texel as usize);
+        assert_eq!(got, want, "{dimension:?} {format:?} slices");
+        let dst = buffer(
+            &mut b,
+            2 * slice as u64,
+            BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+        );
+        b.copy_texture_to_buffer(
+            &at(1),
+            &CopyBufferTexture {
+                buffer: &dst,
+                offset: 0,
+                row_pitch: row,
+                rows_per_layer: 2,
+            },
+            extent(2, 2, 2),
+        );
+        assert_eq!(
+            read_buffer(&mut b, &dst, 0, 2 * slice as u64),
+            want[slice..],
+            "{dimension:?} {format:?} slices 1 and 2 copied out"
+        );
+        ok(&mut b);
+    }
 }
 
 /// A read back finished into bytes another party changes during the call leaves them holding what
@@ -11525,6 +11686,71 @@ const LOAD_SLICE_1: &str = "
 }
 ";
 
+/// A resolve into a level and layer of a 16-bit packed format holds the format's bits there and
+/// nowhere else. A 2 by 2 `b5g6r5unorm` target of 4 samples cleared to (0.3, 0.45, 0.8, 1)
+/// resolves into level 1 of layer 1 of a 4 by 4 texture of two levels and two layers, written
+/// whole with 0x1234 before: that subresource holds red 9 of 31, green 28 of 63 and blue 25 of 31
+/// (0.3 * 31 = 9.3, 0.45 * 63 = 28.35, 0.8 * 31 = 24.8, rounded to nearest), level 1 of layer 0
+/// keeps 0x1234.
+pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) {
+    let format = Format::B5g6r5Unorm;
+    let uses = FormatUse::RENDER | FormatUse::RESOLVE | FormatUse::COPY_OUT;
+    if !b.caps().formats.uses[format as usize].contains(uses)
+        || !b.caps().formats.takes_samples(format, 4)
+    {
+        return;
+    }
+    let src = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: 2,
+            height: 2,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 4,
+            usage: TextureUsage::RENDER,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let sv = view(&mut b, &src, format);
+    pass_of(
+        &mut b,
+        &color_pass::<B>(&sv, LoadOp::Clear(f32_bits([0.3, 0.45, 0.8, 1.0]))),
+        &[],
+    );
+    let dst = texture(
+        &mut b,
+        format,
+        (4, 4),
+        2,
+        2,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+    );
+    let before = 0x1234u16.to_le_bytes().repeat(16);
+    for layer in 0..2 {
+        b.write_texture(
+            &region(&dst, 1, layer, 0, 0),
+            extent(2, 2, 1),
+            &before[..8],
+            4,
+            2,
+            WriteMode::Ordered,
+        );
+    }
+    b.resolve(&region(&src, 0, 0, 0, 0), &region(&dst, 1, 1, 0, 0), format);
+    let bits = (9u16 << 11) | (28 << 5) | 25;
+    let got = |b: &mut B, layer| read_texture(b, region(&dst, 1, layer, 0, 0), extent(2, 2, 1), 2);
+    assert_eq!(
+        got(&mut b, 1),
+        bits.to_le_bytes().repeat(4),
+        "level 1, layer 1"
+    );
+    assert_eq!(got(&mut b, 0), before[..8], "level 1, layer 0");
+    ok(&mut b);
+}
+
 /// A draw into a 16-bit packed format holds the format's own bits wherever it draws: level 1 of
 /// layer 1 of a 2D array of two levels and two layers, and slice 1 of a 3D texture of two slices.
 /// The draw writes (0.3, 0.45, 0.8, 1); `b5g6r5unorm` holds red 9 of 31, green 28 of 63 and blue
@@ -13967,6 +14193,21 @@ macro_rules! tests {
         #[test]
         fn buffer_writes_from_changing_bytes_land_as_held() {
             $crate::buffer_writes_from_changing_bytes_land_as_held($value);
+        }
+
+        #[test]
+        fn texture_writes_land_in_the_level_and_layer_they_name() {
+            $crate::texture_writes_land_in_the_level_and_layer_they_name($value);
+        }
+
+        #[test]
+        fn buffer_and_texture_copies_reach_the_3d_slices_they_name() {
+            $crate::buffer_and_texture_copies_reach_the_3d_slices_they_name($value);
+        }
+
+        #[test]
+        fn a_resolve_into_a_packed_level_and_layer_holds_its_bits() {
+            $crate::a_resolve_into_a_packed_level_and_layer_holds_its_bits($value);
         }
 
         #[test]
