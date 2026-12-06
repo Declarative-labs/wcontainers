@@ -4186,7 +4186,6 @@ version = "0.1.0"
 dependencies = [
  "wcontainers-address-space",
  "wcontainers-capability-table",
- "wcontainers-machine-owned",
  "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
 ]
@@ -4937,6 +4936,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-linux-cpu-affinity"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
+name = "wcontainers-linux-cpu-affinity-conformance"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-linux-cpu-affinity",
+]
+
+[[package]]
+name = "wcontainers-linux-cpu-affinity-direct"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "wcontainers-linux-cpu-affinity",
+ "wcontainers-linux-cpu-affinity-conformance",
+]
+
+[[package]]
 name = "wcontainers-logical-core"
 version = "0.1.0"
 dependencies = [
@@ -4957,7 +4979,6 @@ dependencies = [
  "wcontainers-address-space",
  "wcontainers-capability-table",
  "wcontainers-logical-core",
- "wcontainers-machine-owned",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
@@ -4987,7 +5008,6 @@ version = "0.1.0"
 dependencies = [
  "wcontainers-address-space",
  "wcontainers-capability-table",
- "wcontainers-machine-owned",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
@@ -5208,13 +5228,27 @@ dependencies = [
 name = "wcontainers-processor-conformance"
 version = "0.1.0"
 dependencies = [
+ "wcontainers-logical-core",
+ "wcontainers-memory-capability-table",
+ "wcontainers-processor",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-processor-linux"
+version = "0.1.0"
+dependencies = [
+ "vstd",
  "wcontainers-address-space",
+ "wcontainers-address-space-software-memory-management-unit",
  "wcontainers-capability-table",
+ "wcontainers-linux-cpu-affinity",
+ "wcontainers-linux-cpu-affinity-direct",
  "wcontainers-logical-core",
  "wcontainers-machine-owned",
- "wcontainers-memory-capability-table",
- "wcontainers-memory-shard",
  "wcontainers-processor",
+ "wcontainers-processor-conformance",
+ "wcontainers-processor-software-logical-cores",
  "wcontainers-volatile-bytes",
 ]
 

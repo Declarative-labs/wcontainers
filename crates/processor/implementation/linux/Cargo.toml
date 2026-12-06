@@ -1,0 +1,38 @@
+[package]
+name = "wcontainers-processor-linux"
+description = "The logical cores of a Linux machine: each listed with its CPU's identification, and each lent to work run on that CPU alone."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+wcontainers-address-space-software-memory-management-unit = { path = "../../../address-space/implementation/software-memory-management-unit" }
+wcontainers-linux-cpu-affinity = { path = "../../../linux-cpu-affinity" }
+wcontainers-logical-core = { path = "../../../logical-core" }
+wcontainers-machine-owned = { path = "../../../machine-owned" }
+wcontainers-processor = { path = "../.." }
+wcontainers-processor-software-logical-cores = { path = "../software-logical-cores" }
+wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+wcontainers-address-space = { path = "../../../address-space" }
+wcontainers-capability-table = { path = "../../../capability-table" }
+wcontainers-linux-cpu-affinity-direct = { path = "../../../linux-cpu-affinity/implementation/direct" }
+wcontainers-processor-conformance = { path = "../../conformance" }
+
+[[test]]
+name = "conformance"
+path = "conformance_run.rs"
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true
