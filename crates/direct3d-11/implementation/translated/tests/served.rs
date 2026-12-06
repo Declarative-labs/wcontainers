@@ -258,8 +258,11 @@ fn mapped_bytes_read_and_write_only_inside_their_length() {
 }
 
 /// The methods this front serves; every other answers as a method left out of the served form answers.
-const SERVED: [&str; 25] = [
+const SERVED: [&str; 28] = [
     "D3D11CreateDevice",
+    "ID3D11Device::CreateDepthStencilView",
+    "ID3D11DepthStencilView::GetDesc",
+    "ID3D11DeviceContext::ClearDepthStencilView",
     "ID3D11Device::CreateRenderTargetView",
     "ID3D11RenderTargetView::GetDesc",
     "ID3D11View::GetResource",
@@ -290,13 +293,13 @@ const SERVED: [&str; 25] = [
 ///
 /// Each takes an object of a kind this front does not make yet (the metadata's signatures): a fence (Signal, Wait), a
 /// context state (SwapDeviceContextState), a query, predicate or counter (Begin, End, GetData), a view other than a
-/// render target view (three clears, CopyStructureCount, GenerateMips) or a command list (ExecuteCommandList).
-const UNCALLABLE: [&str; 12] = [
+/// render target or depth stencil view (two clears, CopyStructureCount, GenerateMips) or a command list
+/// (ExecuteCommandList).
+const UNCALLABLE: [&str; 11] = [
     "ID3D11DeviceContext1::SwapDeviceContextState on DeviceContext",
     "ID3D11DeviceContext4::Signal on DeviceContext",
     "ID3D11DeviceContext4::Wait on DeviceContext",
     "ID3D11DeviceContext::Begin on DeviceContext",
-    "ID3D11DeviceContext::ClearDepthStencilView on DeviceContext",
     "ID3D11DeviceContext::ClearUnorderedAccessViewFloat on DeviceContext",
     "ID3D11DeviceContext::ClearUnorderedAccessViewUint on DeviceContext",
     "ID3D11DeviceContext::CopyStructureCount on DeviceContext",
@@ -388,8 +391,8 @@ fn every_method_not_served_refuses_on_every_kind_made() {
     let answers = wcontainers_direct3d_11_conformance::every_answer_of(api());
     // The kinds this front makes; every method of each is called but one that takes an object of a kind no front of
     // ours makes (its type has no value, so no program can call it either), and none panics.
-    let made = ["Device", "DeviceContext", "Buffer", "Texture1D", "Texture2D", "Texture3D", "RenderTargetView"];
-    let mut asked = [0_usize; 7];
+    let made = ["Device", "DeviceContext", "Buffer", "Texture1D", "Texture2D", "Texture3D", "RenderTargetView", "DepthStencilView"];
+    let mut asked = [0_usize; 8];
     let mut uncallable = Vec::new();
     for line in &answers {
         assert!(!line.ends_with(": panicked"), "{line}");
@@ -411,7 +414,7 @@ fn every_method_not_served_refuses_on_every_kind_made() {
         let refuses = if answer.starts_with("Err(") || answer.starts_with("Ok(") { refused.iter().any(|refused| answer == refused) } else { holds_nothing(method, answer) };
         assert!(refuses, "{line}");
     }
-    println!("METHODS CALLED on the device, its context, a buffer, a texture of each dimension and a render target view {asked:?}: {}", asked.iter().sum::<usize>());
+    println!("METHODS CALLED on the device, its context, a buffer, a texture of each dimension and a render target view and a depth stencil view {asked:?}: {}", asked.iter().sum::<usize>());
     println!("METHODS NOT CALLABLE on them, an argument's kind never made: {} {uncallable:?}", uncallable.len());
     uncallable.sort_unstable();
     assert_eq!(uncallable, UNCALLABLE);
@@ -1895,4 +1898,301 @@ fn render_target_views_compare_as_their_objects_and_one_let_go_is_gone() {
     assert_eq!(device.0.views_held(), Some(0));
     // The view held its texture: with the views gone, the texture alone is left.
     assert_eq!(device.0.resources_held(), Some(1));
+}
+
+#[test]
+fn a_view_of_no_layers_or_levels_or_a_buffer_view_of_no_element_format_is_invalid_either_way() {
+    // CreateRenderTargetView's page and D3D11_BUFFER_RTV's: E_INVALIDARG for a view of no layers, and for a buffer's view
+    // of no elements or of a format no element has (a typeless one, or one of blocks of texels: BC1, R8G8_B8G8). A view
+    // of a texture sees at least one level (a shader resource view of none is invalid), and a view drawn into exactly
+    // one: the front's own rule, as D3D11_TEX2D_SRV's and D3D11_TEX2D_RTV's pages give each a MipSlice or MipLevels.
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::{DXGI_FORMAT_BC1_UNORM, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R8G8_B8G8_UNORM};
+    use wcontainers_direct3d_11_translated::desc::{ViewDesc, ViewDim, bind};
+    use wcontainers_direct3d_11_translated::views::Target;
+    let (device, _, _) = at_11_0();
+    let mut front = front();
+    let texture = device.create_texture_2d(&target_8x4(), &[]).expect("a render target");
+    let none = target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [0, 1, 0]);
+    assert_eq!(device.create_render_target_view(ResourceRef::Texture2D(&texture), Some(&none)).err(), Some(E_INVALIDARG));
+    let bound = BufferDesc { bind_flags: D3D11_BIND_RENDER_TARGET.0.cast_unsigned(), ..desc(16, D3D11_USAGE_DEFAULT, 0) };
+    let buffer = device.create_buffer(&bound, None).expect("a buffer drawn into");
+    let made = Resource::Buffer(front.create_buffer(&front_desc(&bound), None).expect("a buffer drawn into"));
+    for (format, words) in [(DXGI_FORMAT_R32_FLOAT, [1, 0, 0]), (DXGI_FORMAT_R32_TYPELESS, [1, 2, 0]), (DXGI_FORMAT_BC1_UNORM, [0, 1, 0]), (DXGI_FORMAT_R8G8_B8G8_UNORM, [0, 1, 0])] {
+        let asked = target_view(format, D3D11_RTV_DIMENSION_BUFFER, words);
+        assert_eq!(device.create_render_target_view(ResourceRef::Buffer(&buffer), Some(&asked)).err(), Some(E_INVALIDARG), "{format:?} {words:?}");
+        let span = Target::Buffer { format: format.0.cast_unsigned(), first: words[0], count: words[1] };
+        assert!(invalid(front.create_render_target_view(&made, Some(span))), "{format:?} {words:?}");
+    }
+    let texture = match Resource::Texture(front.create_texture(&front_2d(&target_8x4()), &[]).expect("a render target")) {
+        Resource::Texture(texture) => texture,
+        Resource::Buffer(_) => unreachable!("a texture was made"),
+    };
+    let format = DXGI_FORMAT_R8G8B8A8_UNORM.0.cast_unsigned();
+    let levels = |mip_count| ViewDesc { format, dimension: ViewDim::Texture2DArray, first_mip: 0, mip_count, first_layer: 1, layer_count: 2, read_only: 0 };
+    assert!(invalid(front.create_view(&texture, Some(&levels(0)), bind::SHADER_RESOURCE)));
+    assert!(front.create_view(&texture, Some(&levels(2)), bind::SHADER_RESOURCE).is_ok());
+    assert!(invalid(front.create_view(&texture, Some(&levels(2)), bind::RENDER_TARGET)));
+    assert!(front.create_view(&texture, Some(&levels(1)), bind::RENDER_TARGET).is_ok());
+}
+
+/// Every line the recording back end of `a_view_let_go_leaves_the_others_held` wrote.
+static LET_GO_LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn note_let_go_log(line: &str) {
+    LET_GO_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line.to_owned());
+}
+
+#[test]
+fn a_view_let_go_leaves_the_others_held() {
+    // COM's Release: a view whose last holder lets go is gone, and only it. Of two views made, the later let go: the
+    // earlier is still cleared (its pass begins), and the front holds one view.
+    use wcontainers_direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DARRAY;
+    let color = [0.4, 0.2, 0.8, 1.0];
+    let target = Texture2DDesc { mip_levels: 1, array_size: 2, ..target_8x4() };
+    let staged = Texture2DDesc { usage: D3D11_USAGE_STAGING, bind_flags: 0, cpu_access_flags: (D3D11_CPU_ACCESS_READ.0 | D3D11_CPU_ACCESS_WRITE.0).cast_unsigned(), ..target };
+    let api: Api = Translated::new(|| Some(Recorder::new(Some(note_let_go_log))));
+    let (device, _, context) = create(&api, CreateDeviceFlag::default(), &[D3D_FEATURE_LEVEL_11_0]).expect("a device");
+    let texture = device.create_texture_2d(&target, &[]).expect("a render target");
+    let layer = |at| target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [0, at, 1]);
+    let earlier = device.create_render_target_view(ResourceRef::Texture2D(&texture), Some(&layer(1))).expect("a render target view");
+    let later = device.create_render_target_view(ResourceRef::Texture2D(&texture), Some(&layer(0))).expect("a render target view");
+    drop(later);
+    assert_eq!(device.0.views_held(), Some(1));
+    context.clear_render_target_view(&earlier, &color);
+    let copy = device.create_texture_2d(&staged, &[]).expect("a staging texture");
+    context.copy_resource(ResourceRef::Texture2D(&copy), ResourceRef::Texture2D(&texture));
+    let log = LET_GO_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    assert_eq!(cleared_view(&log, color), "0+1 layers 1+1");
+}
+
+/// A depth stencil view's description of `dimension`, read-only `flags` and union words `[first, second, third]`.
+///
+/// Every member is read from the same words, as D3D11_DEPTH_STENCIL_VIEW_DESC's union holds them.
+fn stencil_view(format: wcontainers_directx_graphics_infrastructure_interface::enumerations::Format, dimension: wcontainers_direct3d_11::enumerations::DsvDimension, flags: u32, [first, second, third]: [u32; 3]) -> wcontainers_direct3d_11::structures::DepthStencilViewDesc {
+    use wcontainers_direct3d_11::structures::*;
+    DepthStencilViewDesc {
+        format,
+        view_dimension: dimension,
+        flags,
+        anonymous: DepthStencilViewDescAnonymous {
+            texture_1d: Tex1DDsv { mip_slice: first },
+            texture_1d_array: Tex1DArrayDsv { mip_slice: first, first_array_slice: second, array_size: third },
+            texture_2d: Tex2DDsv { mip_slice: first },
+            texture_2d_array: Tex2DArrayDsv { mip_slice: first, first_array_slice: second, array_size: third },
+            texture_2dms: Tex2DmsDsv { unused_field_nothing_to_define: first },
+            texture_2dms_array: Tex2DmsArrayDsv { first_array_slice: first, array_size: second },
+        },
+    }
+}
+
+/// A depth texture of D24_UNORM_S8_UINT: 8 x 4 texels, three levels, five layers, bound for depth stencil and `also`.
+fn depth_8x4(also: u32) -> Texture2DDesc {
+    use wcontainers_direct3d_11::enumerations::D3D11_BIND_DEPTH_STENCIL;
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT;
+    Texture2DDesc {
+        format: DXGI_FORMAT_D24_UNORM_S8_UINT,
+        mip_levels: 3,
+        usage: D3D11_USAGE_DEFAULT,
+        bind_flags: D3D11_BIND_DEPTH_STENCIL.0.cast_unsigned() | also,
+        cpu_access_flags: 0,
+        ..staging_2d(8, 4, 5)
+    }
+}
+
+#[test]
+fn a_depth_stencil_view_answers_its_description_resource_and_device_either_way() {
+    // D3D11_DEPTH_STENCIL_VIEW_DESC's page: a 2D array's view names MipSlice, FirstArraySlice and ArraySize, the union's
+    // first three words, and Flags its read-only aspects. GetDesc answers the description, GetResource the resource,
+    // GetDevice the device. Each number its own: level 2, layers 1 to 3, the depth read only (D3D11_DSV_READ_ONLY_DEPTH).
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_direct3d_11::{DepthStencilView as _, ResourceObject, View as _};
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT;
+    use wcontainers_direct3d_11_translated::desc::{ViewDesc, ViewDim};
+    use wcontainers_direct3d_11_translated::views::{depth_stencil, depth_stencil_back};
+    let format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    let depth_only = D3D11_DSV_READ_ONLY_DEPTH.0.cast_unsigned();
+    let (device, _, _) = at_11_0();
+    let texture = device.create_texture_2d(&depth_8x4(0), &[]).expect("a depth texture");
+    let asked = stencil_view(format, D3D11_DSV_DIMENSION_TEXTURE2DARRAY, depth_only, [2, 1, 3]);
+    let view = device.create_depth_stencil_view(ResourceRef::Texture2D(&texture), Some(&asked)).expect("a depth stencil view");
+    assert_eq!(view.get_desc(), asked);
+    assert!(matches!(view.get_resource(), Some(ResourceObject::Texture2D(viewed)) if viewed == texture));
+    assert!(view.get_device() == Some(device.clone()));
+    // With no description: the whole of the first level, every layer, as a 2D array, no aspect read only.
+    let whole = device.create_depth_stencil_view(ResourceRef::Texture2D(&texture), None).expect("a depth stencil view");
+    assert_eq!(whole.get_desc(), stencil_view(format, D3D11_DSV_DIMENSION_TEXTURE2DARRAY, 0, [0, 0, 5]));
+    // The front's way in, as directx/src/com reads the same words.
+    let named = depth_stencil(format.0.cast_unsigned(), D3D11_DSV_DIMENSION_TEXTURE2DARRAY, depth_only, [2, 1, 3]).expect("a 2D array's description");
+    let wanted = ViewDesc { format: format.0.cast_unsigned(), dimension: ViewDim::Texture2DArray, first_mip: 2, mip_count: 1, first_layer: 1, layer_count: 3, read_only: depth_only };
+    assert_eq!(named, wanted);
+    let mut front = front();
+    let made = Resource::Texture(front.create_texture(&front_2d(&depth_8x4(0)), &[]).expect("a depth texture"));
+    let view = front.create_depth_stencil_view(&made, Some(named)).expect("a depth stencil view");
+    assert_eq!(view.desc, wanted);
+    assert_eq!(depth_stencil_back(&view.desc), (D3D11_DSV_DIMENSION_TEXTURE2DARRAY, depth_only, [2, 1, 3]));
+}
+
+#[test]
+fn each_depth_stencil_view_dimension_reads_its_member_either_way() {
+    // D3D11_DEPTH_STENCIL_VIEW_DESC's page, member by member: TEXTURE1D and TEXTURE2D a MipSlice; their arrays MipSlice,
+    // FirstArraySlice, ArraySize; TEXTURE2DMS none; TEXTURE2DMSARRAY FirstArraySlice and ArraySize. GetDesc answers each
+    // dimension's own member, the other words zero, and the flags as given (here both aspects read only, 3).
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_direct3d_11_translated::desc::{ViewDesc, ViewDim};
+    use wcontainers_direct3d_11_translated::views::{depth_stencil, depth_stencil_back};
+    let format = 45;
+    let flags = (D3D11_DSV_READ_ONLY_DEPTH.0 | D3D11_DSV_READ_ONLY_STENCIL.0).cast_unsigned();
+    let view = |dimension, first_mip, first_layer, layer_count| ViewDesc { format, dimension, first_mip, mip_count: 1, first_layer, layer_count, read_only: flags };
+    let rows = [
+        (D3D11_DSV_DIMENSION_TEXTURE1D, view(ViewDim::Texture1D, 5, 0, 1), [5, 0, 0]),
+        (D3D11_DSV_DIMENSION_TEXTURE1DARRAY, view(ViewDim::Texture1DArray, 5, 6, 7), [5, 6, 7]),
+        (D3D11_DSV_DIMENSION_TEXTURE2D, view(ViewDim::Texture2D, 5, 0, 1), [5, 0, 0]),
+        (D3D11_DSV_DIMENSION_TEXTURE2DARRAY, view(ViewDim::Texture2DArray, 5, 6, 7), [5, 6, 7]),
+        (D3D11_DSV_DIMENSION_TEXTURE2DMS, view(ViewDim::Texture2DMS, 0, 0, 1), [0, 0, 0]),
+        (D3D11_DSV_DIMENSION_TEXTURE2DMSARRAY, view(ViewDim::Texture2DMSArray, 0, 5, 6), [5, 6, 0]),
+    ];
+    for (dimension, wanted, back) in rows {
+        assert_eq!(depth_stencil(format, dimension, flags, [5, 6, 7]), Ok(wanted), "{dimension:?}");
+        assert_eq!(depth_stencil_back(&wanted), (dimension, flags, back), "{dimension:?}");
+    }
+    // A cube, drawn as a 2D array, is answered as one.
+    assert_eq!(depth_stencil_back(&view(ViewDim::TextureCube, 5, 6, 7)), (D3D11_DSV_DIMENSION_TEXTURE2DARRAY, flags, [5, 6, 7]));
+    assert_eq!(depth_stencil_back(&view(ViewDim::TextureCubeArray, 5, 6, 7)), (D3D11_DSV_DIMENSION_TEXTURE2DARRAY, flags, [5, 6, 7]));
+    // No dimension, or one past D3D11_DSV_DIMENSION's last, is invalid.
+    for dimension in [D3D11_DSV_DIMENSION_UNKNOWN, DsvDimension(7), DsvDimension(-1)] {
+        assert!(invalid(depth_stencil(format, dimension, flags, [5, 6, 7])), "{dimension:?}");
+    }
+}
+
+#[test]
+fn a_depth_stencil_view_the_resource_cannot_have_is_invalid_either_way() {
+    // CreateDepthStencilView's page: E_INVALIDARG for a description of no dimension, a buffer, a resource not bound for
+    // depth stencil (bound for shader resources alone; bound for both is taken), a flag D3D11_DSV_FLAG does not name
+    // (4), and levels or layers past the texture's (level 3 of 3, layers 3 to 5 of 5; level 2 and layers 3 and 4 taken).
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::{DXGI_FORMAT_D24_UNORM_S8_UINT, DXGI_FORMAT_R24G8_TYPELESS};
+    use wcontainers_direct3d_11_translated::views::depth_stencil;
+    let format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    let (device, _, _) = at_11_0();
+    let mut front = front();
+    let texture = device.create_texture_2d(&depth_8x4(0), &[]).expect("a depth texture");
+    let made = Resource::Texture(front.create_texture(&front_2d(&depth_8x4(0)), &[]).expect("a depth texture"));
+    for (dimension, flags, words, taken) in [
+        (D3D11_DSV_DIMENSION_UNKNOWN, 0, [0, 0, 1], false),
+        (DsvDimension(7), 0, [0, 0, 1], false),
+        (D3D11_DSV_DIMENSION_TEXTURE2DARRAY, 4, [0, 0, 1], false),
+        (D3D11_DSV_DIMENSION_TEXTURE2DARRAY, 0, [3, 0, 1], false),
+        (D3D11_DSV_DIMENSION_TEXTURE2DARRAY, 0, [0, 3, 3], false),
+        (D3D11_DSV_DIMENSION_TEXTURE2DARRAY, 0, [0, 1, 0], false),
+        (D3D11_DSV_DIMENSION_TEXTURE2DARRAY, 2, [2, 3, 2], true),
+    ] {
+        let asked = stencil_view(format, dimension, flags, words);
+        let refused = if taken { None } else { Some(E_INVALIDARG) };
+        assert_eq!(device.create_depth_stencil_view(ResourceRef::Texture2D(&texture), Some(&asked)).err(), refused, "{dimension:?} {flags} {words:?}");
+        let named = depth_stencil(format.0.cast_unsigned(), dimension, flags, words);
+        assert_eq!(named.and_then(|named| front.create_depth_stencil_view(&made, Some(named))).is_err(), !taken, "{dimension:?} {flags} {words:?}");
+    }
+    let buffer = device.create_buffer(&desc(16, D3D11_USAGE_DEFAULT, 0), None).expect("a buffer");
+    assert_eq!(device.create_depth_stencil_view(ResourceRef::Buffer(&buffer), None).err(), Some(E_INVALIDARG));
+    let plain = Resource::Buffer(front.create_buffer(&front_desc(&desc(16, D3D11_USAGE_DEFAULT, 0)), None).expect("a buffer"));
+    assert!(invalid(front.create_depth_stencil_view(&plain, None)));
+    // A typeless texture shaders read, viewed through D24_UNORM_S8_UINT: bound for shader resources alone it is refused.
+    let shader = D3D11_BIND_SHADER_RESOURCE.0.cast_unsigned();
+    for (bind, taken) in [(shader, false), (shader | D3D11_BIND_DEPTH_STENCIL.0.cast_unsigned(), true)] {
+        let desc = Texture2DDesc { format: DXGI_FORMAT_R24G8_TYPELESS, bind_flags: bind, ..depth_8x4(0) };
+        let typeless = device.create_texture_2d(&desc, &[]).expect("a typeless texture");
+        let asked = stencil_view(format, D3D11_DSV_DIMENSION_TEXTURE2DARRAY, 0, [0, 1, 1]);
+        let refused = if taken { None } else { Some(E_INVALIDARG) };
+        assert_eq!(device.create_depth_stencil_view(ResourceRef::Texture2D(&typeless), Some(&asked)).err(), refused, "{bind}");
+        let made = Resource::Texture(front.create_texture(&front_2d(&desc), &[]).expect("a typeless texture"));
+        let named = depth_stencil(format.0.cast_unsigned(), D3D11_DSV_DIMENSION_TEXTURE2DARRAY, 0, [0, 1, 1]).expect("layer 1");
+        assert_eq!(invalid(front.create_depth_stencil_view(&made, Some(named))), !taken, "{bind}");
+    }
+    let (other, _, _) = at_11_0();
+    let foreign = other.create_texture_2d(&depth_8x4(0), &[]).expect("a depth texture");
+    assert_eq!(device.create_depth_stencil_view(ResourceRef::Texture2D(&foreign), None).err(), Some(E_INVALIDARG));
+}
+
+/// Every line the recording back end of `a_depth_stencil_view_is_cleared_to_its_depth_and_stencil_either_way` wrote.
+static DEPTH_CLEAR_LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn note_depth_clear_log(line: &str) {
+    DEPTH_CLEAR_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line.to_owned());
+}
+
+/// The level and layers of the view a pass of `log` clears to `depth` and `stencil`: the pass's view as the back end made
+/// it.
+fn cleared_depth_view(log: &[String], depth: f32, stencil: u8) -> String {
+    let cleared = format!("Some(Clear({})) stencil Some(Clear({stencil}))", depth.to_bits());
+    let pass = log.iter().find(|line| line.starts_with("begin_pass") && line.contains(&cleared)).unwrap_or_else(|| panic!("no pass clears to {depth} and {stencil}: {log:#?}"));
+    let view = pass.split(" depth view ").nth(1).and_then(|rest| rest.split(' ').next()).expect("a pass's depth view");
+    let made = log.iter().find(|line| line.starts_with(&format!("create_view {view} of "))).expect("the view made");
+    made.split(" mips ").nth(1).expect("the view's levels and layers").to_owned()
+}
+
+#[test]
+fn a_depth_stencil_view_is_cleared_to_its_depth_and_stencil_either_way() {
+    // ClearDepthStencilView's page: the depth and the stencil of the view NAMED set to the values given, for the
+    // aspects D3D11_CLEAR_DEPTH (1) and D3D11_CLEAR_STENCIL (2) name. Two views of one depth texture, of layers 0 and 1,
+    // each cleared to its own depth and stencil: each pass clears its own view's layer of level 0.
+    use wcontainers_direct3d_11::enumerations::{D3D11_CLEAR_DEPTH, D3D11_CLEAR_STENCIL, D3D11_DSV_DIMENSION_TEXTURE2DARRAY};
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT;
+    let both = D3D11_CLEAR_DEPTH.0 | D3D11_CLEAR_STENCIL.0;
+    let target = Texture2DDesc { mip_levels: 1, array_size: 2, ..depth_8x4(0) };
+    let api: Api = Translated::new(|| Some(Recorder::new(Some(note_depth_clear_log))));
+    let (device, _, context) = create(&api, CreateDeviceFlag::default(), &[D3D_FEATURE_LEVEL_11_0]).expect("a device");
+    let texture = device.create_texture_2d(&target, &[]).expect("a depth texture");
+    let layer = |at| stencil_view(DXGI_FORMAT_D24_UNORM_S8_UINT, D3D11_DSV_DIMENSION_TEXTURE2DARRAY, 0, [0, at, 1]);
+    let layer_0 = device.create_depth_stencil_view(ResourceRef::Texture2D(&texture), Some(&layer(0))).expect("a depth stencil view");
+    let layer_1 = device.create_depth_stencil_view(ResourceRef::Texture2D(&texture), Some(&layer(1))).expect("a depth stencil view");
+    context.clear_depth_stencil_view(&layer_1, both, 0.25, 7);
+    context.clear_depth_stencil_view(&layer_0, both, 0.75, 9);
+    // A draw-free read: a copy of the texture into another ends the pending clears' passes.
+    let copy = device.create_texture_2d(&target, &[]).expect("a depth texture");
+    context.copy_resource(ResourceRef::Texture2D(&copy), ResourceRef::Texture2D(&texture));
+    let log = DEPTH_CLEAR_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    assert_eq!(cleared_depth_view(&log, 0.25, 7), "0+1 layers 1+1");
+    assert_eq!(cleared_depth_view(&log, 0.75, 9), "0+1 layers 0+1");
+    // The front's way in.
+    use wcontainers_direct3d_11_translated::views::depth_stencil;
+    let mut front = front();
+    let made = Resource::Texture(front.create_texture(&front_2d(&target), &[]).expect("a depth texture"));
+    let view = |front: &mut Front<Recorder>, at| {
+        let named = depth_stencil(DXGI_FORMAT_D24_UNORM_S8_UINT.0.cast_unsigned(), D3D11_DSV_DIMENSION_TEXTURE2DARRAY, 0, [0, at, 1]).expect("a layer");
+        front.create_depth_stencil_view(&made, Some(named)).expect("a depth stencil view")
+    };
+    let (zero, one) = (view(&mut front, 0), view(&mut front, 1));
+    front.clear_depth_stencil_view(&one, both, 0.25, 7);
+    front.clear_depth_stencil_view(&zero, both, 0.75, 9);
+    let copied = Resource::Texture(front.create_texture(&front_2d(&target), &[]).expect("a depth texture"));
+    front.copy_resource(&copied, &made).expect("a copy of one shape");
+    assert_eq!(cleared_depth_view(&front.backend.log, 0.25, 7), "0+1 layers 1+1");
+    assert_eq!(cleared_depth_view(&front.backend.log, 0.75, 9), "0+1 layers 0+1");
+}
+
+#[test]
+fn depth_stencil_views_compare_as_their_objects_and_one_let_go_is_gone() {
+    // COM's identity: a view equals itself and its clones and no other, even of the same resource and description; equal
+    // views hash alike. A view's last holder let go, the front holds it no more; the view held its texture.
+    use std::hash::{BuildHasher, RandomState};
+    let state = RandomState::new();
+    let (device, _, _) = at_11_0();
+    let texture = device.create_texture_2d(&depth_8x4(0), &[]).expect("a depth texture");
+    let one = device.create_depth_stencil_view(ResourceRef::Texture2D(&texture), None).expect("a depth stencil view");
+    let other = device.create_depth_stencil_view(ResourceRef::Texture2D(&texture), None).expect("a depth stencil view");
+    let twin = one.clone();
+    assert!(twin == one);
+    assert!(other != one);
+    assert_eq!(state.hash_one(&one), state.hash_one(&twin));
+    drop(texture);
+    assert_eq!(device.0.views_held(), Some(2));
+    drop(one);
+    assert_eq!(device.0.views_held(), Some(2));
+    drop(twin);
+    assert_eq!(device.0.views_held(), Some(1));
+    assert_eq!(device.0.resources_held(), Some(1));
+    drop(other);
+    assert_eq!(device.0.views_held(), Some(0));
+    assert_eq!(device.0.resources_held(), Some(0));
 }
