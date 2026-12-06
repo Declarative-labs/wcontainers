@@ -15,9 +15,9 @@ use core::ops::Range;
 
 #[cfg(verus_keep_ghost)]
 use vstd::laws_eq::obeys_concrete_eq;
+use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::std_specs::cmp::PartialEqSpec;
-use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::std_specs::iter::IteratorSpec;
 
@@ -53,11 +53,17 @@ pub trait ProcessorArchitecture: Sized + Clone {
     const ADDRESSABLE: Range<u64>;
     const DEFAULT_PERMISSION: Self::PagePermission;
 
-    /// The instructions of the architecture, in the order they are listed.
-    spec fn instructions() -> Seq<Self::Instruction>;
+    /// The instructions of the architecture, in the order they are listed; an implementation Verus does not verify
+    /// leaves them unstated.
+    open spec fn instructions() -> Seq<Self::Instruction> {
+        arbitrary()
+    }
 
-    /// The behaviors a chip is known to show for the instruction, in the order they are listed.
-    spec fn known_behaviors(instruction: Self::Instruction) -> Seq<Self::PreciseInstruction>;
+    /// The behaviors a chip is known to show for the instruction, in the order they are listed; an implementation
+    /// Verus does not verify leaves them unstated.
+    open spec fn known_behaviors(instruction: Self::Instruction) -> Seq<Self::PreciseInstruction> {
+        arbitrary()
+    }
 
     /// `==` on permissions and on instructions holds exactly for the same value.
     proof fn equality_is_identity()
@@ -88,8 +94,11 @@ pub trait ProcessorArchitecture: Sized + Clone {
             behaviors.decrease() is Some,
     ;
 
-    /// The observed processor has every value the expectation holds.
-    spec fn meets(observed: Self::ProcessorState, expectation: Self::ProcessorStateExpectation) -> bool;
+    /// The observed processor has every value the expectation holds; an implementation Verus does not verify leaves
+    /// it unstated.
+    open spec fn meets(observed: Self::ProcessorState, expectation: Self::ProcessorStateExpectation) -> bool {
+        arbitrary()
+    }
 
     /// Returns whether the observed processor has every value the expectation holds.
     fn meets_expectations(
@@ -203,12 +212,14 @@ pub trait Simulator<Architecture: ProcessorArchitecture> {
     )]
     type Error;
 
-    /// The processor this instruction expects and the changes it makes to memory, or its error, from the processor and memory before.
-    spec fn simulation(
+    /// The processor this instruction expects and the changes it makes to memory, or its error, from the processor and memory before; an implementation Verus does not verify leaves it unstated.
+    open spec fn simulation(
         &self,
         processor: Architecture::ProcessorState,
         memory: Memory<Architecture::PagePermission>,
-    ) -> Result<(Architecture::ProcessorStateExpectation, Seq<Assignment<Architecture::PagePermission>>), Self::Error>;
+    ) -> Result<(Architecture::ProcessorStateExpectation, Seq<Assignment<Architecture::PagePermission>>), Self::Error> {
+        arbitrary()
+    }
 
     /// Simulates applying this instruction to the given processor + memory.
     ///
