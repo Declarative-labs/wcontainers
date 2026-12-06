@@ -327,13 +327,10 @@ fn list_accesses(decoded: Decoded, first: u32) -> [(u32, u32); MAXIMUM_BYTES] {
     match decoded.form {
         Form::Multiple { repeats } => {
             for repeat in 0..repeats {
+                let repeat = repeat * u32::from(!crate::planted::is(716));
                 for element in 0..decoded.register_bytes / decoded.element_bytes {
                     for structure_element in 0..decoded.structure_elements {
-                        let register = if crate::planted::is(716) {
-                            (first + structure_element) % registers
-                        } else {
-                            (first + repeat + structure_element) % registers
-                        };
+                        let register = (first + repeat + structure_element) % registers;
                         accesses[place] = (register, element);
                         place += 1;
                     }
