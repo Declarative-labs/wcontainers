@@ -270,7 +270,9 @@ impl Writer<'_, '_> {
     /// object held. Before and after the call it asks `note` (Rust's) whether the call reached the implementation and,
     /// where it did, tells it the shape the implementation must have received, in the hostile implementation's form
     /// (src/glue_record.rs `shape_shown`) and the trait's order.
-    fn c_shape_call(&self, plan: &Plan, glued: &Glued, method: &Method, function: &str, which: usize, api: usize, place: &str) -> Result<Option<String>, String> {
+    fn c_shape_call(&self, plan: &Plan, glued: &Glued, method: &Method, function: &str, which: usize, place: &str) -> Result<Option<String>, String> {
+        // (The API of the interface the case is in: `c_caller` sets it for each interface.)
+        let api = self.current.get();
         let (inputs, _) = self.trait_signature(method, api, "Self::Api", place);
         let counted = super::record::counted_lists(Some(glued));
         let shaped: Vec<(String, super::record::InputShape)> = inputs.iter().filter_map(|(name, ty)| super::record::input_shape(name, ty, &counted).map(|shape| (name.clone(), shape))).collect();
@@ -514,7 +516,7 @@ impl Writer<'_, '_> {
                         cases.push_str(&self.c_call(plan, glued, slot.method, &format!("(*(void ***)right)[{place}]"), Some("this"))?);
                         called += 1;
                         let named = format!("{}::{}", key.1, slot.method.name);
-                        if let Some(shape) = self.c_shape_call(plan, glued, slot.method, &format!("(*(void ***)right)[{place}]"), case, g.interface_api[key], &named)? {
+                        if let Some(shape) = self.c_shape_call(plan, glued, slot.method, &format!("(*(void ***)right)[{place}]"), case, &named)? {
                             let _ = writeln!(shape_cases, "    case {case}: {{ /* {named} */\n        void *this = right;\n{shape}        break;\n    }}");
                             shaped.push((case, named, g.interface_api[key]));
                         }

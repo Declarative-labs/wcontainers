@@ -1179,7 +1179,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "}}\n");
         // Each call: its place, the lines binding its arguments, the call, whether it answers a `Result`, and the `reached`
         // of the hostile crate whose implementation it reaches (the crate of its object's kind).
-        let mut calls: Vec<(String, String, String, bool, String, Option<(String, bool)>)> = Vec::new();
+        let mut calls: Vec<(String, String, String, bool, String, Expected)> = Vec::new();
         let reached_of = |k: Option<usize>| match k.map(|k| g.kinds[k].api).filter(|&of| of != api) {
             Some(other) => format!("{}::reached", hostile_alias(g.apis[other].folder)),
             None => "reached".to_string(),
@@ -1324,6 +1324,10 @@ impl Writer<'_, '_> {
         (text, calls.len(), makers.len())
     }
 }
+
+/// What a driven call's check of the shapes received takes: the shape passed and whether the call is its place's base
+/// call; none where no input has a shape.
+type Expected = Option<(String, bool)>;
 
 /// How a driven call shapes its lists and optional bytes: every list (`&[T]`) of `entries` entries, every optional list
 /// (`Option<&[T]>`) none or, where `listed`, of `entries` entries too, and optional bytes given or not.
