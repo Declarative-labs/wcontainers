@@ -9,7 +9,7 @@ use std::time::Instant;
 use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::Direct3D11 as _;
 use wcontainers_direct3d_11::enumerations::CreateDeviceFlag;
-use wcontainers_direct3d_11_direct_c_caller::{CALLED, CASES, COUNTED, EXPORT_NAMES, UNREACHABLE, hostile_exports, run};
+use wcontainers_direct3d_11_direct_c_caller::{CALLED, CASES, COUNTED, EXPORT_NAMES, SHAPED_PLACES, UNREACHABLE, hostile_exports, run, shapes};
 use wcontainers_direct3d_11_hostile::{self as hostile, Lie, Objects, Site, Way, When};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 
@@ -87,6 +87,44 @@ fn an_honest_short_run_calls_every_kind_of_entry() {
     if let Err(missed) = reached {
         panic!("the honest run did not reach every entry: {missed}");
     }
+}
+
+#[test]
+fn the_shapes_pass_states_every_list_c_passes() {
+    quiet();
+    hostile::plan(None);
+    let exports = hostile_exports();
+    let found = shapes(1, &exports).expect("the C caller took its arguments");
+    println!(
+        "C CALLER SHAPES: shaped cases {}, calls {}, cases skipped {}, calls checked {}, not reaching {}, not as passed {}",
+        SHAPED_PLACES.len(),
+        found.called,
+        found.skipped,
+        found.checked,
+        found.unreached,
+        found.wrong.len()
+    );
+    for wrong in &found.wrong {
+        println!("C CALLER SHAPE not as passed: {wrong}");
+    }
+    // Every shaped case reached the implementation with each of its lists of none, one and two entries, given, and
+    // (where the header lets it be) null.
+    let mut short: Vec<String> = Vec::new();
+    for place in SHAPED_PLACES {
+        let reached: Vec<&String> = found.seen.iter().filter(|shape| shape.starts_with(&format!("{place} "))).collect();
+        let lists = reached.iter().filter(|shape| shape.contains(".len=") || shape.contains(".held=")).count();
+        let any_list = reached.iter().any(|shape| shape.contains(".len=") || shape.contains(".held="));
+        if reached.is_empty() || (any_list && lists < 3) {
+            short.push(format!("{place} (reached as {reached:?})"));
+        }
+    }
+    for place in &short {
+        println!("C CALLER SHAPE not reached in every count: {place}");
+    }
+    println!("C CALLER SHAPES: shaped cases reached in every count {} of {}", SHAPED_PLACES.len() - short.len(), SHAPED_PLACES.len());
+    assert!(found.checked > 0, "no shaped call reached the implementation");
+    assert!(found.wrong.is_empty(), "shapes not as passed: {:?}", found.wrong);
+    assert!(short.is_empty(), "shaped cases not reached in every count: {short:?}");
 }
 
 #[test]

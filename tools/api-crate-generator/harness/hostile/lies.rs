@@ -196,6 +196,24 @@ fn an_honest_drive_reaches_every_method() {
     }
     assert!(shapes_checked > 0, "no call's lists or optional bytes were checked");
     assert!(wrong.is_empty(), "lists or optional bytes not as passed: {wrong:?}");
+    // Every optional list the glue counts reached the implementation as passed: none, and given with none, one and two
+    // entries (of objects: the first given, the second none).
+    let seen = hostile::shapes_seen();
+    let mut short: Vec<String> = Vec::new();
+    for list in hostile::OPTIONAL_LISTS {
+        let wanted = |kind: &str| [format!("{list}.{kind}=None"), format!("{list}.{kind}=Some({})", if kind == "held" { "\"\"" } else { "0" }), format!("{list}.{kind}=Some({})", if kind == "held" { "\"o\"" } else { "1" }), format!("{list}.{kind}=Some({})", if kind == "held" { "\"o-\"" } else { "2" })];
+        let by_length = wanted("len");
+        let by_entry = wanted("held");
+        if !by_length.iter().all(|shape| seen.contains(shape)) && !by_entry.iter().all(|shape| seen.contains(shape)) {
+            let got: Vec<&String> = seen.iter().filter(|shape| shape.starts_with(&format!("{list}."))).collect();
+            short.push(format!("{list} (reached as {got:?})"));
+        }
+    }
+    println!("LIE honest: optional lists the glue counts {}, reached none and given with 0, 1 and 2 entries {}", hostile::OPTIONAL_LISTS.len(), hostile::OPTIONAL_LISTS.len() - short.len());
+    for list in &short {
+        println!("LIE honest: optional list not reached in every shape: {list}");
+    }
+    assert!(short.is_empty(), "optional lists not reached in every shape: {short:?}");
     // Each method with caller's bytes out answering a failure after it wrote them: the caller is given none of them.
     let checked = hostile::out_bytes_checked();
     hostile::fail_after_use(true);

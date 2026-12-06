@@ -158,11 +158,13 @@ pub(super) fn split_types(list: &str) -> Vec<String> {
 }
 
 /// The shape of one input a hostile implementation records as it receives it: a list's length (`&[T]`), a length or none
-/// (`Option<&[T]>`) or whether bytes were given (`Option<..VolatileBytes..>`). Fixed arrays and everything else have none.
+/// (`Option<&[T]>`) or whether bytes were given (`Option<..VolatileBytes..>`). A list of optional entries (objects,
+/// `&[Option<T>]`) is recorded entry by entry instead: `o` for one given, `-` for none (`held`). Fixed arrays and
+/// everything else have none.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum InputShape {
-    List,
-    OptionalList,
+    List { held: bool },
+    OptionalList { held: bool },
     OptionalBytes,
 }
 
@@ -179,12 +181,12 @@ pub(super) fn input_shape(name: &str, ty: &str, counted: &[String]) -> Option<In
         return None;
     }
     let listed = counted.iter().any(|list| list == name);
-    if t.starts_with("&[") || t.starts_with("&'_ [") {
-        return listed.then_some(InputShape::List);
+    if let Some(element) = slice_element(t) {
+        return listed.then_some(InputShape::List { held: element.starts_with("Option<") });
     }
     let inner = t.strip_prefix("Option<")?.trim_start();
-    if inner.starts_with("&[") || inner.starts_with("&'_ [") {
-        listed.then_some(InputShape::OptionalList)
+    if let Some(element) = inner.strip_suffix('>').and_then(slice_element) {
+        listed.then_some(InputShape::OptionalList { held: element.starts_with("Option<") })
     } else if inner.contains("VolatileBytes") {
         Some(InputShape::OptionalBytes)
     } else {
@@ -192,11 +194,19 @@ pub(super) fn input_shape(name: &str, ty: &str, counted: &[String]) -> Option<In
     }
 }
 
+/// The element type of a slice type (`&[T]` or `&'_ [T]`), if `ty` is one.
+pub(super) fn slice_element(ty: &str) -> Option<&str> {
+    ty.trim().strip_prefix("&'_ [").or_else(|| ty.trim().strip_prefix("&[")).and_then(|rest| rest.strip_suffix(']')).map(str::trim)
+}
+
 /// How the hostile implementation shows input `name` of shape `shape` as received: its format and its argument.
 pub(super) fn shape_shown(name: &str, shape: InputShape) -> (String, String) {
+    let pattern = "iter().map(|entry| if entry.is_some() { 'o' } else { '-' }).collect::<String>()";
     match shape {
-        InputShape::List => (format!("{name}.len={{}}"), format!("{name}.len()")),
-        InputShape::OptionalList => (format!("{name}.len={{:?}}"), format!("{name}.map(<[_]>::len)")),
+        InputShape::List { held: false } => (format!("{name}.len={{}}"), format!("{name}.len()")),
+        InputShape::List { held: true } => (format!("{name}.held={{}}"), format!("{name}.{pattern}")),
+        InputShape::OptionalList { held: false } => (format!("{name}.len={{:?}}"), format!("{name}.map(<[_]>::len)")),
+        InputShape::OptionalList { held: true } => (format!("{name}.held={{:?}}"), format!("{name}.map(|list| list.{pattern})")),
         InputShape::OptionalBytes => (format!("{name}.given={{}}"), format!("{name}.is_some()")),
     }
 }

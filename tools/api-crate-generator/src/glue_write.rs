@@ -330,7 +330,16 @@ impl Writer<'_, '_> {
                     let kind_type = self.kind_type(*kind, api_type);
                     let position = glued.parts.iter().position(|(n, _)| n == name).unwrap_or(usize::MAX);
                     let keep = kept_by.get(&position).cloned();
-                    let _ = writeln!(inner, "            let {name}_count = {};", fail(&format!("{}.filter(|count| *count <= {MOST_ELEMENTS})", self.to_usize(method, *count, count_name)), "E_INVALIDARG"));
+                    let counted = fail(&format!("{}.filter(|count| *count <= {MOST_ELEMENTS})", self.to_usize(method, *count, count_name)), "E_INVALIDARG");
+                    // Under a keep value the count is no count (the header's keep value, past the glue's limit): none.
+                    match &keep {
+                        Some(keep) => {
+                            let _ = writeln!(inner, "            let {name}_count = if {keep} {{ 0 }} else {{ {counted} }};");
+                        }
+                        None => {
+                            let _ = writeln!(inner, "            let {name}_count = {counted};");
+                        }
+                    }
                     // A null array of an `_opt_` parameter is that many nulls; under a keep value none is read.
                     let mut empty = format!("{name}_count == 0");
                     if let Some(keep) = &keep {

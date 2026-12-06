@@ -10,12 +10,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::record::{InputShape, counted_lists, input_shape};
+use super::record::{InputShape, counted_lists, input_shape, slice_element};
 use super::{Part, Writer, direct_alias, snake};
 use crate::emit::{alias, package};
 
 /// The crate alias of an API's hostile implementation.
-fn hostile_alias(folder: &str) -> String {
+pub(super) fn hostile_alias(folder: &str) -> String {
     format!("{}_hostile", folder.replace('-', "_"))
 }
 
@@ -24,7 +24,7 @@ pub(super) const HOSTILE_BASE: &str = r#"use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
@@ -355,19 +355,44 @@ pub fn in_shapes_wrong() -> Vec<String> {
     core::mem::take(&mut *IN_WRONG.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
+/// Whether the last base call of each place (its lists empty, its optional lists none) reached the implementation.
+static BASE_REACHED: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
+
+/// Each shape received as passed, as `place list.len=..` (or `.held=` or `.given=`), one per input.
+static SHAPES_SEEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Returns every shape a driven call's input reached the implementation in, as passed: `place input.len=..`.
+pub fn shapes_seen() -> BTreeSet<String> {
+    SHAPES_SEEN.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
 /// After a driven call under an honest plan: where the call reached the implementation (`reached_now`), it received
-/// every list with as many entries as the driver passed and optional bytes exactly where the driver gave them
-/// (`expected`, the shape `received` notes); `got` is what the last call of the place received.
-fn in_check(place: &str, reached_now: bool, got: Option<String>, expected: &str) {
+/// every list with as many entries as the driver passed, each optional list given or none as passed, and optional bytes
+/// exactly where the driver gave them (`expected`, the shape `received` notes); `got` is what the last call of the place
+/// received. A call shaped otherwise than its place's base call (`base`) reaches wherever the base call reached: an
+/// honest list of one or two entries is no reason to refuse.
+fn in_check(place: &str, base: bool, reached_now: bool, got: Option<String>, expected: &str) {
     if PLAN.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
         return;
     }
+    let base_reached = {
+        let mut bases = BASE_REACHED.lock().unwrap_or_else(PoisonError::into_inner);
+        if base {
+            bases.insert(place.to_string(), reached_now);
+        }
+        bases.get(place).copied().unwrap_or(false)
+    };
     if !reached_now {
         IN_UNREACHED.fetch_add(1, Ordering::SeqCst);
+        if base_reached {
+            IN_WRONG.lock().unwrap_or_else(PoisonError::into_inner).push(format!("{place}: passed {expected}, did not reach though its base call did"));
+        }
         return;
     }
     IN_CHECKED.fetch_add(1, Ordering::SeqCst);
-    if got.as_deref() != Some(expected) {
+    if got.as_deref() == Some(expected) {
+        SHAPES_SEEN.lock().unwrap_or_else(PoisonError::into_inner).extend(expected.split(' ').map(|piece| format!("{place} {piece}")));
+    } else {
         IN_WRONG.lock().unwrap_or_else(PoisonError::into_inner).push(format!("{place}: received {got:?}, passed {expected}"));
     }
 }
@@ -795,20 +820,31 @@ impl Writer<'_, '_> {
             }
             return Some(if t.starts_with("Option<") { "Some(&lying)".to_string() } else { "&lying".to_string() });
         }
-        if t.starts_with("Option<") {
+        if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+            // An optional list the glue counts, listed: given, of the shaping's entries.
+            if shaping.listed && slice_element(inner).is_some() {
+                return self.argument(name, inner, scope, codecs, prelude, counter, skip, None, shaping).map(|list| format!("Some({list})"));
+            }
             return Some("None".to_string());
         }
         // A fixed array is its element's default; a slice is empty.
         if (t.starts_with("&[") || t.starts_with('[')) && t.contains(';') {
             return Some(if t.starts_with('&') { "&Default::default()" } else { "Default::default()" }.to_string());
         }
-        if t.starts_with("&[") || t.starts_with("&'_ [") {
+        if let Some(element) = slice_element(t) {
             if shaping.entries == 0 {
                 return Some("&[]".to_string());
             }
-            // `entries` entries, each the element's own argument.
-            let element = t.trim_start_matches("&'_ [").trim_start_matches("&[").strip_suffix(']')?;
-            let entries: Option<Vec<String>> = (0..shaping.entries).map(|_| self.argument(name, element, scope, codecs, prelude, counter, skip, None, Shaping::BASE)).collect();
+            // `entries` entries, each the element's own argument; of optional entries, the even ones given and the odd
+            // ones none (`Shaping::held`).
+            let inner = element.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>'));
+            let entries: Option<Vec<String>> = (0..shaping.entries)
+                .map(|at| match inner {
+                    Some(_) if at % 2 == 1 => Some("None".to_string()),
+                    Some(given) => self.argument(name, given, scope, codecs, prelude, counter, skip, None, Shaping::BASE).map(|entry| format!("Some({entry})")),
+                    None => self.argument(name, element, scope, codecs, prelude, counter, skip, None, Shaping::BASE),
+                })
+                .collect();
             return Some(format!("&[{}]", entries?.join(", ")));
         }
         if t == "&str" {
@@ -1013,12 +1049,12 @@ impl Writer<'_, '_> {
     /// the call; none when an argument cannot be made.
     #[allow(clippy::too_many_arguments, reason = "the call's own parts")]
     fn driven_call(&self, bind: Option<usize>, receiver_type: &str, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs, skip: &str, riid: Option<(&str, &str)>) -> Option<(String, String)> {
-        self.driven_call_shaped(bind, receiver_type, trait_path, rust_name, inputs, scope, codecs, skip, riid, Shaping::BASE)
+        self.driven_call_shaped(bind, receiver_type, trait_path, rust_name, inputs, scope, codecs, skip, riid, Shaping::BASE, &[])
     }
 
     /// `driven_call`, with every list of `shaping.entries` entries and optional bytes given or not as it says.
     #[allow(clippy::too_many_arguments, reason = "the call's own parts")]
-    fn driven_call_shaped(&self, bind: Option<usize>, receiver_type: &str, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs, skip: &str, riid: Option<(&str, &str)>, shaping: Shaping) -> Option<(String, String)> {
+    fn driven_call_shaped(&self, bind: Option<usize>, receiver_type: &str, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs, skip: &str, riid: Option<(&str, &str)>, shaping: Shaping, counted: &[String]) -> Option<(String, String)> {
         let mut prelude = String::new();
         let receiver = match bind {
             Some(kind) => {
@@ -1035,7 +1071,7 @@ impl Writer<'_, '_> {
         let mut args = Vec::new();
         for (name, ty) in inputs {
             let iid = riid.filter(|(riid_name, _)| riid_name == name).map(|(_, iid)| iid);
-            args.push(self.argument(name, ty, scope, codecs, &mut prelude, &mut counter, skip, iid, shaping)?);
+            args.push(self.argument(name, ty, scope, codecs, &mut prelude, &mut counter, skip, iid, shaping.for_input(name, ty, counted))?);
         }
         // By the trait's path, the receiver's type inferred: the linter's conformance_untested_method reads a call of
         // `Trait::method(value)`, not one through a qualified self type (`<T as Trait>::method`).
@@ -1143,13 +1179,18 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "}}\n");
         // Each call: its place, the lines binding its arguments, the call, whether it answers a `Result`, and the `reached`
         // of the hostile crate whose implementation it reaches (the crate of its object's kind).
-        let mut calls: Vec<(String, String, String, bool, String, Option<String>)> = Vec::new();
+        let mut calls: Vec<(String, String, String, bool, String, Option<(String, bool)>)> = Vec::new();
         let reached_of = |k: Option<usize>| match k.map(|k| g.kinds[k].api).filter(|&of| of != api) {
             Some(other) => format!("{}::reached", hostile_alias(g.apis[other].folder)),
             None => "reached".to_string(),
         };
         let mut fuzzed: Vec<(String, String, String)> = Vec::new();
         let mut makers: Vec<Maker> = Vec::new();
+        // Every optional list the glue counts, as `place input`: each must reach the implementation none and given.
+        let mut optional_lists: BTreeSet<String> = BTreeSet::new();
+        let optional_of = |place: &str, inputs: &[(String, String)], counted: &[String]| -> Vec<String> {
+            inputs.iter().filter(|(name, ty)| matches!(input_shape(name, ty, counted), Some(InputShape::OptionalList { .. }))).map(|(name, _)| format!("{place} {name}")).collect()
+        };
         for &k in &scope {
             for (interface_key, trait_path, sig_api, method, glued) in self.kind_methods(k) {
                 let place = format!("{}::{}", interface_key.1, method.name);
@@ -1162,9 +1203,10 @@ impl Writer<'_, '_> {
                 self.current.set(saved);
                 let rust_name = Self::method_name(method);
                 let counted = counted_lists(Some(&glued));
+                optional_lists.extend(optional_of(&place, &inputs, &counted));
                 for shaping in Shaping::of(&inputs, &counted) {
-                    if let Some((prelude, call)) = self.driven_call_shaped(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", None, shaping) {
-                        calls.push((format!("{place} on {}", g.kinds[k].name), prelude, call, result.starts_with("Result<"), reached_of(Some(k)), shaping.expected(&inputs, &counted)));
+                    if let Some((prelude, call)) = self.driven_call_shaped(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", None, shaping, &counted) {
+                        calls.push((format!("{place} on {}", g.kinds[k].name), prelude, call, result.starts_with("Result<"), reached_of(Some(k)), shaping.expected(&inputs, &counted).map(|expected| (expected, shaping.is_base()))));
                     }
                 }
                 if let Some((prelude, call)) = self.fuzzed_call(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs) {
@@ -1183,9 +1225,10 @@ impl Writer<'_, '_> {
             }
             let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
             let counted = counted_lists(Some(&glued));
+            optional_lists.extend(optional_of(&function.name, &inputs, &counted));
             for shaping in Shaping::of(&inputs, &counted) {
-                if let Some((prelude, call)) = self.driven_call_shaped(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs, "false", None, shaping) {
-                    calls.push((function.name.clone(), prelude, call, result.starts_with("Result<"), reached_of(None), shaping.expected(&inputs, &counted)));
+                if let Some((prelude, call)) = self.driven_call_shaped(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs, "false", None, shaping, &counted) {
+                    calls.push((function.name.clone(), prelude, call, result.starts_with("Result<"), reached_of(None), shaping.expected(&inputs, &counted).map(|expected| (expected, shaping.is_base()))));
                 }
             }
             if let Some((prelude, call)) = self.fuzzed_call(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs) {
@@ -1227,12 +1270,12 @@ impl Writer<'_, '_> {
                 (format!("        let reached_before = {reached_fn}(\"{method_place}\");\n"), checks)
             };
             // The lists and optional bytes the implementation received, as passed (the crate that reached notes them).
-            if let Some(expected) = expected {
+            if let Some((expected, base)) = expected {
                 if before.is_empty() {
                     before = format!("        let reached_before = {reached_fn}(\"{method_place}\");\n");
                 }
                 let received_fn = reached_fn.replace("reached", "last_received");
-                let _ = writeln!(after, "        in_check(\"{method_place}\", {reached_fn}(\"{method_place}\") > reached_before, {received_fn}(\"{method_place}\"), {expected:?});");
+                let _ = writeln!(after, "        in_check(\"{method_place}\", {base}, {reached_fn}(\"{method_place}\") > reached_before, {received_fn}(\"{method_place}\"), {expected:?});");
             }
             let answered = if lent.is_empty() { "let _" } else { "let answer" };
             let _ = writeln!(text, "    // {place}\n    if wanted({}) {{\n        driven.attempt(|| {{\n{prelude}{before}        {answered} = {call};\n{after}        true\n        }});\n    }}", crate::names::snake_case(interface).to_ascii_uppercase());
@@ -1259,6 +1302,8 @@ impl Writer<'_, '_> {
                 }
             }
         }
+        let optional_listed: Vec<String> = optional_lists.iter().map(|list| format!("    \"{list}\",")).collect();
+        let _ = writeln!(text, "/// Every optional list the glue counts (`Option<&[T]>`), as `place input`: the honest drive passes each none, and given\n/// with none, one and two entries.\npub const OPTIONAL_LISTS: &[&str] = &[\n{}\n];\n", optional_listed.join("\n"));
         let never_listed: Vec<String> = never.iter().map(|place| format!("    \"{place}\",")).collect();
         let _ = writeln!(text, "/// The methods the rows keep from the system (never called): none reaches an implementation.\npub const NEVER_REACHED: &[&str] = &[\n{}\n];\n", never_listed.join("\n"));
         // The fuzzer: each method a function of random arguments, picked at random; objects dropped and made again.
@@ -1280,45 +1325,74 @@ impl Writer<'_, '_> {
     }
 }
 
-/// How a driven call shapes its lists and optional bytes: every list (`&[T]`) of `entries` entries, and optional bytes
-/// given or not. The driver's base call passes empty lists and gives every optional bytes.
-#[derive(Clone, Copy)]
+/// How a driven call shapes its lists and optional bytes: every list (`&[T]`) of `entries` entries, every optional list
+/// the glue counts (`Option<&[T]>`) none or, where `listed`, of `entries` entries too, and optional bytes given or not.
+/// A list of optional entries (objects) gives its even entries and leaves its odd ones none (`o-`). The driver's base
+/// call passes empty lists, no optional lists, and gives every optional bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Shaping {
     entries: usize,
+    listed: bool,
     bytes_given: bool,
 }
 
 impl Shaping {
-    const BASE: Shaping = Shaping { entries: 0, bytes_given: true };
+    const BASE: Shaping = Shaping { entries: 0, listed: false, bytes_given: true };
 
-    /// The shapes a method of `inputs` is driven with: the base; lists of one and of two entries where it takes a list
-    /// the glue counts (`counted`); no optional bytes where it takes some.
+    /// The shapes a method of `inputs` is driven with: the base; every optional list given with no entry; lists of one
+    /// and of two entries where it takes a list the glue counts (`counted`), optional ones given; no optional bytes
+    /// where it takes some.
     fn of(inputs: &[(String, String)], counted: &[String]) -> Vec<Shaping> {
         let shapes: Vec<InputShape> = inputs.iter().filter_map(|(name, ty)| input_shape(name, ty, counted)).collect();
+        let optional = shapes.iter().any(|shape| matches!(shape, InputShape::OptionalList { .. }));
+        let any_list = optional || shapes.iter().any(|shape| matches!(shape, InputShape::List { .. }));
         let mut shapings = vec![Shaping::BASE];
-        if shapes.contains(&InputShape::List) {
-            shapings.extend([1, 2].map(|entries| Shaping { entries, bytes_given: true }));
+        if optional {
+            shapings.push(Shaping { entries: 0, listed: true, bytes_given: true });
+        }
+        if any_list {
+            shapings.extend([1, 2].map(|entries| Shaping { entries, listed: true, bytes_given: true }));
         }
         if shapes.contains(&InputShape::OptionalBytes) {
-            shapings.push(Shaping { entries: 0, bytes_given: false });
+            shapings.push(Shaping { entries: 0, listed: false, bytes_given: false });
         }
         shapings
     }
 
+    /// Whether this is the base shaping.
+    fn is_base(self) -> bool {
+        self == Shaping::BASE
+    }
+
+    /// The entries of a list of optional entries shaped so: `o` for each given (the even ones), `-` for each none.
+    fn held(self) -> String {
+        (0..self.entries).map(|at| if at % 2 == 0 { 'o' } else { '-' }).collect()
+    }
+
     /// The shape the hostile implementation must note (`received`) for a call of `inputs` shaped so (`counted` as `of`
-    /// takes it); none when no input has a shape. An optional list is always passed as none.
+    /// takes it); none when no input has a shape.
     fn expected(self, inputs: &[(String, String)], counted: &[String]) -> Option<String> {
         let shown: Vec<String> = inputs
             .iter()
             .filter_map(|(name, ty)| {
                 input_shape(name, ty, counted).map(|shape| match shape {
-                    InputShape::List => format!("{name}.len={}", self.entries),
-                    InputShape::OptionalList => format!("{name}.len=None"),
+                    InputShape::List { held: false } => format!("{name}.len={}", self.entries),
+                    InputShape::List { held: true } => format!("{name}.held={}", self.held()),
+                    InputShape::OptionalList { held: false } if !self.listed => format!("{name}.len=None"),
+                    InputShape::OptionalList { held: true } if !self.listed => format!("{name}.held=None"),
+                    InputShape::OptionalList { held: false } => format!("{name}.len=Some({})", self.entries),
+                    InputShape::OptionalList { held: true } => format!("{name}.held=Some({:?})", self.held()),
                     InputShape::OptionalBytes => format!("{name}.given={}", self.bytes_given),
                 })
             })
             .collect();
         (!shown.is_empty()).then(|| shown.join(" "))
+    }
+
+    /// This shaping for input `name` of type `ty`: an optional input the glue does not count as a list is never listed.
+    fn for_input(self, name: &str, ty: &str, counted: &[String]) -> Shaping {
+        let listed = self.listed && matches!(input_shape(name, ty, counted), Some(InputShape::OptionalList { .. }));
+        Shaping { listed, ..self }
     }
 }
 

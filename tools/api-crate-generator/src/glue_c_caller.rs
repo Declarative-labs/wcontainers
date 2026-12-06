@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::hostile::hostile_alias;
 use super::{Glued, Part, Writer, direct_alias, snake};
 use crate::emit::{HEADER, Key, package};
 use crate::metadata::Method;
@@ -77,6 +78,8 @@ struct Caller {
     called: usize,
     case_names: Vec<String>,
     reach: Reach,
+    /// The cases the shapes pass calls: each case's index, place and API.
+    shaped: Vec<(usize, String, usize)>,
 }
 
 /// The C caller's view of the set: every interface, its id, base and table, and the exports.
@@ -260,6 +263,194 @@ impl Writer<'_, '_> {
         Ok(text)
     }
 
+    /// One call of a table entry in the shapes pass, as C code inside a `case` of `shape_slot`, or none when the entry
+    /// takes no list the glue counts and no optional bytes: every count `n`; every array of `n` elements, of zeros, its
+    /// objects the first held object of the list's kind at each even entry and null at each odd one; with `nulls`, every
+    /// array and bytes out the header lets be null passed null; every other parameter zero, null where optional, or an
+    /// object held. Before and after the call it asks `note` (Rust's) whether the call reached the implementation and,
+    /// where it did, tells it the shape the implementation must have received, in the hostile implementation's form
+    /// (src/glue_record.rs `shape_shown`) and the trait's order.
+    fn c_shape_call(&self, plan: &Plan, glued: &Glued, method: &Method, function: &str, which: usize, api: usize, place: &str) -> Result<Option<String>, String> {
+        let (inputs, _) = self.trait_signature(method, api, "Self::Api", place);
+        let counted = super::record::counted_lists(Some(glued));
+        let shaped: Vec<(String, super::record::InputShape)> = inputs.iter().filter_map(|(name, ty)| super::record::input_shape(name, ty, &counted).map(|shape| (name.clone(), shape))).collect();
+        if shaped.is_empty() {
+            return Ok(None);
+        }
+        let (parameters, returned) = self.c_signature(glued, method);
+        let mut types: Vec<String> = vec!["void *".to_string()];
+        for (name, rust) in &parameters {
+            let c = c_type(rust);
+            if c.is_empty() {
+                return Err(format!("{}: parameter {name} of C type {rust} the C caller has no form for", method.name));
+            }
+            types.push(c.to_string());
+        }
+        let ret = c_type(&returned);
+        let mut text = String::new();
+        let _ = writeln!(text, "        typedef {ret} (*F)({});", types.join(", "));
+        let _ = writeln!(text, "        F f = (F)({function});\n        if (!f) {{ fprintf(stderr, \"C CALLER: a null entry\\n\"); abort(); }}");
+        // The interface an object of a kind is held as: its root, or any derived from it.
+        let held_as = |kind: usize| plan.index.get(&self.g.kinds[kind].root).map_or("-1".to_string(), ToString::to_string);
+        let mut args: Vec<String> = vec!["this".to_string()];
+        let mut after = String::new();
+        let mut frees: Vec<String> = Vec::new();
+        for (position, ((_, part), (_, rust))) in glued.parts.iter().zip(&parameters).enumerate() {
+            let c = c_type(rust);
+            let a = format!("a{position}");
+            match part {
+                Part::Value { c: value_type, .. } => {
+                    if value_type == super::GUID_ABI {
+                        let _ = writeln!(text, "        GuidAbi {a}; memset(&{a}, 0, sizeof {a});");
+                    } else if glued.parts.iter().any(|(_, p)| matches!(p, Part::ValuesOut { count, .. } | Part::ObjectsOut { count, .. } if *count == position)) {
+                        let _ = writeln!(text, "        {c} {a} = ({c})n;");
+                    } else {
+                        let _ = writeln!(text, "        {c} {a} = ({c})0;");
+                    }
+                }
+                Part::Count => {
+                    let _ = writeln!(text, "        {c} {a} = ({c})n;");
+                }
+                Part::StructIn { optional, coded } => {
+                    if *optional {
+                        let _ = writeln!(text, "        uint8_t *{a} = NULL;");
+                    } else {
+                        let _ = writeln!(text, "        uint8_t *{a} = calloc(1, {});", coded.size);
+                        frees.push(a.clone());
+                    }
+                }
+                Part::ValuesIn { size, optional, as_option, .. } => {
+                    let may_be_null = *optional || *as_option;
+                    let _ = writeln!(text, "        uint8_t *{a} = {}calloc(n ? n : 1, {size});", if may_be_null { "nulls ? NULL : " } else { "" });
+                    frees.push(a.clone());
+                }
+                Part::ObjectsIn { kind, optional, .. } => {
+                    let _ = writeln!(text, "        void **{a} = {}calloc(n ? n : 1, sizeof(void *));", if *optional { "nulls ? NULL : " } else { "" });
+                    let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < n; i += 2) {a}[i] = held_is(s, {});", held_as(*kind));
+                    frees.push(a.clone());
+                }
+                Part::ObjectIn { optional, kinds, .. } => {
+                    if *optional || kinds.is_empty() {
+                        let _ = writeln!(text, "        void *{a} = NULL;");
+                    } else {
+                        let _ = writeln!(text, "        void *{a} = held_is(s, {});\n        if (!{a}) {{ s->counted[SKIPPED]++; return; }}", held_as(kinds[0]));
+                    }
+                }
+                Part::UnknownIn { optional } => {
+                    let _ = writeln!(text, "        void *{a} = {};", if *optional { "NULL" } else { "&FOREIGN" });
+                }
+                Part::BytesOut { optional, .. } => {
+                    let _ = writeln!(text, "        uint8_t *{a} = {}calloc(n ? n : 1, 1);", if *optional { "nulls ? NULL : " } else { "" });
+                    frees.push(a.clone());
+                }
+                Part::FixedIn { length, size, optional, .. } => {
+                    if *optional {
+                        let _ = writeln!(text, "        uint8_t *{a} = NULL;");
+                    } else {
+                        let _ = writeln!(text, "        uint8_t *{a} = calloc(1, {});", length * size);
+                        frees.push(a.clone());
+                    }
+                }
+                Part::FixedOut { length, size, .. } => {
+                    let _ = writeln!(text, "        uint8_t *{a} = calloc(1, {});", length * size);
+                    frees.push(a.clone());
+                }
+                Part::CountByPointer => {
+                    let _ = writeln!(text, "        uint32_t *{a} = calloc(1, sizeof(uint32_t));\n        if ({a}) *{a} = (uint32_t)n;");
+                    frees.push(a.clone());
+                }
+                Part::ValuesOut { size, .. } => {
+                    let _ = writeln!(text, "        uint8_t *{a} = calloc(n ? n : 1, {size});");
+                    frees.push(a.clone());
+                }
+                Part::ObjectsOut { .. } => {
+                    let _ = writeln!(text, "        void **{a} = calloc(n ? n : 1, sizeof(void *));");
+                    let _ = writeln!(after, "        if ({a}) for (uint64_t i = 0; i < n; i++) adopt(s, ok ? {a}[i] : NULL, -1);");
+                    frees.push(a.clone());
+                }
+                Part::InitialData { .. } => {
+                    let _ = writeln!(text, "        const uint8_t *{a} = NULL;");
+                }
+                Part::TextIn { optional, .. } => {
+                    if *optional {
+                        let _ = writeln!(text, "        uint8_t *{a} = NULL;");
+                    } else {
+                        let _ = writeln!(text, "        uint8_t *{a} = calloc(1, 2);");
+                        frees.push(a.clone());
+                    }
+                }
+                Part::Riid => {
+                    let _ = writeln!(text, "        const uint8_t *{a} = IIDS[0];");
+                }
+                Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } => {
+                    let _ = writeln!(text, "        void **{a} = calloc(1, sizeof(void *));");
+                    let _ = writeln!(after, "        if ({a}) adopt(s, ok ? *{a} : NULL, -1);");
+                    frees.push(a.clone());
+                }
+                Part::ValueOut { size, .. } => {
+                    let _ = writeln!(text, "        uint8_t *{a} = calloc(1, {size});");
+                    frees.push(a.clone());
+                }
+                Part::StructOut { coded } | Part::LentOut { coded, .. } => {
+                    let _ = writeln!(text, "        uint8_t *{a} = calloc(1, {});", coded.size);
+                    frees.push(a.clone());
+                }
+            }
+            args.push(a);
+        }
+        let _ = writeln!(text, "        uint64_t before = note({which}, 0, NULL, 0);");
+        let call = format!("f({})", args.join(", "));
+        if glued.status {
+            let _ = writeln!(text, "        int ok = {call} >= 0;");
+        } else if ret == "void" {
+            let _ = writeln!(text, "        {call};\n        int ok = 1;");
+        } else {
+            let _ = writeln!(text, "        (void){call};\n        int ok = 1;");
+        }
+        let _ = writeln!(text, "        (void)ok;\n        char shown[SHAPE_TEXT];\n        size_t at = 0;\n        char held[3];");
+        // The shape received, each input as the hostile implementation shows it.
+        for (name, shape) in &shaped {
+            let Some(position) = glued.parts.iter().position(|(part_name, _)| part_name == name) else {
+                return Err(format!("{}: input {name} is no part of the glue", method.name));
+            };
+            let a = format!("a{position}");
+            let lead = "at ? \" \" : \"\"";
+            // An entry's mark: `o` given, `-` none; a null array is that many nulls (the serving glue's rule).
+            let marks = format!("for (uint64_t i = 0; i < n && i < sizeof held - 1; i++) held[i] = ({a} && {a}[i]) ? 'o' : '-';\n        held[n < sizeof held - 1 ? n : sizeof held - 1] = 0;");
+            match shape {
+                super::record::InputShape::List { held: false } => {
+                    // An `_opt_` array of values passed null is an empty list.
+                    let _ = writeln!(text, "        at += (size_t)snprintf(shown + at, SHAPE_TEXT - at, \"%s{name}.len=%llu\", {lead}, (unsigned long long)({a} ? n : 0));");
+                }
+                super::record::InputShape::List { held: true } => {
+                    let _ = writeln!(text, "        {marks}\n        at += (size_t)snprintf(shown + at, SHAPE_TEXT - at, \"%s{name}.held=%s\", {lead}, held);");
+                }
+                super::record::InputShape::OptionalList { held: false } => {
+                    let as_option = matches!(&glued.parts[position].1, Part::ValuesIn { as_option: true, .. });
+                    if as_option {
+                        // Taken as an Option: none when null.
+                        let _ = writeln!(text, "        if ({a}) at += (size_t)snprintf(shown + at, SHAPE_TEXT - at, \"%s{name}.len=Some(%llu)\", {lead}, (unsigned long long)n);\n        else at += (size_t)snprintf(shown + at, SHAPE_TEXT - at, \"%s{name}.len=None\", {lead});");
+                    } else {
+                        // Under a count that is not the keep value: given, empty when null.
+                        let _ = writeln!(text, "        at += (size_t)snprintf(shown + at, SHAPE_TEXT - at, \"%s{name}.len=Some(%llu)\", {lead}, (unsigned long long)({a} ? n : 0));");
+                    }
+                }
+                super::record::InputShape::OptionalList { held: true } => {
+                    let _ = writeln!(text, "        {marks}\n        at += (size_t)snprintf(shown + at, SHAPE_TEXT - at, \"%s{name}.held=Some(\\\"%s\\\")\", {lead}, held);");
+                }
+                super::record::InputShape::OptionalBytes => {
+                    let _ = writeln!(text, "        at += (size_t)snprintf(shown + at, SHAPE_TEXT - at, \"%s{name}.given=%s\", {lead}, {a} ? \"true\" : \"false\");");
+                }
+            }
+        }
+        let _ = writeln!(text, "        note({which}, before, shown, at < SHAPE_TEXT ? at : SHAPE_TEXT - 1);");
+        text.push_str(&after);
+        for a in frees {
+            let _ = writeln!(text, "        free((void *){a});");
+        }
+        Ok(Some(text))
+    }
+
     /// The C caller's source, the exports' fields in the order C takes them, how many entries it calls, the cases'
     /// names and what it can reach.
     fn c_caller(&self, plan: &Plan) -> Result<Caller, String> {
@@ -299,6 +490,8 @@ impl Writer<'_, '_> {
         // The interfaces the exports hand objects out as (their objects out, not those asked for by an id).
         let mut export_gives: BTreeSet<usize> = BTreeSet::new();
         let mut called = 0_usize;
+        let mut shape_cases = String::new();
+        let mut shaped: Vec<(usize, String, usize)> = Vec::new();
         let saved = self.not_glued.borrow().len();
         for (interface_index, key) in plan.interfaces.iter().enumerate() {
             self.current.set(g.interface_api[key]);
@@ -320,6 +513,11 @@ impl Writer<'_, '_> {
                     Some(glued) => {
                         cases.push_str(&self.c_call(plan, glued, slot.method, &format!("(*(void ***)right)[{place}]"), Some("this"))?);
                         called += 1;
+                        let named = format!("{}::{}", key.1, slot.method.name);
+                        if let Some(shape) = self.c_shape_call(plan, glued, slot.method, &format!("(*(void ***)right)[{place}]"), case, g.interface_api[key], &named)? {
+                            let _ = writeln!(shape_cases, "    case {case}: {{ /* {named} */\n        void *this = right;\n{shape}        break;\n    }}");
+                            shaped.push((case, named, g.interface_api[key]));
+                        }
                     }
                     None => {
                         let refusal = self.refusal(slot.method).map_err(|why| format!("{}::{}: {why}", key.1, slot.method.name))?;
@@ -395,7 +593,11 @@ impl Writer<'_, '_> {
         let _ = writeln!(c, "static void call_slot(State *s, uint64_t which, void *right) {{\n    switch (which) {{\n{cases}    default: break;\n    }}\n}}\n");
         let _ = writeln!(c, "static void call_export(State *s, const uintptr_t *exports, uint64_t which) {{\n    if (which < EXPORTS) s->reached[CASES + which]++;\n    switch (which) {{\n{export_cases}    default: (void)exports; break;\n    }}\n}}\n");
         c.push_str(C_RUN_ENTRY);
-        Ok(Caller { c, exports, called, case_names, reach })
+        let listed: Vec<String> = shaped.iter().map(|(case, ..)| case.to_string()).collect();
+        let _ = writeln!(c, "/* The cases the shapes pass calls: those taking a list the glue counts or optional bytes. */\nstatic const uint16_t SHAPED[{}] = {{{}}};\n#define SHAPED_COUNT {}\n", listed.len().max(1), if listed.is_empty() { "0".to_string() } else { listed.join(", ") }, listed.len());
+        let _ = writeln!(c, "static void shape_slot(State *s, uint64_t which, void *right, uint64_t n, int nulls, ShapeNote note) {{\n    (void)nulls;\n    switch (which) {{\n{shape_cases}    default: (void)right; (void)n; (void)note; (void)s; break;\n    }}\n}}\n");
+        c.push_str(C_SHAPES_ENTRY);
+        Ok(Caller { c, exports, called, case_names, reach, shaped })
     }
 
     /// The kinds of object a glued entry or export of `api` can hand out: its objects out, and for an interface asked
@@ -537,7 +739,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let interfaces: Vec<Key> = g.interface_api.keys().filter(|key| g.read.interfaces.contains_key(*key)).cloned().collect();
     let index: BTreeMap<Key, usize> = interfaces.iter().enumerate().map(|(at, key)| (key.clone(), at)).collect();
     let plan = Plan { interfaces, index };
-    let Caller { c, exports, called, case_names, reach } = writer.c_caller(&plan)?;
+    let Caller { c, exports, called, case_names, reach, shaped } = writer.c_caller(&plan)?;
     // The interfaces no object the caller can hold answers must be exactly those src/api.rs names, each with its reason.
     let sliced = g.apis.iter().any(|api| !api.only.is_empty());
     let listed: &[(&str, &str)] = if sliced { crate::api::UNREACHABLE_IN_SLICE } else { crate::api::UNREACHABLE_IN_WHOLE };
@@ -573,6 +775,15 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
         }
     }
     uses.push(format!("use {}_hostile::HostileLibrary;", package(g.apis[d3d11]).replace('-', "_")));
+    // The hostile crates whose implementations a shaped case may reach: its interface's API's, and that of every API with
+    // kinds of object (an object of one API may answer another's interface, as its face).
+    let mut shaped_apis: Vec<usize> = shaped.iter().map(|(_, _, api)| *api).chain(g.kinds.iter().map(|kind| kind.api)).collect();
+    shaped_apis.sort_unstable();
+    shaped_apis.dedup();
+    for api in &shaped_apis {
+        uses.push(format!("use {}_hostile as {};", package(g.apis[*api]).replace('-', "_"), hostile_alias(g.apis[*api].folder)));
+    }
+    uses.push("use std::collections::BTreeSet;\nuse std::sync::{Mutex, PoisonError};".to_string());
     let _ = writeln!(lib, "{}\n", uses.join("\n"));
     let names: Vec<String> = COUNTED.iter().map(|name| format!("\"{name}\"")).collect();
     let _ = writeln!(lib, "/// What one run counts, in the order the C writes them.\npub const COUNTED: [&str; {}] = [{}];\n", COUNTED.len(), names.join(", "));
@@ -602,6 +813,26 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let _ = writeln!(lib, "    if exports.len() != EXPORTS {{\n        return None;\n    }}\n    let mut counts = [0_u64; {}];\n    let mut reached = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];", COUNTED.len());
     let _ = writeln!(lib, "    #[expect(unsafe_code, reason = \"the hostile C caller's entry, given our own serving glue's exports and room for its counts\")]\n    // SAFETY: `hostile_c_run` reads `count` words at `exports`, each the address of an export of the serving glue in the\n    // order caller.c's EXPORTS names them (`hostile_exports`), writes COUNTED's length of words at `report`, and writes\n    // `reached_count` words at `reached`, which it first checks to be its cases and exports.");
     let _ = writeln!(lib, "    let status = unsafe {{ hostile_c_run(seed, calls, threads, exports.as_ptr(), exports.len(), counts.as_mut_ptr(), reached.as_mut_ptr(), reached.len()) }};\n    (status == 0).then_some(Counted {{ counts, reached }})\n}}");
+    // The shapes pass: C tells `note` the shape each call's implementation must have received.
+    let _ = writeln!(lib, "\n/// What the shapes pass found: calls C made, cases it skipped (no object held as their interface or as one they\n/// require), calls whose shape was checked, calls that did not reach the implementation, shapes not as passed, and each\n/// shape received as passed, as `place input.len=..`.\n#[derive(Default)]\npub struct Shapes {{\n    /// Calls C made.\n    pub called: u64,\n    /// Cases C skipped.\n    pub skipped: u64,\n    /// Calls whose shape was checked.\n    pub checked: u64,\n    /// Calls that did not reach the implementation.\n    pub unreached: u64,\n    /// Shapes not as passed.\n    pub wrong: Vec<String>,\n    /// Each shape received as passed.\n    pub seen: BTreeSet<String>,\n}}\n");
+    let _ = writeln!(lib, "static SHAPES: Mutex<Shapes> = Mutex::new(Shapes {{ called: 0, skipped: 0, checked: 0, unreached: 0, wrong: Vec::new(), seen: BTreeSet::new() }});\n");
+    let places: Vec<String> = shaped.iter().map(|(_, place, _)| format!("    \"{place}\",")).collect();
+    let _ = writeln!(lib, "/// The place of each case the shapes pass calls (those taking a list the glue counts or optional bytes).\npub const SHAPED_PLACES: [&str; {}] = [\n{}\n];\n", shaped.len(), places.join("\n"));
+    let _ = writeln!(lib, "/// A shaped case's place.\nfn place_of(which: u64) -> Option<&'static str> {{\n    match which {{");
+    for (case, place, _) in &shaped {
+        let _ = writeln!(lib, "        {case} => Some(\"{place}\"),");
+    }
+    let _ = writeln!(lib, "        _ => None,\n    }}\n}}\n");
+    let reached: Vec<String> = shaped_apis.iter().map(|api| format!("        ({alias}::reached(place), {alias}::last_received(place)),", alias = hostile_alias(g.apis[*api].folder))).collect();
+    let _ = writeln!(lib, "/// Each hostile implementation's calls of `place` that reached it, and what the last of them received.\nfn reached_by_each(place: &str) -> [(u64, Option<String>); {}] {{\n    [\n{}\n    ]\n}}\n", shaped_apis.len(), reached.join("\n"));
+    let _ = writeln!(lib, "/// Each hostile implementation's calls of the place of the shaped call under way that had reached it before the call.\nstatic BEFORE: Mutex<Vec<u64>> = Mutex::new(Vec::new());\n");
+    let _ = writeln!(lib, "/// C's note of one shaped call: with no shape (before the call), how many calls of the case's place reached the\n/// implementations; with the shape C passed (`length` bytes at `shown`, after the call), checked against what each\n/// implementation the call reached received (`before` is what the note before it answered).\nextern \"C\" fn note(which: u64, before: u64, shown: *const u8, length: usize) -> u64 {{\n    let Some(place) = place_of(which) else {{ return 0 }};\n    let now = reached_by_each(place);\n    let total: u64 = now.iter().map(|(reached, _)| reached).sum();\n    if shown.is_null() {{\n        *BEFORE.lock().unwrap_or_else(PoisonError::into_inner) = now.iter().map(|(reached, _)| *reached).collect();\n        return total;\n    }}");
+    let _ = writeln!(lib, "    #[expect(unsafe_code, reason = \"the hostile C caller's shape of a call, written in its own buffer\")]\n    // SAFETY: caller.c's shape cases pass their own buffer `shown` with the `length` bytes of it they wrote (less than\n    // SHAPE_TEXT), alive for the call.\n    let shown = unsafe {{ core::slice::from_raw_parts(shown, length) }};\n    let shown = String::from_utf8_lossy(shown).into_owned();\n    let earlier = core::mem::take(&mut *BEFORE.lock().unwrap_or_else(PoisonError::into_inner));\n    let mut shapes = SHAPES.lock().unwrap_or_else(PoisonError::into_inner);");
+    let _ = writeln!(lib, "    let reaching: Vec<&Option<String>> = now.iter().zip(&earlier).filter(|((reached, _), was)| reached > was).map(|((_, received), _)| received).collect();\n    if total <= before || reaching.is_empty() {{\n        shapes.unreached += 1;\n        return 0;\n    }}\n    shapes.checked += 1;\n    for received in reaching {{\n        if received.as_deref() == Some(shown.as_str()) {{\n            shapes.seen.extend(shown.split(' ').map(|piece| format!(\"{{place}} {{piece}}\")));\n        }} else {{\n            shapes.wrong.push(format!(\"{{place}}: received {{received:?}}, passed {{shown}}\"));\n        }}\n    }}\n    0\n}}\n");
+    let _ = writeln!(lib, "#[expect(unsafe_code, reason = \"the hostile C caller's shapes pass, which build.rs compiles\")]\nunsafe extern \"C\" {{\n    fn hostile_c_shapes(seed: u64, exports: *const usize, count: usize, note: extern \"C\" fn(u64, u64, *const u8, usize) -> u64, report: *mut u64) -> i32;\n}}\n");
+    let _ = writeln!(lib, "/// Runs the shapes pass from `seed` over `exports` (C's order); returns what it found, or none when C refused the\n/// arguments.\npub fn shapes(seed: u64, exports: &[usize]) -> Option<Shapes> {{\n    if exports.len() != EXPORTS {{\n        return None;\n    }}\n    *SHAPES.lock().unwrap_or_else(PoisonError::into_inner) = Shapes::default();\n    let mut report = [0_u64; 2];");
+    let _ = writeln!(lib, "    #[expect(unsafe_code, reason = \"the hostile C caller's shapes pass, given our own serving glue's exports, our note and room for its counts\")]\n    // SAFETY: `hostile_c_shapes` reads `count` words at `exports`, each the address of an export of the serving glue in the\n    // order caller.c's EXPORTS names them, calls `note` as its type says, and writes two words at `report`.\n    let status = unsafe {{ hostile_c_shapes(seed, exports.as_ptr(), exports.len(), note, report.as_mut_ptr()) }};");
+    let _ = writeln!(lib, "    let mut found = core::mem::take(&mut *SHAPES.lock().unwrap_or_else(PoisonError::into_inner));\n    found.called = report[0];\n    found.skipped = report[1];\n    (status == 0).then_some(found)\n}}");
     std::fs::write(folder.join("lib.rs"), lib).map_err(|error| error.to_string())?;
     let mut manifest = format!(
         "[package]\nname = \"{}-direct-c-caller\"\ndescription = \"The generated hostile C caller over every table of the serving glue, for tests only.\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"lib.rs\"\n\n[dependencies]\n",
@@ -613,6 +844,9 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
         }
     }
     let _ = writeln!(manifest, "{}-hostile = {{ path = \"../../hostile\" }}", package(g.apis[d3d11]));
+    for api in shaped_apis.iter().filter(|&&api| api != d3d11) {
+        let _ = writeln!(manifest, "{}-hostile = {{ path = \"../../../../{}/implementation/hostile\" }}", package(g.apis[*api]), g.apis[*api].folder);
+    }
     let _ = writeln!(manifest, "\n[dev-dependencies]\n{}-hostile = {{ path = \"../../hostile\" }}\n{} = {{ path = \"../../..\" }}", package(g.apis[d3d11]), package(g.apis[d3d11]));
     for spec in g.apis.iter() {
         if spec.folder != "direct3d-11" {
@@ -922,6 +1156,17 @@ static void query_one(State *s) {
     free(riid);
 }
 
+/* The shapes pass: what Rust is told of each call (hostile_c_shapes). */
+typedef uint64_t (*ShapeNote)(uint64_t which, uint64_t before, const char *shown, size_t length);
+#define SHAPE_TEXT 1024
+
+/* The first object held as interface `want` or as one derived from it, or null. */
+static void *held_is(State *s, int want) {
+    if (want < 0) return NULL;
+    for (int at = 0; at < INTERFACES; at++) if (s->count[at] && is_a(at, want)) return s->held[at][0];
+    return NULL;
+}
+
 static void add_ref_one(State *s) {
     uint64_t start = below(s, INTERFACES);
     for (uint64_t step = 0; step < INTERFACES; step++) {
@@ -932,6 +1177,46 @@ static void add_ref_one(State *s) {
         s->held[at][s->count[at]++] = object;
         return;
     }
+}
+"#;
+
+/// The shapes pass's entry: on one thread, objects made as a run makes them, then every shaped case called with counts
+/// 0, 1 and 2, arrays given and null, each call's shape told to Rust.
+const C_SHAPES_ENTRY: &str = r#"
+/* The shapes pass, on one thread: the exports and sweeps of a run make objects; then each case of SHAPED is called on the
+   first object held as its interface with every count 0, 1 and 2, its arrays given and, where the header lets them be,
+   null. `note` (Rust's) is asked before each call how many calls of its place reached the implementation and told after
+   it the shape the implementation must have received. `report` gets the calls made and the cases skipped (no object
+   held as its interface, or as an object it requires). */
+int hostile_c_shapes(uint64_t seed, const uintptr_t *exports, size_t count, ShapeNote note, uint64_t *report) {
+    if (count != EXPORTS || !note || !report) return 1;
+    State *s = calloc(1, sizeof(State));
+    if (!s) return 2;
+    s->rng = seed;
+    s->forced_riid = -1;
+    for (int tries = 0; tries < 4096; tries++) {
+        call_export(s, exports, below(s, EXPORTS ? EXPORTS : 1));
+        if (any_held(s) && export_gives_held(s) && tries > 64) break;
+    }
+    sweep(s, exports);
+    s->counted[SKIPPED] = 0;
+    uint64_t called = 0;
+    for (uint64_t at = 0; at < SHAPED_COUNT; at++) {
+        uint64_t which = SHAPED[at];
+        void *right = held_is(s, CASE_INTERFACE[which]);
+        if (!right) { s->counted[SKIPPED]++; continue; }
+        for (uint64_t n = 0; n <= 2; n++) {
+            for (int nulls = 0; nulls <= 1; nulls++) {
+                shape_slot(s, which, right, n, nulls, note);
+                called++;
+            }
+        }
+    }
+    report[0] = called;
+    report[1] = s->counted[SKIPPED];
+    for (int at = 0; at < INTERFACES; at++) while (s->count[at]) release(s, s->held[at][--s->count[at]]);
+    free(s);
+    return 0;
 }
 "#;
 
