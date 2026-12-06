@@ -150,12 +150,6 @@ fn whole() -> Vec<AddressRange> {
 #[test]
 fn batch_cost() {
     let ranges = whole();
-    let tags = if false {
-        "no tags, drops everything once"
-    } else {
-        "honest"
-    };
-
     // Today's one-address-space body, called directly.
     let (mut core, mut spaces) = setup();
     let (drops, updates) = (core.drops(), core.row_updates());

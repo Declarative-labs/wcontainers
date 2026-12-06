@@ -1,6 +1,7 @@
 //! A software memory management unit: an address space with a row per core, and logical cores whose copies hit without a lock.
 #![no_std]
-#![allow(unused_imports, unused_variables, unexpected_cfgs, dead_code)]
+// VERUS: plain builds erase the code only proofs read, so imports, variables and fields used by proofs alone are allowed to look unused.
+#![allow(unused_imports, unused_variables, dead_code)]
 
 extern crate alloc;
 extern crate std;

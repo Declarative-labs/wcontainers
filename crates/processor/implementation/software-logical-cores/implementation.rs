@@ -1,4 +1,6 @@
 //! A processor that keeps the machine's software logical cores, numbered once each, and lends each to one work at a time.
+// VERUS: plain builds erase the code only proofs read, so imports, variables and fields used by proofs alone are allowed to look unused.
+#![allow(unused_imports, unused_variables, dead_code)]
 use vstd::atomic_ghost::*;
 use vstd::cell::pcell::{PCell, PointsTo};
 use vstd::cell::CellId;
