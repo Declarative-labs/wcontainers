@@ -2906,6 +2906,41 @@ fn draws_blend_only_into_formats_that_blend() {
     d.refused("blending into Rgba8Unorm, which this back end does not blend");
 }
 
+/// Each target is judged by its own block where blocks differ per target: target 0 unblended and
+/// target 1 blended, both of a format that does not blend, is refused for target 1.
+#[test]
+fn draws_blend_only_into_formats_that_blend_target_by_target() {
+    let mut d = Drawing::with_caps(|c| {
+        c.formats.uses[Format::Rgba8Unorm as usize].remove(FormatUse::BLEND)
+    });
+    let add = component(BlendFactor::One, BlendFactor::One);
+    let mut desc = blend_desc(None);
+    desc.same_for_all = false;
+    desc.targets[1].blend = Some((add, add));
+    d.blend = d.r.create_blend(&desc).unwrap();
+    let second = texture(&mut d.r, Format::Rgba8Unorm, 2, ALL);
+    let second_view = view(&mut d.r, &second, Format::Rgba8Unorm);
+    let p = d.program("plain");
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    for (i, v) in [&d.target_view, &second_view].into_iter().enumerate() {
+        pass.colors[i] = Some(ColorAttachment {
+            view: v,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Load,
+            store: StoreOp::Store,
+        });
+    }
+    d.r.begin_pass(&pass);
+    d.draw(&p, None, Topology::TriangleList, false);
+    d.refused("blending into Rgba8Unorm, which this back end does not blend");
+}
+
 #[test]
 fn draws_filter_only_formats_that_filter() {
     let mut d =
