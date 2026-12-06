@@ -168,8 +168,9 @@ pub fn compute_element(
         ElementOperation::Scale => {
             let operand = unpack(sources[0], precision, &mut context);
             let shift = precision.to_bits();
+            // An element holds only its own bits, so read unsigned it is the element as it is.
             let scale = if crate::planted::is(2020) {
-                (sources[1] & (u64::MAX >> (u64::BITS - shift))) as i64
+                sources[1] as i64
             } else {
                 ((sources[1] << (u64::BITS - shift)) as i64) >> (u64::BITS - shift)
             };

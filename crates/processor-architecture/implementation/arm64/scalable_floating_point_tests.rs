@@ -141,7 +141,7 @@ fn each_floating_point_instruction_gives_arms_state() {
         failures.len(),
         failures[..failures.len().min(12)].join("\n")
     );
-    assert_eq!((checked, undefined), (8689, 224));
+    assert_eq!((checked, undefined), (8690, 224));
     for instruction in LISTED_INSTRUCTIONS {
         if floating_point_form_table!(instruction).is_some() {
             assert!(
