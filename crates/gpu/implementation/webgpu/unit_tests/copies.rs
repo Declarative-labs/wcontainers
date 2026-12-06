@@ -1021,7 +1021,8 @@ fn query_results_past_the_buffer_are_refused() {
 /// groups put it with no other format (Direct3D's `R32G8X24_TYPELESS` and `R24G8_TYPELESS` hold
 /// no `R32_FLOAT` or depth-only format), so a copy between it and `r32float`, `r32uint`,
 /// `r32sint` or a depth-only format breaks the interface's rule and loses the device (error), on
-/// a new device for each pair.
+/// a new device for each pair. A copy into `stencil8` moves the same bits only from `stencil8`, so
+/// one from a combined format or from `r8uint` loses the device too.
 #[test]
 fn copies_between_a_combined_format_and_another_lose_the_device() {
     use Format::*;
@@ -1034,11 +1035,17 @@ fn copies_between_a_combined_format_and_another_lose_the_device() {
         (Depth32FloatStencil8, R32Float),
         (Depth24Plus, Depth24PlusStencil8),
         (Depth24PlusStencil8, Depth24Plus),
+        (Depth24PlusStencil8, Stencil8),
+        (Depth32FloatStencil8, Stencil8),
+        (R8Uint, Stencil8),
     ];
     let mut run = 0;
     for (src, dst) in pairs {
         let mut b = device();
-        let held = depth_formats(&b);
+        let mut held = depth_formats(&b);
+        if b.caps().formats.uses[Stencil8 as usize].contains(FormatUse::DEPTH_STENCIL) {
+            held.push(Stencil8);
+        }
         if [src, dst]
             .iter()
             .any(|f| FORMAT_FACTS[*f as usize].depth_stencil && !held.contains(f))
