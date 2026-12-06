@@ -25,7 +25,13 @@ wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-wcontainers-processor-conformance = { path = "../../../processor/conformance" }
+wcontainers-address-space-conformance = { path = "../../conformance" }
+wcontainers-logical-core-conformance = { path = "../../../logical-core/conformance" }
+wcontainers-memory-capability-table-conformance = { path = "../../../memory-capability-table/conformance" }
+
+[[test]]
+name = "conformance"
+path = "conformance_run.rs"
 
 [package.metadata.verus]
 verify = true

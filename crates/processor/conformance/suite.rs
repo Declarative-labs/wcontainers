@@ -93,6 +93,26 @@ pub fn runs_the_work_once_for_each_listed_core<
     }
 }
 
+/// Checks that no number is listed twice and that the work is lent the core with the number it asked for.
+pub fn lends_each_listed_core_under_its_number<
+    MemoryView: VolatileBytes,
+    MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
+    Cores: Processor<MemoryView, MemoryCapabilities>,
+>(
+    cores: Cores,
+) {
+    let Ok(listed) = cores.list_cores() else {
+        panic!("the cores could not be listed");
+    };
+    for (position, (number, _)) in listed.iter().enumerate() {
+        assert!(listed[..position].iter().all(|(earlier, _)| earlier != number), "{number} is listed twice");
+        let Ok(lent) = cores.run_on_core(*number, |core| core.core_index()) else {
+            panic!("the work could not be run on core {number}");
+        };
+        assert_eq!(lent, *number);
+    }
+}
+
 /// Runs each suite function above as its own test on a value made anew for every test.
 ///
 /// List every suite function here, in the order above, and nothing else.
@@ -112,6 +132,11 @@ macro_rules! tests {
         #[test]
         fn runs_the_work_once_for_each_listed_core() {
             $crate::runs_the_work_once_for_each_listed_core($value);
+        }
+
+        #[test]
+        fn lends_each_listed_core_under_its_number() {
+            $crate::lends_each_listed_core_under_its_number($value);
         }
     };
 }

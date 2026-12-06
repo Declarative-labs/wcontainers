@@ -4181,6 +4181,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-address-space-conformance"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-address-space-software-memory-management-unit"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-address-space",
+ "wcontainers-address-space-conformance",
+ "wcontainers-capability-table",
+ "wcontainers-guest-executor",
+ "wcontainers-interrupter",
+ "wcontainers-logical-core",
+ "wcontainers-logical-core-conformance",
+ "wcontainers-machine-owned",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-capability-table-conformance",
+ "wcontainers-memory-shard",
+ "wcontainers-processor",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-arm64"
 version = "0.1.0"
 dependencies = [
@@ -4853,7 +4883,6 @@ name = "wcontainers-kernel"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
- "vstd",
  "wcontainers-abi",
  "wcontainers-executor",
 ]
@@ -4921,6 +4950,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-logical-core-conformance"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-logical-core",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-machine-owned"
 version = "0.1.0"
 dependencies = [
@@ -4935,6 +4976,16 @@ dependencies = [
  "vstd",
  "wcontainers-address-space",
  "wcontainers-capability-table",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-memory-capability-table-conformance"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-memory-capability-table",
  "wcontainers-volatile-bytes",
 ]
 
@@ -5156,6 +5207,20 @@ dependencies = [
  "wcontainers-logical-core",
  "wcontainers-memory-capability-table",
  "wcontainers-processor",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-processor-software-logical-cores"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-address-space-software-memory-management-unit",
+ "wcontainers-capability-table",
+ "wcontainers-logical-core",
+ "wcontainers-machine-owned",
+ "wcontainers-processor",
+ "wcontainers-processor-conformance",
  "wcontainers-volatile-bytes",
 ]
 
