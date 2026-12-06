@@ -369,7 +369,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_so_declaration_en
         value
             .semantic_name
             .as_ref()
-            .map_or(0, |text| text.as_ptr().expose_provenance()),
+            .map_or(usize::MIN, |text| text.as_ptr().expose_provenance()),
     );
     put_u32(
         bytes,

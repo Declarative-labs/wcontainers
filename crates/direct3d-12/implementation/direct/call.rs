@@ -13,6 +13,7 @@
 )]
 
 use wcontainers_component_object_model as component_object_model;
+use wcontainers_component_object_model_direct as component_object_model_direct;
 use wcontainers_direct3d_12 as direct3d_12;
 use wcontainers_direct3d_common as direct3d_common;
 use wcontainers_direct3d_common_direct as direct3d_common_direct;
@@ -1928,7 +1929,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         );
         // `pRootSignature`.
         let desc_0: usize = match desc.root_signature.as_ref() {
-            None => 0,
+            None => usize::MIN,
             Some(held) => {
                 if !crate::heaps::same_owner(
                     held.device.as_ref().map(|device| device.raw()),
@@ -1945,8 +1946,8 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_0,
         );
         // `VS.pShaderBytecode`.
-        let Some(desc_1_count) =
-            Some(desc.vs.shader_bytecode.len()).filter(|count| *count <= 1 << 24)
+        let Some(desc_1_count) = Some(desc.vs.shader_bytecode.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
         else {
             return Err(E_INVALIDARG);
         };
@@ -1955,7 +1956,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[1].0,
             if desc.vs.shader_bytecode.is_empty() {
-                0
+                usize::MIN
             } else {
                 desc_1.as_ptr().expose_provenance()
             },
@@ -1966,8 +1967,8 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_1_count,
         );
         // `PS.pShaderBytecode`.
-        let Some(desc_2_count) =
-            Some(desc.ps.shader_bytecode.len()).filter(|count| *count <= 1 << 24)
+        let Some(desc_2_count) = Some(desc.ps.shader_bytecode.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
         else {
             return Err(E_INVALIDARG);
         };
@@ -1976,7 +1977,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[2].0,
             if desc.ps.shader_bytecode.is_empty() {
-                0
+                usize::MIN
             } else {
                 desc_2.as_ptr().expose_provenance()
             },
@@ -1987,8 +1988,8 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_2_count,
         );
         // `DS.pShaderBytecode`.
-        let Some(desc_3_count) =
-            Some(desc.ds.shader_bytecode.len()).filter(|count| *count <= 1 << 24)
+        let Some(desc_3_count) = Some(desc.ds.shader_bytecode.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
         else {
             return Err(E_INVALIDARG);
         };
@@ -1997,7 +1998,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[3].0,
             if desc.ds.shader_bytecode.is_empty() {
-                0
+                usize::MIN
             } else {
                 desc_3.as_ptr().expose_provenance()
             },
@@ -2008,8 +2009,8 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_3_count,
         );
         // `HS.pShaderBytecode`.
-        let Some(desc_4_count) =
-            Some(desc.hs.shader_bytecode.len()).filter(|count| *count <= 1 << 24)
+        let Some(desc_4_count) = Some(desc.hs.shader_bytecode.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
         else {
             return Err(E_INVALIDARG);
         };
@@ -2018,7 +2019,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[4].0,
             if desc.hs.shader_bytecode.is_empty() {
-                0
+                usize::MIN
             } else {
                 desc_4.as_ptr().expose_provenance()
             },
@@ -2029,8 +2030,8 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_4_count,
         );
         // `GS.pShaderBytecode`.
-        let Some(desc_5_count) =
-            Some(desc.gs.shader_bytecode.len()).filter(|count| *count <= 1 << 24)
+        let Some(desc_5_count) = Some(desc.gs.shader_bytecode.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
         else {
             return Err(E_INVALIDARG);
         };
@@ -2039,7 +2040,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[5].0,
             if desc.gs.shader_bytecode.is_empty() {
-                0
+                usize::MIN
             } else {
                 desc_5.as_ptr().expose_provenance()
             },
@@ -2050,24 +2051,22 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_5_count,
         );
         // `StreamOutput.pSODeclaration`.
-        let Some(desc_6_count) = u32::try_from(desc.stream_output.so_declaration.len())
-            .ok()
-            .filter(|count| *count <= 1 << 16)
+        let Some(desc_6_count) = Some(desc.stream_output.so_declaration.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
+            .and_then(|count| u32::try_from(count).ok())
         else {
             return Err(E_INVALIDARG);
         };
         let mut desc_6_bytes =
-            vec![u8::MIN; (desc.stream_output.so_declaration.len() * 24).next_multiple_of(8)];
-        for (value, bytes) in desc
-            .stream_output
-            .so_declaration
-            .iter()
-            .zip(desc_6_bytes.as_chunks_mut::<24>().0.iter_mut())
-        {
-            encode_windows_win32_graphics_direct_3d12_d_3d12_so_declaration_entry(value, bytes);
-        }
+            vec![
+                u8::MIN;
+                (desc.stream_output.so_declaration.len()
+                    * size_of::<WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout>())
+                .next_multiple_of(size_of::<u64>())
+            ];
+        for (value, bytes) in desc.stream_output.so_declaration.iter().zip(desc_6_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d12_d_3d12_so_declaration_entry(value, bytes); }
         let desc_6: Vec<u64> = desc_6_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))
@@ -2076,7 +2075,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[6].0,
             if desc.stream_output.so_declaration.is_empty() {
-                0
+                usize::MIN
             } else {
                 desc_6.as_ptr().expose_provenance()
             },
@@ -2087,9 +2086,9 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_6_count,
         );
         // `StreamOutput.pBufferStrides`.
-        let Some(desc_7_count) = u32::try_from(desc.stream_output.buffer_strides.len())
-            .ok()
-            .filter(|count| *count <= 1 << 16)
+        let Some(desc_7_count) = Some(desc.stream_output.buffer_strides.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
+            .and_then(|count| u32::try_from(count).ok())
         else {
             return Err(E_INVALIDARG);
         };
@@ -2098,7 +2097,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[7].0,
             if desc.stream_output.buffer_strides.is_empty() {
-                0
+                usize::MIN
             } else {
                 desc_7.as_ptr().expose_provenance()
             },
@@ -2109,24 +2108,22 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_7_count,
         );
         // `InputLayout.pInputElementDescs`.
-        let Some(desc_8_count) = u32::try_from(desc.input_layout.input_element_descs.len())
-            .ok()
-            .filter(|count| *count <= 1 << 16)
+        let Some(desc_8_count) = Some(desc.input_layout.input_element_descs.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
+            .and_then(|count| u32::try_from(count).ok())
         else {
             return Err(E_INVALIDARG);
         };
         let mut desc_8_bytes =
-            vec![u8::MIN; (desc.input_layout.input_element_descs.len() * 32).next_multiple_of(8)];
-        for (value, bytes) in desc
-            .input_layout
-            .input_element_descs
-            .iter()
-            .zip(desc_8_bytes.as_chunks_mut::<32>().0.iter_mut())
-        {
-            encode_windows_win32_graphics_direct_3d12_d_3d12_input_element_desc(value, bytes);
-        }
+            vec![
+                u8::MIN;
+                (desc.input_layout.input_element_descs.len()
+                    * size_of::<WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout>())
+                .next_multiple_of(size_of::<u64>())
+            ];
+        for (value, bytes) in desc.input_layout.input_element_descs.iter().zip(desc_8_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d12_d_3d12_input_element_desc(value, bytes); }
         let desc_8: Vec<u64> = desc_8_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))
@@ -2135,7 +2132,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[8].0,
             if desc.input_layout.input_element_descs.is_empty() {
-                0
+                usize::MIN
             } else {
                 desc_8.as_ptr().expose_provenance()
             },
@@ -2146,8 +2143,8 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_8_count,
         );
         // `CachedPSO.pCachedBlob`.
-        let Some(desc_9_count) =
-            Some(desc.cached_pso.cached_blob.len()).filter(|count| *count <= 1 << 24)
+        let Some(desc_9_count) = Some(desc.cached_pso.cached_blob.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
         else {
             return Err(E_INVALIDARG);
         };
@@ -2156,7 +2153,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[9].0,
             if desc.cached_pso.cached_blob.is_empty() {
-                0
+                usize::MIN
             } else {
                 desc_9.as_ptr().expose_provenance()
             },
@@ -2212,7 +2209,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         );
         // `pRootSignature`.
         let desc_0: usize = match desc.root_signature.as_ref() {
-            None => 0,
+            None => usize::MIN,
             Some(held) => {
                 if !crate::heaps::same_owner(
                     held.device.as_ref().map(|device| device.raw()),
@@ -2229,8 +2226,8 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_0,
         );
         // `CS.pShaderBytecode`.
-        let Some(desc_1_count) =
-            Some(desc.cs.shader_bytecode.len()).filter(|count| *count <= 1 << 24)
+        let Some(desc_1_count) = Some(desc.cs.shader_bytecode.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
         else {
             return Err(E_INVALIDARG);
         };
@@ -2239,7 +2236,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[1].0,
             if desc.cs.shader_bytecode.is_empty() {
-                0
+                usize::MIN
             } else {
                 desc_1.as_ptr().expose_provenance()
             },
@@ -2250,8 +2247,8 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_1_count,
         );
         // `CachedPSO.pCachedBlob`.
-        let Some(desc_2_count) =
-            Some(desc.cached_pso.cached_blob.len()).filter(|count| *count <= 1 << 24)
+        let Some(desc_2_count) = Some(desc.cached_pso.cached_blob.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
         else {
             return Err(E_INVALIDARG);
         };
@@ -2260,7 +2257,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[2].0,
             if desc.cached_pso.cached_blob.is_empty() {
-                0
+                usize::MIN
             } else {
                 desc_2.as_ptr().expose_provenance()
             },
@@ -2678,17 +2675,19 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         );
         let Some(num_subresources_most) = usize::try_from(num_subresources)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return (Vec::new(), Vec::new(), Vec::new(), Default::default());
         };
-        let layouts_length = num_subresources_most * 32;
-        let mut layouts_words = vec![0_u64; layouts_length.div_ceil(8)];
-        let num_rows_length = num_subresources_most * 4;
-        let mut num_rows_words = vec![0_u64; num_rows_length.div_ceil(8)];
-        let row_size_in_bytes_length = num_subresources_most * 8;
-        let mut row_size_in_bytes_words = vec![0_u64; row_size_in_bytes_length.div_ceil(8)];
-        let mut total_bytes = Aligned::<8>::default();
+        let layouts_length = num_subresources_most
+            * size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>();
+        let mut layouts_words = vec![u64::MIN; layouts_length.div_ceil(size_of::<u64>())];
+        let num_rows_length = num_subresources_most * size_of::<u32>();
+        let mut num_rows_words = vec![u64::MIN; num_rows_length.div_ceil(size_of::<u64>())];
+        let row_size_in_bytes_length = num_subresources_most * size_of::<u64>();
+        let mut row_size_in_bytes_words =
+            vec![u64::MIN; row_size_in_bytes_length.div_ceil(size_of::<u64>())];
+        let mut total_bytes = Aligned::<{ size_of::<u64>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D12Device::GetCopyableFootprints, called out"
@@ -2711,18 +2710,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             .iter()
             .flat_map(|word| word.to_ne_bytes())
             .collect();
-        let layouts: Vec<_> = layouts_bytes
-            .get(..layouts_length)
-            .unwrap_or_default()
-            .as_chunks::<32>()
-            .0
-            .iter()
-            .map(|element| {
-                decode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint(
-                    element,
-                )
-            })
-            .collect();
+        let layouts: Vec<_> = layouts_bytes.get(..layouts_length).unwrap_or_default().as_chunks::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>() }>().0.iter().map(|element| decode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint(element)).collect();
         let num_rows_bytes: Vec<u8> = num_rows_words
             .iter()
             .flat_map(|word| word.to_ne_bytes())
@@ -2730,7 +2718,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let num_rows: Vec<_> = num_rows_bytes
             .get(..num_rows_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -2742,7 +2730,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let row_size_in_bytes: Vec<_> = row_size_in_bytes_bytes
             .get(..row_size_in_bytes_length)
             .unwrap_or_default()
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|element| get_u64(element, usize::MIN))
@@ -3022,7 +3010,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         );
         // `pResource`.
         let dst_0: usize = match dst.resource.as_ref() {
-            None => 0,
+            None => usize::MIN,
             Some(held) => {
                 if !crate::heaps::same_owner(
                     held.device.as_ref().map(|device| device.raw()),
@@ -3047,7 +3035,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         );
         // `pResource`.
         let src_0: usize = match src.resource.as_ref() {
-            None => 0,
+            None => usize::MIN,
             Some(held) => {
                 if !crate::heaps::same_owner(
                     held.device.as_ref().map(|device| device.raw()),
@@ -3150,35 +3138,15 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         let Ok(num_barriers) = u32::try_from(barriers.len()) else {
             return;
         };
-        let Some(barriers_length) = barriers.len().checked_mul(32) else {
+        let Some(barriers_length) = barriers.len().checked_mul(size_of::<
+            WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+        >()) else {
             return;
         };
-        let mut barriers_bytes = vec![u8::MIN; barriers_length.next_multiple_of(8)];
-        for (value, bytes) in barriers
-            .iter()
-            .zip(barriers_bytes.as_chunks_mut::<32>().0.iter_mut())
-        {
-            encode_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(value, bytes);
-            for (at, object) in
-                objects_of_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(value)
-            {
-                let address: usize = match object {
-                    None => 0,
-                    Some(held) => {
-                        if !crate::heaps::same_owner(
-                            held.device.as_ref().map(|device| device.raw()),
-                            self.device.as_ref().map(|device| device.raw()),
-                        ) {
-                            return;
-                        }
-                        held.raw().addr()
-                    }
-                };
-                put_usize(bytes, at, address);
-            }
-        }
+        let mut barriers_bytes = vec![u8::MIN; barriers_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in barriers.iter().zip(barriers_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(value, bytes); for (at, object) in objects_of_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(value) { let address: usize = match object { None => usize::MIN, Some(held) => { if !crate::heaps::same_owner(held.device.as_ref().map(|device| device.raw()), self.device.as_ref().map(|device| device.raw())) { return; } held.raw().addr() } }; put_usize(bytes, at, address); } }
         let barriers_c: Vec<u64> = barriers_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))
@@ -3532,18 +3500,15 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         else {
             return;
         };
-        let Some(views_length) = views_converted.len().checked_mul(16) else {
+        let Some(views_length) = views_converted.len().checked_mul(size_of::<
+            WindowsWin32GraphicsDirect3d12D3d12VertexBufferViewLayout,
+        >()) else {
             return;
         };
-        let mut views_bytes = vec![u8::MIN; views_length.next_multiple_of(8)];
-        for (value, bytes) in views_converted
-            .iter()
-            .zip(views_bytes.as_chunks_mut::<16>().0.iter_mut())
-        {
-            encode_windows_win32_graphics_direct_3d12_d_3d12_vertex_buffer_view(value, bytes);
-        }
+        let mut views_bytes = vec![u8::MIN; views_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in views_converted.iter().zip(views_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12VertexBufferViewLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d12_d_3d12_vertex_buffer_view(value, bytes); }
         let views_c: Vec<u64> = views_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))
@@ -3628,20 +3593,15 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         else {
             return;
         };
-        let Some(views_length) = views_converted.len().checked_mul(24) else {
+        let Some(views_length) = views_converted.len().checked_mul(size_of::<
+            WindowsWin32GraphicsDirect3d12D3d12StreamOutputBufferViewLayout,
+        >()) else {
             return;
         };
-        let mut views_bytes = vec![u8::MIN; views_length.next_multiple_of(8)];
-        for (value, bytes) in views_converted
-            .iter()
-            .zip(views_bytes.as_chunks_mut::<24>().0.iter_mut())
-        {
-            encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_buffer_view(
-                value, bytes,
-            );
-        }
+        let mut views_bytes = vec![u8::MIN; views_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in views_converted.iter().zip(views_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputBufferViewLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_buffer_view(value, bytes); }
         let views_c: Vec<u64> = views_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))
@@ -3763,27 +3723,35 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
             return;
         };
         let mut color_rgba_bytes = Aligned::<16>::default();
-        for (value, bytes) in color_rgba
-            .iter()
-            .zip(color_rgba_bytes.0.as_chunks_mut::<4>().0.iter_mut())
-        {
+        for (value, bytes) in color_rgba.iter().zip(
+            color_rgba_bytes
+                .0
+                .as_chunks_mut::<{ size_of::<f32>() }>()
+                .0
+                .iter_mut(),
+        ) {
             put_f32(bytes, usize::MIN, *value);
         }
         let Ok(num_rects) = u32::try_from(rects.len()) else {
             return;
         };
-        let Some(rects_length) = rects.len().checked_mul(16) else {
+        let Some(rects_length) = rects
+            .len()
+            .checked_mul(size_of::<WindowsWin32FoundationRectLayout>())
+        else {
             return;
         };
-        let mut rects_bytes = vec![u8::MIN; rects_length.next_multiple_of(8)];
-        for (value, bytes) in rects
-            .iter()
-            .zip(rects_bytes.as_chunks_mut::<16>().0.iter_mut())
-        {
+        let mut rects_bytes = vec![u8::MIN; rects_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in rects.iter().zip(
+            rects_bytes
+                .as_chunks_mut::<{ size_of::<WindowsWin32FoundationRectLayout>() }>()
+                .0
+                .iter_mut(),
+        ) {
             encode_windows_win32_foundation_rect(value, bytes);
         }
         let rects_c: Vec<u64> = rects_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))

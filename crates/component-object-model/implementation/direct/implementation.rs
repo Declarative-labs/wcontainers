@@ -48,6 +48,15 @@ pub const IID_IUNKNOWN: Guid = Guid {
 /// The bytes of a GUID as guiddef.h lays it out.
 pub const GUID_SIZE: usize = 16;
 
+/// The most elements an array parameter may hold before either glue refuses it, so that no count C passes can make
+/// it allocate without bound.
+pub const MOST_ELEMENTS: usize = 1 << 16;
+
+/// The most bytes a structure's field of bytes (a shader, a cached state) may hold before either glue refuses it: a limit
+/// of its own, as such bytes are not elements. (d3d12.h states no limit; a shader or a cached state past 16 MiB is
+/// refused.)
+pub const MOST_BYTES: usize = 1 << 24;
+
 /// Returns the status C sees for a result: S_OK, or the implementation's failure, which must be negative (a
 /// "failure" that reads as success is answered as E_FAIL).
 pub fn status<T>(result: &Result<T, HResult>) -> i32 {

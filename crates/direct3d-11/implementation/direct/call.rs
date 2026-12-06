@@ -13,6 +13,7 @@
 )]
 
 use wcontainers_component_object_model as component_object_model;
+use wcontainers_component_object_model_direct as component_object_model_direct;
 use wcontainers_direct3d_11 as direct3d_11;
 use wcontainers_direct3d_common as direct3d_common;
 use wcontainers_direct3d_common_direct as direct3d_common_direct;
@@ -7226,7 +7227,7 @@ pub trait System:
 
 impl<A: System> direct3d_11::AuthenticatedChannel for SystemAuthenticatedChannel<A> {
     fn get_certificate_size(&self) -> Result<u32, component_object_model::structures::HResult> {
-        let mut certificate_size = Aligned::<4>::default();
+        let mut certificate_size = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11AuthenticatedChannel::GetCertificateSize, called out"
@@ -7283,7 +7284,7 @@ impl<A: System> direct3d_11::AuthenticatedChannel for SystemAuthenticatedChannel
         Ok(())
     }
     fn get_channel_handle(&self) -> component_object_model::structures::Handle {
-        let mut channel_handle = Aligned::<8>::default();
+        let mut channel_handle = Aligned::<{ size_of::<usize>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11AuthenticatedChannel::GetChannelHandle, called out"
@@ -7735,7 +7736,7 @@ impl<A: System> direct3d_11::Buffer for SystemBuffer<A> {
 
 impl<A: System> direct3d_11::Resource for SystemBuffer<A> {
     fn get_type(&self) -> direct3d_11::enumerations::ResourceDimension {
-        let mut resource_dimension = Aligned::<4>::default();
+        let mut resource_dimension = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(unsafe_code, reason = "ID3D11Resource::GetType, called out")]
         // SAFETY: a live object whose table holds `ID3D11Resource::GetType` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -8157,7 +8158,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemBuffer<A> {
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut shared_handle = Aligned::<8>::default();
+        let mut shared_handle = Aligned::<{ size_of::<usize>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetSharedHandle, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetSharedHandle` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -8190,7 +8191,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemBuffer<A> {
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut usage = Aligned::<4>::default();
+        let mut usage = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetUsage, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetUsage` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -8248,7 +8249,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemBuffer<A> {
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut eviction_priority = Aligned::<4>::default();
+        let mut eviction_priority = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetEvictionPriority, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetEvictionPriority` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -9511,7 +9512,7 @@ impl<A: System> direct3d_11::CryptoSession for SystemCryptoSession<A> {
         decoder_profile
     }
     fn get_certificate_size(&self) -> Result<u32, component_object_model::structures::HResult> {
-        let mut certificate_size = Aligned::<4>::default();
+        let mut certificate_size = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11CryptoSession::GetCertificateSize, called out"
@@ -9565,7 +9566,7 @@ impl<A: System> direct3d_11::CryptoSession for SystemCryptoSession<A> {
         Ok(())
     }
     fn get_crypto_session_handle(&self) -> component_object_model::structures::Handle {
-        let mut crypto_session_handle = Aligned::<8>::default();
+        let mut crypto_session_handle = Aligned::<{ size_of::<usize>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11CryptoSession::GetCryptoSessionHandle, called out"
@@ -10458,7 +10459,7 @@ impl<A: System> direct3d_11::Device4 for SystemDevice<A> {
         &self,
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut pdw_cookie = Aligned::<4>::default();
+        let mut pdw_cookie = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11Device4::RegisterDeviceRemovedEvent, called out"
@@ -10910,7 +10911,7 @@ impl<A: System> direct3d_11::Device2 for SystemDevice<A> {
         sample_count: u32,
         flags: u32,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut num_quality_levels = Aligned::<4>::default();
+        let mut num_quality_levels = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11Device2::CheckMultisampleQualityLevels1, called out"
@@ -11067,7 +11068,7 @@ impl<A: System> direct3d_11::Device1 for SystemDevice<A> {
         };
         let mut emulated_interface_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
         encode_guid(emulated_interface, &mut emulated_interface_bytes.0);
-        let mut chosen_feature_level = Aligned::<4>::default();
+        let mut chosen_feature_level = Aligned::<{ size_of::<i32>() }>::default();
         let mut context_state: Raw = null_mut();
         #[expect(
             unsafe_code,
@@ -11223,7 +11224,7 @@ impl<A: System> direct3d_11::Device for SystemDevice<A> {
             put_u32(&mut bytes, 12, record.sys_mem_slice_pitch);
             initial_data_words.extend(
                 bytes
-                    .as_chunks::<8>()
+                    .as_chunks::<{ size_of::<u64>() }>()
                     .0
                     .iter()
                     .map(|word| u64::from_ne_bytes(*word)),
@@ -11297,7 +11298,7 @@ impl<A: System> direct3d_11::Device for SystemDevice<A> {
             put_u32(&mut bytes, 12, record.sys_mem_slice_pitch);
             initial_data_words.extend(
                 bytes
-                    .as_chunks::<8>()
+                    .as_chunks::<{ size_of::<u64>() }>()
                     .0
                     .iter()
                     .map(|word| u64::from_ne_bytes(*word)),
@@ -11371,7 +11372,7 @@ impl<A: System> direct3d_11::Device for SystemDevice<A> {
             put_u32(&mut bytes, 12, record.sys_mem_slice_pitch);
             initial_data_words.extend(
                 bytes
-                    .as_chunks::<8>()
+                    .as_chunks::<{ size_of::<u64>() }>()
                     .0
                     .iter()
                     .map(|word| u64::from_ne_bytes(*word)),
@@ -11446,7 +11447,7 @@ impl<A: System> direct3d_11::Device for SystemDevice<A> {
             put_u32(&mut bytes, 12, record.sys_mem_slice_pitch);
             initial_data_words.extend(
                 bytes
-                    .as_chunks::<8>()
+                    .as_chunks::<{ size_of::<u64>() }>()
                     .0
                     .iter()
                     .map(|word| u64::from_ne_bytes(*word)),
@@ -11702,19 +11703,16 @@ impl<A: System> direct3d_11::Device for SystemDevice<A> {
         <Self::Api as direct3d_11::Direct3D11>::InputLayout,
         component_object_model::structures::HResult,
     > {
-        let Some(input_element_descs_length) = input_element_descs.len().checked_mul(32) else {
+        let Some(input_element_descs_length) = input_element_descs.len().checked_mul(size_of::<
+            WindowsWin32GraphicsDirect3d11D3d11InputElementDescLayout,
+        >()) else {
             return Err(E_INVALIDARG);
         };
         let mut input_element_descs_bytes =
-            vec![u8::MIN; input_element_descs_length.next_multiple_of(8)];
-        for (value, bytes) in input_element_descs
-            .iter()
-            .zip(input_element_descs_bytes.as_chunks_mut::<32>().0.iter_mut())
-        {
-            encode_windows_win32_graphics_direct_3d11_d_3d11_input_element_desc(value, bytes);
-        }
+            vec![u8::MIN; input_element_descs_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in input_element_descs.iter().zip(input_element_descs_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d11D3d11InputElementDescLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d11_d_3d11_input_element_desc(value, bytes); }
         let input_element_descs_c: Vec<u64> = input_element_descs_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))
@@ -11832,18 +11830,16 @@ impl<A: System> direct3d_11::Device for SystemDevice<A> {
     > {
         let shader_bytecode_c: Vec<u8> = shader_bytecode.to_vec();
         let bytecode_length: usize = shader_bytecode.len();
-        let Some(so_declaration_length) = so_declaration.len().checked_mul(24) else {
+        let Some(so_declaration_length) = so_declaration.len().checked_mul(size_of::<
+            WindowsWin32GraphicsDirect3d11D3d11SoDeclarationEntryLayout,
+        >()) else {
             return Err(E_INVALIDARG);
         };
-        let mut so_declaration_bytes = vec![u8::MIN; so_declaration_length.next_multiple_of(8)];
-        for (value, bytes) in so_declaration
-            .iter()
-            .zip(so_declaration_bytes.as_chunks_mut::<24>().0.iter_mut())
-        {
-            encode_windows_win32_graphics_direct_3d11_d_3d11_so_declaration_entry(value, bytes);
-        }
+        let mut so_declaration_bytes =
+            vec![u8::MIN; so_declaration_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in so_declaration.iter().zip(so_declaration_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d11D3d11SoDeclarationEntryLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d11_d_3d11_so_declaration_entry(value, bytes); }
         let so_declaration_c: Vec<u64> = so_declaration_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))
@@ -12362,7 +12358,7 @@ impl<A: System> direct3d_11::Device for SystemDevice<A> {
         &self,
         format: directx_graphics_infrastructure::enumerations::Format,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut format_support = Aligned::<4>::default();
+        let mut format_support = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "ID3D11Device::CheckFormatSupport, called out")]
         // SAFETY: a live object whose table holds `ID3D11Device::CheckFormatSupport` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -12381,7 +12377,7 @@ impl<A: System> direct3d_11::Device for SystemDevice<A> {
         format: directx_graphics_infrastructure::enumerations::Format,
         sample_count: u32,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut num_quality_levels = Aligned::<4>::default();
+        let mut num_quality_levels = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11Device::CheckMultisampleQualityLevels, called out"
@@ -12892,7 +12888,7 @@ impl<A: System> directx_graphics_infrastructure::Device for SystemDevice<A> {
         });
         let Some(num_surfaces_most) = usize::try_from(num_surfaces)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Err(E_INVALIDARG);
         };
@@ -12977,7 +12973,7 @@ impl<A: System> directx_graphics_infrastructure::Device for SystemDevice<A> {
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut priority = Aligned::<4>::default();
+        let mut priority = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIDevice::GetGPUThreadPriority, called out")]
         // SAFETY: a live object whose table holds `IDXGIDevice::GetGPUThreadPriority` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -13037,7 +13033,7 @@ impl<A: System> directx_graphics_infrastructure::Device1 for SystemDevice<A> {
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut max_latency = Aligned::<4>::default();
+        let mut max_latency = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIDevice1::GetMaximumFrameLatency, called out"
@@ -13306,7 +13302,7 @@ impl<A: System> direct3d_11::DeviceContext3 for SystemDeviceContext<A> {
         let () = returned;
     }
     fn get_hardware_protection_state(&self) -> bool {
-        let mut hw_protection_enable = Aligned::<4>::default();
+        let mut hw_protection_enable = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext3::GetHardwareProtectionState, called out"
@@ -13353,46 +13349,50 @@ impl<A: System> direct3d_11::DeviceContext2 for SystemDeviceContext<A> {
         let Some(tiled_resource_region_start_coordinates_length) =
             tiled_resource_region_start_coordinates
                 .len()
-                .checked_mul(16)
+                .checked_mul(size_of::<
+                    WindowsWin32GraphicsDirect3d11D3d11TiledResourceCoordinateLayout,
+                >())
         else {
             return Err(E_INVALIDARG);
         };
-        let mut tiled_resource_region_start_coordinates_bytes =
-            vec![u8::MIN; tiled_resource_region_start_coordinates_length.next_multiple_of(8)];
-        for (value, bytes) in tiled_resource_region_start_coordinates.iter().zip(
-            tiled_resource_region_start_coordinates_bytes
-                .as_chunks_mut::<16>()
-                .0
-                .iter_mut(),
-        ) {
+        let mut tiled_resource_region_start_coordinates_bytes = vec![
+                u8::MIN;
+                tiled_resource_region_start_coordinates_length.next_multiple_of(size_of::<u64>())
+            ];
+        for (value, bytes) in
+            tiled_resource_region_start_coordinates.iter().zip(
+                tiled_resource_region_start_coordinates_bytes
+                    .as_chunks_mut::<{
+                        size_of::<WindowsWin32GraphicsDirect3d11D3d11TiledResourceCoordinateLayout>(
+                        )
+                    }>()
+                    .0
+                    .iter_mut(),
+            )
+        {
             encode_windows_win32_graphics_direct_3d11_d_3d11_tiled_resource_coordinate(
                 value, bytes,
             );
         }
         let tiled_resource_region_start_coordinates_c: Vec<u64> =
             tiled_resource_region_start_coordinates_bytes
-                .as_chunks::<8>()
+                .as_chunks::<{ size_of::<u64>() }>()
                 .0
                 .iter()
                 .map(|word| u64::from_ne_bytes(*word))
                 .collect();
         let Some(tiled_resource_region_sizes_length) =
-            tiled_resource_region_sizes.len().checked_mul(16)
+            tiled_resource_region_sizes.len().checked_mul(size_of::<
+                WindowsWin32GraphicsDirect3d11D3d11TileRegionSizeLayout,
+            >())
         else {
             return Err(E_INVALIDARG);
         };
         let mut tiled_resource_region_sizes_bytes =
-            vec![u8::MIN; tiled_resource_region_sizes_length.next_multiple_of(8)];
-        for (value, bytes) in tiled_resource_region_sizes.iter().zip(
-            tiled_resource_region_sizes_bytes
-                .as_chunks_mut::<16>()
-                .0
-                .iter_mut(),
-        ) {
-            encode_windows_win32_graphics_direct_3d11_d_3d11_tile_region_size(value, bytes);
-        }
+            vec![u8::MIN; tiled_resource_region_sizes_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in tiled_resource_region_sizes.iter().zip(tiled_resource_region_sizes_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d11D3d11TileRegionSizeLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d11_d_3d11_tile_region_size(value, bytes); }
         let tiled_resource_region_sizes_c: Vec<u64> = tiled_resource_region_sizes_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))
@@ -14263,16 +14263,18 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
     ) {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
         let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
-        let first_constant_length = num_buffers_most * 4;
-        let mut first_constant_words = vec![0_u64; first_constant_length.div_ceil(8)];
-        let num_constants_length = num_buffers_most * 4;
-        let mut num_constants_words = vec![0_u64; num_constants_length.div_ceil(8)];
+        let first_constant_length = num_buffers_most * size_of::<u32>();
+        let mut first_constant_words =
+            vec![u64::MIN; first_constant_length.div_ceil(size_of::<u64>())];
+        let num_constants_length = num_buffers_most * size_of::<u32>();
+        let mut num_constants_words =
+            vec![u64::MIN; num_constants_length.div_ceil(size_of::<u64>())];
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext1::VSGetConstantBuffers1, called out"
@@ -14308,7 +14310,7 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         let first_constant: Vec<_> = first_constant_bytes
             .get(..first_constant_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -14320,7 +14322,7 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         let num_constants: Vec<_> = num_constants_bytes
             .get(..num_constants_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -14339,16 +14341,18 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
     ) {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
         let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
-        let first_constant_length = num_buffers_most * 4;
-        let mut first_constant_words = vec![0_u64; first_constant_length.div_ceil(8)];
-        let num_constants_length = num_buffers_most * 4;
-        let mut num_constants_words = vec![0_u64; num_constants_length.div_ceil(8)];
+        let first_constant_length = num_buffers_most * size_of::<u32>();
+        let mut first_constant_words =
+            vec![u64::MIN; first_constant_length.div_ceil(size_of::<u64>())];
+        let num_constants_length = num_buffers_most * size_of::<u32>();
+        let mut num_constants_words =
+            vec![u64::MIN; num_constants_length.div_ceil(size_of::<u64>())];
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext1::HSGetConstantBuffers1, called out"
@@ -14384,7 +14388,7 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         let first_constant: Vec<_> = first_constant_bytes
             .get(..first_constant_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -14396,7 +14400,7 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         let num_constants: Vec<_> = num_constants_bytes
             .get(..num_constants_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -14415,16 +14419,18 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
     ) {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
         let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
-        let first_constant_length = num_buffers_most * 4;
-        let mut first_constant_words = vec![0_u64; first_constant_length.div_ceil(8)];
-        let num_constants_length = num_buffers_most * 4;
-        let mut num_constants_words = vec![0_u64; num_constants_length.div_ceil(8)];
+        let first_constant_length = num_buffers_most * size_of::<u32>();
+        let mut first_constant_words =
+            vec![u64::MIN; first_constant_length.div_ceil(size_of::<u64>())];
+        let num_constants_length = num_buffers_most * size_of::<u32>();
+        let mut num_constants_words =
+            vec![u64::MIN; num_constants_length.div_ceil(size_of::<u64>())];
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext1::DSGetConstantBuffers1, called out"
@@ -14460,7 +14466,7 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         let first_constant: Vec<_> = first_constant_bytes
             .get(..first_constant_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -14472,7 +14478,7 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         let num_constants: Vec<_> = num_constants_bytes
             .get(..num_constants_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -14491,16 +14497,18 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
     ) {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
         let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
-        let first_constant_length = num_buffers_most * 4;
-        let mut first_constant_words = vec![0_u64; first_constant_length.div_ceil(8)];
-        let num_constants_length = num_buffers_most * 4;
-        let mut num_constants_words = vec![0_u64; num_constants_length.div_ceil(8)];
+        let first_constant_length = num_buffers_most * size_of::<u32>();
+        let mut first_constant_words =
+            vec![u64::MIN; first_constant_length.div_ceil(size_of::<u64>())];
+        let num_constants_length = num_buffers_most * size_of::<u32>();
+        let mut num_constants_words =
+            vec![u64::MIN; num_constants_length.div_ceil(size_of::<u64>())];
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext1::GSGetConstantBuffers1, called out"
@@ -14536,7 +14544,7 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         let first_constant: Vec<_> = first_constant_bytes
             .get(..first_constant_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -14548,7 +14556,7 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         let num_constants: Vec<_> = num_constants_bytes
             .get(..num_constants_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -14567,16 +14575,18 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
     ) {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
         let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
-        let first_constant_length = num_buffers_most * 4;
-        let mut first_constant_words = vec![0_u64; first_constant_length.div_ceil(8)];
-        let num_constants_length = num_buffers_most * 4;
-        let mut num_constants_words = vec![0_u64; num_constants_length.div_ceil(8)];
+        let first_constant_length = num_buffers_most * size_of::<u32>();
+        let mut first_constant_words =
+            vec![u64::MIN; first_constant_length.div_ceil(size_of::<u64>())];
+        let num_constants_length = num_buffers_most * size_of::<u32>();
+        let mut num_constants_words =
+            vec![u64::MIN; num_constants_length.div_ceil(size_of::<u64>())];
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext1::PSGetConstantBuffers1, called out"
@@ -14612,7 +14622,7 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         let first_constant: Vec<_> = first_constant_bytes
             .get(..first_constant_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -14624,7 +14634,7 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         let num_constants: Vec<_> = num_constants_bytes
             .get(..num_constants_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -14643,16 +14653,18 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
     ) {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
         let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
-        let first_constant_length = num_buffers_most * 4;
-        let mut first_constant_words = vec![0_u64; first_constant_length.div_ceil(8)];
-        let num_constants_length = num_buffers_most * 4;
-        let mut num_constants_words = vec![0_u64; num_constants_length.div_ceil(8)];
+        let first_constant_length = num_buffers_most * size_of::<u32>();
+        let mut first_constant_words =
+            vec![u64::MIN; first_constant_length.div_ceil(size_of::<u64>())];
+        let num_constants_length = num_buffers_most * size_of::<u32>();
+        let mut num_constants_words =
+            vec![u64::MIN; num_constants_length.div_ceil(size_of::<u64>())];
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext1::CSGetConstantBuffers1, called out"
@@ -14688,7 +14700,7 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         let first_constant: Vec<_> = first_constant_bytes
             .get(..first_constant_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -14700,7 +14712,7 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         let num_constants: Vec<_> = num_constants_bytes
             .get(..num_constants_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -14747,24 +14759,32 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         rect: &[component_object_model::structures::Rect],
     ) {
         let mut color_bytes = Aligned::<16>::default();
-        for (value, bytes) in color
-            .iter()
-            .zip(color_bytes.0.as_chunks_mut::<4>().0.iter_mut())
-        {
+        for (value, bytes) in color.iter().zip(
+            color_bytes
+                .0
+                .as_chunks_mut::<{ size_of::<f32>() }>()
+                .0
+                .iter_mut(),
+        ) {
             put_f32(bytes, usize::MIN, *value);
         }
-        let Some(rect_length) = rect.len().checked_mul(16) else {
+        let Some(rect_length) = rect
+            .len()
+            .checked_mul(size_of::<WindowsWin32FoundationRectLayout>())
+        else {
             return;
         };
-        let mut rect_bytes = vec![u8::MIN; rect_length.next_multiple_of(8)];
-        for (value, bytes) in rect
-            .iter()
-            .zip(rect_bytes.as_chunks_mut::<16>().0.iter_mut())
-        {
+        let mut rect_bytes = vec![u8::MIN; rect_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in rect.iter().zip(
+            rect_bytes
+                .as_chunks_mut::<{ size_of::<WindowsWin32FoundationRectLayout>() }>()
+                .0
+                .iter_mut(),
+        ) {
             encode_windows_win32_foundation_rect(value, bytes);
         }
         let rect_c: Vec<u64> = rect_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))
@@ -15696,10 +15716,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) {
         let mut blend_factor_bytes = Aligned::<16>::default();
         if let Some(values) = blend_factor {
-            for (value, bytes) in values
-                .iter()
-                .zip(blend_factor_bytes.0.as_chunks_mut::<4>().0.iter_mut())
-            {
+            for (value, bytes) in values.iter().zip(
+                blend_factor_bytes
+                    .0
+                    .as_chunks_mut::<{ size_of::<f32>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
                 put_f32(bytes, usize::MIN, *value);
             }
         }
@@ -15891,18 +15914,17 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         let Ok(num_viewports) = u32::try_from(viewports.len()) else {
             return;
         };
-        let Some(viewports_length) = viewports.len().checked_mul(24) else {
+        let Some(viewports_length) = viewports
+            .len()
+            .checked_mul(size_of::<WindowsWin32GraphicsDirect3d11D3d11ViewportLayout>())
+        else {
             return;
         };
-        let mut viewports_bytes = vec![u8::MIN; viewports_length.next_multiple_of(8)];
-        for (value, bytes) in viewports
-            .iter()
-            .zip(viewports_bytes.as_chunks_mut::<24>().0.iter_mut())
-        {
-            encode_windows_win32_graphics_direct_3d11_d_3d11_viewport(value, bytes);
-        }
+        let mut viewports_bytes =
+            vec![u8::MIN; viewports_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in viewports.iter().zip(viewports_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d11D3d11ViewportLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d11_d_3d11_viewport(value, bytes); }
         let viewports_c: Vec<u64> = viewports_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))
@@ -15929,18 +15951,23 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         let Ok(num_rects) = u32::try_from(rects.len()) else {
             return;
         };
-        let Some(rects_length) = rects.len().checked_mul(16) else {
+        let Some(rects_length) = rects
+            .len()
+            .checked_mul(size_of::<WindowsWin32FoundationRectLayout>())
+        else {
             return;
         };
-        let mut rects_bytes = vec![u8::MIN; rects_length.next_multiple_of(8)];
-        for (value, bytes) in rects
-            .iter()
-            .zip(rects_bytes.as_chunks_mut::<16>().0.iter_mut())
-        {
+        let mut rects_bytes = vec![u8::MIN; rects_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in rects.iter().zip(
+            rects_bytes
+                .as_chunks_mut::<{ size_of::<WindowsWin32FoundationRectLayout>() }>()
+                .0
+                .iter_mut(),
+        ) {
             encode_windows_win32_foundation_rect(value, bytes);
         }
         let rects_c: Vec<u64> = rects_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))
@@ -16147,10 +16174,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         color_rgba: &[f32; direct3d_11::constants::DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW_COLOR_RGBA_LENGTH],
     ) {
         let mut color_rgba_bytes = Aligned::<16>::default();
-        for (value, bytes) in color_rgba
-            .iter()
-            .zip(color_rgba_bytes.0.as_chunks_mut::<4>().0.iter_mut())
-        {
+        for (value, bytes) in color_rgba.iter().zip(
+            color_rgba_bytes
+                .0
+                .as_chunks_mut::<{ size_of::<f32>() }>()
+                .0
+                .iter_mut(),
+        ) {
             put_f32(bytes, usize::MIN, *value);
         }
         #[expect(
@@ -16179,10 +16209,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         values: &[u32; direct3d_11::constants::DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_UINT_VALUES_LENGTH],
     ) {
         let mut values_bytes = Aligned::<16>::default();
-        for (value, bytes) in values
-            .iter()
-            .zip(values_bytes.0.as_chunks_mut::<4>().0.iter_mut())
-        {
+        for (value, bytes) in values.iter().zip(
+            values_bytes
+                .0
+                .as_chunks_mut::<{ size_of::<u32>() }>()
+                .0
+                .iter_mut(),
+        ) {
             put_u32(bytes, usize::MIN, *value);
         }
         #[expect(
@@ -16211,10 +16244,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         values: &[f32; direct3d_11::constants::DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_FLOAT_VALUES_LENGTH],
     ) {
         let mut values_bytes = Aligned::<16>::default();
-        for (value, bytes) in values
-            .iter()
-            .zip(values_bytes.0.as_chunks_mut::<4>().0.iter_mut())
-        {
+        for (value, bytes) in values.iter().zip(
+            values_bytes
+                .0
+                .as_chunks_mut::<{ size_of::<f32>() }>()
+                .0
+                .iter_mut(),
+        ) {
             put_f32(bytes, usize::MIN, *value);
         }
         #[expect(
@@ -16782,7 +16818,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -16824,7 +16860,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
         let Some(num_views_most) = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -16876,7 +16912,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
         let Some(num_samplers_most) = usize::try_from(num_samplers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -16921,7 +16957,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -16991,16 +17027,16 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
         let vertex_buffers_count = num_buffers_most;
         let mut vertex_buffers: Vec<Raw> = vec![null_mut(); vertex_buffers_count];
-        let strides_length = num_buffers_most * 4;
-        let mut strides_words = vec![0_u64; strides_length.div_ceil(8)];
-        let offsets_length = num_buffers_most * 4;
-        let mut offsets_words = vec![0_u64; offsets_length.div_ceil(8)];
+        let strides_length = num_buffers_most * size_of::<u32>();
+        let mut strides_words = vec![u64::MIN; strides_length.div_ceil(size_of::<u64>())];
+        let offsets_length = num_buffers_most * size_of::<u32>();
+        let mut offsets_words = vec![u64::MIN; offsets_length.div_ceil(size_of::<u64>())];
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext::IAGetVertexBuffers, called out"
@@ -17036,7 +17072,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         let strides: Vec<_> = strides_bytes
             .get(..strides_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -17048,7 +17084,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         let offsets: Vec<_> = offsets_bytes
             .get(..offsets_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -17064,8 +17100,8 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         u32,
     ) {
         let mut index_buffer: Raw = null_mut();
-        let mut format = Aligned::<4>::default();
-        let mut offset = Aligned::<4>::default();
+        let mut format = Aligned::<{ size_of::<i32>() }>::default();
+        let mut offset = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext::IAGetIndexBuffer, called out"
@@ -17101,7 +17137,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -17146,7 +17182,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         (None, Vec::new())
     }
     fn ia_get_primitive_topology(&self) -> direct3d_common::enumerations::PrimitiveTopology {
-        let mut topology = Aligned::<4>::default();
+        let mut topology = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext::IAGetPrimitiveTopology, called out"
@@ -17173,7 +17209,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
         let Some(num_views_most) = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -17216,7 +17252,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
         let Some(num_samplers_most) = usize::try_from(num_samplers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -17252,7 +17288,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         bool,
     ) {
         let mut predicate: Raw = null_mut();
-        let mut predicate_value = Aligned::<4>::default();
+        let mut predicate_value = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext::GetPredication, called out"
@@ -17282,7 +17318,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
         let Some(num_views_most) = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -17325,7 +17361,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
         let Some(num_samplers_most) = usize::try_from(num_samplers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -17363,7 +17399,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) {
         let Some(num_views_most) = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return (Vec::new(), None);
         };
@@ -17419,7 +17455,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) {
         let Some(num_rt_vs_most) = usize::try_from(num_rt_vs)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return (Vec::new(), None, Vec::new());
         };
@@ -17428,7 +17464,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         let mut depth_stencil_view: Raw = null_mut();
         let Some(num_ua_vs_most) = usize::try_from(num_ua_vs)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return (Vec::new(), None, Vec::new());
         };
@@ -17498,7 +17534,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) {
         let mut blend_state: Raw = null_mut();
         let mut blend_factor = Aligned::<16>::default();
-        let mut sample_mask = Aligned::<4>::default();
+        let mut sample_mask = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext::OMGetBlendState, called out"
@@ -17518,8 +17554,9 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         )]
         // SAFETY: the metadata's `ppBlendState` is `Out`: after a success, null or one reference to an object of `ID3D11BlendState`.
         let blend_state = unsafe { SystemBlendState::<A>::from_owned_older(blend_state) };
-        let blend_factor =
-            core::array::from_fn(|index| get_f32(&blend_factor.0[index * 4..], usize::MIN));
+        let blend_factor = core::array::from_fn(|index| {
+            get_f32(&blend_factor.0[index * size_of::<f32>()..], usize::MIN)
+        });
         let sample_mask = get_u32(&sample_mask.0, usize::MIN);
         let () = returned;
         (blend_state, blend_factor, sample_mask)
@@ -17531,7 +17568,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         u32,
     ) {
         let mut depth_stencil_state: Raw = null_mut();
-        let mut stencil_ref = Aligned::<4>::default();
+        let mut stencil_ref = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext::OMGetDepthStencilState, called out"
@@ -17564,7 +17601,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -17613,7 +17650,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         rasterizer_state
     }
     fn rs_get_viewports(&self) -> Vec<direct3d_11::structures::Viewport> {
-        let mut num_viewports_cell: u32 = 0;
+        let mut num_viewports_cell: u32 = u32::MIN;
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext::RSGetViewports, called out"
@@ -17629,12 +17666,18 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         let () = first;
         let Some(num_viewports_most) = usize::try_from(num_viewports_cell)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
         let viewports_room = num_viewports_most;
-        let mut viewports_words = vec![0_u64; (viewports_room * 24).div_ceil(8).max(1)];
+        let mut viewports_words =
+            vec![
+                u64::MIN;
+                (viewports_room * size_of::<WindowsWin32GraphicsDirect3d11D3d11ViewportLayout>())
+                    .div_ceil(size_of::<u64>())
+                    .max(1)
+            ];
         let Ok(room) = u32::try_from(viewports_room) else {
             return Vec::new();
         };
@@ -17659,9 +17702,11 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
             .flat_map(|word| word.to_ne_bytes())
             .collect();
         let viewports: Vec<_> = viewports_bytes
-            .get(..viewports_number * 24)
+            .get(
+                ..viewports_number * size_of::<WindowsWin32GraphicsDirect3d11D3d11ViewportLayout>(),
+            )
             .unwrap_or_default()
-            .as_chunks::<24>()
+            .as_chunks::<{ size_of::<WindowsWin32GraphicsDirect3d11D3d11ViewportLayout>() }>()
             .0
             .iter()
             .map(|element| decode_windows_win32_graphics_direct_3d11_d_3d11_viewport(element))
@@ -17670,7 +17715,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         viewports
     }
     fn rs_get_scissor_rects(&self) -> Vec<component_object_model::structures::Rect> {
-        let mut num_rects_cell: u32 = 0;
+        let mut num_rects_cell: u32 = u32::MIN;
         #[expect(
             unsafe_code,
             reason = "ID3D11DeviceContext::RSGetScissorRects, called out"
@@ -17689,12 +17734,17 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         let () = first;
         let Some(num_rects_most) = usize::try_from(num_rects_cell)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
         let rects_room = num_rects_most;
-        let mut rects_words = vec![0_u64; (rects_room * 16).div_ceil(8).max(1)];
+        let mut rects_words = vec![
+            u64::MIN;
+            (rects_room * size_of::<WindowsWin32FoundationRectLayout>())
+                .div_ceil(size_of::<u64>())
+                .max(1)
+        ];
         let Ok(room) = u32::try_from(rects_room) else {
             return Vec::new();
         };
@@ -17722,9 +17772,9 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
             .flat_map(|word| word.to_ne_bytes())
             .collect();
         let rects: Vec<_> = rects_bytes
-            .get(..rects_number * 16)
+            .get(..rects_number * size_of::<WindowsWin32FoundationRectLayout>())
             .unwrap_or_default()
-            .as_chunks::<16>()
+            .as_chunks::<{ size_of::<WindowsWin32FoundationRectLayout>() }>()
             .0
             .iter()
             .map(|element| decode_windows_win32_foundation_rect(element))
@@ -17739,7 +17789,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
         let Some(num_views_most) = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -17791,7 +17841,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
         let Some(num_samplers_most) = usize::try_from(num_samplers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -17827,7 +17877,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -17869,7 +17919,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
         let Some(num_views_most) = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -17921,7 +17971,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
         let Some(num_samplers_most) = usize::try_from(num_samplers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -17957,7 +18007,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -17999,7 +18049,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
         let Some(num_views_most) = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -18042,7 +18092,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::UnorderedAccessView>> {
         let Some(num_ua_vs_most) = usize::try_from(num_ua_vs)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -18094,7 +18144,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
         let Some(num_samplers_most) = usize::try_from(num_samplers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -18130,7 +18180,7 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
@@ -21854,7 +21904,7 @@ impl<A: System> direct3d_common::DestructionNotifier for SystemShaderResourceVie
 
 impl<A: System> direct3d_11::ShaderTrace for SystemShaderTrace<A> {
     fn trace_ready(&self) -> Result<u64, component_object_model::structures::HResult> {
-        let mut test_count = Aligned::<8>::default();
+        let mut test_count = Aligned::<{ size_of::<u64>() }>::default();
         #[expect(unsafe_code, reason = "ID3D11ShaderTrace::TraceReady, called out")]
         // SAFETY: a live object whose table holds `ID3D11ShaderTrace::TraceReady` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -22311,7 +22361,7 @@ impl<A: System> direct3d_11::Texture1D for SystemTexture1D<A> {
 
 impl<A: System> direct3d_11::Resource for SystemTexture1D<A> {
     fn get_type(&self) -> direct3d_11::enumerations::ResourceDimension {
-        let mut resource_dimension = Aligned::<4>::default();
+        let mut resource_dimension = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(unsafe_code, reason = "ID3D11Resource::GetType, called out")]
         // SAFETY: a live object whose table holds `ID3D11Resource::GetType` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -22733,7 +22783,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemTexture1D<A>
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut shared_handle = Aligned::<8>::default();
+        let mut shared_handle = Aligned::<{ size_of::<usize>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetSharedHandle, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetSharedHandle` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -22766,7 +22816,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemTexture1D<A>
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut usage = Aligned::<4>::default();
+        let mut usage = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetUsage, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetUsage` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -22824,7 +22874,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemTexture1D<A>
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut eviction_priority = Aligned::<4>::default();
+        let mut eviction_priority = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetEvictionPriority, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetEvictionPriority` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -22987,7 +23037,7 @@ impl<A: System> direct3d_11::Texture2D for SystemTexture2D<A> {
 
 impl<A: System> direct3d_11::Resource for SystemTexture2D<A> {
     fn get_type(&self) -> direct3d_11::enumerations::ResourceDimension {
-        let mut resource_dimension = Aligned::<4>::default();
+        let mut resource_dimension = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(unsafe_code, reason = "ID3D11Resource::GetType, called out")]
         // SAFETY: a live object whose table holds `ID3D11Resource::GetType` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -23409,7 +23459,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemTexture2D<A>
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut shared_handle = Aligned::<8>::default();
+        let mut shared_handle = Aligned::<{ size_of::<usize>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetSharedHandle, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetSharedHandle` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -23442,7 +23492,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemTexture2D<A>
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut usage = Aligned::<4>::default();
+        let mut usage = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetUsage, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetUsage` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -23500,7 +23550,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemTexture2D<A>
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut eviction_priority = Aligned::<4>::default();
+        let mut eviction_priority = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetEvictionPriority, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetEvictionPriority` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -23675,7 +23725,7 @@ impl<A: System> directx_graphics_infrastructure::Surface2 for SystemTexture2D<A>
         let mut riid_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
         encode_guid(riid, &mut riid_bytes.0);
         let mut parent_resource: Raw = null_mut();
-        let mut subresource_index = Aligned::<4>::default();
+        let mut subresource_index = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGISurface2::GetResource, called out")]
         // SAFETY: a live object whose table holds `IDXGISurface2::GetResource` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -23784,7 +23834,7 @@ impl<A: System> direct3d_11::Texture3D for SystemTexture3D<A> {
 
 impl<A: System> direct3d_11::Resource for SystemTexture3D<A> {
     fn get_type(&self) -> direct3d_11::enumerations::ResourceDimension {
-        let mut resource_dimension = Aligned::<4>::default();
+        let mut resource_dimension = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(unsafe_code, reason = "ID3D11Resource::GetType, called out")]
         // SAFETY: a live object whose table holds `ID3D11Resource::GetType` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -24206,7 +24256,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemTexture3D<A>
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut shared_handle = Aligned::<8>::default();
+        let mut shared_handle = Aligned::<{ size_of::<usize>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetSharedHandle, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetSharedHandle` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -24239,7 +24289,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemTexture3D<A>
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut usage = Aligned::<4>::default();
+        let mut usage = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetUsage, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetUsage` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -24297,7 +24347,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemTexture3D<A>
         }) else {
             return Err(E_NOINTERFACE);
         };
-        let mut eviction_priority = Aligned::<4>::default();
+        let mut eviction_priority = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetEvictionPriority, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetEvictionPriority` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -25136,7 +25186,7 @@ impl<A: System> direct3d_11::VideoContext2 for SystemVideoContext<A> {
             return Default::default();
         }
         meta_data_buffer.resize(meta_data_length, u8::MIN);
-        let mut type_ = Aligned::<4>::default();
+        let mut type_ = Aligned::<{ size_of::<i32>() }>::default();
         let Ok(size) = u32::try_from(meta_data_length) else {
             return Default::default();
         };
@@ -25233,7 +25283,7 @@ impl<A: System> direct3d_11::VideoContext2 for SystemVideoContext<A> {
             return Default::default();
         }
         meta_data_buffer.resize(meta_data_length, u8::MIN);
-        let mut type_ = Aligned::<4>::default();
+        let mut type_ = Aligned::<{ size_of::<i32>() }>::default();
         let Ok(size) = u32::try_from(meta_data_length) else {
             return Default::default();
         };
@@ -25294,7 +25344,7 @@ impl<A: System> direct3d_11::VideoContext1 for SystemVideoContext<A> {
             return Err(E_INVALIDARG);
         };
         let privat_input_data_c: Vec<u8> = privat_input_data.to_vec();
-        let mut private_output_data = Aligned::<8>::default();
+        let mut private_output_data = Aligned::<{ size_of::<u64>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext1::GetDataForNewHardwareKey, called out"
@@ -25326,7 +25376,7 @@ impl<A: System> direct3d_11::VideoContext1 for SystemVideoContext<A> {
         direct3d_11::enumerations::CryptoSessionStatus,
         component_object_model::structures::HResult,
     > {
-        let mut status = Aligned::<4>::default();
+        let mut status = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext1::CheckCryptoSessionStatus, called out"
@@ -25473,7 +25523,7 @@ impl<A: System> direct3d_11::VideoContext1 for SystemVideoContext<A> {
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
     ) -> directx_graphics_infrastructure::enumerations::ColorSpaceType {
-        let mut color_space = Aligned::<4>::default();
+        let mut color_space = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext1::VideoProcessorGetOutputColorSpace1, called out"
@@ -25503,7 +25553,7 @@ impl<A: System> direct3d_11::VideoContext1 for SystemVideoContext<A> {
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
     ) -> bool {
-        let mut shader_usage = Aligned::<4>::default();
+        let mut shader_usage = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext1::VideoProcessorGetOutputShaderUsage, called out"
@@ -25589,7 +25639,7 @@ impl<A: System> direct3d_11::VideoContext1 for SystemVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
     ) -> directx_graphics_infrastructure::enumerations::ColorSpaceType {
-        let mut color_space = Aligned::<4>::default();
+        let mut color_space = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext1::VideoProcessorGetStreamColorSpace1, called out"
@@ -25621,9 +25671,9 @@ impl<A: System> direct3d_11::VideoContext1 for SystemVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
     ) -> (bool, bool, bool) {
-        let mut enable = Aligned::<4>::default();
-        let mut flip_horizontal = Aligned::<4>::default();
-        let mut flip_vertical = Aligned::<4>::default();
+        let mut enable = Aligned::<{ size_of::<i32>() }>::default();
+        let mut flip_horizontal = Aligned::<{ size_of::<i32>() }>::default();
+        let mut flip_vertical = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext1::VideoProcessorGetStreamMirror, called out"
@@ -25662,25 +25712,33 @@ impl<A: System> direct3d_11::VideoContext1 for SystemVideoContext<A> {
         let Ok(stream_count) = u32::try_from(streams.len()) else {
             return Err(E_INVALIDARG);
         };
-        let Some(streams_length) = streams.len().checked_mul(16) else {
+        let Some(streams_length) = streams.len().checked_mul(size_of::<
+            WindowsWin32GraphicsDirect3d11D3d11VideoProcessorStreamBehaviorHintLayout,
+        >()) else {
             return Err(E_INVALIDARG);
         };
-        let mut streams_bytes = vec![u8::MIN; streams_length.next_multiple_of(8)];
-        for (value, bytes) in streams
-            .iter()
-            .zip(streams_bytes.as_chunks_mut::<16>().0.iter_mut())
-        {
+        let mut streams_bytes = vec![u8::MIN; streams_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in streams.iter().zip(
+            streams_bytes
+                .as_chunks_mut::<{
+                    size_of::<
+                        WindowsWin32GraphicsDirect3d11D3d11VideoProcessorStreamBehaviorHintLayout,
+                    >()
+                }>()
+                .0
+                .iter_mut(),
+        ) {
             encode_windows_win32_graphics_direct_3d11_d_3d11_video_processor_stream_behavior_hint(
                 value, bytes,
             );
         }
         let streams_c: Vec<u64> = streams_bytes
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|word| u64::from_ne_bytes(*word))
             .collect();
-        let mut behavior_hints = Aligned::<4>::default();
+        let mut behavior_hints = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext1::VideoProcessorGetBehaviorHints, called out"
@@ -25986,7 +26044,7 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
     ) -> (bool, component_object_model::structures::Rect) {
-        let mut enabled = Aligned::<4>::default();
+        let mut enabled = Aligned::<{ size_of::<i32>() }>::default();
         let mut rect = Aligned::<{ size_of::<WindowsWin32FoundationRectLayout>() }>::default();
         #[expect(
             unsafe_code,
@@ -26016,7 +26074,7 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
     ) -> (bool, direct3d_11::structures::VideoColor) {
-        let mut y_cb_cr = Aligned::<4>::default();
+        let mut y_cb_cr = Aligned::<{ size_of::<i32>() }>::default();
         let mut color = Aligned::<
             { size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoColorLayout>() },
         >::default();
@@ -26080,8 +26138,8 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
     ) -> (direct3d_11::enumerations::VideoProcessorAlphaFillMode, u32) {
-        let mut alpha_fill_mode = Aligned::<4>::default();
-        let mut stream_index = Aligned::<4>::default();
+        let mut alpha_fill_mode = Aligned::<{ size_of::<i32>() }>::default();
+        let mut stream_index = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext::VideoProcessorGetOutputAlphaFillMode, called out"
@@ -26113,7 +26171,7 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
     ) -> (bool, component_object_model::structures::Size) {
-        let mut enabled = Aligned::<4>::default();
+        let mut enabled = Aligned::<{ size_of::<i32>() }>::default();
         let mut size = Aligned::<{ size_of::<WindowsWin32FoundationSizeLayout>() }>::default();
         #[expect(
             unsafe_code,
@@ -26143,7 +26201,7 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
     ) -> bool {
-        let mut enabled = Aligned::<4>::default();
+        let mut enabled = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext::VideoProcessorGetOutputStereoMode, called out"
@@ -26638,7 +26696,7 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
     ) -> direct3d_11::enumerations::VideoFrameFormat {
-        let mut frame_format = Aligned::<4>::default();
+        let mut frame_format = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext::VideoProcessorGetStreamFrameFormat, called out"
@@ -26706,8 +26764,8 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         bool,
         directx_graphics_infrastructure::structures::Rational,
     ) {
-        let mut output_rate = Aligned::<4>::default();
-        let mut repeat_frame = Aligned::<4>::default();
+        let mut output_rate = Aligned::<{ size_of::<i32>() }>::default();
+        let mut repeat_frame = Aligned::<{ size_of::<i32>() }>::default();
         let mut custom_rate =
             Aligned::<{ size_of::<WindowsWin32GraphicsDxgiCommonDxgiRationalLayout>() }>::default();
         #[expect(
@@ -26745,7 +26803,7 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
     ) -> (bool, component_object_model::structures::Rect) {
-        let mut enabled = Aligned::<4>::default();
+        let mut enabled = Aligned::<{ size_of::<i32>() }>::default();
         let mut rect = Aligned::<{ size_of::<WindowsWin32FoundationRectLayout>() }>::default();
         #[expect(
             unsafe_code,
@@ -26777,7 +26835,7 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
     ) -> (bool, component_object_model::structures::Rect) {
-        let mut enabled = Aligned::<4>::default();
+        let mut enabled = Aligned::<{ size_of::<i32>() }>::default();
         let mut rect = Aligned::<{ size_of::<WindowsWin32FoundationRectLayout>() }>::default();
         #[expect(
             unsafe_code,
@@ -26809,8 +26867,8 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
     ) -> (bool, f32) {
-        let mut enabled = Aligned::<4>::default();
-        let mut alpha = Aligned::<4>::default();
+        let mut enabled = Aligned::<{ size_of::<i32>() }>::default();
+        let mut alpha = Aligned::<{ size_of::<f32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext::VideoProcessorGetStreamAlpha, called out"
@@ -26844,12 +26902,12 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
     ) -> Vec<u32> {
         let Some(count_most) = usize::try_from(count)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Vec::new();
         };
-        let entries_length = count_most * 4;
-        let mut entries_words = vec![0_u64; entries_length.div_ceil(8)];
+        let entries_length = count_most * size_of::<u32>();
+        let mut entries_words = vec![u64::MIN; entries_length.div_ceil(size_of::<u64>())];
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext::VideoProcessorGetStreamPalette, called out"
@@ -26877,7 +26935,7 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         let entries: Vec<_> = entries_bytes
             .get(..entries_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -26894,7 +26952,7 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         directx_graphics_infrastructure::structures::Rational,
         directx_graphics_infrastructure::structures::Rational,
     ) {
-        let mut enabled = Aligned::<4>::default();
+        let mut enabled = Aligned::<{ size_of::<i32>() }>::default();
         let mut source_aspect_ratio =
             Aligned::<{ size_of::<WindowsWin32GraphicsDxgiCommonDxgiRationalLayout>() }>::default();
         let mut destination_aspect_ratio =
@@ -26933,9 +26991,9 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
     ) -> (bool, f32, f32) {
-        let mut enabled = Aligned::<4>::default();
-        let mut lower = Aligned::<4>::default();
-        let mut upper = Aligned::<4>::default();
+        let mut enabled = Aligned::<{ size_of::<i32>() }>::default();
+        let mut lower = Aligned::<{ size_of::<f32>() }>::default();
+        let mut upper = Aligned::<{ size_of::<f32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext::VideoProcessorGetStreamLumaKey, called out"
@@ -26975,12 +27033,12 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         direct3d_11::enumerations::VideoProcessorStereoFlipMode,
         i32,
     ) {
-        let mut enable = Aligned::<4>::default();
-        let mut format = Aligned::<4>::default();
-        let mut left_view_frame0 = Aligned::<4>::default();
-        let mut base_view_frame0 = Aligned::<4>::default();
-        let mut flip_mode = Aligned::<4>::default();
-        let mut mono_offset = Aligned::<4>::default();
+        let mut enable = Aligned::<{ size_of::<i32>() }>::default();
+        let mut format = Aligned::<{ size_of::<i32>() }>::default();
+        let mut left_view_frame0 = Aligned::<{ size_of::<i32>() }>::default();
+        let mut base_view_frame0 = Aligned::<{ size_of::<i32>() }>::default();
+        let mut flip_mode = Aligned::<{ size_of::<i32>() }>::default();
+        let mut mono_offset = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext::VideoProcessorGetStreamStereoFormat, called out"
@@ -27030,7 +27088,7 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
     ) -> bool {
-        let mut enabled = Aligned::<4>::default();
+        let mut enabled = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext::VideoProcessorGetStreamAutoProcessingMode, called out"
@@ -27060,8 +27118,8 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         stream_index: u32,
         filter: direct3d_11::enumerations::VideoProcessorFilter,
     ) -> (bool, i32) {
-        let mut enabled = Aligned::<4>::default();
-        let mut level = Aligned::<4>::default();
+        let mut enabled = Aligned::<{ size_of::<i32>() }>::default();
+        let mut level = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext::VideoProcessorGetStreamFilter, called out"
@@ -27572,8 +27630,8 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
     ) -> (bool, direct3d_11::enumerations::VideoProcessorRotation) {
-        let mut enable = Aligned::<4>::default();
-        let mut rotation = Aligned::<4>::default();
+        let mut enable = Aligned::<{ size_of::<i32>() }>::default();
+        let mut rotation = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoContext::VideoProcessorGetStreamRotation, called out"
@@ -27833,7 +27891,7 @@ impl<A: System> direct3d_11::VideoDecoder for SystemVideoDecoder<A> {
         component_object_model::structures::Handle,
         component_object_model::structures::HResult,
     > {
-        let mut driver_handle = Aligned::<8>::default();
+        let mut driver_handle = Aligned::<{ size_of::<usize>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoDecoder::GetDriverHandle, called out"
@@ -28358,8 +28416,8 @@ impl<A: System> direct3d_11::VideoDevice1 for SystemVideoDevice<A> {
         });
         let mut key_exchange_type_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
         encode_guid(key_exchange_type, &mut key_exchange_type_bytes.0);
-        let mut private_input_size = Aligned::<4>::default();
-        let mut private_output_size = Aligned::<4>::default();
+        let mut private_input_size = Aligned::<{ size_of::<u32>() }>::default();
+        let mut private_output_size = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoDevice1::GetCryptoSessionPrivateDataSize, called out"
@@ -28407,7 +28465,7 @@ impl<A: System> direct3d_11::VideoDevice1 for SystemVideoDevice<A> {
             encode_guid(value, &mut bytes.0);
             bytes
         });
-        let mut decoder_caps = Aligned::<4>::default();
+        let mut decoder_caps = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoDevice1::GetVideoDecoderCaps, called out"
@@ -28469,8 +28527,8 @@ impl<A: System> direct3d_11::VideoDevice1 for SystemVideoDevice<A> {
             output_desc,
             &mut output_desc_bytes.0,
         );
-        let mut supported = Aligned::<4>::default();
-        let mut real_time_hint = Aligned::<4>::default();
+        let mut supported = Aligned::<{ size_of::<i32>() }>::default();
+        let mut real_time_hint = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoDevice1::CheckVideoDecoderDownsampling, called out"
@@ -28986,7 +29044,7 @@ impl<A: System> direct3d_11::VideoDevice for SystemVideoDevice<A> {
     ) -> Result<bool, component_object_model::structures::HResult> {
         let mut decoder_profile_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
         encode_guid(decoder_profile, &mut decoder_profile_bytes.0);
-        let mut supported = Aligned::<4>::default();
+        let mut supported = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoDevice::CheckVideoDecoderFormat, called out"
@@ -29018,7 +29076,7 @@ impl<A: System> direct3d_11::VideoDevice for SystemVideoDevice<A> {
             desc,
             &mut desc_bytes.0,
         );
-        let mut count = Aligned::<4>::default();
+        let mut count = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoDevice::GetVideoDecoderConfigCount, called out"
@@ -29566,7 +29624,7 @@ impl<A: System> direct3d_11::VideoProcessorEnumerator1 for SystemVideoProcessorE
         output_format: directx_graphics_infrastructure::enumerations::Format,
         output_color_space: directx_graphics_infrastructure::enumerations::ColorSpaceType,
     ) -> Result<bool, component_object_model::structures::HResult> {
-        let mut supported = Aligned::<4>::default();
+        let mut supported = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoProcessorEnumerator1::CheckVideoProcessorFormatConversion, called out"
@@ -29626,7 +29684,7 @@ impl<A: System> direct3d_11::VideoProcessorEnumerator for SystemVideoProcessorEn
         &self,
         format: directx_graphics_infrastructure::enumerations::Format,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut flags = Aligned::<4>::default();
+        let mut flags = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D11VideoProcessorEnumerator::CheckVideoProcessorFormat, called out"
@@ -30822,7 +30880,7 @@ impl direct3d_11::Direct3D11 for SystemDirect3D11 {
             return Err(E_INVALIDARG);
         }
         let mut device: Raw = null_mut();
-        let mut feature_level = Aligned::<4>::default();
+        let mut feature_level = Aligned::<{ size_of::<i32>() }>::default();
         let mut immediate_context: Raw = null_mut();
         #[expect(
             unsafe_code,
@@ -30921,7 +30979,7 @@ impl direct3d_11::Direct3D11 for SystemDirect3D11 {
         });
         let mut swap_chain: Raw = null_mut();
         let mut device: Raw = null_mut();
-        let mut feature_level = Aligned::<4>::default();
+        let mut feature_level = Aligned::<{ size_of::<i32>() }>::default();
         let mut immediate_context: Raw = null_mut();
         #[expect(
             unsafe_code,

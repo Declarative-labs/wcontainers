@@ -2735,6 +2735,8 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "    let mut driven = Driven::default();");
         }
         for (label, _, prelude, call, most, _, asked_first) in &limit_calls {
+            // The suite depends on no direct crate: the limit as the shift its number is (`1 << n`).
+            let most = format!("1 << {}", super::limit_number(most).trailing_zeros());
             let (set, reset) = if *asked_first { ("        lists(Some(at_u32));\n", "        lists(None);\n") } else { ("", "") };
             let _ = writeln!(text, "    // {label}\n    {{\n        let at: usize = ({most}) + usize::from(past);\n        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);\n{set}        let noted = answers.len();\n        answers.start();\n        driven.attempt(|| {{\n{prelude}        let _ = {call};\n        true\n        }});\n{reset}        answers.not_called_since(noted, \"{label}\");\n    }}");
         }

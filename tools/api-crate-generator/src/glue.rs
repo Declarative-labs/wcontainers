@@ -23,19 +23,26 @@ use crate::metadata::{Method, Param, Record, RecordKind, attribute_named};
 use crate::names;
 
 /// The most elements an array parameter may hold before the glue refuses it, so that no count C passes can make
-/// it allocate without bound.
-const MOST_ELEMENTS: &str = "1 << 16";
+/// it allocate without bound: the generated code names COM's bookkeeping crate's constant
+/// (templates/component-object-model-direct/implementation.rs), never the number.
+const MOST_ELEMENTS: &str = "wcontainers_component_object_model_direct::MOST_ELEMENTS";
 
 /// The most bytes a structure's field of bytes (src/api.rs `Exception::BytesField`: a shader, a cached state) may hold
 /// before either glue refuses it: a limit of its own, as such bytes are not elements, so that no length C passes can make
 /// the serving glue allocate without bound. (d3d12.h states no limit; a shader or a cached state past 16 MiB is refused.)
-const MOST_BYTES: &str = "1 << 24";
+/// Named as `MOST_ELEMENTS` is.
+const MOST_BYTES: &str = "wcontainers_component_object_model_direct::MOST_BYTES";
 
 /// `MOST_ELEMENTS` as a number, for the generator's own judgments and the C caller (a test checks the two agree).
 const MOST_ELEMENTS_NUMBER: u64 = 1 << 16;
 
 /// `MOST_BYTES` as a number, for the C caller (a test checks the two agree).
 const MOST_BYTES_NUMBER: u64 = 1 << 24;
+
+/// The number the limit named `most` (`MOST_ELEMENTS` or `MOST_BYTES`) is.
+fn limit_number(most: &str) -> u64 {
+    if most == MOST_BYTES { MOST_BYTES_NUMBER } else { MOST_ELEMENTS_NUMBER }
+}
 
 /// The limit on what an `Indirect` field points at: `MOST_BYTES` for bytes, `MOST_ELEMENTS` for elements.
 fn most_of(what: &Pointed) -> &'static str {
@@ -564,7 +571,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 if or_null {
                     let _ = writeln!(decode, "        {name}: None,");
                     let _ = writeln!(decode_with, "        {name}: texts.next().flatten(),");
-                    let _ = writeln!(encode, "    put_usize(bytes, {at}, value.{name}.as_ref().map_or(0, |text| text.as_ptr().expose_provenance()));");
+                    let _ = writeln!(encode, "    put_usize(bytes, {at}, value.{name}.as_ref().map_or(usize::MIN, |text| text.as_ptr().expose_provenance()));");
                 } else {
                     let _ = writeln!(decode, "        {name}: std::ffi::CString::default(),");
                     let _ = writeln!(decode_with, "        {name}: texts.next().flatten().unwrap_or_default(),");
@@ -1524,6 +1531,37 @@ fn times(count: &str, size: &str) -> String {
     if size == "1" { count.to_string() } else { format!("{count} * {size}") }
 }
 
+/// The size of one element of `size` bytes as the generated text names it: `size_of` of the type it is read and written
+/// as (a value's Rust primitive, COM's GUID mirror, a structure's `#[repr(C)]` mirror), so that the size comes from a
+/// type and no number stands alone; the number for an element of no such type.
+fn size_text(element: &Part, size: u64) -> String {
+    match element {
+        Part::Value { c, .. } if primitive_size(c) == Some(size) || c == GUID_ABI => format!("size_of::<{c}>()"),
+        Part::StructIn { coded, .. } | Part::StructOut { coded } if coded.size == size => format!("size_of::<{}>()", coded.mirror),
+        _ => size.to_string(),
+    }
+}
+
+/// `size_text` where it stands as a constant generic argument: a `size_of` in braces.
+fn size_argument(element: &Part, size: u64) -> String {
+    let text = size_text(element, size);
+    if text.starts_with("size_of") { format!("{{ {text} }}") } else { text }
+}
+
+/// The size in bytes of the Rust primitive named `c`, as the generated code (on a 64-bit target, the metadata's)
+/// lays it out; none for any other name.
+fn primitive_size(c: &str) -> Option<u64> {
+    let size = match c {
+        "u8" | "i8" => size_of::<u8>(),
+        "u16" | "i16" => size_of::<u16>(),
+        "u32" | "i32" | "f32" => size_of::<u32>(),
+        "u64" | "i64" | "f64" => size_of::<u64>(),
+        "usize" | "isize" => size_of::<usize>(),
+        _ => return None,
+    };
+    u64::try_from(size).ok()
+}
+
 /// One byte of an array of bytes.
 fn bytes_element() -> Part {
     Part::Value { c: "u8".to_string(), rust: "u8".to_string(), form: ValueForm::Same }
@@ -1779,10 +1817,18 @@ mod limit_tests {
         1_u64.checked_shl(shift.parse().ok()?)
     }
 
+    /// The text COM's bookkeeping crate defines the constant the limit `path` names as.
+    fn defined(path: &str) -> Option<&'static str> {
+        let name = path.strip_prefix("wcontainers_component_object_model_direct::")?;
+        let template = include_str!("../templates/component-object-model-direct/implementation.rs");
+        let line = template.lines().find(|line| line.starts_with(&format!("pub const {name}: usize = ")))?;
+        line.split_once(" = ")?.1.strip_suffix(';')
+    }
+
     #[test]
     fn each_limit_is_one_number_in_both_forms() {
-        assert_eq!(shifted(super::MOST_ELEMENTS), Some(super::MOST_ELEMENTS_NUMBER));
-        assert_eq!(shifted(super::MOST_BYTES), Some(super::MOST_BYTES_NUMBER));
+        assert_eq!(defined(super::MOST_ELEMENTS).and_then(shifted), Some(super::MOST_ELEMENTS_NUMBER));
+        assert_eq!(defined(super::MOST_BYTES).and_then(shifted), Some(super::MOST_BYTES_NUMBER));
         assert_eq!(super::MOST_ELEMENTS_NUMBER, 65_536);
         assert_eq!(super::MOST_BYTES_NUMBER, 16_777_216);
     }

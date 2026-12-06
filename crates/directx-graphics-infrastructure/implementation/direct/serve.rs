@@ -2072,14 +2072,14 @@ pub unsafe extern "system" fn adapter_check_interface_support<
             let interface_name = interface_name.ok_or(E_INVALIDARG)?;
             let umd_version_value = found.value().check_interface_support(&interface_name)?;
             drop(found);
-            let mut umd_version_bytes = [u8::MIN; 8];
+            let mut umd_version_bytes = [u8::MIN; size_of::<i64>()];
             put_i64(&mut umd_version_bytes, usize::MIN, umd_version_value);
             Ok((umd_version_bytes,))
         });
         let umd_version_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 8], |written| written.0);
+            .map_or([u8::MIN; size_of::<i64>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIAdapter::CheckInterfaceSupport: pUMDVersion, as the header declares it for the C side"
@@ -2200,14 +2200,14 @@ pub unsafe extern "system" fn adapter3_register_hardware_content_protection_tear
                 .value()
                 .register_hardware_content_protection_teardown_status_event(h_event)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent: pdwCookie, as the header declares it for the C side"
@@ -2370,14 +2370,14 @@ pub unsafe extern "system" fn adapter3_register_video_memory_budget_change_notif
                 .value()
                 .register_video_memory_budget_change_notification_event(h_event)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent: pdwCookie, as the header declares it for the C side"
@@ -2819,16 +2819,16 @@ pub(crate) unsafe extern "system" fn decode_swap_chain_get_dest_size<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let (width_value, height_value) = found.value().get_dest_size()?;
             drop(found);
-            let mut width_bytes = [u8::MIN; 4];
+            let mut width_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut width_bytes, usize::MIN, width_value);
-            let mut height_bytes = [u8::MIN; 4];
+            let mut height_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut height_bytes, usize::MIN, height_value);
             Ok((width_bytes, height_bytes))
         });
         let width_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIDecodeSwapChain::GetDestSize: pWidth, as the header declares it for the C side"
@@ -2838,7 +2838,7 @@ pub(crate) unsafe extern "system" fn decode_swap_chain_get_dest_size<
         let height_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.1);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.1);
         #[expect(
             unsafe_code,
             reason = "IDXGIDecodeSwapChain::GetDestSize: pHeight, as the header declares it for the C side"
@@ -2970,7 +2970,7 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
     let body = move || {
         let num_surfaces_most: Option<usize> = usize::try_from(num_surfaces)
             .ok()
-            .filter(|count| *count <= 1 << 16);
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS);
         let surface_length: Option<usize> =
             num_surfaces_most.map(|count| count * size_of::<usize>());
         let answer = guarded(Err(E_FAIL), move || {
@@ -3033,7 +3033,7 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
                         .0
                         .iter_mut(),
                 ) {
-                    let address = value.take().and_then(|value| serve(KEY, value, record(), surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>)).map_or(0, |served| served.into_address().get());
+                    let address = value.take().and_then(|value| serve(KEY, value, record(), surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>)).map_or(usize::MIN, |served| served.into_address().get());
                     put_usize(bytes, usize::MIN, address);
                 }
             }
@@ -3107,14 +3107,14 @@ pub unsafe extern "system" fn device_get_gpu_thread_priority<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let priority_value = found.value().get_gpu_thread_priority()?;
             drop(found);
-            let mut priority_bytes = [u8::MIN; 4];
+            let mut priority_bytes = [u8::MIN; size_of::<i32>()];
             put_i32(&mut priority_bytes, usize::MIN, priority_value);
             Ok((priority_bytes,))
         });
         let priority_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<i32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIDevice::GetGPUThreadPriority: pPriority, as the header declares it for the C side"
@@ -3198,14 +3198,14 @@ pub unsafe extern "system" fn device1_get_maximum_frame_latency<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let max_latency_value = found.value().get_maximum_frame_latency()?;
             drop(found);
-            let mut max_latency_bytes = [u8::MIN; 4];
+            let mut max_latency_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut max_latency_bytes, usize::MIN, max_latency_value);
             Ok((max_latency_bytes,))
         });
         let max_latency_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIDevice1::GetMaximumFrameLatency: pMaxLatency, as the header declares it for the C side"
@@ -3239,7 +3239,7 @@ pub unsafe extern "system" fn device2_offer_resources<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let num_resources_most = usize::try_from(num_resources)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
                 .ok_or(E_INVALIDARG)?;
             let resources_count = num_resources_most;
             let resources_bytes = if resources_count == 0 {
@@ -3263,7 +3263,7 @@ pub unsafe extern "system" fn device2_offer_resources<
                 .0
             {
                 let address = get_usize(element, usize::MIN);
-                resources_found.push(if address == 0 { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
+                resources_found.push(if address == usize::MIN { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
             }
             let resources: Vec<Option<&<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>> = resources_found.iter().map(|held| held.as_ref().map(|held| held.value())).collect();
             let priority =
@@ -3297,7 +3297,7 @@ pub unsafe extern "system" fn device2_reclaim_resources<
     let body = move || {
         let num_resources_most: Option<usize> = usize::try_from(num_resources)
             .ok()
-            .filter(|count| *count <= 1 << 16);
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS);
         let discarded_length: Option<usize> = num_resources_most.map(|count| count * 4);
         let answer = guarded(Err(E_FAIL), move || {
             let discarded_length = discarded_length.ok_or(E_INVALIDARG)?;
@@ -3325,16 +3325,18 @@ pub unsafe extern "system" fn device2_reclaim_resources<
                 .0
             {
                 let address = get_usize(element, usize::MIN);
-                resources_found.push(if address == 0 { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
+                resources_found.push(if address == usize::MIN { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
             }
             let resources: Vec<Option<&<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>> = resources_found.iter().map(|held| held.as_ref().map(|held| held.value())).collect();
             let discarded_value = found.value().reclaim_resources(&resources)?;
             drop(found);
             let mut discarded_bytes = vec![u8::MIN; discarded_length];
-            for (value, bytes) in discarded_value
-                .iter()
-                .zip(discarded_bytes.as_chunks_mut::<4>().0.iter_mut())
-            {
+            for (value, bytes) in discarded_value.iter().zip(
+                discarded_bytes
+                    .as_chunks_mut::<{ size_of::<i32>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
                 put_i32(bytes, usize::MIN, i32::from(*value));
             }
             Ok((discarded_bytes,))
@@ -3426,7 +3428,7 @@ pub unsafe extern "system" fn device4_offer_resources1<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let num_resources_most = usize::try_from(num_resources)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
                 .ok_or(E_INVALIDARG)?;
             let resources_count = num_resources_most;
             let resources_bytes = if resources_count == 0 {
@@ -3450,7 +3452,7 @@ pub unsafe extern "system" fn device4_offer_resources1<
                 .0
             {
                 let address = get_usize(element, usize::MIN);
-                resources_found.push(if address == 0 { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
+                resources_found.push(if address == usize::MIN { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
             }
             let resources: Vec<Option<&<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>> = resources_found.iter().map(|held| held.as_ref().map(|held| held.value())).collect();
             let priority =
@@ -3487,7 +3489,7 @@ pub unsafe extern "system" fn device4_reclaim_resources1<
     let body = move || {
         let num_resources_most: Option<usize> = usize::try_from(num_resources)
             .ok()
-            .filter(|count| *count <= 1 << 16);
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS);
         let results_length: Option<usize> = num_resources_most.map(|count| count * 4);
         let answer = guarded(Err(E_FAIL), move || {
             let results_length = results_length.ok_or(E_INVALIDARG)?;
@@ -3515,16 +3517,18 @@ pub unsafe extern "system" fn device4_reclaim_resources1<
                 .0
             {
                 let address = get_usize(element, usize::MIN);
-                resources_found.push(if address == 0 { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
+                resources_found.push(if address == usize::MIN { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
             }
             let resources: Vec<Option<&<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>> = resources_found.iter().map(|held| held.as_ref().map(|held| held.value())).collect();
             let results_value = found.value().reclaim_resources1(&resources)?;
             drop(found);
             let mut results_bytes = vec![u8::MIN; results_length];
-            for (value, bytes) in results_value
-                .iter()
-                .zip(results_bytes.as_chunks_mut::<4>().0.iter_mut())
-            {
+            for (value, bytes) in results_value.iter().zip(
+                results_bytes
+                    .as_chunks_mut::<{ size_of::<i32>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
                 put_i32(bytes, usize::MIN, value.0);
             }
             Ok((results_bytes,))
@@ -3821,14 +3825,14 @@ pub unsafe extern "system" fn factory_get_window_association<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let window_handle_value = found.value().get_window_association()?;
             drop(found);
-            let mut window_handle_bytes = [u8::MIN; 8];
+            let mut window_handle_bytes = [u8::MIN; size_of::<usize>()];
             put_usize(&mut window_handle_bytes, usize::MIN, window_handle_value.0);
             Ok((window_handle_bytes,))
         });
         let window_handle_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 8], |written| written.0);
+            .map_or([u8::MIN; size_of::<usize>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory::GetWindowAssociation: pWindowHandle, as the header declares it for the C side"
@@ -4307,14 +4311,14 @@ pub unsafe extern "system" fn factory2_register_stereo_status_window<
                 .value()
                 .register_stereo_status_window(window_handle, w_msg)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory2::RegisterStereoStatusWindow: pdwCookie, as the header declares it for the C side"
@@ -4351,14 +4355,14 @@ pub unsafe extern "system" fn factory2_register_stereo_status_event<
             let h_event = component_object_model::structures::Handle(h_event);
             let pdw_cookie_value = found.value().register_stereo_status_event(h_event)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory2::RegisterStereoStatusEvent: pdwCookie, as the header declares it for the C side"
@@ -4427,14 +4431,14 @@ pub unsafe extern "system" fn factory2_register_occlusion_status_window<
                 .value()
                 .register_occlusion_status_window(window_handle, w_msg)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory2::RegisterOcclusionStatusWindow: pdwCookie, as the header declares it for the C side"
@@ -4471,14 +4475,14 @@ pub unsafe extern "system" fn factory2_register_occlusion_status_event<
             let h_event = component_object_model::structures::Handle(h_event);
             let pdw_cookie_value = found.value().register_occlusion_status_event(h_event)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory2::RegisterOcclusionStatusEvent: pdwCookie, as the header declares it for the C side"
@@ -4963,14 +4967,14 @@ pub(crate) unsafe extern "system" fn factory7_register_adapters_changed_event<
             let h_event = component_object_model::structures::Handle(h_event);
             let pdw_cookie_value = found.value().register_adapters_changed_event(h_event)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory7::RegisterAdaptersChangedEvent: pdwCookie, as the header declares it for the C side"
@@ -6262,7 +6266,7 @@ pub unsafe extern "system" fn object_set_private_data<
             let name = name.ok_or(E_INVALIDARG)?;
             let data_size_most = usize::try_from(data_size)
                 .ok()
-                .filter(|count| *count <= 1 << 24)
+                .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
                 .ok_or(E_INVALIDARG)?;
             let data_count = data_size_most;
             let data_bytes = if data_count == 0 {
@@ -6274,12 +6278,12 @@ pub unsafe extern "system" fn object_set_private_data<
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `DataSize` as the count of `pData`: that many elements of 1 bytes, readable for the call.
                 unsafe {
-                    read_only_at(data, data_count)
+                    read_only_at(data, data_count * size_of::<u8>())
                 }
             };
             let data: Vec<_> = data_bytes
                 .ok_or(E_INVALIDARG)?
-                .as_chunks::<1>()
+                .as_chunks::<{ size_of::<u8>() }>()
                 .0
                 .iter()
                 .map(|element| get_u8(element, usize::MIN))
@@ -6531,9 +6535,9 @@ pub unsafe extern "system" fn output_get_display_mode_list<
         )]
         // SAFETY: the metadata's `pNumModes` is a UINT in and out: four bytes, readable for the call, or null.
         let num_modes_read = unsafe { read_bytes(num_modes, &mut num_modes_room) };
-        let num_modes_most: Option<usize> = usize::try_from(get_u32(&num_modes_room, 0))
+        let num_modes_most: Option<usize> = usize::try_from(get_u32(&num_modes_room, usize::MIN))
             .ok()
-            .filter(|room| *room <= 1 << 16);
+            .filter(|room| *room <= wcontainers_component_object_model_direct::MOST_ELEMENTS);
         let desc_length: Option<usize> = if !num_modes_read {
             None
         } else if desc.is_null() {
@@ -6549,16 +6553,13 @@ pub unsafe extern "system" fn output_get_display_mode_list<
             let desc_value = found.value().get_display_mode_list(enum_format, flags)?;
             drop(found);
             let mut desc_bytes = vec![u8::MIN; desc_length];
-            for (value, bytes) in desc_value
-                .iter()
-                .zip(desc_bytes.as_chunks_mut::<28>().0.iter_mut())
-            {
-                encode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(value, bytes);
-            }
+            for (value, bytes) in desc_value.iter().zip(desc_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(value, bytes); }
             let desc_number = u32::try_from(if desc.is_null() {
                 desc_value.len()
             } else {
-                desc_value.len().min(desc_length / 28)
+                desc_value.len().min(
+                    desc_length / size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>(),
+                )
             })
             .unwrap_or(u32::MAX)
             .to_le_bytes();
@@ -7020,9 +7021,9 @@ pub unsafe extern "system" fn output1_get_display_mode_list1<
         )]
         // SAFETY: the metadata's `pNumModes` is a UINT in and out: four bytes, readable for the call, or null.
         let num_modes_read = unsafe { read_bytes(num_modes, &mut num_modes_room) };
-        let num_modes_most: Option<usize> = usize::try_from(get_u32(&num_modes_room, 0))
+        let num_modes_most: Option<usize> = usize::try_from(get_u32(&num_modes_room, usize::MIN))
             .ok()
-            .filter(|room| *room <= 1 << 16);
+            .filter(|room| *room <= wcontainers_component_object_model_direct::MOST_ELEMENTS);
         let desc_length: Option<usize> = if !num_modes_read {
             None
         } else if desc.is_null() {
@@ -7038,16 +7039,20 @@ pub unsafe extern "system" fn output1_get_display_mode_list1<
             let desc_value = found.value().get_display_mode_list1(enum_format, flags)?;
             drop(found);
             let mut desc_bytes = vec![u8::MIN; desc_length];
-            for (value, bytes) in desc_value
-                .iter()
-                .zip(desc_bytes.as_chunks_mut::<32>().0.iter_mut())
-            {
+            for (value, bytes) in desc_value.iter().zip(
+                desc_bytes
+                    .as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
                 encode_windows_win32_graphics_dxgi_dxgi_mode_desc1(value, bytes);
             }
             let desc_number = u32::try_from(if desc.is_null() {
                 desc_value.len()
             } else {
-                desc_value.len().min(desc_length / 32)
+                desc_value
+                    .len()
+                    .min(desc_length / size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>())
             })
             .unwrap_or(u32::MAX)
             .to_le_bytes();
@@ -7294,14 +7299,14 @@ pub unsafe extern "system" fn output3_check_overlay_support<
                 .value()
                 .check_overlay_support(enum_format, concerned_device_found.get())?;
             drop(found);
-            let mut flags_bytes = [u8::MIN; 4];
+            let mut flags_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut flags_bytes, usize::MIN, flags_value);
             Ok((flags_bytes,))
         });
         let flags_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIOutput3::CheckOverlaySupport: pFlags, as the header declares it for the C side"
@@ -7353,14 +7358,14 @@ pub unsafe extern "system" fn output4_check_overlay_color_space_support<
                 concerned_device_found.get(),
             )?;
             drop(found);
-            let mut flags_bytes = [u8::MIN; 4];
+            let mut flags_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut flags_bytes, usize::MIN, flags_value);
             Ok((flags_bytes,))
         });
         let flags_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIOutput4::CheckOverlayColorSpaceSupport: pFlags, as the header declares it for the C side"
@@ -7407,7 +7412,7 @@ pub unsafe extern "system" fn output5_duplicate_output1<
             let flags = flags;
             let supported_formats_count_most = usize::try_from(supported_formats_count)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
                 .ok_or(E_INVALIDARG)?;
             let supported_formats_count = supported_formats_count_most;
             let supported_formats_bytes = if supported_formats_count == 0 {
@@ -7419,12 +7424,15 @@ pub unsafe extern "system" fn output5_duplicate_output1<
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `SupportedFormatsCount` as the count of `pSupportedFormats`: that many elements of 4 bytes, readable for the call.
                 unsafe {
-                    read_only_at(supported_formats, supported_formats_count * 4)
+                    read_only_at(
+                        supported_formats,
+                        supported_formats_count * size_of::<i32>(),
+                    )
                 }
             };
             let supported_formats: Vec<_> = supported_formats_bytes
                 .ok_or(E_INVALIDARG)?
-                .as_chunks::<4>()
+                .as_chunks::<{ size_of::<i32>() }>()
                 .0
                 .iter()
                 .map(|element| {
@@ -7525,14 +7533,14 @@ pub(crate) unsafe extern "system" fn output6_check_hardware_composition_support<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let flags_value = found.value().check_hardware_composition_support()?;
             drop(found);
-            let mut flags_bytes = [u8::MIN; 4];
+            let mut flags_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut flags_bytes, usize::MIN, flags_value);
             Ok((flags_bytes,))
         });
         let flags_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIOutput6::CheckHardwareCompositionSupport: pFlags, as the header declares it for the C side"
@@ -7693,7 +7701,7 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_dirty_rects<
                 .value()
                 .get_frame_dirty_rects(&mut dirty_rects_buffer)?;
             drop(found);
-            let mut dirty_rects_buffer_size_required_bytes = [u8::MIN; 4];
+            let mut dirty_rects_buffer_size_required_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut dirty_rects_buffer_size_required_bytes,
                 usize::MIN,
@@ -7704,7 +7712,7 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_dirty_rects<
         let dirty_rects_buffer_size_required_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIOutputDuplication::GetFrameDirtyRects: pDirtyRectsBufferSizeRequired, as the header declares it for the C side"
@@ -7758,7 +7766,7 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_move_rects<
             let move_rects_buffer_size_required_value =
                 found.value().get_frame_move_rects(&mut move_rect_buffer)?;
             drop(found);
-            let mut move_rects_buffer_size_required_bytes = [u8::MIN; 4];
+            let mut move_rects_buffer_size_required_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut move_rects_buffer_size_required_bytes,
                 usize::MIN,
@@ -7769,7 +7777,7 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_move_rects<
         let move_rects_buffer_size_required_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIOutputDuplication::GetFrameMoveRects: pMoveRectsBufferSizeRequired, as the header declares it for the C side"
@@ -7828,7 +7836,7 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_pointer_shape<
                 .value()
                 .get_frame_pointer_shape(&mut pointer_shape_buffer)?;
             drop(found);
-            let mut pointer_shape_buffer_size_required_bytes = [u8::MIN; 4];
+            let mut pointer_shape_buffer_size_required_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut pointer_shape_buffer_size_required_bytes,
                 usize::MIN,
@@ -7848,7 +7856,7 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_pointer_shape<
         let pointer_shape_buffer_size_required_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIOutputDuplication::GetFramePointerShape: pPointerShapeBufferSizeRequired, as the header declares it for the C side"
@@ -7974,14 +7982,14 @@ pub unsafe extern "system" fn resource_get_shared_handle<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let shared_handle_value = found.value().get_shared_handle()?;
             drop(found);
-            let mut shared_handle_bytes = [u8::MIN; 8];
+            let mut shared_handle_bytes = [u8::MIN; size_of::<usize>()];
             put_usize(&mut shared_handle_bytes, usize::MIN, shared_handle_value.0);
             Ok((shared_handle_bytes,))
         });
         let shared_handle_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 8], |written| written.0);
+            .map_or([u8::MIN; size_of::<usize>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIResource::GetSharedHandle: pSharedHandle, as the header declares it for the C side"
@@ -8014,14 +8022,14 @@ pub unsafe extern "system" fn resource_get_usage<V: directx_graphics_infrastruct
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let usage_value = found.value().get_usage()?;
             drop(found);
-            let mut usage_bytes = [u8::MIN; 4];
+            let mut usage_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut usage_bytes, usize::MIN, usage_value.0);
             Ok((usage_bytes,))
         });
         let usage_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIResource::GetUsage: pUsage, as the header declares it for the C side"
@@ -8085,7 +8093,7 @@ pub unsafe extern "system" fn resource_get_eviction_priority<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let eviction_priority_value = found.value().get_eviction_priority()?;
             drop(found);
-            let mut eviction_priority_bytes = [u8::MIN; 4];
+            let mut eviction_priority_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut eviction_priority_bytes,
                 usize::MIN,
@@ -8096,7 +8104,7 @@ pub unsafe extern "system" fn resource_get_eviction_priority<
         let eviction_priority_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIResource::GetEvictionPriority: pEvictionPriority, as the header declares it for the C side"
@@ -8285,14 +8293,14 @@ pub unsafe extern "system" fn surface1_get_dc<V: directx_graphics_infrastructure
             let discard = discard != 0;
             let phdc_value = found.value().get_dc(discard)?;
             drop(found);
-            let mut phdc_bytes = [u8::MIN; 8];
+            let mut phdc_bytes = [u8::MIN; size_of::<usize>()];
             put_usize(&mut phdc_bytes, usize::MIN, phdc_value.0);
             Ok((phdc_bytes,))
         });
         let phdc_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 8], |written| written.0);
+            .map_or([u8::MIN; size_of::<usize>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISurface1::GetDC: phdc, as the header declares it for the C side"
@@ -8451,7 +8459,7 @@ pub unsafe extern "system" fn surface2_get_resource<
                     return Err(E_NOINTERFACE);
                 }
             };
-            let mut subresource_index_bytes = [u8::MIN; 4];
+            let mut subresource_index_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut subresource_index_bytes,
                 usize::MIN,
@@ -8475,7 +8483,7 @@ pub unsafe extern "system" fn surface2_get_resource<
         let subresource_index_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.1);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.1);
         #[expect(
             unsafe_code,
             reason = "IDXGISurface2::GetResource: pSubresourceIndex, as the header declares it for the C side"
@@ -8650,7 +8658,7 @@ pub unsafe extern "system" fn swap_chain_get_fullscreen_state<
             let target_value = Shield::new(target_value);
             let this_weak = found.weak();
             drop(found);
-            let mut fullscreen_bytes = [u8::MIN; 4];
+            let mut fullscreen_bytes = [u8::MIN; size_of::<i32>()];
             put_i32(
                 &mut fullscreen_bytes,
                 usize::MIN,
@@ -8662,7 +8670,7 @@ pub unsafe extern "system" fn swap_chain_get_fullscreen_state<
             Ok((
                 fullscreen_bytes,
                 (if target.is_null() {
-                    0
+                    usize::MIN
                 } else {
                     target_served.into_address().get()
                 })
@@ -8672,7 +8680,7 @@ pub unsafe extern "system" fn swap_chain_get_fullscreen_state<
         let fullscreen_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<i32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain::GetFullscreenState: pFullscreen, as the header declares it for the C side"
@@ -8942,7 +8950,7 @@ pub unsafe extern "system" fn swap_chain_get_last_present_count<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let last_present_count_value = found.value().get_last_present_count()?;
             drop(found);
-            let mut last_present_count_bytes = [u8::MIN; 4];
+            let mut last_present_count_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut last_present_count_bytes,
                 usize::MIN,
@@ -8953,7 +8961,7 @@ pub unsafe extern "system" fn swap_chain_get_last_present_count<
         let last_present_count_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain::GetLastPresentCount: pLastPresentCount, as the header declares it for the C side"
@@ -9078,14 +9086,14 @@ pub unsafe extern "system" fn swap_chain1_get_hwnd<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let hwnd_value = found.value().get_hwnd()?;
             drop(found);
-            let mut hwnd_bytes = [u8::MIN; 8];
+            let mut hwnd_bytes = [u8::MIN; size_of::<usize>()];
             put_usize(&mut hwnd_bytes, usize::MIN, hwnd_value.0);
             Ok((hwnd_bytes,))
         });
         let hwnd_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 8], |written| written.0);
+            .map_or([u8::MIN; size_of::<usize>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain1::GetHwnd: pHwnd, as the header declares it for the C side"
@@ -9270,7 +9278,7 @@ pub unsafe extern "system" fn swap_chain1_get_restrict_to_output<
             drop(found);
             let restrict_to_output_served = match restrict_to_output_value.take() { Some(value) => Some(serve(KEY, value, record(), output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?), None => None };
             Ok((restrict_to_output_served
-                .map_or(0, |served| served.into_address().get())
+                .map_or(usize::MIN, |served| served.into_address().get())
                 .to_ne_bytes(),))
         });
         let restrict_to_output_written = answer
@@ -9420,14 +9428,14 @@ pub unsafe extern "system" fn swap_chain1_get_rotation<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let rotation_value = found.value().get_rotation()?;
             drop(found);
-            let mut rotation_bytes = [u8::MIN; 4];
+            let mut rotation_bytes = [u8::MIN; size_of::<i32>()];
             put_i32(&mut rotation_bytes, usize::MIN, rotation_value.0);
             Ok((rotation_bytes,))
         });
         let rotation_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<i32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain1::GetRotation: pRotation, as the header declares it for the C side"
@@ -9508,16 +9516,16 @@ pub unsafe extern "system" fn swap_chain2_get_source_size<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let (width_value, height_value) = found.value().get_source_size()?;
             drop(found);
-            let mut width_bytes = [u8::MIN; 4];
+            let mut width_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut width_bytes, usize::MIN, width_value);
-            let mut height_bytes = [u8::MIN; 4];
+            let mut height_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut height_bytes, usize::MIN, height_value);
             Ok((width_bytes, height_bytes))
         });
         let width_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain2::GetSourceSize: pWidth, as the header declares it for the C side"
@@ -9527,7 +9535,7 @@ pub unsafe extern "system" fn swap_chain2_get_source_size<
         let height_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.1);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.1);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain2::GetSourceSize: pHeight, as the header declares it for the C side"
@@ -9590,14 +9598,14 @@ pub unsafe extern "system" fn swap_chain2_get_maximum_frame_latency<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let max_latency_value = found.value().get_maximum_frame_latency()?;
             drop(found);
-            let mut max_latency_bytes = [u8::MIN; 4];
+            let mut max_latency_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut max_latency_bytes, usize::MIN, max_latency_value);
             Ok((max_latency_bytes,))
         });
         let max_latency_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain2::GetMaximumFrameLatency: pMaxLatency, as the header declares it for the C side"
@@ -9769,7 +9777,7 @@ pub unsafe extern "system" fn swap_chain3_check_color_space_support<
                 directx_graphics_infrastructure::enumerations::ColorSpaceType(color_space);
             let color_space_support_value = found.value().check_color_space_support(color_space)?;
             drop(found);
-            let mut color_space_support_bytes = [u8::MIN; 4];
+            let mut color_space_support_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut color_space_support_bytes,
                 usize::MIN,
@@ -9780,7 +9788,7 @@ pub unsafe extern "system" fn swap_chain3_check_color_space_support<
         let color_space_support_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain3::CheckColorSpaceSupport: pColorSpaceSupport, as the header declares it for the C side"
@@ -9866,7 +9874,7 @@ pub(crate) unsafe extern "system" fn swap_chain4_set_hdr_meta_data<
             let meta_data_absent = meta_data.is_null();
             let size_most = usize::try_from(size)
                 .ok()
-                .filter(|count| *count <= 1 << 24)
+                .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
                 .ok_or(E_INVALIDARG)?;
             let meta_data_count = size_most;
             let meta_data_bytes = if meta_data_count == 0 || meta_data.is_null() {
@@ -9878,12 +9886,12 @@ pub(crate) unsafe extern "system" fn swap_chain4_set_hdr_meta_data<
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `Size` as the count of `pMetaData`: that many elements of 1 bytes, readable for the call.
                 unsafe {
-                    read_only_at(meta_data, meta_data_count)
+                    read_only_at(meta_data, meta_data_count * size_of::<u8>())
                 }
             };
             let meta_data: Vec<_> = meta_data_bytes
                 .ok_or(E_INVALIDARG)?
-                .as_chunks::<1>()
+                .as_chunks::<{ size_of::<u8>() }>()
                 .0
                 .iter()
                 .map(|element| get_u8(element, usize::MIN))
@@ -10005,13 +10013,13 @@ pub(crate) unsafe extern "system" fn swap_chain_media_check_present_duration_sup
                     .value()
                     .check_present_duration_support(desired_present_duration)?;
             drop(found);
-            let mut closest_smaller_present_duration_bytes = [u8::MIN; 4];
+            let mut closest_smaller_present_duration_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut closest_smaller_present_duration_bytes,
                 usize::MIN,
                 closest_smaller_present_duration_value,
             );
-            let mut closest_larger_present_duration_bytes = [u8::MIN; 4];
+            let mut closest_larger_present_duration_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut closest_larger_present_duration_bytes,
                 usize::MIN,
@@ -10025,7 +10033,7 @@ pub(crate) unsafe extern "system" fn swap_chain_media_check_present_duration_sup
         let closest_smaller_present_duration_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChainMedia::CheckPresentDurationSupport: pClosestSmallerPresentDuration, as the header declares it for the C side"
@@ -10040,7 +10048,7 @@ pub(crate) unsafe extern "system" fn swap_chain_media_check_present_duration_sup
         let closest_larger_present_duration_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.1);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.1);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChainMedia::CheckPresentDurationSupport: pClosestLargerPresentDuration, as the header declares it for the C side"

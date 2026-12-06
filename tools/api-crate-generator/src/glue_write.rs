@@ -138,7 +138,7 @@ impl Writer<'_, '_> {
         match element {
             Part::StructIn { coded, .. } => format!("decode_{}({bytes})", coded.ident),
             Part::Value { c, .. } => Self::convert_in(element, &format!("get_{c}({bytes}, usize::MIN)")),
-            _ => format!("get_u32({bytes}, 0)"),
+            _ => format!("get_u32({bytes}, usize::MIN)"),
         }
     }
 
@@ -231,7 +231,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(pre, "    #[expect(unsafe_code, reason = \"{place}: {count_metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(pre, "    // SAFETY: the metadata's `{count_metadata}` is a UINT in and out: four bytes, readable for the call, or null.");
                     let _ = writeln!(pre, "    let {count_name}_read = unsafe {{ read_bytes({count_name}, &mut {count_name}_room) }};");
-                    let _ = writeln!(pre, "    let {count_name}_most: Option<usize> = usize::try_from(get_u32(&{count_name}_room, 0)).ok().filter(|room| *room <= {MOST_ELEMENTS});");
+                    let _ = writeln!(pre, "    let {count_name}_most: Option<usize> = usize::try_from(get_u32(&{count_name}_room, usize::MIN)).ok().filter(|room| *room <= {MOST_ELEMENTS});");
                 }
                 let bytes = super::times("room", &size);
                 let _ = writeln!(pre, "    let {name}_length: Option<usize> = if !{count_name}_read {{ None }} else if {name}.is_null() {{ Some(0) }} else {{ {count_name}_most.map(|room| {bytes}) }};");
@@ -399,8 +399,9 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            let {name}_bytes = if {empty} {{ Some(Vec::new()) }} else {{");
                     let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "                // SAFETY: the metadata's `NativeArrayInfo` names `{}` as the count of `{metadata}`: that many elements of {size} bytes, readable for the call.", method.params[*count].name);
-                    let _ = writeln!(inner, "                unsafe {{ read_only_at({name}, {}) }}\n            }};", super::times(&format!("{name}_count"), &size.to_string()));
+                    let _ = writeln!(inner, "                unsafe {{ read_only_at({name}, {}) }}\n            }};", super::times(&format!("{name}_count"), &super::size_text(element, *size)));
                     let read = Self::element_read(element, "element");
+                    let chunk = super::size_argument(element, *size);
                     if let Part::StructIn { coded, .. } = element.as_ref()
                         && let Some(selected) = &coded.selected
                     {
@@ -411,13 +412,13 @@ impl Writer<'_, '_> {
                         let kind_type = self.kind_type(selected.kind, api_type);
                         let ident = &coded.ident;
                         let _ = writeln!(inner, "            let {name}_read = {};", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
-                        let _ = writeln!(inner, "            let {name}_elements = {name}_read.as_chunks::<{size}>().0;");
+                        let _ = writeln!(inner, "            let {name}_elements = {name}_read.as_chunks::<{chunk}>().0;");
                         let _ = writeln!(inner, "            let mut {name}_found = Vec::new();");
                         let _ = writeln!(inner, "            let mut {name}: Vec<_> = {};", fail(&format!("{name}_elements.iter().map(|element| decode_{ident}(element)).collect::<Option<Vec<_>>>()"), "E_INVALIDARG"));
                         let _ = writeln!(inner, "            for (element, value) in {name}_elements.iter().zip(&{name}) {{");
                         let _ = writeln!(inner, "                for (at, _) in objects_of_{ident}(value) {{");
                         let _ = writeln!(inner, "                    let address = get_usize(element, at);");
-                        let _ = writeln!(inner, "                    let object = if address == 0 {{ None }} else {{ Some({}) }};", fail(&format!("object::<{kind_type}>(KEY, address)"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "                    let object = if address == usize::MIN {{ None }} else {{ Some({}) }};", fail(&format!("object::<{kind_type}>(KEY, address)"), "E_INVALIDARG"));
                         if self.descriptor_device_kinds(self.current.get()).contains(&selected.kind) {
                             let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
                             let _ = writeln!(inner, "                    if object.as_ref().is_some_and(|held| !crate::heaps::owned_by(held, {}.as_ref())) {{ return {refused}; }}", self.call_device_now(place));
@@ -431,7 +432,7 @@ impl Writer<'_, '_> {
                         // Each element's texts, copied once each up to its first zero unit; an unended text refuses the
                         // call, and so does a null one unless it may be null (`text_kept`).
                         let _ = writeln!(inner, "            let mut {name} = Vec::new();");
-                        let _ = writeln!(inner, "            for element in {}.as_chunks::<{size}>().0 {{", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            for element in {}.as_chunks::<{chunk}>().0 {{", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
                         let _ = writeln!(inner, "                let mut texts = Vec::new();");
                         for (index, (field, _, _, or_null)) in coded.texts.iter().enumerate() {
                             let _ = writeln!(inner, "                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(element, TEXTS_{}[{index}]));", coded.ident.to_ascii_uppercase());
@@ -442,7 +443,7 @@ impl Writer<'_, '_> {
                         }
                         let _ = writeln!(inner, "                {name}.push(decode_{}_with(element, texts));\n            }}", coded.ident);
                     } else {
-                        let _ = writeln!(inner, "            let {name}: Vec<_> = {}.as_chunks::<{size}>().0.iter().map(|element| {read}).collect();", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let {name}: Vec<_> = {}.as_chunks::<{chunk}>().0.iter().map(|element| {read}).collect();", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
                     }
                     if let Part::StructIn { coded, .. } = element.as_ref()
                         && !coded.addresses.is_empty()
@@ -495,11 +496,11 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            for element in {}.as_chunks::<{{ size_of::<usize>() }}>().0 {{", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
                     let _ = writeln!(inner, "                let address = get_usize(element, usize::MIN);");
                     if let Some((owned, refused)) = &owner {
-                        let _ = writeln!(inner, "                let element = if address == 0 {{ None }} else {{ Some({}) }};", fail(&lookup, "E_INVALIDARG"));
+                        let _ = writeln!(inner, "                let element = if address == usize::MIN {{ None }} else {{ Some({}) }};", fail(&lookup, "E_INVALIDARG"));
                         let _ = writeln!(inner, "                if let Some(held) = &element && !{owned} {{ {refused} }}");
                         let _ = writeln!(inner, "                {name}_found.push(element);");
                     } else {
-                        let _ = writeln!(inner, "                {name}_found.push(if address == 0 {{ None }} else {{ Some({}) }});", fail(&lookup, "E_INVALIDARG"));
+                        let _ = writeln!(inner, "                {name}_found.push(if address == usize::MIN {{ None }} else {{ Some({}) }});", fail(&lookup, "E_INVALIDARG"));
                     }
                     let _ = writeln!(inner, "            }}");
                     let _ = writeln!(inner, "            let {name}: Vec<Option<{held_type}>> = {name}_found.iter().map(|held| held.as_ref().map(|held| held.{get})).collect();");
@@ -618,7 +619,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "            // SAFETY: the metadata's `NativeArrayInfo` gives `{metadata}` {length} elements of {size} bytes ({total} bytes), readable for the call, or null.");
                     let _ = writeln!(inner, "            let {name}_bytes = unsafe {{ read_only_at({name}, {total}) }};");
-                    let read = Self::element_read(element, &format!("&bytes[index * {size}..]"));
+                    let read = Self::element_read(element, &format!("&bytes[index * {}..]", super::size_text(element, *size)));
                     let _ = writeln!(inner, "            let {name}_null = {name}.is_null();");
                     let _ = writeln!(inner, "            let {name} = {name}_bytes.map(|bytes| core::array::from_fn(|index| {read}));");
                     if *optional {
@@ -785,7 +786,7 @@ impl Writer<'_, '_> {
                             Part::Value { c, .. } => c.clone(),
                             _ => "u32".to_string(),
                         };
-                        format!("({{ let mut {name}_bytes = [u8::MIN; {size}]; put_{c}(&mut {name}_bytes, usize::MIN, {}); {name}_bytes }},)", Self::convert_out(element, "answer"))
+                        format!("({{ let mut {name}_bytes = [u8::MIN; {}]; put_{c}(&mut {name}_bytes, usize::MIN, {}); {name}_bytes }},)", super::size_text(element, *size), Self::convert_out(element, "answer"))
                     }
                     _ => continue,
                 };
@@ -804,12 +805,12 @@ impl Writer<'_, '_> {
                 let role = &self.g.kinds[kinds[0]].name;
                 // No reference is handed out through a null pointer.
                 let _ = writeln!(inner, "            if {name}.is_null() {{ return None; }}");
-                let _ = writeln!(inner, "            if let Some(recorded) = related_of(&found, \"{role}\", 0) {{");
+                let _ = writeln!(inner, "            if let Some(recorded) = related_of(&found, \"{role}\", u32::MIN) {{");
                 let _ = writeln!(inner, "                return Some((recorded.into_address().get().to_ne_bytes(),));\n            }}");
                 // The object the implementation hands out is served at once, before `found` (whose drop may run the
                 // implementation's `Drop`) goes: no value of the implementation's is held across its code.
                 let _ = writeln!(inner, "            let made = {call};");
-                let _ = writeln!(inner, "            let Some(made) = made else {{ return Some((0_usize.to_ne_bytes(),)); }};");
+                let _ = writeln!(inner, "            let Some(made) = made else {{ return Some((usize::MIN.to_ne_bytes(),)); }};");
                 let _ = writeln!(inner, "            let {name} = serve(KEY, made, record(), {}::<{kind_type}>)?;", self.interfaces_fn(kinds[0], self.current.get()));
                 let _ = writeln!(inner, "            drop(found);");
                 let _ = writeln!(inner, "            if let Some(this_counted) = counted::<V>(KEY, this.addr()) {{");
@@ -1081,7 +1082,7 @@ impl Writer<'_, '_> {
                             Part::Value { c, .. } => c.clone(),
                             _ => "u32".to_string(),
                         };
-                        let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; {size}];");
+                        let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; {}];", super::size_text(element, *size));
                         let _ = writeln!(inner, "            put_{c}(&mut {name}_bytes, usize::MIN, {});", Self::convert_out(element, &format!("{name}_value")));
                         written.push(format!("{name}_bytes"));
                     }
@@ -1093,17 +1094,17 @@ impl Writer<'_, '_> {
                     Part::FixedOut { element, length, size } => {
                         let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; {}];", length * size);
                         let write = Self::element_write(element, "value", "bytes");
-                        let _ = writeln!(inner, "            for (value, bytes) in {name}_value.iter().zip({name}_bytes.as_chunks_mut::<{size}>().0.iter_mut()) {{ {write} }}");
+                        let _ = writeln!(inner, "            for (value, bytes) in {name}_value.iter().zip({name}_bytes.as_chunks_mut::<{}>().0.iter_mut()) {{ {write} }}", super::size_argument(element, *size));
                         written.push(format!("{name}_bytes"));
                     }
                     Part::ValuesOut { element, size, by_pointer, .. } => {
                         // Exactly the room C gave: an implementation's longer list is cut, a shorter one ends in zeros.
                         let _ = writeln!(inner, "            let mut {name}_bytes = vec![u8::MIN; {name}_length];");
                         let write = Self::element_write(element, "value", "bytes");
-                        let _ = writeln!(inner, "            for (value, bytes) in {name}_value.iter().zip({name}_bytes.as_chunks_mut::<{size}>().0.iter_mut()) {{ {write} }}");
+                        let _ = writeln!(inner, "            for (value, bytes) in {name}_value.iter().zip({name}_bytes.as_chunks_mut::<{}>().0.iter_mut()) {{ {write} }}", super::size_argument(element, *size));
                         if *by_pointer {
                             // A null array asks how many there are; otherwise the number written.
-                            let _ = writeln!(inner, "            let {name}_number = u32::try_from(if {name}.is_null() {{ {name}_value.len() }} else {{ {name}_value.len().min({name}_length / {size}) }}).unwrap_or(u32::MAX).to_le_bytes();");
+                            let _ = writeln!(inner, "            let {name}_number = u32::try_from(if {name}.is_null() {{ {name}_value.len() }} else {{ {name}_value.len().min({name}_length / {}) }}).unwrap_or(u32::MAX).to_le_bytes();", super::size_text(element, *size));
                         }
                         written.push(format!("{name}_bytes"));
                     }
@@ -1114,7 +1115,7 @@ impl Writer<'_, '_> {
                         let _ = writeln!(inner, "            let mut {name}_bytes = vec![u8::MIN; {name}_length];");
                         let _ = writeln!(inner, "            if !{name}.is_null() {{");
                         let _ = writeln!(inner, "                for (value, bytes) in {name}_value.into_iter().zip({name}_bytes.as_chunks_mut::<{{ size_of::<usize>() }}>().0.iter_mut()) {{");
-                        let _ = writeln!(inner, "                    let address = value.take().and_then(|value| serve(KEY, value, record(), {interfaces}::<{kind_type}>)).map_or(0, |served| served.into_address().get());");
+                        let _ = writeln!(inner, "                    let address = value.take().and_then(|value| serve(KEY, value, record(), {interfaces}::<{kind_type}>)).map_or(usize::MIN, |served| served.into_address().get());");
                         let _ = writeln!(inner, "                    put_usize(bytes, usize::MIN, address);\n                }}\n            }}");
                         written.push(format!("{name}_bytes"));
                     }
@@ -1141,9 +1142,9 @@ impl Writer<'_, '_> {
                 let refused = refused_null.contains(name);
                 match part {
                     Part::ObjectOut { made: true, .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } if refused => finals.push(format!("{value}.into_address().get().to_ne_bytes()")),
-                    Part::ObjectOut { made: false, .. } if refused => finals.push(format!("{value}.map_or(0, |served| served.into_address().get()).to_ne_bytes()")),
-                    Part::ObjectOut { made: true, .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } => finals.push(format!("(if {name}.is_null() {{ 0 }} else {{ {value}.into_address().get() }}).to_ne_bytes()")),
-                    Part::ObjectOut { made: false, .. } => finals.push(format!("(if {name}.is_null() {{ 0 }} else {{ {value}.map_or(0, |served| served.into_address().get()) }}).to_ne_bytes()")),
+                    Part::ObjectOut { made: false, .. } if refused => finals.push(format!("{value}.map_or(usize::MIN, |served| served.into_address().get()).to_ne_bytes()")),
+                    Part::ObjectOut { made: true, .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } => finals.push(format!("(if {name}.is_null() {{ usize::MIN }} else {{ {value}.into_address().get() }}).to_ne_bytes()")),
+                    Part::ObjectOut { made: false, .. } => finals.push(format!("(if {name}.is_null() {{ usize::MIN }} else {{ {value}.map_or(usize::MIN, |served| served.into_address().get()) }}).to_ne_bytes()")),
                     _ => finals.push(value.clone()),
                 }
             }
@@ -1184,7 +1185,7 @@ impl Writer<'_, '_> {
             let size = match part {
                 Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } => "size_of::<usize>()".to_string(),
                 Part::LentOut { coded, .. } => format!("size_of::<{}>()", coded.mirror),
-                Part::ValueOut { size, .. } => size.to_string(),
+                Part::ValueOut { size, element } => super::size_text(element, *size),
                 Part::StructOut { coded } => format!("size_of::<{}>()", coded.mirror),
                 Part::FixedOut { length, size, .. } => (length * size).to_string(),
                 Part::CountByPointer => "size_of::<u32>()".to_string(),
@@ -1360,7 +1361,7 @@ impl Writer<'_, '_> {
         if of_device {
             let _ = writeln!(inner, "            let call_device = crate::heaps::identity_of(&found);");
         } else {
-            let _ = writeln!(inner, "            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);");
+            let _ = writeln!(inner, "            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);");
         }
     }
 
@@ -1370,7 +1371,7 @@ impl Writer<'_, '_> {
         let (device_kind, _) = self.descriptor_kinds(self.current.get()).unwrap_or((usize::MAX, usize::MAX));
         let interface = place.split("::").next().unwrap_or_default();
         let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind);
-        if of_device { "crate::heaps::identity_of(&found)" } else { "related_of(&found, crate::heaps::DEVICE_ROLE, 0)" }
+        if of_device { "crate::heaps::identity_of(&found)" } else { "related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN)" }
     }
 
     /// The type of the GPU address line's resource kind, of the API typed `api_type`.
@@ -1426,7 +1427,7 @@ impl Writer<'_, '_> {
                 let kind_type = self.kind_type(*kind, api_type);
                 let _ = writeln!(inner, "            // `{label}`: null, or an object of the serving glue's.");
                 let _ = writeln!(inner, "            let {at_name}_address = get_usize(&{name}_bytes, {offsets}.0);");
-                let _ = writeln!(inner, "            let {at_name}_found = if {at_name}_address == 0 {{ None }} else {{ Some({}) }};", fail(&format!("object::<{kind_type}>(KEY, {at_name}_address)")));
+                let _ = writeln!(inner, "            let {at_name}_found = if {at_name}_address == usize::MIN {{ None }} else {{ Some({}) }};", fail(&format!("object::<{kind_type}>(KEY, {at_name}_address)")));
                 if judged.contains(kind) {
                     // Of the call's device only (the descriptor line's owners), the device held for the comparison alone: the
                     // call holds no reference of it while the implementation runs.
@@ -1443,6 +1444,13 @@ impl Writer<'_, '_> {
                 super::Pointed::Records { coded, .. } => coded.size,
                 super::Pointed::Object { .. } => 0,
             };
+            // The element's size as the generated text names it: from its type (`super::size_text`).
+            let sized = match &item.what {
+                super::Pointed::Values { rust, size } if super::primitive_size(rust) == Some(*size) => format!("size_of::<{rust}>()"),
+                super::Pointed::Records { coded, .. } => format!("size_of::<{}>()", coded.mirror),
+                _ => size.to_string(),
+            };
+            let chunk = if sized.starts_with("size_of") { format!("{{ {sized} }}") } else { sized.clone() };
             let count = if *count_type == "usize" { format!("Some(get_usize(&{name}_bytes, {count_at}))") } else { format!("usize::try_from(get_{count_type}(&{name}_bytes, {count_at})).ok()") };
             let most = super::most_of(&item.what);
             let _ = writeln!(inner, "            let {at_name}_count = {};", fail(&format!("{count}.filter(|count| *count <= {most})")));
@@ -1453,20 +1461,20 @@ impl Writer<'_, '_> {
                 _ => format!("the metadata's `NativeArrayInfo` names `{count_label}` as the count of `{label}`"),
             };
             let _ = writeln!(inner, "                // SAFETY: {why}: that many elements of {size} bytes, readable for the call.");
-            let _ = writeln!(inner, "                unsafe {{ read_only_at({address}, {}) }}\n            }};", super::times(&format!("{at_name}_count"), &size.to_string()));
+            let _ = writeln!(inner, "                unsafe {{ read_only_at({address}, {}) }}\n            }};", super::times(&format!("{at_name}_count"), &sized));
             let _ = writeln!(inner, "            let {at_name}_bytes = {};", fail(&format!("{at_name}_bytes")));
             match &item.what {
                 super::Pointed::Bytes => {
                     let _ = writeln!(inner, "            {name}.{rust} = {at_name}_bytes;");
                 }
-                super::Pointed::Values { rust: element, size } => {
-                    let _ = writeln!(inner, "            {name}.{rust} = {at_name}_bytes.as_chunks::<{size}>().0.iter().map(|element| get_{element}(element, usize::MIN)).collect();");
+                super::Pointed::Values { rust: element, .. } => {
+                    let _ = writeln!(inner, "            {name}.{rust} = {at_name}_bytes.as_chunks::<{chunk}>().0.iter().map(|element| get_{element}(element, usize::MIN)).collect();");
                 }
                 // (Every array of structures a description of the set points at holds texts: the only form written.)
                 super::Pointed::Records { coded: element } => {
                     // Each element's texts, copied once each up to its first zero unit; an unended text refuses the call,
                     // and so does a null one unless it may be null (`text_kept`).
-                    let _ = writeln!(inner, "            for element in {at_name}_bytes.as_chunks::<{size}>().0 {{");
+                    let _ = writeln!(inner, "            for element in {at_name}_bytes.as_chunks::<{chunk}>().0 {{");
                     let _ = writeln!(inner, "                let mut texts = Vec::new();");
                     for (text_index, (field, _, _, or_null)) in element.texts.iter().enumerate() {
                         let _ = writeln!(inner, "                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(element, TEXTS_{}[{text_index}]));", element.ident.to_ascii_uppercase());

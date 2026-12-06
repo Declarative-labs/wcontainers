@@ -876,9 +876,10 @@ pub(crate) unsafe extern "system" fn command_queue_execute_command_lists<
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let num_command_lists_most = usize::try_from(num_command_lists)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let num_command_lists_most =
+                usize::try_from(num_command_lists).ok().filter(|count| {
+                    *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS
+                })?;
             let command_lists_count = num_command_lists_most;
             let command_lists_bytes = if command_lists_count == 0 {
                 Some(Vec::new())
@@ -900,7 +901,7 @@ pub(crate) unsafe extern "system" fn command_queue_execute_command_lists<
             let mut command_lists_found = Vec::new();
             for element in command_lists_bytes?.as_chunks::<{ size_of::<usize>() }>().0 {
                 let address = get_usize(element, usize::MIN);
-                let element = if address == 0 {
+                let element = if address == usize::MIN {
                     None
                 } else {
                     Some(CommandListRefFound::<V::Api>::find(address)?)
@@ -908,7 +909,7 @@ pub(crate) unsafe extern "system" fn command_queue_execute_command_lists<
                 if let Some(held) = &element
                     && !crate::heaps::same_device(
                         held.related(crate::heaps::DEVICE_ROLE, 0),
-                        related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                        related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                     )
                 {
                     return None;
@@ -953,7 +954,7 @@ pub(crate) unsafe extern "system" fn command_queue_signal<V: direct3d_12::Comman
                 let held = &fence_found;
                 if !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 ) {
                     return Err(E_INVALIDARG);
                 }
@@ -1706,7 +1707,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[0].0,
             );
-            let desc_0_found = if desc_0_address == 0 {
+            let desc_0_found = if desc_0_address == usize::MIN {
                 None
             } else {
                 Some(
@@ -1727,7 +1728,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[1].1,
             ))
-            .filter(|count| *count <= 1 << 24)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
             .ok_or(E_INVALIDARG)?;
             let desc_1_bytes = if desc_1_count == 0 {
                 Some(Vec::new())
@@ -1747,7 +1748,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[2].1,
             ))
-            .filter(|count| *count <= 1 << 24)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
             .ok_or(E_INVALIDARG)?;
             let desc_2_bytes = if desc_2_count == 0 {
                 Some(Vec::new())
@@ -1767,7 +1768,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[3].1,
             ))
-            .filter(|count| *count <= 1 << 24)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
             .ok_or(E_INVALIDARG)?;
             let desc_3_bytes = if desc_3_count == 0 {
                 Some(Vec::new())
@@ -1787,7 +1788,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[4].1,
             ))
-            .filter(|count| *count <= 1 << 24)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
             .ok_or(E_INVALIDARG)?;
             let desc_4_bytes = if desc_4_count == 0 {
                 Some(Vec::new())
@@ -1807,7 +1808,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[5].1,
             ))
-            .filter(|count| *count <= 1 << 24)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
             .ok_or(E_INVALIDARG)?;
             let desc_5_bytes = if desc_5_count == 0 {
                 Some(Vec::new())
@@ -1828,7 +1829,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[6].1,
             ))
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
             .ok_or(E_INVALIDARG)?;
             let desc_6_bytes = if desc_6_count == 0 {
                 Some(Vec::new())
@@ -1839,39 +1840,25 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `StreamOutput.NumEntries` as the count of `StreamOutput.pSODeclaration`: that many elements of 24 bytes, readable for the call.
                 unsafe {
-                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[6].0)), desc_6_count * 24)
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[6].0)), desc_6_count * size_of::<WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout>())
                 }
             };
             let desc_6_bytes = desc_6_bytes.ok_or(E_INVALIDARG)?;
-            for element in desc_6_bytes.as_chunks::<24>().0 {
+            for element in desc_6_bytes.as_chunks::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout>() }>().0 {
                 let mut texts = Vec::new();
-                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(
-                    element,
-                    TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_SO_DECLARATION_ENTRY[0],
-                ));
-                #[expect(
-                    unsafe_code,
-                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's StreamOutput.pSODeclaration's semantic_name, as the header declares it for the C side"
-                )]
+                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(element, TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_SO_DECLARATION_ENTRY[0]));
+                #[expect(unsafe_code, reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's StreamOutput.pSODeclaration's semantic_name, as the header declares it for the C side")]
                 // SAFETY: each element's `semantic_name` is a `PSTR` and `In`: bytes ending at the first zero byte, readable for the call, or null.
                 let text = unsafe { read_text(address, size_of::<u8>(), MOST_TEXT_UNITS) };
-                texts.push(if address.is_null() {
-                    None
-                } else {
-                    Some(std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default())
-                });
-                desc.stream_output.so_declaration.push(
-                    decode_windows_win32_graphics_direct_3d12_d_3d12_so_declaration_entry_with(
-                        element, texts,
-                    ),
-                );
+                texts.push(if address.is_null() { None } else { Some(std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default()) });
+                desc.stream_output.so_declaration.push(decode_windows_win32_graphics_direct_3d12_d_3d12_so_declaration_entry_with(element, texts));
             }
             let desc_7_count = usize::try_from(get_u32(
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[7].1,
             ))
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
             .ok_or(E_INVALIDARG)?;
             let desc_7_bytes = if desc_7_count == 0 {
                 Some(Vec::new())
@@ -1882,12 +1869,12 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `StreamOutput.NumStrides` as the count of `StreamOutput.pBufferStrides`: that many elements of 4 bytes, readable for the call.
                 unsafe {
-                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[7].0)), desc_7_count * 4)
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[7].0)), desc_7_count * size_of::<u32>())
                 }
             };
             let desc_7_bytes = desc_7_bytes.ok_or(E_INVALIDARG)?;
             desc.stream_output.buffer_strides = desc_7_bytes
-                .as_chunks::<4>()
+                .as_chunks::<{ size_of::<u32>() }>()
                 .0
                 .iter()
                 .map(|element| get_u32(element, usize::MIN))
@@ -1897,7 +1884,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[8].1,
             ))
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
             .ok_or(E_INVALIDARG)?;
             let desc_8_bytes = if desc_8_count == 0 {
                 Some(Vec::new())
@@ -1908,36 +1895,24 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `InputLayout.NumElements` as the count of `InputLayout.pInputElementDescs`: that many elements of 32 bytes, readable for the call.
                 unsafe {
-                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[8].0)), desc_8_count * 32)
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[8].0)), desc_8_count * size_of::<WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout>())
                 }
             };
             let desc_8_bytes = desc_8_bytes.ok_or(E_INVALIDARG)?;
-            for element in desc_8_bytes.as_chunks::<32>().0 {
+            for element in desc_8_bytes.as_chunks::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout>() }>().0 {
                 let mut texts = Vec::new();
-                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(
-                    element,
-                    TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_INPUT_ELEMENT_DESC[0],
-                ));
-                #[expect(
-                    unsafe_code,
-                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's InputLayout.pInputElementDescs's semantic_name, as the header declares it for the C side"
-                )]
+                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(element, TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_INPUT_ELEMENT_DESC[0]));
+                #[expect(unsafe_code, reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's InputLayout.pInputElementDescs's semantic_name, as the header declares it for the C side")]
                 // SAFETY: each element's `semantic_name` is a `PSTR` and `In`: bytes ending at the first zero byte, readable for the call, or null.
                 let text = unsafe { read_text(address, size_of::<u8>(), MOST_TEXT_UNITS) };
-                texts.push(Some(
-                    std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default(),
-                ));
-                desc.input_layout.input_element_descs.push(
-                    decode_windows_win32_graphics_direct_3d12_d_3d12_input_element_desc_with(
-                        element, texts,
-                    ),
-                );
+                texts.push(Some(std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default()));
+                desc.input_layout.input_element_descs.push(decode_windows_win32_graphics_direct_3d12_d_3d12_input_element_desc_with(element, texts));
             }
             let desc_9_count = Some(get_usize(
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[9].1,
             ))
-            .filter(|count| *count <= 1 << 24)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
             .ok_or(E_INVALIDARG)?;
             let desc_9_bytes = if desc_9_count == 0 {
                 Some(Vec::new())
@@ -2196,7 +2171,7 @@ pub(crate) unsafe extern "system" fn device_create_compute_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[0].0,
             );
-            let desc_0_found = if desc_0_address == 0 {
+            let desc_0_found = if desc_0_address == usize::MIN {
                 None
             } else {
                 Some(
@@ -2217,7 +2192,7 @@ pub(crate) unsafe extern "system" fn device_create_compute_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[1].1,
             ))
-            .filter(|count| *count <= 1 << 24)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
             .ok_or(E_INVALIDARG)?;
             let desc_1_bytes = if desc_1_count == 0 {
                 Some(Vec::new())
@@ -2237,7 +2212,7 @@ pub(crate) unsafe extern "system" fn device_create_compute_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[2].1,
             ))
-            .filter(|count| *count <= 1 << 24)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
             .ok_or(E_INVALIDARG)?;
             let desc_2_bytes = if desc_2_count == 0 {
                 Some(Vec::new())
@@ -2985,7 +2960,7 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let node_mask = node_mask;
             let blob_length_in_bytes_most = Some(blob_length_in_bytes)
-                .filter(|count| *count <= 1 << 24)
+                .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
                 .ok_or(E_INVALIDARG)?;
             let blob_with_root_signature_count = blob_length_in_bytes_most;
             let blob_with_root_signature_bytes = if blob_with_root_signature_count == 0 {
@@ -2997,12 +2972,15 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `blobLengthInBytes` as the count of `pBlobWithRootSignature`: that many elements of 1 bytes, readable for the call.
                 unsafe {
-                    read_only_at(blob_with_root_signature, blob_with_root_signature_count)
+                    read_only_at(
+                        blob_with_root_signature,
+                        blob_with_root_signature_count * size_of::<u8>(),
+                    )
                 }
             };
             let blob_with_root_signature: Vec<_> = blob_with_root_signature_bytes
                 .ok_or(E_INVALIDARG)?
-                .as_chunks::<1>()
+                .as_chunks::<{ size_of::<u8>() }>()
                 .0
                 .iter()
                 .map(|element| get_u8(element, usize::MIN))
@@ -3613,7 +3591,7 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                 }
             };
             Ok(((if ppv_resource.is_null() {
-                0
+                usize::MIN
             } else {
                 ppv_resource_answer.into_address().get()
             })
@@ -3880,7 +3858,7 @@ pub(crate) unsafe extern "system" fn device_get_copyable_footprints<V: direct3d_
     let body = move || {
         let num_subresources_most: Option<usize> = usize::try_from(num_subresources)
             .ok()
-            .filter(|count| *count <= 1 << 16);
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS);
         let layouts_length: Option<usize> = num_subresources_most.map(|count| count * 32);
         let num_rows_length: Option<usize> = num_subresources_most.map(|count| count * 4);
         let row_size_in_bytes_length: Option<usize> = num_subresources_most.map(|count| count * 8);
@@ -3914,29 +3892,41 @@ pub(crate) unsafe extern "system" fn device_get_copyable_footprints<V: direct3d_
                 );
             drop(found);
             let mut layouts_bytes = vec![u8::MIN; layouts_length];
-            for (value, bytes) in layouts_value
-                .iter()
-                .zip(layouts_bytes.as_chunks_mut::<32>().0.iter_mut())
+            for (value, bytes) in
+                layouts_value.iter().zip(
+                    layouts_bytes
+                        .as_chunks_mut::<{
+                            size_of::<
+                                WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout,
+                            >()
+                        }>()
+                        .0
+                        .iter_mut(),
+                )
             {
                 encode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint(
                     value, bytes,
                 );
             }
             let mut num_rows_bytes = vec![u8::MIN; num_rows_length];
-            for (value, bytes) in num_rows_value
-                .iter()
-                .zip(num_rows_bytes.as_chunks_mut::<4>().0.iter_mut())
-            {
+            for (value, bytes) in num_rows_value.iter().zip(
+                num_rows_bytes
+                    .as_chunks_mut::<{ size_of::<u32>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
                 put_u32(bytes, usize::MIN, *value);
             }
             let mut row_size_in_bytes_bytes = vec![u8::MIN; row_size_in_bytes_length];
-            for (value, bytes) in row_size_in_bytes_value
-                .iter()
-                .zip(row_size_in_bytes_bytes.as_chunks_mut::<8>().0.iter_mut())
-            {
+            for (value, bytes) in row_size_in_bytes_value.iter().zip(
+                row_size_in_bytes_bytes
+                    .as_chunks_mut::<{ size_of::<u64>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
                 put_u64(bytes, usize::MIN, *value);
             }
-            let mut total_bytes_bytes = [u8::MIN; 8];
+            let mut total_bytes_bytes = [u8::MIN; size_of::<u64>()];
             put_u64(&mut total_bytes_bytes, usize::MIN, total_bytes_value);
             Some((
                 layouts_bytes,
@@ -3982,7 +3972,7 @@ pub(crate) unsafe extern "system" fn device_get_copyable_footprints<V: direct3d_
         let total_bytes_written = answer
             .as_ref()
             .as_ref()
-            .map_or([u8::MIN; 8], |written| written.3);
+            .map_or([u8::MIN; size_of::<u64>()], |written| written.3);
         #[expect(
             unsafe_code,
             reason = "ID3D12Device::GetCopyableFootprints: pTotalBytes, as the header declares it for the C side"
@@ -4208,7 +4198,7 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                 }
             };
             Ok(((if ppv_heap.is_null() {
-                0
+                usize::MIN
             } else {
                 ppv_heap_answer.into_address().get()
             })
@@ -4805,7 +4795,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_reset<
                 let held = &allocator_found;
                 if !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 ) {
                     return Err(E_INVALIDARG);
                 }
@@ -4824,7 +4814,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_reset<
             if let Some(held) = &initial_state_found
                 && !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 )
             {
                 return Err(E_INVALIDARG);
@@ -4986,7 +4976,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_buffer_region<
                 let held = &dst_buffer_found;
                 if !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 ) {
                     return None;
                 }
@@ -4998,7 +4988,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_buffer_region<
                 let held = &src_buffer_found;
                 if !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 ) {
                     return None;
                 }
@@ -5061,7 +5051,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
                 &dst_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_TEXTURE_COPY_LOCATION[0].0,
             );
-            let dst_0_found = if dst_0_address == 0 {
+            let dst_0_found = if dst_0_address == usize::MIN {
                 None
             } else {
                 Some(object::<<V::Api as direct3d_12::Direct3D12>::Resource>(
@@ -5072,7 +5062,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
             if dst_0_found.as_ref().is_some_and(|held| {
                 !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 )
             }) {
                 return None;
@@ -5099,7 +5089,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
                 &src_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_TEXTURE_COPY_LOCATION[0].0,
             );
-            let src_0_found = if src_0_address == 0 {
+            let src_0_found = if src_0_address == usize::MIN {
                 None
             } else {
                 Some(object::<<V::Api as direct3d_12::Direct3D12>::Resource>(
@@ -5110,7 +5100,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
             if src_0_found.as_ref().is_some_and(|held| {
                 !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 )
             }) {
                 return None;
@@ -5201,7 +5191,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_pipeline_state<
                 let held = &pipeline_state_found;
                 if !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 ) {
                     return None;
                 }
@@ -5236,9 +5226,9 @@ pub(crate) unsafe extern "system" fn graphics_command_list_resource_barrier<
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let num_barriers_most = usize::try_from(num_barriers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let num_barriers_most = usize::try_from(num_barriers).ok().filter(|count| {
+                *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS
+            })?;
             let barriers_count = num_barriers_most;
             let barriers_bytes = if barriers_count == 0 {
                 Some(Vec::new())
@@ -5249,11 +5239,15 @@ pub(crate) unsafe extern "system" fn graphics_command_list_resource_barrier<
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `NumBarriers` as the count of `pBarriers`: that many elements of 32 bytes, readable for the call.
                 unsafe {
-                    read_only_at(barriers, barriers_count * 32)
+                    read_only_at(
+                        barriers,
+                        barriers_count
+                            * size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout>(),
+                    )
                 }
             };
             let barriers_read = barriers_bytes?;
-            let barriers_elements = barriers_read.as_chunks::<32>().0;
+            let barriers_elements = barriers_read.as_chunks::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout>() }>().0;
             let mut barriers_found = Vec::new();
             let mut barriers: Vec<_> = barriers_elements
                 .iter()
@@ -5266,7 +5260,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_resource_barrier<
                     objects_of_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(value)
                 {
                     let address = get_usize(element, at);
-                    let object = if address == 0 {
+                    let object = if address == usize::MIN {
                         None
                     } else {
                         Some(object::<<V::Api as direct3d_12::Direct3D12>::Resource>(
@@ -5276,7 +5270,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_resource_barrier<
                     if object.as_ref().is_some_and(|held| {
                         !crate::heaps::owned_by(
                             held,
-                            related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                            related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                         )
                     }) {
                         return None;
@@ -5321,9 +5315,10 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_descriptor_heaps<
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let num_descriptor_heaps_most = usize::try_from(num_descriptor_heaps)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let num_descriptor_heaps_most =
+                usize::try_from(num_descriptor_heaps).ok().filter(|count| {
+                    *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS
+                })?;
             let descriptor_heaps_count = num_descriptor_heaps_most;
             let descriptor_heaps_bytes = if descriptor_heaps_count == 0 {
                 Some(Vec::new())
@@ -5348,7 +5343,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_descriptor_heaps<
                 .0
             {
                 let address = get_usize(element, usize::MIN);
-                let element = if address == 0 {
+                let element = if address == usize::MIN {
                     None
                 } else {
                     Some(
@@ -5360,7 +5355,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_descriptor_heaps<
                 if let Some(held) = &element
                     && !crate::heaps::owned_by(
                         held,
-                        related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                        related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                     )
                 {
                     return None;
@@ -5413,7 +5408,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_compute_root_sign
             if let Some(held) = &root_signature_found
                 && !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 )
             {
                 return None;
@@ -5460,7 +5455,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_sig
             if let Some(held) = &root_signature_found
                 && !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 )
             {
                 return None;
@@ -5496,7 +5491,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_des
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let root_parameter_index = root_parameter_index;
-            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
             let base_descriptor_found =
                 usize::try_from(base_descriptor).ok().and_then(|address| {
                     crate::heaps::served_gpu_heap::<
@@ -5538,7 +5533,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_compute_root_cons
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let root_parameter_index = root_parameter_index;
-            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
             let buffer_location_found = crate::buffers::served_buffer::<
                 <V::Api as direct3d_12::Direct3D12>::Resource,
             >(buffer_location, 1_u64, call_device.as_ref())?;
@@ -5577,7 +5572,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_con
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let root_parameter_index = root_parameter_index;
-            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
             let buffer_location_found = crate::buffers::served_buffer::<
                 <V::Api as direct3d_12::Direct3D12>::Resource,
             >(buffer_location, 1_u64, call_device.as_ref())?;
@@ -5616,7 +5611,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_compute_root_unor
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let root_parameter_index = root_parameter_index;
-            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
             let buffer_location_found = crate::buffers::served_buffer::<
                 <V::Api as direct3d_12::Direct3D12>::Resource,
             >(buffer_location, 1_u64, call_device.as_ref())?;
@@ -5665,7 +5660,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_index_buffer<
             let view = view_read.then(|| {
                 decode_windows_win32_graphics_direct_3d12_d_3d12_index_buffer_view(&view_bytes)
             });
-            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
             if !view_read && !view_null {
                 return None;
             }
@@ -5723,9 +5718,9 @@ pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_vertex_buffers
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let num_views_most = usize::try_from(num_views)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let num_views_most = usize::try_from(num_views).ok().filter(|count| {
+                *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS
+            })?;
             let views_count = num_views_most;
             let views_bytes = if views_count == 0 || views.is_null() {
                 Some(Vec::new())
@@ -5736,18 +5731,16 @@ pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_vertex_buffers
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `NumViews` as the count of `pViews`: that many elements of 16 bytes, readable for the call.
                 unsafe {
-                    read_only_at(views, views_count * 16)
+                    read_only_at(
+                        views,
+                        views_count
+                            * size_of::<WindowsWin32GraphicsDirect3d12D3d12VertexBufferViewLayout>(
+                            ),
+                    )
                 }
             };
-            let views: Vec<_> = views_bytes?
-                .as_chunks::<16>()
-                .0
-                .iter()
-                .map(|element| {
-                    decode_windows_win32_graphics_direct_3d12_d_3d12_vertex_buffer_view(element)
-                })
-                .collect();
-            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            let views: Vec<_> = views_bytes?.as_chunks::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12VertexBufferViewLayout>() }>().0.iter().map(|element| decode_windows_win32_graphics_direct_3d12_d_3d12_vertex_buffer_view(element)).collect();
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
             let views_held: Vec<_> = views
                 .iter()
                 .map(|value| {
@@ -5801,9 +5794,9 @@ pub(crate) unsafe extern "system" fn graphics_command_list_so_set_targets<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let num_views_most = usize::try_from(num_views)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let num_views_most = usize::try_from(num_views).ok().filter(|count| {
+                *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS
+            })?;
             let views_count = num_views_most;
             let views_bytes = if views_count == 0 || views.is_null() {
                 Some(Vec::new())
@@ -5814,20 +5807,17 @@ pub(crate) unsafe extern "system" fn graphics_command_list_so_set_targets<
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `NumViews` as the count of `pViews`: that many elements of 24 bytes, readable for the call.
                 unsafe {
-                    read_only_at(views, views_count * 24)
+                    read_only_at(
+                        views,
+                        views_count
+                            * size_of::<
+                                WindowsWin32GraphicsDirect3d12D3d12StreamOutputBufferViewLayout,
+                            >(),
+                    )
                 }
             };
-            let views: Vec<_> = views_bytes?
-                .as_chunks::<24>()
-                .0
-                .iter()
-                .map(|element| {
-                    decode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_buffer_view(
-                        element,
-                    )
-                })
-                .collect();
-            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            let views: Vec<_> = views_bytes?.as_chunks::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputBufferViewLayout>() }>().0.iter().map(|element| decode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_buffer_view(element)).collect();
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
             let views_held: Vec<_> = views
                 .iter()
                 .map(|value| {
@@ -5913,7 +5903,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_om_set_render_targets
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
             if num_render_target_descriptors
                 > direct3d_12::constants::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT
             {
@@ -6023,7 +6013,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_clear_render_target_v
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
             let render_target_view_found =
                 usize::try_from(render_target_view)
                     .ok()
@@ -6044,12 +6034,14 @@ pub(crate) unsafe extern "system" fn graphics_command_list_clear_render_target_v
             let color_rgba_bytes = unsafe { read_only_at(color_rgba, 16) };
             let color_rgba_null = color_rgba.is_null();
             let color_rgba = color_rgba_bytes.map(|bytes| {
-                core::array::from_fn(|index| get_f32(&bytes[index * 4..], usize::MIN))
+                core::array::from_fn(|index| {
+                    get_f32(&bytes[index * size_of::<f32>()..], usize::MIN)
+                })
             });
             let color_rgba = color_rgba?;
-            let num_rects_most = usize::try_from(num_rects)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let num_rects_most = usize::try_from(num_rects).ok().filter(|count| {
+                *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS
+            })?;
             let rects_count = num_rects_most;
             let rects_bytes = if rects_count == 0 || rects.is_null() {
                 Some(Vec::new())
@@ -6060,11 +6052,14 @@ pub(crate) unsafe extern "system" fn graphics_command_list_clear_render_target_v
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `NumRects` as the count of `pRects`: that many elements of 16 bytes, readable for the call.
                 unsafe {
-                    read_only_at(rects, rects_count * 16)
+                    read_only_at(
+                        rects,
+                        rects_count * size_of::<WindowsWin32FoundationRectLayout>(),
+                    )
                 }
             };
             let rects: Vec<_> = rects_bytes?
-                .as_chunks::<16>()
+                .as_chunks::<{ size_of::<WindowsWin32FoundationRectLayout>() }>()
                 .0
                 .iter()
                 .map(|element| decode_windows_win32_foundation_rect(element))
@@ -6111,7 +6106,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_begin_query<
                 let held = &query_heap_found;
                 if !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 ) {
                     return None;
                 }
@@ -6155,7 +6150,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_end_query<
                 let held = &query_heap_found;
                 if !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 ) {
                     return None;
                 }
@@ -6202,7 +6197,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_resolve_query_data<
                 let held = &query_heap_found;
                 if !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 ) {
                     return None;
                 }
@@ -6218,7 +6213,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_resolve_query_data<
                 let held = &destination_buffer_found;
                 if !crate::heaps::owned_by(
                     held,
-                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                    related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN).as_ref(),
                 ) {
                     return None;
                 }
@@ -6915,7 +6910,7 @@ pub(crate) unsafe extern "system" fn export_d_3d12_create_device<M: direct3d_12:
                 }
             };
             Ok(((if device.is_null() {
-                0
+                usize::MIN
             } else {
                 device_answer.into_address().get()
             })

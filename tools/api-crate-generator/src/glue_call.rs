@@ -132,8 +132,9 @@ impl Writer<'_, '_> {
             let _ = writeln!(body, "        // `{label}`.");
             // Its count, the copy's length, within the glue's limit and the C count's type; else `fail`.
             if let Some((_, _, count_type, _)) = &item.count {
-                let length = if *count_type == "usize" { format!("Some({name}.{rust}.len())") } else { format!("{count_type}::try_from({name}.{rust}.len()).ok()") };
-                let _ = writeln!(body, "        let Some({at_name}_count) = {length}.filter(|count| *count <= {}) else {{ {fail} }};", super::most_of(&item.what));
+                // The limit (a `usize`) judged on the length, then the length in the count's type.
+                let converted = if *count_type == "usize" { String::new() } else { format!(".and_then(|count| {count_type}::try_from(count).ok())") };
+                let _ = writeln!(body, "        let Some({at_name}_count) = Some({name}.{rust}.len()).filter(|count| *count <= {}){converted} else {{ {fail} }};", super::most_of(&item.what));
             }
             let pointer = match &item.what {
                 super::Pointed::Object { kind } => {
@@ -142,7 +143,7 @@ impl Writer<'_, '_> {
                     } else {
                         String::new()
                     };
-                    let _ = writeln!(body, "        let {at_name}: usize = match {name}.{rust}.as_ref() {{ None => 0, Some(held) => {{ {owner}held.raw().addr() }} }};");
+                    let _ = writeln!(body, "        let {at_name}: usize = match {name}.{rust}.as_ref() {{ None => usize::MIN, Some(held) => {{ {owner}held.raw().addr() }} }};");
                     let _ = writeln!(body, "        put_usize(&mut {name}_bytes.0, {at}, {at_name});");
                     continue;
                 }
@@ -152,18 +153,18 @@ impl Writer<'_, '_> {
                 }
                 super::Pointed::Records { coded: element } => {
                     // Structures copied as C lays them out, into words so that the system reads them aligned.
-                    let size = element.size;
+                    let mirror = &element.mirror;
                     // (Within the glue's limit, checked above: the length cannot overflow.)
-                    let _ = writeln!(body, "        let mut {at_name}_bytes = vec![u8::MIN; ({name}.{rust}.len() * {size}).next_multiple_of(8)];");
-                    let _ = writeln!(body, "        for (value, bytes) in {name}.{rust}.iter().zip({at_name}_bytes.as_chunks_mut::<{size}>().0.iter_mut()) {{ encode_{}(value, bytes); }}", element.ident);
-                    let _ = writeln!(body, "        let {at_name}: Vec<u64> = {at_name}_bytes.as_chunks::<8>().0.iter().map(|word| u64::from_ne_bytes(*word)).collect();");
+                    let _ = writeln!(body, "        let mut {at_name}_bytes = vec![u8::MIN; ({name}.{rust}.len() * size_of::<{mirror}>()).next_multiple_of(size_of::<u64>())];");
+                    let _ = writeln!(body, "        for (value, bytes) in {name}.{rust}.iter().zip({at_name}_bytes.as_chunks_mut::<{{ size_of::<{mirror}>() }}>().0.iter_mut()) {{ encode_{}(value, bytes); }}", element.ident);
+                    let _ = writeln!(body, "        let {at_name}: Vec<u64> = {at_name}_bytes.as_chunks::<{{ size_of::<u64>() }}>().0.iter().map(|word| u64::from_ne_bytes(*word)).collect();");
                     format!("{at_name}.as_ptr().expose_provenance()")
                 }
             };
             let Some((_, _, count_type, _)) = &item.count else { continue };
             let count_at = format!("{offsets}.1");
             // None given is null, as the header's empty array is.
-            let _ = writeln!(body, "        put_usize(&mut {name}_bytes.0, {at}, if {name}.{rust}.is_empty() {{ 0 }} else {{ {pointer} }});");
+            let _ = writeln!(body, "        put_usize(&mut {name}_bytes.0, {at}, if {name}.{rust}.is_empty() {{ usize::MIN }} else {{ {pointer} }});");
             let _ = writeln!(body, "        put_{count_type}(&mut {name}_bytes.0, {count_at}, {at_name}_count);");
         }
     }
@@ -610,12 +611,12 @@ impl Writer<'_, '_> {
                         } else {
                             String::new()
                         };
-                        write = format!("{write} for (at, object) in objects_of_{}(value) {{ let address: usize = match object {{ None => 0, Some(held) => {{ {owner}held.raw().addr() }} }}; put_usize(bytes, at, address); }}", coded.ident);
+                        write = format!("{write} for (at, object) in objects_of_{}(value) {{ let address: usize = match object {{ None => usize::MIN, Some(held) => {{ {owner}held.raw().addr() }} }}; put_usize(bytes, at, address); }}", coded.ident);
                     }
-                    let _ = writeln!(body, "        let Some({name}_length) = {source}.len().checked_mul({size}) else {{ {fail} }};");
-                    let _ = writeln!(body, "        let mut {name}_bytes = vec![u8::MIN; {name}_length.next_multiple_of(8)];");
-                    let _ = writeln!(body, "        for (value, bytes) in {source}.iter().zip({name}_bytes.as_chunks_mut::<{size}>().0.iter_mut()) {{ {write} }}");
-                    let _ = writeln!(body, "        let {name}_c: Vec<u64> = {name}_bytes.as_chunks::<8>().0.iter().map(|word| u64::from_ne_bytes(*word)).collect();");
+                    let _ = writeln!(body, "        let Some({name}_length) = {source}.len().checked_mul({}) else {{ {fail} }};", super::size_text(element, *size));
+                    let _ = writeln!(body, "        let mut {name}_bytes = vec![u8::MIN; {name}_length.next_multiple_of(size_of::<u64>())];");
+                    let _ = writeln!(body, "        for (value, bytes) in {source}.iter().zip({name}_bytes.as_chunks_mut::<{}>().0.iter_mut()) {{ {write} }}", super::size_argument(element, *size));
+                    let _ = writeln!(body, "        let {name}_c: Vec<u64> = {name}_bytes.as_chunks::<{{ size_of::<u64>() }}>().0.iter().map(|word| u64::from_ne_bytes(*word)).collect();");
                     if *optional {
                         args.push(format!("if {name}_c.is_empty() {{ null() }} else {{ {name}_c.as_ptr().cast::<u8>() }}"));
                     } else {
@@ -627,10 +628,10 @@ impl Writer<'_, '_> {
                     let write = Self::element_write(element, "value", "bytes");
                     let _ = writeln!(body, "        let mut {name}_bytes = Aligned::<{total}>::default();");
                     if *optional {
-                        let _ = writeln!(body, "        if let Some(values) = {name} {{ for (value, bytes) in values.iter().zip({name}_bytes.0.as_chunks_mut::<{size}>().0.iter_mut()) {{ {write} }} }}");
+                        let _ = writeln!(body, "        if let Some(values) = {name} {{ for (value, bytes) in values.iter().zip({name}_bytes.0.as_chunks_mut::<{}>().0.iter_mut()) {{ {write} }} }}", super::size_argument(element, *size));
                         args.push(format!("if {name}.is_some() {{ {name}_bytes.0.as_ptr() }} else {{ null() }}"));
                     } else {
-                        let _ = writeln!(body, "        for (value, bytes) in {name}.iter().zip({name}_bytes.0.as_chunks_mut::<{size}>().0.iter_mut()) {{ {write} }}");
+                        let _ = writeln!(body, "        for (value, bytes) in {name}.iter().zip({name}_bytes.0.as_chunks_mut::<{}>().0.iter_mut()) {{ {write} }}", super::size_argument(element, *size));
                         args.push(format!("{name}_bytes.0.as_ptr()"));
                     }
                 }
@@ -638,7 +639,7 @@ impl Writer<'_, '_> {
                     let total = length * size;
                     let _ = writeln!(body, "        let mut {name} = Aligned::<{total}>::default();");
                     args.push(format!("{name}.0.as_mut_ptr()"));
-                    let read = Self::element_read(element, &format!("&{name}.0[index * {size}..]"));
+                    let read = Self::element_read(element, &format!("&{name}.0[index * {}..]", super::size_text(element, *size)));
                     let _ = writeln!(after, "        let {name} = core::array::from_fn(|index| {read});");
                     outs.push(name.clone());
                 }
@@ -647,12 +648,12 @@ impl Writer<'_, '_> {
                     if limited.insert(*count) {
                         let _ = writeln!(body, "        let Some({count_name}_most) = {}.filter(|count| *count <= {MOST_ELEMENTS}) else {{ {fail} }};", self.to_usize(method, *count, count_name));
                     }
-                    let _ = writeln!(body, "        let {name}_length = {};", super::times(&format!("{count_name}_most"), &size.to_string()));
-                    let _ = writeln!(body, "        let mut {name}_words = vec![0_u64; {name}_length.div_ceil(8)];");
+                    let _ = writeln!(body, "        let {name}_length = {};", super::times(&format!("{count_name}_most"), &super::size_text(element, *size)));
+                    let _ = writeln!(body, "        let mut {name}_words = vec![u64::MIN; {name}_length.div_ceil(size_of::<u64>())];");
                     args.push(format!("{name}_words.as_mut_ptr().cast::<u8>()"));
                     let read = Self::element_read(element, "element");
                     let _ = writeln!(after, "        let {name}_bytes: Vec<u8> = {name}_words.iter().flat_map(|word| word.to_ne_bytes()).collect();");
-                    let _ = writeln!(after, "        let {name}: Vec<_> = {name}_bytes.get(..{name}_length).unwrap_or_default().as_chunks::<{size}>().0.iter().map(|element| {read}).collect();");
+                    let _ = writeln!(after, "        let {name}: Vec<_> = {name}_bytes.get(..{name}_length).unwrap_or_default().as_chunks::<{}>().0.iter().map(|element| {read}).collect();", super::size_argument(element, *size));
                     outs.push(name.clone());
                 }
                 Part::ValuesOut { element, size, by_pointer: true, count } => {
@@ -665,16 +666,16 @@ impl Writer<'_, '_> {
                         let _ = writeln!(by_pointer, "        let Some({count_name}_most) = usize::try_from({count_name}_cell).ok().filter(|count| *count <= {MOST_ELEMENTS}) else {{ {fail} }};");
                     }
                     let _ = writeln!(by_pointer, "        let {name}_room = {count_name}_most;");
-                    let _ = writeln!(by_pointer, "        let mut {name}_words = vec![0_u64; ({}).div_ceil(8).max(1)];", super::times(&format!("{name}_room"), &size.to_string()));
+                    let _ = writeln!(by_pointer, "        let mut {name}_words = vec![u64::MIN; ({}).div_ceil(size_of::<u64>()).max(1)];", super::times(&format!("{name}_room"), &super::size_text(element, *size)));
                     let _ = writeln!(by_pointer, "        let Ok(room) = u32::try_from({name}_room) else {{ {fail} }};\n        {count_name}_cell = room;");
                     let read = Self::element_read(element, "element");
                     let _ = writeln!(after, "        let {name}_number = usize::try_from({count_name}_cell).unwrap_or(usize::MAX).min({name}_room);");
                     let _ = writeln!(after, "        let {name}_bytes: Vec<u8> = {name}_words.iter().flat_map(|word| word.to_ne_bytes()).collect();");
-                    let _ = writeln!(after, "        let {name}: Vec<_> = {name}_bytes.get(..{}).unwrap_or_default().as_chunks::<{size}>().0.iter().map(|element| {read}).collect();", super::times(&format!("{name}_number"), &size.to_string()));
+                    let _ = writeln!(after, "        let {name}: Vec<_> = {name}_bytes.get(..{}).unwrap_or_default().as_chunks::<{}>().0.iter().map(|element| {read}).collect();", super::times(&format!("{name}_number"), &super::size_text(element, *size)), super::size_argument(element, *size));
                     outs.push(name.clone());
                 }
                 Part::CountByPointer => {
-                    let _ = writeln!(body, "        let mut {name}_cell: u32 = 0;");
+                    let _ = writeln!(body, "        let mut {name}_cell: u32 = u32::MIN;");
                     args.push(format!("(&raw mut {name}_cell).cast::<u8>()"));
                 }
                 Part::ObjectsOut { count, kind } => {
@@ -765,7 +766,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(body, "            let mut bytes = [u8::MIN; {size}];");
                     let _ = writeln!(body, "            put_usize(&mut bytes, {bytes_at}, record.{bytes_field}.as_ptr().expose_provenance());");
                     let _ = writeln!(body, "            put_u32(&mut bytes, {pitch_at}, record.{pitch_field});\n            put_u32(&mut bytes, {slice_at}, record.{slice_field});");
-                    let _ = writeln!(body, "            {name}_words.extend(bytes.as_chunks::<8>().0.iter().map(|word| u64::from_ne_bytes(*word)));\n        }}");
+                    let _ = writeln!(body, "            {name}_words.extend(bytes.as_chunks::<{{ size_of::<u64>() }}>().0.iter().map(|word| u64::from_ne_bytes(*word)));\n        }}");
                     args.push(format!("if {name}_list.is_empty() {{ null() }} else {{ {name}_words.as_ptr().cast::<u8>() }}"));
                 }
                 Part::Descriptor { heap_type, by_pointer, optional, gpu } => {
@@ -995,7 +996,7 @@ impl Writer<'_, '_> {
                         Part::Value { c, .. } => c.clone(),
                         _ => "u32".to_string(),
                     };
-                    let _ = writeln!(body, "        let mut {name} = Aligned::<{size}>::default();");
+                    let _ = writeln!(body, "        let mut {name} = Aligned::<{}>::default();", super::size_argument(element, *size));
                     args.push(format!("{name}.0.as_mut_ptr()"));
                     let _ = writeln!(after, "        let {name} = {};", Self::convert_in(element, &format!("get_{c}(&{name}.0, usize::MIN)")));
                     outs.push(name.clone());

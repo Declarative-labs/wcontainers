@@ -2459,7 +2459,7 @@ impl<A: System> directx_graphics_infrastructure::Adapter3 for SystemAdapter<A> {
         &self,
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut pdw_cookie = Aligned::<4>::default();
+        let mut pdw_cookie = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent, called out"
@@ -2554,7 +2554,7 @@ impl<A: System> directx_graphics_infrastructure::Adapter3 for SystemAdapter<A> {
         &self,
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut pdw_cookie = Aligned::<4>::default();
+        let mut pdw_cookie = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent, called out"
@@ -2685,7 +2685,7 @@ impl<A: System> directx_graphics_infrastructure::Adapter for SystemAdapter<A> {
     ) -> Result<i64, component_object_model::structures::HResult> {
         let mut interface_name_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
         encode_guid(interface_name, &mut interface_name_bytes.0);
-        let mut umd_version = Aligned::<8>::default();
+        let mut umd_version = Aligned::<{ size_of::<i64>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIAdapter::CheckInterfaceSupport, called out"
@@ -3020,8 +3020,8 @@ impl<A: System> directx_graphics_infrastructure::DecodeSwapChain for SystemDecod
         Ok(rect)
     }
     fn get_dest_size(&self) -> Result<(u32, u32), component_object_model::structures::HResult> {
-        let mut width = Aligned::<4>::default();
-        let mut height = Aligned::<4>::default();
+        let mut width = Aligned::<{ size_of::<u32>() }>::default();
+        let mut height = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIDecodeSwapChain::GetDestSize, called out")]
         // SAFETY: a live object whose table holds `IDXGIDecodeSwapChain::GetDestSize` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -3159,7 +3159,7 @@ impl<A: System> directx_graphics_infrastructure::Device1 for SystemDevice<A> {
     fn get_maximum_frame_latency(
         &self,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut max_latency = Aligned::<4>::default();
+        let mut max_latency = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIDevice1::GetMaximumFrameLatency, called out"
@@ -3214,7 +3214,7 @@ impl<A: System> directx_graphics_infrastructure::Device for SystemDevice<A> {
         });
         let Some(num_surfaces_most) = usize::try_from(num_surfaces)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Err(E_INVALIDARG);
         };
@@ -3271,7 +3271,7 @@ impl<A: System> directx_graphics_infrastructure::Device for SystemDevice<A> {
         Ok(())
     }
     fn get_gpu_thread_priority(&self) -> Result<i32, component_object_model::structures::HResult> {
-        let mut priority = Aligned::<4>::default();
+        let mut priority = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIDevice::GetGPUThreadPriority, called out")]
         // SAFETY: a live object whose table holds `IDXGIDevice::GetGPUThreadPriority` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -3449,7 +3449,7 @@ impl<A: System> directx_graphics_infrastructure::Factory7 for SystemFactory<A> {
         &self,
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut pdw_cookie = Aligned::<4>::default();
+        let mut pdw_cookie = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory7::RegisterAdaptersChangedEvent, called out"
@@ -3856,7 +3856,7 @@ impl<A: System> directx_graphics_infrastructure::Factory2 for SystemFactory<A> {
         window_handle: component_object_model::structures::Hwnd,
         w_msg: u32,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut pdw_cookie = Aligned::<4>::default();
+        let mut pdw_cookie = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory2::RegisterStereoStatusWindow, called out"
@@ -3881,7 +3881,7 @@ impl<A: System> directx_graphics_infrastructure::Factory2 for SystemFactory<A> {
         &self,
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut pdw_cookie = Aligned::<4>::default();
+        let mut pdw_cookie = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory2::RegisterStereoStatusEvent, called out"
@@ -3920,7 +3920,7 @@ impl<A: System> directx_graphics_infrastructure::Factory2 for SystemFactory<A> {
         window_handle: component_object_model::structures::Hwnd,
         w_msg: u32,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut pdw_cookie = Aligned::<4>::default();
+        let mut pdw_cookie = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory2::RegisterOcclusionStatusWindow, called out"
@@ -3945,7 +3945,7 @@ impl<A: System> directx_graphics_infrastructure::Factory2 for SystemFactory<A> {
         &self,
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut pdw_cookie = Aligned::<4>::default();
+        let mut pdw_cookie = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory2::RegisterOcclusionStatusEvent, called out"
@@ -4142,7 +4142,7 @@ impl<A: System> directx_graphics_infrastructure::Factory for SystemFactory<A> {
         &self,
     ) -> Result<component_object_model::structures::Hwnd, component_object_model::structures::HResult>
     {
-        let mut window_handle = Aligned::<8>::default();
+        let mut window_handle = Aligned::<{ size_of::<usize>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIFactory::GetWindowAssociation, called out")]
         // SAFETY: a live object whose table holds `IDXGIFactory::GetWindowAssociation` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -5336,7 +5336,7 @@ impl<A: System> directx_graphics_infrastructure::Output6 for SystemOutput<A> {
     fn check_hardware_composition_support(
         &self,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut flags = Aligned::<4>::default();
+        let mut flags = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIOutput6::CheckHardwareCompositionSupport, called out"
@@ -5450,7 +5450,7 @@ impl<A: System> directx_graphics_infrastructure::Output4 for SystemOutput<A> {
                 }
             }
         };
-        let mut flags = Aligned::<4>::default();
+        let mut flags = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIOutput4::CheckOverlayColorSpaceSupport, called out"
@@ -5506,7 +5506,7 @@ impl<A: System> directx_graphics_infrastructure::Output3 for SystemOutput<A> {
                 }
             }
         };
-        let mut flags = Aligned::<4>::default();
+        let mut flags = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIOutput3::CheckOverlaySupport, called out")]
         // SAFETY: a live object whose table holds `IDXGIOutput3::CheckOverlaySupport` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -5542,7 +5542,7 @@ impl<A: System> directx_graphics_infrastructure::Output1 for SystemOutput<A> {
         Vec<directx_graphics_infrastructure::structures::ModeDesc1>,
         component_object_model::structures::HResult,
     > {
-        let mut num_modes_cell: u32 = 0;
+        let mut num_modes_cell: u32 = u32::MIN;
         #[expect(unsafe_code, reason = "IDXGIOutput1::GetDisplayModeList1, called out")]
         // SAFETY: a live object whose table holds `IDXGIOutput1::GetDisplayModeList1` where the metadata orders it; every pointer passed is ours for the call.
         let first = unsafe {
@@ -5557,12 +5557,18 @@ impl<A: System> directx_graphics_infrastructure::Output1 for SystemOutput<A> {
         succeeded(first)?;
         let Some(num_modes_most) = usize::try_from(num_modes_cell)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Err(E_INVALIDARG);
         };
         let desc_room = num_modes_most;
-        let mut desc_words = vec![0_u64; (desc_room * 32).div_ceil(8).max(1)];
+        let mut desc_words = vec![
+            u64::MIN;
+            (desc_room
+                * size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>())
+            .div_ceil(size_of::<u64>())
+            .max(1)
+        ];
         let Ok(room) = u32::try_from(desc_room) else {
             return Err(E_INVALIDARG);
         };
@@ -5587,9 +5593,9 @@ impl<A: System> directx_graphics_infrastructure::Output1 for SystemOutput<A> {
             .flat_map(|word| word.to_ne_bytes())
             .collect();
         let desc: Vec<_> = desc_bytes
-            .get(..desc_number * 32)
+            .get(..desc_number * size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>())
             .unwrap_or_default()
-            .as_chunks::<32>()
+            .as_chunks::<{ size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>() }>()
             .0
             .iter()
             .map(|element| decode_windows_win32_graphics_dxgi_dxgi_mode_desc1(element))
@@ -5765,7 +5771,7 @@ impl<A: System> directx_graphics_infrastructure::Output for SystemOutput<A> {
         Vec<directx_graphics_infrastructure::structures::ModeDesc>,
         component_object_model::structures::HResult,
     > {
-        let mut num_modes_cell: u32 = 0;
+        let mut num_modes_cell: u32 = u32::MIN;
         #[expect(unsafe_code, reason = "IDXGIOutput::GetDisplayModeList, called out")]
         // SAFETY: a live object whose table holds `IDXGIOutput::GetDisplayModeList` where the metadata orders it; every pointer passed is ours for the call.
         let first = unsafe {
@@ -5780,12 +5786,18 @@ impl<A: System> directx_graphics_infrastructure::Output for SystemOutput<A> {
         succeeded(first)?;
         let Some(num_modes_most) = usize::try_from(num_modes_cell)
             .ok()
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return Err(E_INVALIDARG);
         };
         let desc_room = num_modes_most;
-        let mut desc_words = vec![0_u64; (desc_room * 28).div_ceil(8).max(1)];
+        let mut desc_words =
+            vec![
+                u64::MIN;
+                (desc_room * size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>())
+                    .div_ceil(size_of::<u64>())
+                    .max(1)
+            ];
         let Ok(room) = u32::try_from(desc_room) else {
             return Err(E_INVALIDARG);
         };
@@ -5810,9 +5822,9 @@ impl<A: System> directx_graphics_infrastructure::Output for SystemOutput<A> {
             .flat_map(|word| word.to_ne_bytes())
             .collect();
         let desc: Vec<_> = desc_bytes
-            .get(..desc_number * 28)
+            .get(..desc_number * size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>())
             .unwrap_or_default()
-            .as_chunks::<28>()
+            .as_chunks::<{ size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>() }>()
             .0
             .iter()
             .map(|element| decode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(element))
@@ -6276,7 +6288,7 @@ impl<A: System> directx_graphics_infrastructure::OutputDuplication for SystemOut
         let Ok(dirty_rects_buffer_size) = u32::try_from(dirty_rects_buffer_length) else {
             return Err(E_INVALIDARG);
         };
-        let mut dirty_rects_buffer_size_required = Aligned::<4>::default();
+        let mut dirty_rects_buffer_size_required = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIOutputDuplication::GetFrameDirtyRects, called out"
@@ -6317,7 +6329,7 @@ impl<A: System> directx_graphics_infrastructure::OutputDuplication for SystemOut
         let Ok(move_rects_buffer_size) = u32::try_from(move_rect_buffer_length) else {
             return Err(E_INVALIDARG);
         };
-        let mut move_rects_buffer_size_required = Aligned::<4>::default();
+        let mut move_rects_buffer_size_required = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGIOutputDuplication::GetFrameMoveRects, called out"
@@ -6364,7 +6376,7 @@ impl<A: System> directx_graphics_infrastructure::OutputDuplication for SystemOut
         let Ok(pointer_shape_buffer_size) = u32::try_from(pointer_shape_buffer_length) else {
             return Err(E_INVALIDARG);
         };
-        let mut pointer_shape_buffer_size_required = Aligned::<4>::default();
+        let mut pointer_shape_buffer_size_required = Aligned::<{ size_of::<u32>() }>::default();
         let mut pointer_shape_info = Aligned::<
             { size_of::<WindowsWin32GraphicsDxgiDxgiOutduplPointerShapeInfoLayout>() },
         >::default();
@@ -6606,7 +6618,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemResource<A> 
         component_object_model::structures::Handle,
         component_object_model::structures::HResult,
     > {
-        let mut shared_handle = Aligned::<8>::default();
+        let mut shared_handle = Aligned::<{ size_of::<usize>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetSharedHandle, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetSharedHandle` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -6626,7 +6638,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemResource<A> 
         directx_graphics_infrastructure::enumerations::Usage,
         component_object_model::structures::HResult,
     > {
-        let mut usage = Aligned::<4>::default();
+        let mut usage = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetUsage, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetUsage` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -6658,7 +6670,7 @@ impl<A: System> directx_graphics_infrastructure::Resource for SystemResource<A> 
         directx_graphics_infrastructure::enumerations::ResourcePriority,
         component_object_model::structures::HResult,
     > {
-        let mut eviction_priority = Aligned::<4>::default();
+        let mut eviction_priority = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGIResource::GetEvictionPriority, called out")]
         // SAFETY: a live object whose table holds `IDXGIResource::GetEvictionPriority` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -6850,7 +6862,7 @@ impl<A: System> directx_graphics_infrastructure::Surface2 for SystemSurface<A> {
         let mut riid_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
         encode_guid(riid, &mut riid_bytes.0);
         let mut parent_resource: Raw = null_mut();
-        let mut subresource_index = Aligned::<4>::default();
+        let mut subresource_index = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGISurface2::GetResource, called out")]
         // SAFETY: a live object whose table holds `IDXGISurface2::GetResource` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -7142,7 +7154,7 @@ impl<A: System> directx_graphics_infrastructure::SwapChain3 for SystemSwapChain<
         &self,
         color_space: directx_graphics_infrastructure::enumerations::ColorSpaceType,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut color_space_support = Aligned::<4>::default();
+        let mut color_space_support = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain3::CheckColorSpaceSupport, called out"
@@ -7216,8 +7228,8 @@ impl<A: System> directx_graphics_infrastructure::SwapChain2 for SystemSwapChain<
         Ok(())
     }
     fn get_source_size(&self) -> Result<(u32, u32), component_object_model::structures::HResult> {
-        let mut width = Aligned::<4>::default();
-        let mut height = Aligned::<4>::default();
+        let mut width = Aligned::<{ size_of::<u32>() }>::default();
+        let mut height = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGISwapChain2::GetSourceSize, called out")]
         // SAFETY: a live object whose table holds `IDXGISwapChain2::GetSourceSize` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -7253,7 +7265,7 @@ impl<A: System> directx_graphics_infrastructure::SwapChain2 for SystemSwapChain<
     fn get_maximum_frame_latency(
         &self,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut max_latency = Aligned::<4>::default();
+        let mut max_latency = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain2::GetMaximumFrameLatency, called out"
@@ -7378,7 +7390,7 @@ impl<A: System> directx_graphics_infrastructure::SwapChain1 for SystemSwapChain<
         &self,
     ) -> Result<component_object_model::structures::Hwnd, component_object_model::structures::HResult>
     {
-        let mut hwnd = Aligned::<8>::default();
+        let mut hwnd = Aligned::<{ size_of::<usize>() }>::default();
         #[expect(unsafe_code, reason = "IDXGISwapChain1::GetHwnd, called out")]
         // SAFETY: a live object whose table holds `IDXGISwapChain1::GetHwnd` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -7540,7 +7552,7 @@ impl<A: System> directx_graphics_infrastructure::SwapChain1 for SystemSwapChain<
         directx_graphics_infrastructure::enumerations::ModeRotation,
         component_object_model::structures::HResult,
     > {
-        let mut rotation = Aligned::<4>::default();
+        let mut rotation = Aligned::<{ size_of::<i32>() }>::default();
         #[expect(unsafe_code, reason = "IDXGISwapChain1::GetRotation, called out")]
         // SAFETY: a live object whose table holds `IDXGISwapChain1::GetRotation` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
@@ -7636,7 +7648,7 @@ impl<A: System> directx_graphics_infrastructure::SwapChain for SystemSwapChain<A
         ),
         component_object_model::structures::HResult,
     > {
-        let mut fullscreen = Aligned::<4>::default();
+        let mut fullscreen = Aligned::<{ size_of::<i32>() }>::default();
         let mut target: Raw = null_mut();
         #[expect(unsafe_code, reason = "IDXGISwapChain::GetFullscreenState, called out")]
         // SAFETY: a live object whose table holds `IDXGISwapChain::GetFullscreenState` where the metadata orders it; every pointer passed is ours for the call.
@@ -7771,7 +7783,7 @@ impl<A: System> directx_graphics_infrastructure::SwapChain for SystemSwapChain<A
         Ok(stats)
     }
     fn get_last_present_count(&self) -> Result<u32, component_object_model::structures::HResult> {
-        let mut last_present_count = Aligned::<4>::default();
+        let mut last_present_count = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain::GetLastPresentCount, called out"
@@ -8000,8 +8012,8 @@ impl<A: System> directx_graphics_infrastructure::SwapChainMedia for SystemSwapCh
         &self,
         desired_present_duration: u32,
     ) -> Result<(u32, u32), component_object_model::structures::HResult> {
-        let mut closest_smaller_present_duration = Aligned::<4>::default();
-        let mut closest_larger_present_duration = Aligned::<4>::default();
+        let mut closest_smaller_present_duration = Aligned::<{ size_of::<u32>() }>::default();
+        let mut closest_larger_present_duration = Aligned::<{ size_of::<u32>() }>::default();
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChainMedia::CheckPresentDurationSupport, called out"
