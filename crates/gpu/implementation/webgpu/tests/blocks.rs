@@ -145,11 +145,50 @@ fn load_layer(
             },
         )
         .expect("create_view");
+    load_through(b, &view, LOAD_WGSL, (w, h))
+}
+
+/// Every texel of slice `slice` of level `mip` of a 3D texture, `w` by `h` texels, loaded as
+/// [`load_level`] does.
+fn load_slice(
+    b: &mut B,
+    texture: &<B as Gpu>::Texture,
+    format: Format,
+    (mip, slice): (u32, u32),
+    (w, h): (u32, u32),
+) -> Vec<f32> {
+    let view = b
+        .create_view(
+            texture,
+            &TextureViewDesc {
+                format,
+                dimension: ViewDimension::D3,
+                base_mip: mip,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .expect("create_view");
+    let source = LOAD_WGSL
+        .replace("texture_2d<f32>", "texture_3d<f32>")
+        .replace("vec2i(p.xy)", &format!("vec3i(vec2i(p.xy), {slice})"));
+    load_through(b, &view, &source, (w, h))
+}
+
+/// Every texel `view` gives `source`'s program, `w` by `h`, drawn into an `rgba32float` target.
+fn load_through(
+    b: &mut B,
+    view: &<B as Gpu>::TextureView,
+    source: &str,
+    (w, h): (u32, u32),
+) -> Vec<f32> {
     let set = b
         .create_binding_set(&[BindingEntry {
             binding: 32,
             stages: StageSet::FRAGMENT,
-            resource: BindingResource::Texture(&view),
+            resource: BindingResource::Texture(view),
         }])
         .expect("create_binding_set");
     let (target, target_view) = draw::texture_2d(
@@ -160,7 +199,7 @@ fn load_layer(
         TextureUsage::RENDER | TextureUsage::COPY_SRC,
     )
     .unwrap();
-    let program = draw::program(b, LOAD_WGSL).unwrap();
+    let program = draw::program(b, source).unwrap();
     let blend = b.create_blend(&draw::opaque()).unwrap();
     let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
     let raster = b.create_raster(&draw::solid()).unwrap();
@@ -1151,6 +1190,7 @@ fn decoded_regions_off_edges_or_past_the_texture_fail_the_device() {
 /// loaded with alpha one, having none), and in BC7 to zero (mode bits all zero name no mode,
 /// which decodes to zero). A texture of 3 levels whose
 /// zero blocks decode to more than zero writes each level once (`BlockDecoded`), the others none.
+/// A 3D BC1 texture shows every slice of each of its levels opaque black.
 #[test]
 fn new_decoded_textures_sample_as_their_zero_blocks() {
     let mut b = device_without(wgpu::Features::TEXTURE_COMPRESSION_BC);
@@ -1180,6 +1220,20 @@ fn new_decoded_textures_sample_as_their_zero_blocks() {
             let got = load_level(&mut b, &t, format, mip);
             let texels = (size(SIZE.0, mip) * size(SIZE.1, mip)) as usize;
             assert_eq!(got, texel.repeat(texels), "{format:?} level {mip}");
+        }
+    }
+    // A 3D BC1 texture of 8 by 8 texels, 4 slices and 2 levels: every slice of each level is
+    // opaque black, level 0's 4 and level 1's 2.
+    let t = bc1_texture(&mut b, (8, 8, 4, 2), true);
+    for (mip, slices) in [(0, 4), (1, 2)] {
+        let side = 8 >> mip;
+        for slice in 0..slices {
+            let got = load_slice(&mut b, &t, Format::Bc1RgbaUnorm, (mip, slice), (side, side));
+            assert_eq!(
+                got,
+                [0.0, 0.0, 0.0, 1.0].repeat((side * side) as usize),
+                "3D level {mip}, slice {slice}"
+            );
         }
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
