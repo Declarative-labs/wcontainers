@@ -1203,7 +1203,7 @@ static void wc_texture_subdata(struct pipe_context *pipe, struct pipe_resource *
     _Static_assert(SIZE_MAX >= UINT64_MAX, "a length of 64 bits fits a size_t");
     uint64_t data_length = 0;
     if (flat_area.width && flat_area.height && flat_area.depth) {
-        const uint64_t across = ((uint64_t)flat_area.width + data_format->block.width - 1) / data_format->block.width * (data_format->block.bits / 8);
+        const uint64_t across = ((uint64_t)flat_area.width + data_format->block.width - 1) / data_format->block.width * (data_format->block.bits / 8 ? data_format->block.bits / 8 : 1);
         const uint64_t rows = ((uint64_t)flat_area.height + data_format->block.height - 1) / data_format->block.height;
         if (__builtin_mul_overflow((uint64_t)flat_area.depth - 1, (uint64_t)layer_stride, &data_length) || __builtin_add_overflow(data_length, (rows - 1) * (uint64_t)stride, &data_length) ||
             __builtin_add_overflow(data_length, across, &data_length))

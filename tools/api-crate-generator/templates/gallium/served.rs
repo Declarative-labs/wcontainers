@@ -1313,8 +1313,10 @@ struct TextureSet {
 ///
 /// Each length is what Mesa's own texture_subdata reads (util_copy_box from u_transfer.c:103): the layers less one times
 /// the layer stride, the rows of blocks less one times the stride, and one row of blocks; RGBA8 is 4 bytes a texel,
-/// DXT1 8 bytes a block of 4 by 4, R8 a byte (u_format.yaml). A box of no width, height or depth reads none.
-const TEXTURE_SET: [TextureSet; 14] = [
+/// DXT1 8 bytes a block of 4 by 4, R8 a byte, R8G8_B8G8_422 4 bytes a block of 2 by 1, ASTC 5x4 16 bytes a block of 5
+/// by 4 (u_format.yaml), and Y8_U8V8_420, a block of 0 bits, a byte (util_format_get_blocksize, u_format.h:917). A box
+/// of no width, height or depth reads none.
+const TEXTURE_SET: [TextureSet; 18] = [
     TextureSet { resource: 0, level: 1, size: (2, 2, 2), reach: 0..60, stride: 12, layer_stride: 40 },
     TextureSet { resource: 0, level: 3, size: (1, 1, 1), reach: 4..8, stride: 100, layer_stride: 1000 },
     TextureSet { resource: 0, level: 5, size: (3, 1, 1), reach: 8..20, stride: 0, layer_stride: 0 },
@@ -1326,6 +1328,10 @@ const TEXTURE_SET: [TextureSet; 14] = [
     TextureSet { resource: 2, level: 25, size: (1, 1, 1), reach: 60..61, stride: 0, layer_stride: 0 },
     TextureSet { resource: 2, level: 27, size: (2, 1, 1), reach: 61..63, stride: 0, layer_stride: 0 },
     TextureSet { resource: 0, level: 29, size: (1, 1, 1), reach: 63..67, stride: 0, layer_stride: (1 << 32) + 5 },
+    TextureSet { resource: 4, level: 31, size: (3, 2, 1), reach: 70..86, stride: 8, layer_stride: 0 },
+    TextureSet { resource: 5, level: 33, size: (9, 5, 1), reach: 90..162, stride: 40, layer_stride: 0 },
+    TextureSet { resource: 6, level: 35, size: (3, 2, 1), reach: 170..177, stride: 4, layer_stride: 0 },
+    TextureSet { resource: 0, level: 37, size: (1, 1, 1), reach: 180..184, stride: 2_147_483_647, layer_stride: 0 },
     TextureSet { resource: 0, level: 17, size: (0, 2, 1), reach: 0..0, stride: 4, layer_stride: 4 },
     TextureSet { resource: 0, level: 19, size: (2, 0, 1), reach: 0..0, stride: 4, layer_stride: 4 },
     TextureSet { resource: 0, level: 21, size: (2, 1, 0), reach: 0..0, stride: 4, layer_stride: 4 },
@@ -1333,8 +1339,9 @@ const TEXTURE_SET: [TextureSet; 14] = [
 
 /// Texture data set from client bytes reaches the implementation as given, the bytes the box reaches copied exactly.
 ///
-/// One texel, a row, rows and layers apart by their strides (overlapping too), blocks of a compressed format, and none
-/// where the box has no width, height or depth. No resource, no box, a length with no bytes, a negative size, a stride
+/// One texel, a row, rows and layers apart by their strides (overlapping too), blocks of a compressed format, blocks
+/// that are not square, a planar format's blocks of 0 bits, a stride of INT32_MAX, and none where the box has no width,
+/// height or depth. No resource, no box, a length with no bytes, a negative size, a stride
 /// past INT32_MAX, lengths that wrap, a resource of a format Mesa does not describe, another screen's resource and
 /// C's copy refused reach
 /// nothing; a panic stays in Rust; the client's bytes changing as the implementation is called do not reach it. Each run
@@ -1358,8 +1365,8 @@ fn texture_subdata_run(run: &str) -> Option<Result<(), String>> {
     };
     Some((|| -> Result<(), String> {
         use wcontainers_gallium::values::MapFlags;
-        // (The first is the call after the context and the four resources.)
-        let set = SCREEN_MADE.len() + 5;
+        // (The first is the call after the context and the seven resources.)
+        let set = SCREEN_MADE.len() + 8;
         let first = if panicking {
             Recording::panicking(set, set + 1, Drops::Quiet)
         } else if scribbled {

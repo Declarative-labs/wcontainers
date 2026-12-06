@@ -1506,8 +1506,10 @@ static void texture_box(struct pipe_box *area, int width, int height, int depth)
 
 /* Texture data of the first screen's resources set from the client bytes wc_caller_subdata gives (byte i being i * 7
  * + 3, set here again), each call's length the reach of its box (tests/served.rs's `TEXTURE_SET` states each): an
- * RGBA8 texture (4 bytes a texel), a DXT1 one (8 bytes a block of 4 by 4) and an R8 one (a byte a texel), at levels
- * and with map flags of their own. Then as Mesa never would: no resource, no box, a length with no bytes, a negative
+ * RGBA8 texture (4 bytes a texel), a DXT1 one (8 bytes a block of 4 by 4), an R8 one (a byte a texel), an
+ * R8G8_B8G8_422 one (4 bytes a block of 2 by 1), an ASTC 5x4 one (16 bytes a block of 5 by 4) and a planar
+ * Y8_U8V8_420 one (a block of 0 bits, which Mesa counts as a byte), at levels and with map flags of their own, and a
+ * stride of INT32_MAX (util_copy_rect's `int` holds it). Then as Mesa never would: no resource, no box, a length with no bytes, a negative
  * width, height or depth, a stride past INT32_MAX, lengths that wrap, a resource of a format Mesa does not describe
  * (PIPE_FORMAT_COUNT), the second screen's resource, and the allocation of C's copy refused (each reaching nothing).
  * 0 when every object was made, else 2; the resources are let go of and both screens destroyed. */
@@ -1525,10 +1527,16 @@ int wc_caller_texture_subdata(uintptr_t first, uintptr_t second)
     struct pipe_resource *narrow = one->resource_create(one, &templat);
     templat.format = PIPE_FORMAT_COUNT;
     struct pipe_resource *undescribed = one->resource_create(one, &templat);
+    templat.format = PIPE_FORMAT_R8G8_B8G8_422_UNORM;
+    struct pipe_resource *subsampled = one->resource_create(one, &templat);
+    templat.format = PIPE_FORMAT_ASTC_5x4;
+    struct pipe_resource *astc = one->resource_create(one, &templat);
+    templat.format = PIPE_FORMAT_Y8_U8V8_420_UNORM;
+    struct pipe_resource *planar = one->resource_create(one, &templat);
     templat.format = PIPE_FORMAT_R8G8B8A8_UNORM;
     struct pipe_resource *other = two->resource_create(two, &templat);
     int status = 0;
-    if (!ctx || !rgba || !blocks || !narrow || !undescribed || !other) {
+    if (!ctx || !rgba || !blocks || !narrow || !undescribed || !subsampled || !astc || !planar || !other) {
         status = 2;
     } else {
         uint8_t *bytes = wc_subdata_client;
@@ -1565,6 +1573,19 @@ int wc_caller_texture_subdata(uintptr_t first, uintptr_t second)
         /* A layer stride past 32 bits (a uintptr_t), carried whole: one texel, 4 bytes. */
         texture_box(&area, 1, 1, 1);
         ctx->texture_subdata(ctx, rgba, top + 29, top + 30, &area, bytes + 63, 0, ((uintptr_t)1 << 32) + 5);
+        /* Blocks that are not square, by rows of blocks (the height) and blocks of a row (the width): R8G8_B8G8_422, 3
+         * by 2 texels, are two rows of two blocks, 8 apart: 8 + 8 bytes. ASTC 5x4, 9 by 5 texels, are two rows of two
+         * blocks, 40 apart: 40 + 32 bytes. */
+        texture_box(&area, 3, 2, 1);
+        ctx->texture_subdata(ctx, subsampled, top + 31, top + 32, &area, bytes + 70, 8, 0);
+        texture_box(&area, 9, 5, 1);
+        ctx->texture_subdata(ctx, astc, top + 33, top + 34, &area, bytes + 90, 40, 0);
+        /* Y8_U8V8_420, 3 by 2 texels: a block of 0 bits is a byte to Mesa, two rows of three, 4 apart: 4 + 3 bytes. */
+        texture_box(&area, 3, 2, 1);
+        ctx->texture_subdata(ctx, planar, top + 35, top + 36, &area, bytes + 170, 4, 0);
+        /* A stride of INT32_MAX, the largest util_copy_rect takes: one texel, 4 bytes. */
+        texture_box(&area, 1, 1, 1);
+        ctx->texture_subdata(ctx, rgba, top + 37, top + 38, &area, bytes + 180, INT32_MAX, 0);
         /* No width (of two rows), no height, no depth: no bytes, with no address and with one. */
         texture_box(&area, 0, 2, 1);
         ctx->texture_subdata(ctx, rgba, top + 17, top + 18, &area, NULL, 4, 4);
@@ -1604,6 +1625,12 @@ int wc_caller_texture_subdata(uintptr_t first, uintptr_t second)
     }
     if (other)
         resource_let_go(two, other);
+    if (planar)
+        resource_let_go(one, planar);
+    if (astc)
+        resource_let_go(one, astc);
+    if (subsampled)
+        resource_let_go(one, subsampled);
     if (undescribed)
         resource_let_go(one, undescribed);
     if (narrow)

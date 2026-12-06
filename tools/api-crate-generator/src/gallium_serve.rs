@@ -187,12 +187,12 @@ enum Arg {
     ///
     /// The bytes Mesa's own texture_subdata reads (util_copy_box from u_transfer.c:103, from x, y and z 0): the box's
     /// layers less one times the layer stride, its rows of blocks less one times the stride, and one row of blocks of the
-    /// format. C reckons that length from its copy of the box and Mesa's resource (a box of no width, height or depth
-    /// reads none) and copies the bytes once; it refuses a format Mesa does not describe (the resource's 16 bits hold
-    /// values past PIPE_FORMAT_COUNT, which util_format_description asserts against; every format it describes has a
-    /// block of whole bytes, PIPE_FORMAT_NONE one byte), a negative size, a stride past
-    /// INT32_MAX (util_copy_rect takes it as an `int`), a length that wraps, and a length with no bytes. Rust lends the
-    /// copy for the call, with both strides.
+    /// format, each block of util_format_get_blocksize's bytes (u_format.h:917: the block's bits over 8, and 1 for a
+    /// format of 0 bits, as the planar ones are). C reckons that length from its copy of the box and Mesa's resource (a
+    /// box of no width, height or depth reads none) and copies the bytes once; it refuses a format Mesa does not describe
+    /// (the resource's 16 bits hold values past PIPE_FORMAT_COUNT, which util_format_description asserts against), a
+    /// negative size, a stride past INT32_MAX (util_copy_rect takes it as an `int`; INT32_MAX itself is one), a length
+    /// that wraps, and a length with no bytes. Rust lends the copy for the call, with both strides.
     BoxBytes(&'static str, &'static str, &'static str, &'static str, &'static str),
 }
 
@@ -1166,7 +1166,7 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
                         let _ = write!(params, ", const void *{bytes}, unsigned {stride}, uintptr_t {layer_stride}");
                         let _ = writeln!(
                             copies,
-                            "    if ((unsigned){resource}->format >= PIPE_FORMAT_COUNT)\n        return;\n    const struct util_format_description *{bytes}_format = util_format_description({resource}->format);\n    if (flat_{area}.width < 0 || flat_{area}.height < 0 || flat_{area}.depth < 0 || {stride} > INT32_MAX)\n        return;\n    _Static_assert(SIZE_MAX >= UINT64_MAX, \"a length of 64 bits fits a size_t\");\n    uint64_t {bytes}_length = 0;\n    if (flat_{area}.width && flat_{area}.height && flat_{area}.depth) {{\n        const uint64_t across = ((uint64_t)flat_{area}.width + {bytes}_format->block.width - 1) / {bytes}_format->block.width * ({bytes}_format->block.bits / 8);\n        const uint64_t rows = ((uint64_t)flat_{area}.height + {bytes}_format->block.height - 1) / {bytes}_format->block.height;\n        if (__builtin_mul_overflow((uint64_t)flat_{area}.depth - 1, (uint64_t){layer_stride}, &{bytes}_length) || __builtin_add_overflow({bytes}_length, (rows - 1) * (uint64_t){stride}, &{bytes}_length) ||\n            __builtin_add_overflow({bytes}_length, across, &{bytes}_length))\n            return;\n    }}\n    if ({bytes}_length && !{bytes})\n        return;\n    uint8_t *copied_{bytes} = NULL;\n    if ({bytes}_length) {{\n        copied_{bytes} = wc_calloc((size_t){bytes}_length, 1);\n        if (!copied_{bytes})\n            return;\n        memcpy(copied_{bytes}, {bytes}, (size_t){bytes}_length);\n    }}"
+                            "    if ((unsigned){resource}->format >= PIPE_FORMAT_COUNT)\n        return;\n    const struct util_format_description *{bytes}_format = util_format_description({resource}->format);\n    if (flat_{area}.width < 0 || flat_{area}.height < 0 || flat_{area}.depth < 0 || {stride} > INT32_MAX)\n        return;\n    _Static_assert(SIZE_MAX >= UINT64_MAX, \"a length of 64 bits fits a size_t\");\n    uint64_t {bytes}_length = 0;\n    if (flat_{area}.width && flat_{area}.height && flat_{area}.depth) {{\n        const uint64_t across = ((uint64_t)flat_{area}.width + {bytes}_format->block.width - 1) / {bytes}_format->block.width * ({bytes}_format->block.bits / 8 ? {bytes}_format->block.bits / 8 : 1);\n        const uint64_t rows = ((uint64_t)flat_{area}.height + {bytes}_format->block.height - 1) / {bytes}_format->block.height;\n        if (__builtin_mul_overflow((uint64_t)flat_{area}.depth - 1, (uint64_t){layer_stride}, &{bytes}_length) || __builtin_add_overflow({bytes}_length, (rows - 1) * (uint64_t){stride}, &{bytes}_length) ||\n            __builtin_add_overflow({bytes}_length, across, &{bytes}_length))\n            return;\n    }}\n    if ({bytes}_length && !{bytes})\n        return;\n    uint8_t *copied_{bytes} = NULL;\n    if ({bytes}_length) {{\n        copied_{bytes} = wc_calloc((size_t){bytes}_length, 1);\n        if (!copied_{bytes})\n            return;\n        memcpy(copied_{bytes}, {bytes}, (size_t){bytes}_length);\n    }}"
                         );
                         passed.push(format!("copied_{bytes}, (uintptr_t){bytes}_length, (uint32_t){stride}, (uint64_t){layer_stride}"));
                         let _ = writeln!(freed, "    free(copied_{bytes});");
