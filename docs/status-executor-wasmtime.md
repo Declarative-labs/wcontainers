@@ -8,7 +8,53 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-05 night: every documented refusal of the wasmtime API crate has its cases (newest)
+## X2, 2026-12-06: each refusal tried at its edge (newest)
+
+His main `592448b52` merged first (`1ddc743cf`): 110 files of his interface folders checked against it, 0 differ;
+`crates/volatile-bytes`, `crates/channel` and `crates/capability-table` equal his main (MEASURED, `git diff`).
+
+The check of run 65 found plant P10 alive: `Reservation::range` taking offsets whose start is one byte past their end.
+Under it `host_memory_bytes` lends a view whose length wraps to about `usize::MAX` (INFERRED from the code). The cause:
+each refusal had a case per cause, none at the edge of it. Now every comparison that decides a refusal is tried at its
+limit and one unit past it, and each is planted off by one in each direction (plants E01 to E22):
+
+| Refusal (interface line) | Comparison | At the limit (taken) | One past (refused) | Plants |
+|---|---|---|---|---|
+| `new_host_memory` length not whole pages (:29-31) | `length` multiple of a page | 4 pages | a byte more, a byte less | E01, E02 |
+| `new_host_memory` guard not whole pages (:29-31) | `guard` multiple of a page | 2 pages | a byte more, a byte less | E03, E04 |
+| `map_file` not whole pages (:39-40) | end multiple of a page; start and offset by mmap | page to 2 pages | end, start and offset each a byte more and a byte less | E05, E06 |
+| file shorter, both mappings (:29-31, :39-40) | `end > size` | a file of the length; the file's last page at its end | a byte short, a page short | E07, E08 |
+| `host_memory_bytes` past the length (:49) | `end > length` | `0..length`, last byte, `length..length` | `0..length+1`, `length+1..length+1` | E13, E14 |
+| `host_memory_bytes` end before start (:49) | `start > end` | `at..at` | `start..start-1` at 1, a page, the length | E11, E12 (= P10) |
+| `map_file` outside the memory (:39-40) | `end > length` | last page | a page past; `start..start-1` at 1, a page, the length | E13, E14 |
+| `new_memory` type larger (:58-60) | `maximum <= length` | type of the length | one-byte pages a byte larger; unit row a byte larger | E17, E18 |
+| `new_memory` reservation larger (:58-60) | `reserved <= length` | the length | a byte, a host page, a WebAssembly page more | E19, E20 |
+| `new_memory` guard larger (:58-60) | `guard <= guard` | the guard | a byte, a host page, a WebAssembly page more | E21, E22 |
+| store memory grows past its host memory | `new_size <= length` | to the length | a byte, a page more | E15, E16 |
+| own memory grows past its reservation | `length > self.length` | to the reservation | a byte, a page more | E09, E10 |
+
+The suite now states only what the interface states. It required mmap's `EPERM` for a file sealed against shrinking
+and writing, of which the interface says nothing: for such a file any answer is taken, and a memory made, or a page
+mapped, must show the file. Likewise `map_file` of no page, or of whole pages that end before they start, may answer
+either way and must leave the memory showing what it showed.
+
+MEASURED at `92a91a379`, Graviton (16 KiB pages), fresh clone:
+- 306 plants (E01-E22, the check's P01-P16, run 65's 268): 277 caught, 27 duplicates (P10 is E12), 2 survived, 0 not
+  compiled. Unplanted before and after, each job: 174 passed, 0 failed. P10 is caught by `host_memory_shows_its_file`
+  ("bytes were lent for offsets 0x1 to one byte before it").
+- Survivors: G066, the address hint of the reservation's mmap (equivalent, as in run 65); P16, a check of its own that
+  refuses a write-sealed file with `EINVAL`, which the interface allows, so it is a valid implementation now.
+- cargo-mutants 27.1.0 over `direct/implementation.rs`: 75 caught, 0 missed, 0 timeout, 8 unviable.
+- Repeats: reservation, unmapping and the whole direct crate 20 of 20 each.
+- Bar: fmt, clippy, check and every test command exit 0. Direct crate binaries (passed/failed): unit 10/0, conformance
+  15/0, copy_from 8/0, reservation 7/0, unmapping 1/0, volatile_bytes 17/0, pointer 20/0. Executor suite: unit 1/0,
+  conformance 23/0, copy_from 8/0, interrupt_bound 9/0, slice 1/0, space_changes 26/0, stack_pointer 5/0, time_slice
+  4/0, volatile_bytes 17/0, windows 22/0. Linter: 0 findings on lines of this run (`git blame`).
+- The workspace on this branch does not load: other tracks' packages (the processor-cores implementations, the
+  observation collector's pinned behavior sources, the collected instruction set, `tools/collect-observations`) name
+  `crates/processor-cores`, which his main removed. Each build copy drops exactly those packages first.
+
+## X2, 2026-12-05 night: every documented refusal of the wasmtime API crate has its cases
 
 The check of run 64 found plant Q11 alive: `check_file` accepting a file sealed only against growing passed every test,
 since the suite tried only a file with no seals. Every refusal `crates/wasmtime/interface.rs` documents now has a case
