@@ -210,6 +210,8 @@ pub struct Table {
     texture_subdata: extern "C" fn(usize, usize, usize, u32, u32, FlatPipeBox, *const u8, usize, u32, u64),
     /// `pipe_context.generate_mipmap`.
     generate_mipmap: extern "C" fn(usize, usize, usize, u32, u32, u32, u32, u32) -> u8,
+    /// `pipe_context.clear`.
+    clear: extern "C" fn(usize, usize, u32, u32, u8, u8, FlatScissorState, u32, u32, u32, u32, f64, u32),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -366,6 +368,7 @@ impl<G: Servable> Served<G> {
             flush_frontbuffer: flush_frontbuffer::<G>,
             texture_subdata: texture_subdata::<G>,
             generate_mipmap: generate_mipmap::<G>,
+            clear: clear::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -1404,6 +1407,23 @@ extern "C" fn generate_mipmap<G: Servable>(screen: usize, context: usize, resour
         let Some(context) = served.contexts.get(context) else { return 0 };
         let Some(resource) = served.resources.get(resource) else { return 0 };
         u8::from(context.generate_mipmap(resource.get(), values::Format(format), base_level, last_level, first_layer, last_layer)) + 1
+    })
+}
+
+/// Mesa's `pipe_context.clear`, from its trampoline in serve.c.
+extern "C" fn clear<G: Servable>(screen: usize, context: usize, buffers: u32, color_clear_mask: u32, stencil_clear_mask: u8, scissor_state_given: u8, scissor_state: FlatScissorState, color0: u32, color1: u32, color2: u32, color3: u32, depth: f64, stencil: u32) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let held = Held::<G>::new();
+        let Some(scissor_state_given) = flag(scissor_state_given) else { return };
+        let scissor_state = if scissor_state_given {
+            let scissor_state = scissor_state.owned(&held);
+            Some(scissor_state)
+        } else {
+            None
+        };
+        context.clear(buffers, color_clear_mask, stencil_clear_mask, scissor_state.as_ref(), &[color0, color1, color2, color3], depth, stencil);
     })
 }
 
@@ -2680,5 +2700,39 @@ mod tests {
             assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
             assert_eq!(log.alive(), 0, "nothing of the implementation left");
         }
+    }
+
+    /// `clear` refuses each key not held and a scissor's byte other than 0 or 1, and carries the rest whole.
+    ///
+    /// A screen not served, a context not held, and the byte saying whether a scissor is given at 2; with every key held
+    /// the implementation receives the scissor given, then none (its copy, of other numbers, never read), the four words
+    /// of the color and the depth whole.
+    #[test]
+    fn clear_refuses_each_key_not_held() {
+        use crate::flat::FlatScissorState;
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        assert!(context != 0, "a context made");
+        let made = log.calls().len();
+        let scissor = FlatScissorState { minx: 0x8001, miny: 0x8002, maxx: 0x8003, maxy: 0x8004 };
+        let clear = |screen: usize, through: usize, given: u8| super::clear::<Recording>(screen, through, 0x8001_0001, 0x8001_0002, 0xa5, given, scissor, 0x8001_0003, 0x8001_0004, 0x8001_0005, 0x8001_0006, -0.1875, 0x8001_0007);
+        clear(NEVER_HANDED_OUT, context, 1);
+        clear(key, NEVER_HANDED_OUT, 1);
+        clear(key, context, 2);
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        clear(key, context, 1);
+        clear(key, context, 0);
+        let given = wcontainers_gallium::ScissorState { minx: 0x8001, miny: 0x8002, maxx: 0x8003, maxy: 0x8004 };
+        let color = [0x8001_0003_u32, 0x8001_0004, 0x8001_0005, 0x8001_0006];
+        let expected = [
+            format!("clear buffers 2147549185 color_clear_mask 2147549186 stencil_clear_mask 165 scissor_state {:?} color {color:?} depth -0.1875 stencil 2147549191", Some(&given)),
+            format!("clear buffers 2147549185 color_clear_mask 2147549186 stencil_clear_mask 165 scissor_state None color {color:?} depth -0.1875 stencil 2147549191"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
     }
 }

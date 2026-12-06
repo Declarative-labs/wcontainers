@@ -48,6 +48,7 @@ unsafe extern "C" {
     fn wc_caller_blit(first: usize, second: usize) -> i32;
     fn wc_caller_copy(first: usize, second: usize) -> i32;
     fn wc_caller_mipmap(first: usize, second: usize, answers: *mut u8) -> i32;
+    fn wc_caller_clear(address: usize) -> i32;
     fn wc_caller_frontbuffer(first: usize, second: usize) -> i32;
     fn wc_caller_queries(first: usize, second: usize, ready: i32) -> i32;
     fn wc_caller_query_result_size() -> usize;
@@ -1081,6 +1082,45 @@ fn copy_run(run: &str) -> Option<Result<(), String>> {
         same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
         same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
         same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
+}
+
+/// Buffers cleared reach the implementation as given: every number, the stencil's mask, the scissor and none, the color's
+/// four words and the depth whole.
+///
+/// No color reaches nothing; nothing is left. A process of its own.
+#[test]
+fn buffers_cleared_as_given() {
+    panicking_runs(&["clear".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs the clear run in the process `one_panicking_run` makes for it; None for a run of another name.
+fn clear_run(run: &str) -> Option<Result<(), String>> {
+    if run != "clear" {
+        return None;
+    }
+    Some((|| -> Result<(), String> {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_clear takes the address serve returned (serve.c's live struct pipe_screen), clears through a context and destroys the screen")]
+        // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+        let status = unsafe { wc_caller_clear(address) };
+        same(status, 0, "C's status")?;
+        let top = TOP_BIT_32 + PAST_16_BITS;
+        let scissor = wcontainers_gallium::ScissorState { minx: 0x8001, miny: 0x8002, maxx: 0x8003, maxy: 0x8004 };
+        let color = [top + 3, top + 4, top + 5, top + 6];
+        let expected = vec![
+            PLAIN_CONTEXT.to_string(),
+            format!("clear buffers {} color_clear_mask {} stencil_clear_mask 165 scissor_state {:?} color {color:?} depth -0.1875 stencil {}", top + 1, top + 2, Some(&scissor), top + 7),
+            format!("clear buffers {} color_clear_mask {} stencil_clear_mask 90 scissor_state None color {color:?} depth 1e300 stencil {}", top + 8, top + 9, top + 10),
+            "destroy".to_string(),
+            "destroy".to_string(),
+        ];
+        let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+        same(after(&log), Some(expected), "after the screen was made")?;
+        same(log.alive(), 0, "values of the implementation alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -2707,7 +2747,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| release_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| release_run(run)).or_else(|| clear_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {

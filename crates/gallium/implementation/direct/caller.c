@@ -44,6 +44,7 @@ int wc_caller_framebuffer(uintptr_t first, uintptr_t second);
 int wc_caller_blit(uintptr_t first, uintptr_t second);
 int wc_caller_copy(uintptr_t first, uintptr_t second);
 int wc_caller_mipmap(uintptr_t first, uintptr_t second, uint8_t *answers);
+int wc_caller_clear(uintptr_t address);
 int wc_caller_frontbuffer(uintptr_t first, uintptr_t second);
 int wc_caller_queries(uintptr_t first, uintptr_t second, int ready);
 uintptr_t wc_caller_query_result_size(void);
@@ -1670,6 +1671,38 @@ int wc_caller_mipmap(uintptr_t first, uintptr_t second, uint8_t *answers)
         ctx->destroy(ctx);
     two->destroy(two);
     one->destroy(one);
+    return status;
+}
+
+/* Buffers cleared through a context of the screen, each number a value of its own: with a scissor, then with none; then
+ * as Mesa never would, with no color (refused: it reaches nothing). 0 when the context was made, else 2; the context
+ * and the screen are destroyed. */
+int wc_caller_clear(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    int status = 0;
+    if (!ctx) {
+        status = 2;
+    } else {
+        const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
+        struct pipe_scissor_state scissor;
+        memset(&scissor, 0, sizeof scissor);
+        scissor.minx = 0x8001;
+        scissor.miny = 0x8002;
+        scissor.maxx = 0x8003;
+        scissor.maxy = 0x8004;
+        union pipe_color_union color;
+        color.ui[0] = top + 3;
+        color.ui[1] = top + 4;
+        color.ui[2] = top + 5;
+        color.ui[3] = top + 6;
+        ctx->clear(ctx, top + 1, top + 2, 0xa5, &scissor, &color, -0.1875, top + 7);
+        ctx->clear(ctx, top + 8, top + 9, 0x5a, NULL, &color, 1e300, top + 10);
+        ctx->clear(ctx, top + 1, top + 2, 0xa5, &scissor, NULL, -0.1875, top + 7);
+        ctx->destroy(ctx);
+    }
+    screen->destroy(screen);
     return status;
 }
 
