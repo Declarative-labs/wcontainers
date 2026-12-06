@@ -17,6 +17,10 @@ struct Params { color: vec4<f32>, depth: f32 }
 @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
     return vec4<f32>(p, params.depth, 1.0);
 }
+@group(1) @binding(0) var<uniform> second: Params;
+@vertex fn from_second(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, second.depth, 1.0);
+}
 @vertex fn shifted(@location(0) p: vec2<f32>, @location(1) s: vec2<f32>) -> @builtin(position) vec4<f32> {
     return vec4<f32>(p + s, params.depth, 1.0);
 }
@@ -2462,6 +2466,76 @@ fn the_occlusion_counter_copies_the_depth_once_a_query() {
     // 0.5 passes its 4 samples against 0.6; 0.55 none against the 0.5 the first wrote.
     assert_eq!(counter.end(&mut k.r, &mut passes).unwrap(), 4);
     assert_eq!(k.calls("copy_texture"), copies + 1);
+    k.healthy();
+}
+
+/// A counted draw is counted with the binding set of each of its slots.
+///
+/// The draw's vertices take their depth from the set in slot 1 (0.5), not the one in slot 0
+/// (0.9): against depth 0.6 with `Less`, its 4 samples pass.
+#[test]
+fn the_occlusion_counter_counts_a_draw_with_each_slots_own_binding_set() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let program = |k: &mut Kit, fragment| {
+        let v = shader(&mut k.r, "from_second", ShaderStage::Vertex);
+        let f = shader(&mut k.r, fragment, ShaderStage::Fragment);
+        k.r.create_program(&Program::Render {
+            vertex: &v,
+            fragment: Some(&f),
+        })
+        .unwrap()
+    };
+    let p = program(&mut k, "color");
+    let counting = program(&mut k, "counting");
+    let tests = k.depth(Some(CompareFn::Less), false);
+    let far = k.params(0, [1.0; 4], 0.9);
+    let near = k.params(1, [1.0; 4], 0.5);
+    let targets = depth_targets(&mut k, 2, 0.6);
+    passes.set_targets(&mut k.r, targets).unwrap();
+    let viewport = [Viewport {
+        x: 0f32.to_bits(),
+        y: 0f32.to_bits(),
+        width: 2f32.to_bits(),
+        height: 2f32.to_bits(),
+        min_depth: 0f32.to_bits(),
+        max_depth: 1f32.to_bits(),
+    }];
+    let streams = [Some(VertexBinding {
+        buffer: &k.quad,
+        offset: 0,
+    })];
+    let call = DrawCall {
+        program: &p,
+        blend: &k.blend,
+        depth_stencil: &tests,
+        raster: &k.raster,
+        vertex_layout: &k.layout,
+        bindings: [Some(&far), Some(&near), None, None],
+        vertex_buffers: &streams,
+        index: None,
+        topology: Topology::TriangleStrip,
+        restart: false,
+        viewports: &viewport,
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: DrawRange::Vertices {
+            first: 0,
+            count: 4,
+            first_instance: 0,
+            instances: 1,
+        },
+    };
+    counter.begin(&mut k.r, &mut passes).unwrap();
+    counter
+        .draw(&mut k.r, &mut passes, &call, &facts(&counting, false))
+        .unwrap();
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    k.r.draw(&call);
+    assert_eq!(counter.end(&mut k.r, &mut passes).unwrap(), 4);
     k.healthy();
 }
 

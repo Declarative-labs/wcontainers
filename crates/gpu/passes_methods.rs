@@ -478,9 +478,10 @@ impl<B: Gpu> PassTracker<B> {
             empty: None,
             occlusion: None,
         };
+        // Both are multisampled, so 2D: the destination's one slice is the first.
         pass.colors[0] = Some(ColorAttachment {
             view: &dst.view,
-            depth_slice: dst.depth_slice,
+            depth_slice: 0,
             resolve: None,
             load: LoadOp::Load,
             store: StoreOp::Store,
