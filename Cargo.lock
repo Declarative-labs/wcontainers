@@ -4175,6 +4175,7 @@ dependencies = [
  "thiserror",
  "vstd",
  "wcontainers-capability-table",
+ "wcontainers-machine-owned",
  "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
 ]
@@ -4913,9 +4914,17 @@ dependencies = [
  "vstd",
  "wcontainers-address-space",
  "wcontainers-capability-table",
+ "wcontainers-machine-owned",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-machine-owned"
+version = "0.1.0"
+dependencies = [
+ "vstd",
 ]
 
 [[package]]
@@ -5093,6 +5102,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-logical-core",
+ "wcontainers-machine-owned",
  "wcontainers-memory-capability-table",
  "wcontainers-volatile-bytes",
 ]

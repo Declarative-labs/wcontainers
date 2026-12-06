@@ -9,6 +9,7 @@ path = "interface.rs"
 [dependencies]
 wcontainers-memory-capability-table = { path = "../memory-capability-table" }
 wcontainers-logical-core = { path = "../logical-core" }
+wcontainers-machine-owned = { path = "../machine-owned" }
 wcontainers-volatile-bytes = { path = "../volatile-bytes" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["std"] }
 

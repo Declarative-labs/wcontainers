@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_address_space::{AddressRange, AddressSpace, PlacedMemoryShards};
+use wcontainers_machine_owned::MachineOwned;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_shard::Access;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
@@ -16,11 +17,8 @@ verus! {
 pub trait LogicalCore<
     MemoryView: VolatileBytes,
     MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
->: Sized {
+>: MachineOwned + Sized {
     spec fn index(&self) -> wcontainers_address_space::CoreIndex;
-
-    /// The machine this logical core belongs to.
-    spec fn machine(&self) -> vstd::tokens::InstanceId;
 
     /// Shows that another logical core of the same machine has a different number.
     proof fn lemma_index_is_unique(tracked &mut self, tracked other: &Self)
@@ -46,6 +44,7 @@ pub trait LogicalCore<
         tracked address_space: &MemoryCapabilities::AddressSpace,
     )
         requires
+            address_space.machine() == self.machine(),
             self.translation_lookaside_buffer().contains_key(address_space.capability()),
         ensures
             presumed_translation_lookaside_buffer_covers(
@@ -74,6 +73,8 @@ pub trait LogicalCore<
         memory_capabilities: &MemoryCapabilities,
         address_spaces: &mut [&mut MemoryCapabilities::AddressSpace],
     ) -> (missing: Vec<u64>)
+        requires
+            belong_to_machine(old(address_spaces)@, old(self).machine()),
         ensures
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
@@ -158,11 +159,15 @@ pub trait LogicalCore<
     )
         requires
             forall|index: int|
-                0 <= index < old(address_spaces)@.len() ==> old(
-                    self,
-                ).translation_lookaside_buffer().contains_key(
-                    (*#[trigger] old(address_spaces)@[index].address_space).capability(),
-                ),
+                #![trigger old(address_spaces)@[index]]
+                0 <= index < old(address_spaces)@.len() ==> {
+                    let address_space = *old(address_spaces)@[index].address_space;
+
+                    &&& address_space.machine() == old(self).machine()
+                    &&& old(self).translation_lookaside_buffer().contains_key(
+                        address_space.capability(),
+                    )
+                },
         ensures
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
@@ -290,12 +295,22 @@ pub open spec fn asks<
             && !copies.contains_key(memory_capabilities.state().index(start))
 }
 
+pub open spec fn belong_to_machine<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(
+    address_spaces: Seq<&mut Space>,
+    machine: wcontainers_machine_owned::MachineIdentifier,
+) -> bool {
+    forall|index: int|
+        0 <= index < address_spaces.len() ==> (*#[trigger] address_spaces[index]).machine()
+            == machine
+}
+
 pub open spec fn keeps_memory_shards_and_capability<
     MemoryView: VolatileBytes,
     Space: AddressSpace<MemoryView>,
 >(before: Space, after: Space) -> bool {
     &&& after.state() == before.state()
     &&& after.capability() == before.capability()
+    &&& after.machine() == before.machine()
 }
 
 pub type AddressSpaceCapability<MemoryView, MemoryCapabilities> =
