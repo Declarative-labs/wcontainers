@@ -1380,8 +1380,9 @@ int wc_caller_clear_surfaces(uintptr_t first, uintptr_t second)
 /* Vertex buffers and shader buffers set through a context of the first screen, each number a value of its own: three
  * vertex buffers (the first screen's resource, none, and a user buffer whose memory, an address never handed out, the
  * glue must not read), then none; two shader buffers of a stage past Mesa's table (the resource and none), then a count
- * with none given (the slots unbound). Then as Mesa never would, each refused (reaching nothing): a vertex buffer or a
- * shader buffer naming the second screen's resource, and a count of vertex buffers with none given. 0 when the context
+ * with none given (the slots unbound), and a count of 0 with buffers given while the next allocation is refused (none is
+ * made). Then each refused (reaching nothing): either list when its copy's allocation is refused, and as Mesa never would,
+ * a vertex buffer or a shader buffer naming the second screen's resource and a count of vertex buffers with none given. 0 when the context
  * and both resources were made, else 2; everything is let go of and both screens destroyed. */
 int wc_caller_buffers(uintptr_t first, uintptr_t second)
 {
@@ -1416,6 +1417,15 @@ int wc_caller_buffers(uintptr_t first, uintptr_t second)
         const mesa_shader_stage stage = (mesa_shader_stage)(WC_PAST_16_BITS + 4);
         ctx->set_shader_buffers(ctx, stage, top + 41, 2, shader, top + 42);
         ctx->set_shader_buffers(ctx, stage, top + 47, 3, NULL, top + 48);
+        /* Buffers given with a count of 0 copy none: with the next allocation refused the call still reaches. */
+        wc_gallium_refuse_allocation(0);
+        ctx->set_shader_buffers(ctx, stage, top + 49, 0, shader, top + 50);
+        /* Out of memory for a copy: refused. */
+        wc_gallium_refuse_allocation(0);
+        ctx->set_shader_buffers(ctx, stage, top + 41, 2, shader, top + 42);
+        wc_gallium_refuse_allocation(0);
+        ctx->set_vertex_buffers(ctx, 3, vertex);
+        wc_gallium_refuse_allocation(-1);
         vertex[0].buffer.resource = other;
         ctx->set_vertex_buffers(ctx, 1, vertex);
         ctx->set_vertex_buffers(ctx, 2, NULL);

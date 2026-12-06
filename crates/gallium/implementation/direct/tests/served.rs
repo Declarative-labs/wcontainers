@@ -2518,9 +2518,9 @@ fn clear_surfaces_run(run: &str) -> Option<Result<(), String>> {
 
 /// Vertex buffers and shader buffers set reach the implementation as given: each resource by the glue's handle of it, a
 /// user buffer with no resource (its memory never read), every number whole, the stage past Mesa's table too, and
-/// shader buffers none given with their count.
+/// shader buffers none given with their count, and given with a count of 0 (no allocation made).
 ///
-/// A buffer naming a resource its screen never made, and a count of vertex buffers with none given, reach nothing;
+/// A list whose copy's allocation is refused, a buffer naming a resource its screen never made, and a count of vertex buffers with none given, reach nothing;
 /// nothing is left. A process of its own.
 #[test]
 fn vertex_and_shader_buffers_set_as_given() {
@@ -2560,6 +2560,7 @@ fn buffers_run(run: &str) -> Option<Result<(), String>> {
             format!("set_vertex_buffers arg2 {:?}", &[] as &[VertexBuffer<'_, wcontainers_gallium_recording::Object>]),
             format!("set_shader_buffers shader {stage:?} start_slot {} count 2 buffers {:?} writable_bitmask {}", top + 41, Some(&shader[..]), top + 42),
             format!("set_shader_buffers shader {stage:?} start_slot {} count 3 buffers {none:?} writable_bitmask {}", top + 47, top + 48),
+            format!("set_shader_buffers shader {stage:?} start_slot {} count 0 buffers {:?} writable_bitmask {}", top + 49, Some(&shader[..0]), top + 50),
             "destroy".to_string(),
             "destroy".to_string(),
         ];
