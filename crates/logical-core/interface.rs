@@ -1,8 +1,12 @@
 #![no_std]
 
+extern crate alloc;
+
+use alloc::vec::Vec;
 use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_address_space::{AddressRange, AddressSpace, PlacedMemoryShards};
+use wcontainers_machine_owned::MachineOwned;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_shard::Access;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
@@ -13,11 +17,8 @@ verus! {
 pub trait LogicalCore<
     MemoryView: VolatileBytes,
     MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
->: Sized {
+>: MachineOwned + Sized {
     spec fn index(&self) -> wcontainers_address_space::CoreIndex;
-
-    /// The machine this logical core belongs to.
-    spec fn machine(&self) -> vstd::tokens::InstanceId;
 
     /// Shows that another logical core of the same machine has a different number.
     proof fn lemma_index_is_unique(tracked &mut self, tracked other: &Self)
@@ -28,7 +29,7 @@ pub trait LogicalCore<
             final(self).index() != other.index(),
     ;
 
-    /// The task's memory capabilities this core reads through, as they were at the core's last load.
+    /// The task's memory capabilities this core reads through, as they were when last set.
     spec fn memory_capabilities(&self) -> MemoryCapabilities;
 
     /// Every possible copy of a memory shard that this core's processor specification allows it to possibly hold.
@@ -43,6 +44,7 @@ pub trait LogicalCore<
         tracked address_space: &MemoryCapabilities::AddressSpace,
     )
         requires
+            address_space.machine() == self.machine(),
             self.translation_lookaside_buffer().contains_key(address_space.capability()),
         ensures
             presumed_translation_lookaside_buffer_covers(
@@ -65,61 +67,27 @@ pub trait LogicalCore<
     #[allow(reviewable::method_without_clause, reason = "a kind is a label that promises nothing")]
     fn kind(&self) -> Self::Kind;
 
-    /// Joins the address space with an empty row, unless the address space already has a row for this index.
-    fn join_address_space(
+    /// Sets the task's memory capabilities this core reads through, as a context switch does, joining and leaving among the address spaces it is handed.
+    fn set_memory_capabilities(
         &mut self,
-        address_space: &mut MemoryCapabilities::AddressSpace,
-    ) -> (joined: bool)
-        ensures
-            final(self).index() == old(self).index(),
-            final(self).machine() == old(self).machine(),
-            final(self).memory_capabilities() == old(self).memory_capabilities(),
-            keeps_memory_shards_and_capability(*old(address_space), *final(address_space)),
-            joined == !old(address_space).presumed_translation_lookaside_buffers().contains_key(
-                old(self).index(),
-            ),
-            joined ==> final(address_space).presumed_translation_lookaside_buffers() == old(
-                address_space,
-            ).presumed_translation_lookaside_buffers().insert(old(self).index(), Set::empty()),
-            joined ==> final(self).translation_lookaside_buffer() == old(
-                self,
-            ).translation_lookaside_buffer().insert(old(address_space).capability(), Set::empty()),
-            !joined ==> final(address_space).presumed_translation_lookaside_buffers() == old(
-                address_space,
-            ).presumed_translation_lookaside_buffers(),
-            !joined ==> final(self).translation_lookaside_buffer() == old(
-                self,
-            ).translation_lookaside_buffer(),
-    ;
-
-    /// Leaves the address space, which then holds no row for this core.
-    fn leave_address_space(&mut self, address_space: &mut MemoryCapabilities::AddressSpace)
+        memory_capabilities: &MemoryCapabilities,
+        address_spaces: &mut [&mut MemoryCapabilities::AddressSpace],
+    ) -> (missing: Vec<u64>)
         requires
-            old(self).translation_lookaside_buffer().contains_key(old(address_space).capability()),
-        ensures
-            final(self).index() == old(self).index(),
-            final(self).machine() == old(self).machine(),
-            final(self).memory_capabilities() == old(self).memory_capabilities(),
-            final(self).translation_lookaside_buffer().dom() == old(
-                self,
-            ).translation_lookaside_buffer().dom().remove(old(address_space).capability()),
-            keeps_memory_shards_and_capability(*old(address_space), *final(address_space)),
-            final(address_space).presumed_translation_lookaside_buffers() == old(
-                address_space,
-            ).presumed_translation_lookaside_buffers().remove(old(self).index()),
-    ;
-
-    /// Loads a task's memory capabilities, as a context switch does; a change to them reaches this core at its next load.
-    fn load_memory_capabilities(&mut self, memory_capabilities: &MemoryCapabilities)
+            belong_to_machine(old(address_spaces)@, old(self).machine()),
         ensures
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
             final(self).memory_capabilities() == *memory_capabilities,
-            copies_only_through(
+            reconciles(
+                old(address_spaces)@,
+                final(address_spaces)@,
+                old(self).index(),
                 old(self).translation_lookaside_buffer(),
                 final(self).translation_lookaside_buffer(),
                 *memory_capabilities,
             ),
+            asks(missing, final(self).translation_lookaside_buffer(), *memory_capabilities),
     ;
 
     type ReadOnlyBytes<'memory>: VolatileBytes where Self: 'memory;
@@ -145,23 +113,14 @@ pub trait LogicalCore<
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
             ),
-            match borrowed {
-                Ok(bytes) => copy_lends_bytes(
-                    final(self).translation_lookaside_buffer(),
-                    old(self).memory_capabilities(),
-                    address,
-                    length,
-                    access,
-                    bytes,
-                ),
-                Err(_) => !copies_allow_access(
-                    final(self).translation_lookaside_buffer(),
-                    old(self).memory_capabilities(),
-                    address,
-                    length,
-                    access,
-                ),
-            },
+            borrowed matches Ok(bytes) ==> copy_lends_bytes(
+                final(self).translation_lookaside_buffer(),
+                old(self).memory_capabilities(),
+                address,
+                length,
+                access,
+                bytes,
+            ),
     ;
 
     /// Lends the bytes from an address for writing, as the chip does by itself for a guest instruction; the copy it goes through may be old.
@@ -183,23 +142,14 @@ pub trait LogicalCore<
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
             ),
-            match borrowed {
-                Ok(bytes) => copy_lends_bytes(
-                    final(self).translation_lookaside_buffer(),
-                    old(self).memory_capabilities(),
-                    address,
-                    length,
-                    Access::Write,
-                    bytes,
-                ),
-                Err(_) => !copies_allow_access(
-                    final(self).translation_lookaside_buffer(),
-                    old(self).memory_capabilities(),
-                    address,
-                    length,
-                    Access::Write,
-                ),
-            },
+            borrowed matches Ok(bytes) ==> copy_lends_bytes(
+                final(self).translation_lookaside_buffer(),
+                old(self).memory_capabilities(),
+                address,
+                length,
+                Access::Write,
+                bytes,
+            ),
     ;
 
     /// Takes the memory shards over each address space's ranges out of this core's row of it, dropping its old copies of them.
@@ -209,11 +159,15 @@ pub trait LogicalCore<
     )
         requires
             forall|index: int|
-                0 <= index < old(address_spaces)@.len() ==> old(
-                    self,
-                ).translation_lookaside_buffer().contains_key(
-                    (*#[trigger] old(address_spaces)@[index].address_space).capability(),
-                ),
+                #![trigger old(address_spaces)@[index]]
+                0 <= index < old(address_spaces)@.len() ==> {
+                    let address_space = *old(address_spaces)@[index].address_space;
+
+                    &&& address_space.machine() == old(self).machine()
+                    &&& old(self).translation_lookaside_buffer().contains_key(
+                        address_space.capability(),
+                    )
+                },
         ensures
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
@@ -256,12 +210,107 @@ pub struct AddressSpaceRanges<'batch, Space> {
     pub ranges: &'batch [AddressRange],
 }
 
+/// Whether a handed address space kept its row, or was joined with an empty one, or was left, as setting memory capabilities must.
+pub open spec fn joins_or_leaves<
+    MemoryView: VolatileBytes,
+    MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
+>(
+    before: MemoryCapabilities::AddressSpace,
+    after: MemoryCapabilities::AddressSpace,
+    core: wcontainers_address_space::CoreIndex,
+    copies_before: TranslationLookasideBuffer<MemoryView, MemoryCapabilities>,
+    copies_after: TranslationLookasideBuffer<MemoryView, MemoryCapabilities>,
+    memory_capabilities: MemoryCapabilities,
+) -> bool {
+    let capability = before.capability();
+    let rows_before = before.presumed_translation_lookaside_buffers();
+    let rows_after = after.presumed_translation_lookaside_buffers();
+    let held = memory_capabilities.state().values().contains(capability);
+    let must_join = held && !rows_before.contains_key(core);
+    let must_leave = !held && copies_before.contains_key(capability);
+    let kept = rows_after == rows_before;
+    let joined = must_join && rows_after == rows_before.insert(core, Set::empty());
+    let left = must_leave && rows_after == rows_before.remove(core);
+
+    &&& keeps_memory_shards_and_capability(before, after)
+    &&& kept || joined || left
+    &&& must_join ==> copies_after.contains_key(capability)
+    &&& must_leave ==> !copies_after.contains_key(capability)
+}
+
+/// Whether the core kept, joined or left each handed address space, joined or left no other, and kept only old copies of those the task does not hold.
+#[verifier::prophetic]
+pub open spec fn reconciles<
+    MemoryView: VolatileBytes,
+    MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
+>(
+    handed_before: Seq<&mut MemoryCapabilities::AddressSpace>,
+    handed_after: Seq<&mut MemoryCapabilities::AddressSpace>,
+    core: wcontainers_address_space::CoreIndex,
+    copies_before: TranslationLookasideBuffer<MemoryView, MemoryCapabilities>,
+    copies_after: TranslationLookasideBuffer<MemoryView, MemoryCapabilities>,
+    memory_capabilities: MemoryCapabilities,
+) -> bool {
+    &&& forall|index: int|
+        #![trigger handed_after[index]]
+        0 <= index < handed_before.len() ==> {
+            &&& *final(handed_after[index]) == *final(handed_before[index])
+            &&& joins_or_leaves(
+                *handed_before[index],
+                *handed_after[index],
+                core,
+                copies_before,
+                copies_after,
+                memory_capabilities,
+            )
+        }
+    &&& forall|capability: AddressSpaceCapability<MemoryView, MemoryCapabilities>|
+        #![trigger copies_before.contains_key(capability)]
+        #![trigger copies_after.contains_key(capability)]
+        copies_after.contains_key(capability) != copies_before.contains_key(capability) ==> exists|
+            index: int,
+        |
+            0 <= index < handed_before.len() && #[trigger] handed_before[index].capability()
+                == capability && handed_after[index].presumed_translation_lookaside_buffers()
+                != handed_before[index].presumed_translation_lookaside_buffers()
+    &&& forall|capability: AddressSpaceCapability<MemoryView, MemoryCapabilities>| #[trigger]
+        copies_after.contains_key(capability) && !memory_capabilities.state().values().contains(
+            capability,
+        ) ==> copies_after.index(capability).subset_of(copies_before.index(capability))
+}
+
+/// Whether `missing` is exactly the starts of the task's address spaces that the core lacks.
+pub open spec fn asks<
+    MemoryView: VolatileBytes,
+    MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
+>(
+    missing: Vec<u64>,
+    copies: TranslationLookasideBuffer<MemoryView, MemoryCapabilities>,
+    memory_capabilities: MemoryCapabilities,
+) -> bool {
+    forall|start: u64|
+        #![trigger missing@.contains(start)]
+        #![trigger memory_capabilities.state().contains_key(start)]
+        missing@.contains(start) <==> memory_capabilities.state().contains_key(start)
+            && !copies.contains_key(memory_capabilities.state().index(start))
+}
+
+pub open spec fn belong_to_machine<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(
+    address_spaces: Seq<&mut Space>,
+    machine: wcontainers_machine_owned::MachineIdentifier,
+) -> bool {
+    forall|index: int|
+        0 <= index < address_spaces.len() ==> (*#[trigger] address_spaces[index]).machine()
+            == machine
+}
+
 pub open spec fn keeps_memory_shards_and_capability<
     MemoryView: VolatileBytes,
     Space: AddressSpace<MemoryView>,
 >(before: Space, after: Space) -> bool {
     &&& after.state() == before.state()
     &&& after.capability() == before.capability()
+    &&& after.machine() == before.machine()
 }
 
 pub type AddressSpaceCapability<MemoryView, MemoryCapabilities> =
@@ -371,30 +420,6 @@ pub open spec fn copy_allows_access<
         length as nat,
         access,
     )
-}
-
-pub open spec fn copies_allow_access<
-    MemoryView: VolatileBytes,
-    MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
->(
-    copies: TranslationLookasideBuffer<MemoryView, MemoryCapabilities>,
-    memory_capabilities: MemoryCapabilities,
-    address: u64,
-    length: u64,
-    access: Access,
-) -> bool {
-    exists|start_in_task: u64, start: u64, shard: wcontainers_memory_shard::MemoryShard<MemoryView>|
-     #[trigger]
-        copy_allows_access(
-            copies,
-            memory_capabilities,
-            start_in_task,
-            start,
-            shard,
-            address,
-            length,
-            access,
-        )
 }
 
 /// Whether bytes are the `length` bytes from an address, in a copy the core holds that allows the access.
