@@ -2493,11 +2493,15 @@ fn clear_surfaces_run(run: &str) -> Option<Result<(), String>> {
         let top = TOP_BIT_32 + PAST_16_BITS;
         let color = [top + 3, top + 4, top + 5, top + 6];
         let surface = surface_of(Some(&resource));
+        let cleared = |condition: bool| format!("clear_render_target dst {surface:?} color {color:?} dstx {} dsty {} width {} height {} render_condition_enabled {condition}", top + 11, top + 12, top + 13, top + 14);
+        let depth_cleared = |condition: bool| format!("clear_depth_stencil dst {surface:?} clear_flags {} depth -0.1875 stencil {} dstx {} dsty {} width {} height {} render_condition_enabled {condition}", top + 21, top + 22, top + 23, top + 24, top + 25, top + 26);
         let expected = vec![
             PLAIN_CONTEXT.to_string(),
             RESOURCE_FILLED.to_string(),
-            format!("clear_render_target dst {surface:?} color {color:?} dstx {} dsty {} width {} height {} render_condition_enabled true", top + 11, top + 12, top + 13, top + 14),
-            format!("clear_depth_stencil dst {surface:?} clear_flags {} depth -0.1875 stencil {} dstx {} dsty {} width {} height {} render_condition_enabled false", top + 21, top + 22, top + 23, top + 24, top + 25, top + 26),
+            cleared(true),
+            depth_cleared(false),
+            cleared(false),
+            depth_cleared(true),
             grid_launched(Some(&resource), None),
             grid_launched(None, Some(&resource)),
             "destroy".to_string(),

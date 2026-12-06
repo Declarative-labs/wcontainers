@@ -1744,10 +1744,10 @@ static void filled_grid(struct pipe_grid_info *grid, struct pipe_resource *indir
 }
 
 /* Surfaces cleared and grids launched through a context of the first screen, each number a value of its own: a color
- * target with the render condition, a depth and stencil surface without it, and a grid naming the first screen's
+ * target with the render condition and without it, a depth and stencil surface without it and with it, and a grid naming the first screen's
  * resource as its indirect buffer, then as its count; then as Mesa never would, each refused (reaching nothing): a
- * surface naming the second screen's resource, no surface, no color, a grid naming the second screen's resource, no
- * grid. 0 when the context and both resources were made, else 2; everything is let go of and both screens destroyed. */
+ * surface naming the second screen's resource, no surface, no color, a grid naming the second screen's resource as its
+ * indirect buffer, then as its count, no grid. 0 when the context and both resources were made, else 2; everything is let go of and both screens destroyed. */
 int wc_caller_clear_surfaces(uintptr_t first, uintptr_t second)
 {
     struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
@@ -1772,6 +1772,8 @@ int wc_caller_clear_surfaces(uintptr_t first, uintptr_t second)
         struct pipe_grid_info grid;
         ctx->clear_render_target(ctx, &surface, &color, top + 11, top + 12, top + 13, top + 14, true);
         ctx->clear_depth_stencil(ctx, &surface, top + 21, -0.1875, top + 22, top + 23, top + 24, top + 25, top + 26, false);
+        ctx->clear_render_target(ctx, &surface, &color, top + 11, top + 12, top + 13, top + 14, false);
+        ctx->clear_depth_stencil(ctx, &surface, top + 21, -0.1875, top + 22, top + 23, top + 24, top + 25, top + 26, true);
         filled_grid(&grid, a, NULL);
         ctx->launch_grid(ctx, &grid);
         filled_grid(&grid, NULL, a);
@@ -1782,6 +1784,8 @@ int wc_caller_clear_surfaces(uintptr_t first, uintptr_t second)
         ctx->clear_depth_stencil(ctx, &foreign, top + 21, -0.1875, top + 22, top + 23, top + 24, top + 25, top + 26, false);
         ctx->clear_depth_stencil(ctx, NULL, top + 21, -0.1875, top + 22, top + 23, top + 24, top + 25, top + 26, false);
         filled_grid(&grid, other, NULL);
+        ctx->launch_grid(ctx, &grid);
+        filled_grid(&grid, NULL, other);
         ctx->launch_grid(ctx, &grid);
         ctx->launch_grid(ctx, NULL);
     }
