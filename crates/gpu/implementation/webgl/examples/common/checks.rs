@@ -6553,6 +6553,86 @@ pub fn each_target_of_a_pass_is_replaced_by_its_own_load_op() {
     assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
 }
 
+/// A cleared slice replaces a level of a 3D texture only where the level has that one slice, judged
+/// by the level drawn into. The texture (`rgba8snorm`, 2x2x2, two levels: level 0 of two slices,
+/// level 1 of one) is written with -128 throughout. On one device a pass clears level 1's slice to
+/// (1, -1, 0, 1): it replaces level 1, which reads back the clear (0x7f, 0x81, 0, 0x7f). On a new
+/// device a pass clears slice 0 of level 0: slice 1 still holds -128, which a draw reads as -127, so
+/// reading it is refused and the device is lost (`host_current`).
+pub fn a_cleared_slice_replaces_only_a_level_of_one_slice() {
+    use crate::kit;
+    let usage = TextureUsage::RENDER
+        | TextureUsage::SAMPLE
+        | TextureUsage::COPY_SRC
+        | TextureUsage::COPY_DST;
+    let snorm = Format::Rgba8Snorm;
+    let clear = [1.0f32, -1.0, 0.0, 1.0].map(f32::to_bits);
+    let made = |b: &mut host::Backend| {
+        let t = kit::texture(b, TextureDimension::D3, snorm, [2, 2, 2], 2, usage, false);
+        for (mip, n) in [(0u32, 2u32), (1, 1)] {
+            b.write_texture(
+                &TextureRegion {
+                    texture: &t,
+                    mip,
+                    layer: 0,
+                    origin: Origin::default(),
+                    stencil: false,
+                },
+                Extent {
+                    width: n,
+                    height: n,
+                    depth_or_layers: n,
+                },
+                &vec![0x80u8; (n * n * n * 4) as usize],
+                n * 4,
+                n,
+                WriteMode::Ordered,
+            );
+        }
+        t
+    };
+    let mut b = host::make();
+    if !b.caps().formats.uses[snorm as usize].contains(FormatUse::RENDER) {
+        return not_run_because(format!("{snorm:?} does not render here"));
+    }
+    let t = made(&mut b);
+    let v = kit::view(&mut b, &t, snorm, ViewDimension::D3, 1, 1, 0, 1);
+    b.begin_pass(&kit::pass(&v, clear, None));
+    b.end_pass();
+    assert_eq!(
+        kit::read(&mut b, &t, 1, 0, [1, 1, 1], 4, false),
+        [0x7fu8, 0x81, 0, 0x7f],
+        "level 1, its one slice cleared"
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
+
+    let mut b = host::make();
+    let t = made(&mut b);
+    let v = kit::view(&mut b, &t, snorm, ViewDimension::D3, 0, 1, 0, 1);
+    b.begin_pass(&kit::pass(&v, clear, None));
+    b.end_pass();
+    let mut got = [0u8; 16];
+    let read = b.read_back_now(
+        &ReadSource::Texture {
+            region: TextureRegion {
+                texture: &t,
+                mip: 0,
+                layer: 0,
+                origin: Origin { x: 0, y: 0, z: 1 },
+                stencil: false,
+            },
+            extent: Extent {
+                width: 2,
+                height: 2,
+                depth_or_layers: 1,
+            },
+        },
+        &mut got,
+    );
+    assert_eq!(read, Err(GpuError::DeviceLost), "level 0, slice 1 kept");
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+}
+
 /// `generate_mips` of a format that filters but does not render (`rgb9e5ufloat`, its texture made
 /// without `RENDER`) breaks the interface's rule, as the recorder's default draws do: the levels
 /// cannot be drawn, so the device is lost, and `generateMipmap`, which GL ES 3.0 runs only on

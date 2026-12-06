@@ -310,6 +310,11 @@ fn each_target_of_a_pass_is_replaced_by_its_own_load_op() {
 }
 
 #[test]
+fn a_cleared_slice_replaces_only_a_level_of_one_slice() {
+    sampled(checks::a_cleared_slice_replaces_only_a_level_of_one_slice);
+}
+
+#[test]
 fn mips_of_a_format_not_rendered_lose_the_device() {
     sampled(checks::mips_of_a_format_not_rendered_lose_the_device);
 }
