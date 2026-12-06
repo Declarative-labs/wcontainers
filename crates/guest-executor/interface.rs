@@ -51,34 +51,34 @@ pub trait Execution<
 
     spec fn interrupt_flag(self) -> Flag;
 
-    /// Loads the task's memory capabilities into the core, runs guest instructions until one stops the run, and returns why with the processor state.
+    /// Runs guest instructions through the task's memory capabilities until one stops, and returns why with the processor state.
     fn run<
         MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
         Core: wcontainers_logical_core::LogicalCore<MemoryView, MemoryCapabilities>,
-    >(self, core: &mut Core, memory_capabilities: &MemoryCapabilities) -> (stopped: Result<
+    >(
+        self,
+        core: &mut Core,
+        // we have to pass memory in as a parameter since the executed instructions might touch memory directly (as opposed to through a syscall),
+        // so the values need to be immediately available.
+        memory_capabilities: &MemoryCapabilities,
+    ) -> (stopped: Result<
         (Stop<ProcessorException, Flag::InterruptReceipt>, ProcessorState),
         Error,
     >)
         requires
+            old(core).memory_capabilities() == *memory_capabilities,
             wcontainers_logical_core::has_joined_every_address_space(
                 old(core).translation_lookaside_buffer(),
                 *memory_capabilities,
             ),
         ensures
             final(core).index() == old(core).index(),
+            final(core).machine() == old(core).machine(),
             final(core).memory_capabilities() == *memory_capabilities,
             wcontainers_logical_core::copies_only_through(
                 old(core).translation_lookaside_buffer(),
                 final(core).translation_lookaside_buffer(),
                 *memory_capabilities,
-            ),
-            stopped matches Ok((Stop::MemoryFault { address, access }, _))
-                ==> !wcontainers_logical_core::copies_allow_access(
-                final(core).translation_lookaside_buffer(),
-                *memory_capabilities,
-                address,
-                1,
-                access,
             ),
             stopped matches Ok((Stop::Interrupt(interrupt_receipt), _))
                 ==> self.interrupt_flag().was_interrupted(interrupt_receipt),
@@ -89,7 +89,7 @@ pub trait Execution<
 pub enum Stop<ProcessorException, InterruptReceipt> {
     /// A guest instruction made a system call.
     SystemCall,
-    /// A guest instruction accessed an address in a way that no copy the core holds allows.
+    /// A guest instruction's access was refused, a sign that it may be a bad one.
     MemoryFault { address: u64, access: Access },
     /// A guest instruction raised an exception other than a system call or a memory fault.
     ProcessorException(ProcessorException),

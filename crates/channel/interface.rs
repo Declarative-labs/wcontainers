@@ -7,6 +7,7 @@ mod foreign_implementation {
 
 use core::future::Future;
 use core::num::NonZeroU64;
+use core::task::{Context, Poll};
 #[cfg(verus_keep_ghost)]
 use vstd::future::FutureSpec;
 use vstd::prelude::*;
@@ -107,6 +108,13 @@ pub trait Channel<M: Message> {
     /// Whether the channel is in the state that this error reports.
     spec fn peek_error_is_applicable(&self, error: Self::PeekError) -> bool;
 
+    /// Shows that a limit is only an upper bound: messages are readable with one limit exactly when with any other.
+    broadcast proof fn lemma_always_true(&self, first: NonZeroU64, second: NonZeroU64)
+        ensures
+            #![trigger self.readable(first), self.readable(second)]
+            self.readable(first).len() > 0 <==> self.readable(second).len() > 0,
+    ;
+
     /// Writes whole messages from the buffers in order, once, and completes with the number of bytes written.
     fn write<'call>(&mut self, buffers: &'call [Self::WriteBuffer]) -> (writing: Self::Write<'call>)
         ensures
@@ -176,6 +184,13 @@ pub trait Channel<M: Message> {
                     error,
                 ),
             },
+    ;
+
+    /// Reports Ready exactly when a `read` would lend messages.
+    fn poll_readable(&self, context: &mut Context<'_>) -> (polled: Poll<()>)
+        ensures
+            polled is Ready <==> exists|limit: NonZeroU64|
+                (#[trigger] self.readable(limit)).len() > 0,
     ;
 
     /// Copies the next messages, at most `limit` of them, into the buffer, and returns the number of bytes placed.
