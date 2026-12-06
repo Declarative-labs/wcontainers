@@ -2352,11 +2352,16 @@ enum Agreement {
     Differs(String),
 }
 
-/// The message of a caught panic (the harness formats every one).
+/// The message of a caught panic: the harness formats its own; a panic with a fixed message (an arithmetic overflow in
+/// the model, say) carries the text alone.
 fn message_of(payload: Box<dyn std::any::Any + Send>) -> String {
-    *payload
-        .downcast::<String>()
-        .expect("the harness's panics carry formatted messages")
+    match payload.downcast::<String>() {
+        Ok(message) => *message,
+        Err(payload) => payload
+            .downcast::<&'static str>()
+            .map(|message| (*message).to_string())
+            .expect("a panic carries a message"),
+    }
 }
 
 /// The presented chip with the instruction of `word` running each behavior a chip of the CPU we present may have for it
