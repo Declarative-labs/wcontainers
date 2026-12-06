@@ -722,6 +722,7 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
     each_planted_case_bug_does_what_it_says(include_str!("scalable_floating_point_cases.txt"), 20);
     each_planted_lacked_encoding_bug_does_what_it_says();
     each_planted_memory_tagging_bug_does_what_it_says();
+    each_planted_structure_bug_does_what_it_says();
 }
 
 /// Planted bugs 508 and 512 of a chip that lacks an encoding, on its fixed bits: with no bug planted, a hint the chip
@@ -1416,6 +1417,134 @@ fn each_planted_memory_tagging_bug_does_what_it_says() {
                 "{number}: no planted case writes"
             );
             after.processor.processor
+        };
+        planted::plant(planted::NONE);
+        let unplanted = run();
+        planted::plant(number);
+        let value = run();
+        planted::plant(planted::NONE);
+        assert_eq!(unplanted, expected(right), "{number} unplanted");
+        assert_eq!(value, expected(after), "{number}: {}", bug.what);
+        checked += 1;
+    }
+    assert_eq!(checked, 4);
+}
+
+/// Planted bugs 714 to 717 of the structure loads and stores, on the case `structure_cases.txt` gives each: with no bug
+/// planted, the registers and bytes written the case before it gives, worked out from Arm's pseudocode; with the bug,
+/// those the bug's description gives, worked out by the same translation with the bug written in. Called by the one
+/// test, since a plant holds for the whole process.
+fn each_planted_structure_bug_does_what_it_says() {
+    let lines: Vec<&str> = include_str!("structure_cases.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.starts_with("info "))
+        .collect();
+    let mut checked = 0;
+    for (index, line) in lines.iter().enumerate() {
+        let [head, before, after] = line.split(" | ").collect::<Vec<_>>()[..] else {
+            panic!("a case of three parts: {line}")
+        };
+        let [name, word, choice, number] = head.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("instruction, word, choice and bug: {line}")
+        };
+        let number: u32 = number.parse().expect("a bug number");
+        if number == planted::NONE {
+            continue;
+        }
+        let Some(bug) = planted::PLANTED_BUGS
+            .iter()
+            .find(|bug| bug.number == number)
+        else {
+            panic!("no planted bug {number}")
+        };
+        assert_eq!(format!("{:?}", bug.instruction), name, "{number}");
+        let [unplanted_head, unplanted_before, right] =
+            lines[index - 1].split(" | ").collect::<Vec<_>>()[..]
+        else {
+            panic!("the unplanted case before {line}")
+        };
+        assert_eq!(
+            (unplanted_head, unplanted_before),
+            (format!("{name} {word} {choice} 0").as_str(), before),
+            "{number}: the case before is the same state unplanted"
+        );
+        let word = u32::from_str_radix(word, 16).expect("hexadecimal");
+        let hexadecimal = |text: &str| u64::from_str_radix(text, 16).expect("hexadecimal");
+        let bytes = |text: &str| -> Vec<u8> {
+            (0..text.len())
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&text[at..at + 2], 16).expect("hexadecimal"))
+                .collect()
+        };
+        let mut processor = Processor {
+            program_counter: CODE,
+            ..ZERO_PROCESSOR
+        };
+        let mut memory = vec![
+            MemoryDelta::PermissionAssignment {
+                addresses: CODE..CODE + (1 << 12),
+                permission: PagePermission::Mapped {
+                    data_access: DataAccess::ReadOnly,
+                    instruction_fetch: InstructionFetch::Allowed,
+                },
+            },
+            MemoryDelta::ValueAssignment {
+                start: CODE,
+                bytes: Cow::Owned(word.to_le_bytes().to_vec()),
+            },
+            MemoryDelta::PermissionAssignment {
+                addresses: 0x1_0000..0x1_2000,
+                permission: PagePermission::Mapped {
+                    data_access: DataAccess::ReadWrite,
+                    instruction_fetch: InstructionFetch::Forbidden,
+                },
+            },
+        ];
+        for token in before.split(' ') {
+            match token.strip_prefix("m=") {
+                Some(given) => {
+                    let (start, given) = given.split_once(':').expect("address:bytes");
+                    memory.push(MemoryDelta::ValueAssignment {
+                        start: hexadecimal(start),
+                        bytes: Cow::Owned(bytes(given)),
+                    });
+                }
+                None => assign(&mut processor, &token.replacen('v', "z", 1)),
+            }
+        }
+        // The registers and the bytes written that the after part of a case gives.
+        let expected = |changes: &str| {
+            let mut expected = processor.clone();
+            expected.program_counter = CODE + INSTRUCTION_SIZE;
+            let mut written = Vec::new();
+            for token in changes.split(' ').filter(|token| *token != "none") {
+                match token.strip_prefix("w=") {
+                    Some(given) => {
+                        let (start, given) = given.split_once(':').expect("address:bytes");
+                        written.push((hexadecimal(start), bytes(given)));
+                    }
+                    None => assign(&mut expected, &token.replacen('v', "z", 1)),
+                }
+            }
+            (expected, written)
+        };
+        let behavior = Arm64::<User>::list_known_behaviors(bug.instruction)
+            .find(|behavior| matches!(behavior, PreciseInstruction::Structure { .. }))
+            .expect("a structure behavior");
+        let run = || {
+            let state: ExecutionState<'static, Arm64<User>> = ExecutionState {
+                processor: processor.clone(),
+                memory_mutations: memory.clone(),
+            };
+            let Ok(after) = behavior.simulate_state(state);
+            let written: Vec<(u64, Vec<u8>)> = after.memory_mutations[memory.len()..]
+                .iter()
+                .map(|change| match change {
+                    MemoryDelta::ValueAssignment { start, bytes } => (*start, bytes.to_vec()),
+                    _ => panic!("{number}: only bytes are written"),
+                })
+                .collect();
+            (after.processor.processor, written)
         };
         planted::plant(planted::NONE);
         let unplanted = run();

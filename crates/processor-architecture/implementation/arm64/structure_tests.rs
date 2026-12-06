@@ -210,7 +210,7 @@ fn each_structure_instruction_gives_arms_state() {
         failures.len(),
         failures[..failures.len().min(8)].join("\n")
     );
-    assert_eq!((checked, raised, wrote), (2397, 321, 957));
+    assert_eq!((checked, raised, wrote), (2401, 321, 958));
     assert_eq!(named.len(), 150);
 }
 
@@ -308,4 +308,21 @@ fn each_structure_instruction_lists_every_combination_of_its_choices() {
         }
         assert_eq!(combinations, expected, "{name}");
     }
+}
+
+/// Text is the same exactly when it has the same bytes: equal, differing in the first or the last byte, or one a prefix
+/// of the other.
+#[test]
+fn text_is_the_same_only_byte_for_byte() {
+    assert_eq!(
+        [
+            is_same_text("FEAT_AdvSIMD", "FEAT_AdvSIMD"),
+            is_same_text("", ""),
+            is_same_text("FEAT_AdvSIMD", "GEAT_AdvSIMD"),
+            is_same_text("FEAT_AdvSIMD", "FEAT_AdvSIME"),
+            is_same_text("FEAT_AdvSIMD", "FEAT_AdvSIM"),
+            is_same_text("FEAT_AdvSIM", "FEAT_AdvSIMD"),
+        ],
+        [true, true, false, false, false, false]
+    );
 }

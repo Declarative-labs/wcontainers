@@ -126,7 +126,10 @@ impl Decoded {
 
 /// The shared decode of [LD1 (multiple structures)](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/LD1--multiple-structures---Load-multiple-single-element-structures-to-one--two--three--or-four-registers-)
 /// and [LD1 (single structure)](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/LD1--single-structure---Load-one-single-element-structure-to-one-lane-of-one-register-)
-/// and their families, or the undefined instruction of an unallocated encoding.
+/// and their families, or the undefined instruction of an unallocated encoding. Only a word of a listed structure
+/// encoding comes here, so the single-structure checks that only an unlisted word fails (a replicating store, S set for
+/// a replicate or a doubleword lane, size's low bit for a halfword lane, size's high bit for a word or doubleword lane)
+/// are the list's fixed bits, not code here.
 fn decode(word: u32) -> Result<Decoded, Exception> {
     let q = Q.read(word);
     let size = SIZE.read(word);
@@ -157,33 +160,25 @@ fn decode(word: u32) -> Result<Decoded, Exception> {
     let s = LANE_S.read(word);
     let structure_elements = (((opcode & 1) << 1) | REPEAT.read(word)) + 1;
     let (form, scale) = match opcode >> 1 {
-        3 => {
-            if LOAD.read(word) == 0 || s == 1 {
-                return Err(Exception::UndefinedInstruction);
-            }
-            (Form::Replicate, size)
-        }
+        3 => (Form::Replicate, size),
         0 => (
             Form::Lane {
                 index: ((u32::from(!crate::planted::is(714)) * q) << 3) | (s << 2) | size,
             },
             0,
         ),
-        1 if size & 1 == 1 => return Err(Exception::UndefinedInstruction),
         1 => (
             Form::Lane {
                 index: (q << 2) | (s << 1) | (size >> 1),
             },
             1,
         ),
-        _ if size & 0b10 != 0 => return Err(Exception::UndefinedInstruction),
         _ if size == 0 => (
             Form::Lane {
                 index: (q << 1) | s,
             },
             2,
         ),
-        _ if s == 1 => return Err(Exception::UndefinedInstruction),
         _ => (Form::Lane { index: q }, 3),
     };
     Ok(Decoded {
