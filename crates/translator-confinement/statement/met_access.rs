@@ -530,11 +530,7 @@ proof fn lemma_offset_wide_word(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf94002e2u64 >> 10u64) & 0xfffu64 == 0u64) by (bit_vector);
     lemma_field(0xf94002e2u32, 10, 12, 0xfff, 0);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf94002e2u32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 0))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf94002e2u32, field(10, 12), Signedness::Unsigned, 3, 8);
 }
 
 /// THE MODEL AT wide_word(2u32, false), in the window from `lo` up to `hi`.
@@ -622,11 +618,7 @@ proof fn lemma_offset_indexed_8(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf8408ee2u64 >> 12u64) & 0x1ffu64 == 8u64) by (bit_vector);
     lemma_field(0xf8408ee2u32, 12, 9, 0x1ff, 8);
-    assert(seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf8408ee2u32, seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 8))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf8408ee2u32, field(12, 9), Signedness::Signed, 0, 8);
 }
 
 /// THE MODEL AT indexed_word(2u32, false, true, 8), in the window from `lo` up to `hi`.
@@ -716,11 +708,7 @@ proof fn lemma_offset_indexed_1(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf8401ee2u64 >> 12u64) & 0x1ffu64 == 1u64) by (bit_vector);
     lemma_field(0xf8401ee2u32, 12, 9, 0x1ff, 1);
-    assert(seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf8401ee2u32, seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 1))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf8401ee2u32, field(12, 9), Signedness::Signed, 0, 8);
 }
 
 /// THE MODEL AT indexed_word(2u32, false, true, 1), in the window from `lo` up to `hi`.
@@ -810,11 +798,7 @@ proof fn lemma_offset_probe_load_last(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0x39401dffu64 >> 10u64) & 0xfffu64 == 7u64) by (bit_vector);
     lemma_field(0x39401dffu32, 10, 12, 0xfff, 7);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0x39401dffu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }], 1)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 7))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0x39401dffu32, field(10, 12), Signedness::Unsigned, 0, 1);
 }
 
 /// THE MODEL AT PROBE_LOAD_LAST, in the window from `lo` up to `hi`.
@@ -902,11 +886,7 @@ proof fn lemma_offset_mark_load_4(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0x397ffc9fu64 >> 10u64) & 0xfffu64 == 4095u64) by (bit_vector);
     lemma_field(0x397ffc9fu32, 10, 12, 0xfff, 4095);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0x397ffc9fu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }], 1)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 4095))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0x397ffc9fu32, field(10, 12), Signedness::Unsigned, 0, 1);
 }
 
 /// THE MODEL AT mark_load_c(4), in the window from `lo` up to `hi`.
@@ -994,11 +974,7 @@ proof fn lemma_offset_probe_load_4_0(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0x3940009fu64 >> 10u64) & 0xfffu64 == 0u64) by (bit_vector);
     lemma_field(0x3940009fu32, 10, 12, 0xfff, 0);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0x3940009fu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }], 1)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 0))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0x3940009fu32, field(10, 12), Signedness::Unsigned, 0, 1);
 }
 
 /// THE MODEL AT probe_load_c(4, 0), in the window from `lo` up to `hi`.
@@ -1086,11 +1062,7 @@ proof fn lemma_offset_probe_load_4_7(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0x39401c9fu64 >> 10u64) & 0xfffu64 == 7u64) by (bit_vector);
     lemma_field(0x39401c9fu32, 10, 12, 0xfff, 7);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0x39401c9fu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }], 1)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 7))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0x39401c9fu32, field(10, 12), Signedness::Unsigned, 0, 1);
 }
 
 /// THE MODEL AT probe_load_c(4, 7), in the window from `lo` up to `hi`.
@@ -1178,11 +1150,7 @@ proof fn lemma_offset_ldrb_mark(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0x397ffdffu64 >> 10u64) & 0xfffu64 == 4095u64) by (bit_vector);
     lemma_field(0x397ffdffu32, 10, 12, 0xfff, 4095);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0x397ffdffu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }], 1)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 4095))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0x397ffdffu32, field(10, 12), Signedness::Unsigned, 0, 1);
 }
 
 /// THE MODEL AT LDRB_MARK, in the window from `lo` up to `hi`.
@@ -1270,11 +1238,7 @@ proof fn lemma_offset_probe_load_first(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0x394001ffu64 >> 10u64) & 0xfffu64 == 0u64) by (bit_vector);
     lemma_field(0x394001ffu32, 10, 12, 0xfff, 0);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0x394001ffu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }], 1)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 0))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0x394001ffu32, field(10, 12), Signedness::Unsigned, 0, 1);
 }
 
 /// THE MODEL AT PROBE_LOAD_FIRST, in the window from `lo` up to `hi`.
@@ -1362,11 +1326,7 @@ proof fn lemma_offset_probe_load_x23(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0x394002ffu64 >> 10u64) & 0xfffu64 == 0u64) by (bit_vector);
     lemma_field(0x394002ffu32, 10, 12, 0xfff, 0);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0x394002ffu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }], 1)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 0))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0x394002ffu32, field(10, 12), Signedness::Unsigned, 0, 1);
 }
 
 /// THE MODEL AT PROBE_LOAD_X23, in the window from `lo` up to `hi`.
@@ -1454,11 +1414,7 @@ proof fn lemma_offset_probe_load_x23_31(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0x39407effu64 >> 10u64) & 0xfffu64 == 31u64) by (bit_vector);
     lemma_field(0x39407effu32, 10, 12, 0xfff, 31);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0x39407effu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }], 1)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 31))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0x39407effu32, field(10, 12), Signedness::Unsigned, 0, 1);
 }
 
 /// THE MODEL AT PROBE_LOAD_X23_31, in the window from `lo` up to `hi`.
@@ -1546,11 +1502,7 @@ proof fn lemma_offset_probe_sp(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xb94003ffu64 >> 10u64) & 0xfffu64 == 0u64) by (bit_vector);
     lemma_field(0xb94003ffu32, 10, 12, 0xfff, 0);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 2 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xb94003ffu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 2 }], 4)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 0))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xb94003ffu32, field(10, 12), Signedness::Unsigned, 2, 4);
 }
 
 /// THE MODEL AT PROBE_SP, in the window from `lo` up to `hi`.
@@ -1638,11 +1590,7 @@ proof fn lemma_offset_probe_sp_below(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xb85fc3ffu64 >> 12u64) & 0x1ffu64 == 508u64) by (bit_vector);
     lemma_field(0xb85fc3ffu32, 12, 9, 0x1ff, 508);
-    assert(seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xb85fc3ffu32, seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }], 4)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 18446744073709551612))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xb85fc3ffu32, field(12, 9), Signedness::Signed, 0, 4);
 }
 
 /// THE MODEL AT PROBE_SP_BELOW, in the window from `lo` up to `hi`.
@@ -1731,11 +1679,7 @@ proof fn lemma_offset_str_x30_frame(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf9002f9eu64 >> 10u64) & 0xfffu64 == 11u64) by (bit_vector);
     lemma_field(0xf9002f9eu32, 10, 12, 0xfff, 11);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf9002f9eu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 88))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf9002f9eu32, field(10, 12), Signedness::Unsigned, 3, 8);
 }
 
 /// THE MODEL AT STR_X30_FRAME, in the window from `lo` up to `hi`.
@@ -1826,11 +1770,7 @@ proof fn lemma_offset_quad_pair(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xad0007e0u64 >> 15u64) & 0x7fu64 == 0u64) by (bit_vector);
     lemma_field(0xad0007e0u32, 15, 7, 0x7f, 0);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 4 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xad0007e0u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 4 }], 16)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 0))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xad0007e0u32, field(15, 7), Signedness::Signed, 4, 16);
 }
 
 /// THE MODEL AT quad_pair, in the window from `lo` up to `hi`.
@@ -2349,11 +2289,7 @@ proof fn lemma_offset_wide_word_store(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf90002e2u64 >> 10u64) & 0xfffu64 == 0u64) by (bit_vector);
     lemma_field(0xf90002e2u32, 10, 12, 0xfff, 0);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf90002e2u32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 0))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf90002e2u32, field(10, 12), Signedness::Unsigned, 3, 8);
 }
 
 /// THE MODEL AT wide_word(2u32, true), in the window from `lo` up to `hi`.
@@ -2441,11 +2377,7 @@ proof fn lemma_offset_indexed_8_store(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf8008ee2u64 >> 12u64) & 0x1ffu64 == 8u64) by (bit_vector);
     lemma_field(0xf8008ee2u32, 12, 9, 0x1ff, 8);
-    assert(seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf8008ee2u32, seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 8))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf8008ee2u32, field(12, 9), Signedness::Signed, 0, 8);
 }
 
 /// THE MODEL AT indexed_word(2u32, true, true, 8), in the window from `lo` up to `hi`.
@@ -2535,11 +2467,7 @@ proof fn lemma_offset_indexed_1_store(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf8001ee2u64 >> 12u64) & 0x1ffu64 == 1u64) by (bit_vector);
     lemma_field(0xf8001ee2u32, 12, 9, 0x1ff, 1);
-    assert(seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf8001ee2u32, seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 1))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf8001ee2u32, field(12, 9), Signedness::Signed, 0, 8);
 }
 
 /// THE MODEL AT indexed_word(2u32, true, true, 1), in the window from `lo` up to `hi`.
@@ -2629,11 +2557,7 @@ proof fn lemma_offset_through(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf9400441u64 >> 10u64) & 0xfffu64 == 1u64) by (bit_vector);
     lemma_field(0xf9400441u32, 10, 12, 0xfff, 1);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf9400441u32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 8))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf9400441u32, field(10, 12), Signedness::Unsigned, 3, 8);
 }
 
 /// THE MODEL AT through, in the window from `lo` up to `hi`.
@@ -2830,11 +2754,7 @@ proof fn lemma_offset_stack_8(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf94007e1u64 >> 10u64) & 0xfffu64 == 1u64) by (bit_vector);
     lemma_field(0xf94007e1u32, 10, 12, 0xfff, 1);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf94007e1u32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 8))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf94007e1u32, field(10, 12), Signedness::Unsigned, 3, 8);
 }
 
 /// THE MODEL AT stack_8, in the window from `lo` up to `hi`.
@@ -2922,11 +2842,7 @@ proof fn lemma_offset_stack_post(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf84107e1u64 >> 12u64) & 0x1ffu64 == 16u64) by (bit_vector);
     lemma_field(0xf84107e1u32, 12, 9, 0x1ff, 16);
-    assert(seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf84107e1u32, seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf84107e1u32, field(12, 9), Signedness::Signed, 0, 8);
 }
 
 /// THE MODEL AT stack_post, in the window from `lo` up to `hi`.
@@ -3014,11 +2930,7 @@ proof fn lemma_offset_via_x23(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf94002e1u64 >> 10u64) & 0xfffu64 == 0u64) by (bit_vector);
     lemma_field(0xf94002e1u32, 10, 12, 0xfff, 0);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf94002e1u32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 0))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf94002e1u32, field(10, 12), Signedness::Unsigned, 3, 8);
 }
 
 /// THE MODEL AT via_x23, in the window from `lo` up to `hi`.
@@ -3106,11 +3018,7 @@ proof fn lemma_offset_shift_x2(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf9400041u64 >> 10u64) & 0xfffu64 == 0u64) by (bit_vector);
     lemma_field(0xf9400041u32, 10, 12, 0xfff, 0);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf9400041u32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 0))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf9400041u32, field(10, 12), Signedness::Unsigned, 3, 8);
 }
 
 /// THE MODEL AT shift_x2, in the window from `lo` up to `hi`.
@@ -3309,11 +3217,7 @@ proof fn lemma_offset_mark_load_2(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0x397ffc5fu64 >> 10u64) & 0xfffu64 == 4095u64) by (bit_vector);
     lemma_field(0x397ffc5fu32, 10, 12, 0xfff, 4095);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0x397ffc5fu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }], 1)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 4095))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0x397ffc5fu32, field(10, 12), Signedness::Unsigned, 0, 1);
 }
 
 /// THE MODEL AT mark_load_c(2), in the window from `lo` up to `hi`.
@@ -3401,11 +3305,7 @@ proof fn lemma_offset_probe_load_2_0(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0x3940005fu64 >> 10u64) & 0xfffu64 == 0u64) by (bit_vector);
     lemma_field(0x3940005fu32, 10, 12, 0xfff, 0);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0x3940005fu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }], 1)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 0))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0x3940005fu32, field(10, 12), Signedness::Unsigned, 0, 1);
 }
 
 /// THE MODEL AT probe_load_c(2, 0), in the window from `lo` up to `hi`.
@@ -3564,11 +3464,7 @@ proof fn lemma_offset_frame_16(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf9400b81u64 >> 10u64) & 0xfffu64 == 2u64) by (bit_vector);
     lemma_field(0xf9400b81u32, 10, 12, 0xfff, 2);
-    assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf9400b81u32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf9400b81u32, field(10, 12), Signedness::Unsigned, 3, 8);
 }
 
 /// THE MODEL AT frame_16, in the window from `lo` up to `hi`.
@@ -3659,11 +3555,7 @@ proof fn lemma_offset_pair_x3(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa9410861u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
     lemma_field(0xa9410861u32, 15, 7, 0x7f, 2);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xa9410861u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xa9410861u32, field(15, 7), Signedness::Signed, 3, 8);
 }
 
 /// THE MODEL AT pair_x3, in the window from `lo` up to `hi`.
@@ -3754,11 +3646,7 @@ proof fn lemma_offset_pair_x3_pre(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa9c10861u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
     lemma_field(0xa9c10861u32, 15, 7, 0x7f, 2);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xa9c10861u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xa9c10861u32, field(15, 7), Signedness::Signed, 3, 8);
 }
 
 /// THE MODEL AT pair_x3_pre, in the window from `lo` up to `hi`.
@@ -3851,11 +3739,7 @@ proof fn lemma_offset_pair_x3_post(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa8c10861u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
     lemma_field(0xa8c10861u32, 15, 7, 0x7f, 2);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xa8c10861u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xa8c10861u32, field(15, 7), Signedness::Signed, 3, 8);
 }
 
 /// THE MODEL AT pair_x3_post, in the window from `lo` up to `hi`.
@@ -3948,11 +3832,7 @@ proof fn lemma_offset_pair_x3_below(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa97f0861u64 >> 15u64) & 0x7fu64 == 126u64) by (bit_vector);
     lemma_field(0xa97f0861u32, 15, 7, 0x7f, 126);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xa97f0861u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 18446744073709551600))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xa97f0861u32, field(15, 7), Signedness::Signed, 3, 8);
 }
 
 /// THE MODEL AT pair_x3_below, in the window from `lo` up to `hi`.
@@ -4044,11 +3924,7 @@ proof fn lemma_offset_pair_x23(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa9410ae1u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
     lemma_field(0xa9410ae1u32, 15, 7, 0x7f, 2);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xa9410ae1u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xa9410ae1u32, field(15, 7), Signedness::Signed, 3, 8);
 }
 
 /// THE MODEL AT pair_x23, in the window from `lo` up to `hi`.
@@ -4139,11 +4015,7 @@ proof fn lemma_offset_pair_x23_pre(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa9c10ae1u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
     lemma_field(0xa9c10ae1u32, 15, 7, 0x7f, 2);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xa9c10ae1u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xa9c10ae1u32, field(15, 7), Signedness::Signed, 3, 8);
 }
 
 /// THE MODEL AT pair_x23_pre, in the window from `lo` up to `hi`.
@@ -4236,11 +4108,7 @@ proof fn lemma_offset_pair_x23_post(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa8c10ae1u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
     lemma_field(0xa8c10ae1u32, 15, 7, 0x7f, 2);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xa8c10ae1u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xa8c10ae1u32, field(15, 7), Signedness::Signed, 3, 8);
 }
 
 /// THE MODEL AT pair_x23_post, in the window from `lo` up to `hi`.
@@ -4333,11 +4201,7 @@ proof fn lemma_offset_pair_sp(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa9410be1u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
     lemma_field(0xa9410be1u32, 15, 7, 0x7f, 2);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xa9410be1u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xa9410be1u32, field(15, 7), Signedness::Signed, 3, 8);
 }
 
 /// THE MODEL AT pair_sp, in the window from `lo` up to `hi`.
@@ -4428,11 +4292,7 @@ proof fn lemma_offset_pair_sp_pre(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa9c10be1u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
     lemma_field(0xa9c10be1u32, 15, 7, 0x7f, 2);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xa9c10be1u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xa9c10be1u32, field(15, 7), Signedness::Signed, 3, 8);
 }
 
 /// THE MODEL AT pair_sp_pre, in the window from `lo` up to `hi`.
@@ -4523,11 +4383,7 @@ proof fn lemma_offset_pair_sp_post(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa8c10be1u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
     lemma_field(0xa8c10be1u32, 15, 7, 0x7f, 2);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xa8c10be1u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xa8c10be1u32, field(15, 7), Signedness::Signed, 3, 8);
 }
 
 /// THE MODEL AT pair_sp_post, in the window from `lo` up to `hi`.
@@ -4618,11 +4474,7 @@ proof fn lemma_offset_pair_sp_pre_store(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa9810be1u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
     lemma_field(0xa9810be1u32, 15, 7, 0x7f, 2);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xa9810be1u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xa9810be1u32, field(15, 7), Signedness::Signed, 3, 8);
 }
 
 /// THE MODEL AT pair_sp_pre_store, in the window from `lo` up to `hi`.
@@ -4713,11 +4565,7 @@ proof fn lemma_offset_pair_x3_pre_xzr(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa9c17c61u64 >> 15u64) & 0x7fu64 == 2u64) by (bit_vector);
     lemma_field(0xa9c17c61u32, 15, 7, 0x7f, 2);
-    assert(seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xa9c17c61u32, seq![Operand::AddressOffset { field: field(15, 7), signedness: Signedness::Signed, scale: 3 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 16))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xa9c17c61u32, field(15, 7), Signedness::Signed, 3, 8);
 }
 
 /// THE MODEL AT pair_x3_pre_xzr, in the window from `lo` up to `hi`.
@@ -4807,11 +4655,7 @@ proof fn lemma_offset_store_of_base(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf8008c21u64 >> 12u64) & 0x1ffu64 == 8u64) by (bit_vector);
     lemma_field(0xf8008c21u32, 12, 9, 0x1ff, 8);
-    assert(seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf8008c21u32, seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 8))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf8008c21u32, field(12, 9), Signedness::Signed, 0, 8);
 }
 
 /// THE MODEL AT store_of_base, in the window from `lo` up to `hi`.
@@ -4901,11 +4745,7 @@ proof fn lemma_offset_ldr_x3_post(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf8408461u64 >> 12u64) & 0x1ffu64 == 8u64) by (bit_vector);
     lemma_field(0xf8408461u32, 12, 9, 0x1ff, 8);
-    assert(seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf8408461u32, seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 8))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf8408461u32, field(12, 9), Signedness::Signed, 0, 8);
 }
 
 /// THE MODEL AT ldr_x3_post, in the window from `lo` up to `hi`.
@@ -4995,11 +4835,7 @@ proof fn lemma_offset_ldr_x23_post(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xf84086e2u64 >> 12u64) & 0x1ffu64 == 8u64) by (bit_vector);
     lemma_field(0xf84086e2u32, 12, 9, 0x1ff, 8);
-    assert(seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
-    assert(operands_addressed(p, 0xf84086e2u32, seq![Operand::AddressOffset { field: field(12, 9), signedness: Signedness::Signed, scale: 0 }], 8)
-        == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 8))) by {
-        reveal_with_fuel(operands_addressed, 2);
-    }
+    lemma_offset_alone(p, 0xf84086e2u32, field(12, 9), Signedness::Signed, 0, 8);
 }
 
 /// THE MODEL AT ldr_x23_post, in the window from `lo` up to `hi`.
@@ -5950,7 +5786,7 @@ pub open spec fn marks_agree(ops: Seq<Operand>, w: u32, before: Machine, after: 
 
 /// THE PAIRS' MARKS IN THE TABLE AGREE WITH THEIR STEPS: `ldp x1, x2, [x3, #16]!` writes x1 and x2 (Arm ARM, LDP) and
 /// changes both, so it may mark neither Read; `stp x1, x2, [sp, #16]!` writes no general register (Arm ARM, STP) and
-/// keeps both, so it may mark neither Written.
+/// keeps both, so it may mark neither Written. Their base and offset operands are no registers, so they mark nothing.
 proof fn pair_marks_agree()
     ensures
         marks_agree(operands_of(PAIR_X3_PRE), PAIR_X3_PRE, machine_at(0x200001000),
@@ -5961,22 +5797,31 @@ proof fn pair_marks_agree()
     let m = machine_at(0x200001000);
     let after = model_access(window_lo(), window_hi(), m, PAIR_X3_PRE).after;
     let kept = model_access(window_lo(), window_hi(), m, PAIR_SP_PRE_STORE).after;
+    // The table's rows for the two words.
+    assert(operands_of(PAIR_X3_PRE) == pair_operands(true, Indexing::PreIndex));
+    assert(operands_of(PAIR_SP_PRE_STORE) == pair_operands(false, Indexing::PreIndex));
     let load = operands_of(PAIR_X3_PRE);
     let store = operands_of(PAIR_SP_PRE_STORE);
+    pair_load_marks_agree();
+    pair_store_marks_agree();
     assert forall|i: int| 0 <= i < load.len() implies mark_agrees(#[trigger] load[i], PAIR_X3_PRE, m, after, set![1int, 2int]) by {
-        pair_load_mark_agrees(i);
+        if i == 0 {
+        } else if i == 1 {
+        }
     }
     assert forall|i: int| 0 <= i < store.len() implies mark_agrees(#[trigger] store[i], PAIR_SP_PRE_STORE, m, kept, Set::<int>::empty()) by {
-        pair_store_mark_agrees(i);
+        if i == 0 {
+        } else if i == 1 {
+        }
     }
 }
 
-/// The load pair's mark of its operand `i` agrees with its step: x1 (Rt) and x2 (Rt2) are written, and changed.
-proof fn pair_load_mark_agrees(i: int)
-    requires
-        0 <= i < operands_of(PAIR_X3_PRE).len(),
+/// The load pair's register marks agree with its step: Rt (x1) and Rt2 (x2), each written and changed.
+proof fn pair_load_marks_agree()
     ensures
-        mark_agrees(operands_of(PAIR_X3_PRE)[i], PAIR_X3_PRE, machine_at(0x200001000),
+        mark_agrees(pair_operands(true, Indexing::PreIndex)[0], PAIR_X3_PRE, machine_at(0x200001000),
+            model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_X3_PRE).after, set![1int, 2int]),
+        mark_agrees(pair_operands(true, Indexing::PreIndex)[1], PAIR_X3_PRE, machine_at(0x200001000),
             model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_X3_PRE).after, set![1int, 2int]),
 {
     let m = machine_at(0x200001000);
@@ -5991,12 +5836,12 @@ proof fn pair_load_mark_agrees(i: int)
     lemma_field(0xa9c10861u32, 10, 5, 0x1f, 2);
 }
 
-/// The store pair's mark of its operand `i` agrees with its step: x1 (Rt) and x2 (Rt2) are read, and kept.
-proof fn pair_store_mark_agrees(i: int)
-    requires
-        0 <= i < operands_of(PAIR_SP_PRE_STORE).len(),
+/// The store pair's register marks agree with its step: Rt (x1) and Rt2 (x2), each read and kept.
+proof fn pair_store_marks_agree()
     ensures
-        mark_agrees(operands_of(PAIR_SP_PRE_STORE)[i], PAIR_SP_PRE_STORE, machine_at(0x200001000),
+        mark_agrees(pair_operands(false, Indexing::PreIndex)[0], PAIR_SP_PRE_STORE, machine_at(0x200001000),
+            model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_SP_PRE_STORE).after, Set::<int>::empty()),
+        mark_agrees(pair_operands(false, Indexing::PreIndex)[1], PAIR_SP_PRE_STORE, machine_at(0x200001000),
             model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_SP_PRE_STORE).after, Set::<int>::empty()),
 {
     let m = machine_at(0x200001000);

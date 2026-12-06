@@ -858,6 +858,29 @@ pub proof fn lemma_no_operand(p: Processor<Infallible>, word: u32, bytes: u32)
     reveal_with_fuel(operands_addressed, 1);
 }
 
+/// AN OFFSET FIELD'S VALUE (Arm ARM, LDR and STR (immediate), LDP and STP: `offset = LSL(ZeroExtend(imm), scale)`, or
+/// `LSL(SignExtend(imm), scale)` where the offset is signed, at 64 bits): the field's bits, less 2^width where signed
+/// and the top bit set, times 2^scale, modulo 2^64.
+pub open spec fn offset_value(word: u32, field: Field, signedness: Signedness, scale: u32) -> int {
+    let v = field.value(word) as int;
+    let extended = if signedness == Signedness::Signed && v >= pow2((field.width - 1) as nat) { v - pow2(field.width as nat) } else { v };
+    (extended * pow2(scale as nat)) % (pow2(64) as int)
+}
+
+/// THE MODEL READS AN IMMEDIATE OFFSET OPERAND ALONE as [`offset_value`]: no register, no base, that offset.
+pub proof fn lemma_offset_alone(p: Processor<Infallible>, word: u32, field: Field, signedness: Signedness, scale: u32, bytes: u32)
+    requires
+        (Operand::AddressOffset { field, signedness, scale }).fits(),
+    ensures
+        operands_addressed(p, word, seq![Operand::AddressOffset { field, signedness, scale }], bytes)
+            == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, offset_value(word, field, signedness, scale))),
+{
+    let o = Operand::AddressOffset { field, signedness, scale };
+    assert(seq![o].drop_last() =~= Seq::<Operand>::empty());
+    vstd::arithmetic::power2::lemma_pow2_pos(field.width as nat);
+    reveal_with_fuel(operands_addressed, 2);
+}
+
 /// The model reads an offset operand after the others as it reads it alone: the offset is the last one's.
 pub proof fn lemma_last_operand(p: Processor<Infallible>, word: u32, s: Seq<Operand>, o: Operand, bytes: u32)
     requires
