@@ -441,6 +441,8 @@ proof fn lemma_pair_loads(
             &&& !s.after.ended && r1 < 31 ==> s.after.x[r1 as int] as int == little_endian(window_bytes(address + 8, 8))
         }),
 {
+    // The address is untagged: below 2^56, BranchAddr keeps it.
+    lemma_untagged(start_of(m, n, indexing, offset) as u64);
     let op = eight_byte_load(alignment);
     // LDP of X registers moves eight bytes to each (Arm ARM, LDP: `datasize = 64`, `dbytes = datasize DIV 8`).
     assert(op.bytes == 8 && op.transfer == Transfer::Load(Signedness::Unsigned));
@@ -460,7 +462,6 @@ proof fn lemma_pair_loads(
     let memory = window_memory(lo, hi);
     let address = start_of(m, n, indexing, offset);
     let s = access_step(memory, p, m, word, operands, op);
-    lemma_untagged(address as u64);
     let location = address as u64;
     if !s.after.ended {
         let data = memory_bytes(memory, location, 16);
@@ -558,6 +559,8 @@ proof fn lemma_load_loads(
                 ==> s.after.x[r0.0 as int] as int == little_endian(window_bytes(address, op.bytes as nat)) % (pow2(r0.1.bits()) as int)
         }),
 {
+    // The address is untagged: below 2^56, BranchAddr keeps it.
+    lemma_untagged(start_of(m, n, indexing, offset) as u64);
     let registers = seq![r0];
     if indexing != Indexing::Offset {
         lemma_base_written_keeps(r0.0, n, indexing);
@@ -575,7 +578,6 @@ proof fn lemma_load_loads(
     let address = start_of(m, n, indexing, offset);
     let bytes = op.bytes as nat;
     let s = access_step(memory, p, m, word, operands, op);
-    lemma_untagged(address as u64);
     let location = address as u64;
     if !s.after.ended && r0.0 < 31 {
         let data = memory_bytes(memory, location, bytes);
