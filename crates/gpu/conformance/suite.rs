@@ -10844,6 +10844,475 @@ struct Out { @builtin(position) pos: vec4<f32> }
     ok(&mut b);
 }
 
+/// The texel a test writes into every texel of level `mip` and layer (or slice) `layer`, each
+/// subresource its own.
+fn subresource_texel(mip: u32, layer: u32) -> [u8; 4] {
+    [
+        20 + 60 * mip as u8,
+        30 + 70 * layer as u8,
+        100 + 10 * mip as u8 + 20 * layer as u8,
+        255,
+    ]
+}
+
+/// Reads a view of a 2D array through its own levels and layers: pixel 0 loads level 1 of layer 1,
+/// pixel 1 loads texel (1, 1) of level 0 of layer 0, pixel 2 samples level 1 of layer 1, pixel 3
+/// samples level 0 of layer 0, and pixels 4 to 7 give the widths and heights of levels 0 and 1
+/// over 255.
+const VIEW_ARRAY: &str = "
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(35) var ta: texture_2d_array<f32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let x = i32(at.x);
+    if x == 0 { return textureLoad(ta, vec2<i32>(0, 0), 1, 1); }
+    if x == 1 { return textureLoad(ta, vec2<i32>(1, 1), 0, 0); }
+    if x == 2 { return textureSampleLevel(ta, s, vec2<f32>(0.5), 1, 1.0); }
+    if x == 3 { return textureSampleLevel(ta, s, vec2<f32>(0.25), 0, 0.0); }
+    let d0 = textureDimensions(ta, 0);
+    let d1 = textureDimensions(ta, 1);
+    return vec4<f32>(f32(d0.x), f32(d1.x), f32(d0.y), f32(d1.y)) / 255.0;
+}
+";
+
+/// Reads a 2D view through its own levels: pixel 0 loads level 1, pixel 1 samples level 0, the
+/// others sample level 1.
+const VIEW_LAYER: &str = "
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(32) var t: texture_2d<f32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let x = i32(at.x);
+    if x == 0 { return textureLoad(t, vec2<i32>(0, 0), 1); }
+    if x == 1 { return textureSampleLevel(t, s, vec2<f32>(0.25), 0.0); }
+    return textureSampleLevel(t, s, vec2<f32>(0.5), 1.0);
+}
+";
+
+/// Programs read a view from its own first level and layer. A 4 by 4 `rgba8unorm` 2D array of three
+/// levels and three layers holds one texel value per level and layer. A 2D array view of levels 1
+/// and 2 of every layer gives, through [`VIEW_ARRAY`], level 2 of layer 1, level 1 of layer 0
+/// (loaded and sampled alike) and the sizes 2 and 1 of its levels. With `TEXTURE_VIEWS`, a view
+/// of levels 1 and 2 of layers 1 and 2 gives level 2 of layer 2 and level 1 of layer 1, and a 2D
+/// view of levels 1 and 2 of layer 2 gives, through [`VIEW_LAYER`], level 2 and level 1 of layer 2.
+pub fn programs_read_a_view_from_its_own_first_level_and_layer<B: Gpu>(mut b: B) {
+    const N: u32 = 8;
+    let f = Format::Rgba8Unorm;
+    needs(&b, f, FormatUse::SAMPLE);
+    let t = texture(
+        &mut b,
+        f,
+        (4, 4),
+        3,
+        3,
+        TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+    );
+    for mip in 0..3u32 {
+        for layer in 0..3u32 {
+            let side = 4 >> mip;
+            b.write_texture(
+                &region(&t, mip, layer, 0, 0),
+                extent(side, side, 1),
+                &subresource_texel(mip, layer).repeat((side * side) as usize),
+                4 * side,
+                side,
+                WriteMode::Ordered,
+            );
+        }
+    }
+    let sampler = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let (target, tv) = rgba8_target(&mut b, N);
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(N, N);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    let views = b.caps().features.contains(Features::TEXTURE_VIEWS);
+    // (dimension, first layer, layers, program, binding, the texel each of the first four pixels
+    // reads as (level, layer))
+    let mut cases = vec![(
+        ViewDimension::D2Array,
+        0,
+        3,
+        VIEW_ARRAY,
+        35,
+        [(2, 1), (1, 0), (2, 1), (1, 0)],
+    )];
+    if views {
+        cases.push((
+            ViewDimension::D2Array,
+            1,
+            2,
+            VIEW_ARRAY,
+            35,
+            [(2, 2), (1, 1), (2, 2), (1, 1)],
+        ));
+        cases.push((
+            ViewDimension::D2,
+            2,
+            1,
+            VIEW_LAYER,
+            32,
+            [(2, 2), (1, 2), (2, 2), (2, 2)],
+        ));
+    }
+    for (dimension, base_layer, layer_count, source, binding, reads) in cases {
+        let v = b
+            .create_view(
+                &t,
+                &TextureViewDesc {
+                    format: f,
+                    dimension,
+                    base_mip: 1,
+                    mip_count: 2,
+                    base_layer,
+                    layer_count,
+                    stencil: false,
+                },
+            )
+            .expect("create_view");
+        let set = b
+            .create_binding_set(&[
+                BindingEntry {
+                    binding: 16,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Sampler(&sampler),
+                },
+                BindingEntry {
+                    binding,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Texture(&v),
+                },
+            ])
+            .expect("create_binding_set");
+        let p = program(&mut b, source, "vs", "fs");
+        b.begin_pass(&color_pass::<B>(&tv, LoadOp::Clear([0; 4])));
+        b.draw(&DrawCall {
+            bindings: [Some(&set), None, None, None],
+            ..call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(0, 4),
+            )
+        });
+        b.end_pass();
+        let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(N, N, 1), 4);
+        let sizes = [2, 1, 2, 1];
+        let want = picture(N, |x, _| match (x, source == VIEW_ARRAY) {
+            (0..4, _) | (_, false) => {
+                let (mip, layer) = reads[(x as usize).min(3)];
+                subresource_texel(mip, layer)
+            }
+            _ => [sizes[0], sizes[1], sizes[2], sizes[3]],
+        });
+        assert_eq!(
+            got,
+            want,
+            "{dimension:?} view of levels 1 and 2, layers {base_layer} to {}",
+            base_layer + layer_count - 1
+        );
+        b.destroy(Object::BindingSet(set));
+        b.destroy(Object::TextureView(v));
+        b.destroy(Object::Program(p));
+    }
+    ok(&mut b);
+}
+
+/// A pass on one slice of a 3D texture changes that slice alone. A 2 by 2 by 3 `rgba8unorm` 3D
+/// texture holds one texel value per slice. A pass on slice 1 cleared to (10, 20, 30, 40) out of 255
+/// clears it; a pass on slice 2 drawing (0.2, 0.4, 0.6, 0.8) over it writes it; a pass on slice 1
+/// that loads nothing and keeps nothing (`DontCare`, `Discard`) leaves slices 0 and 2; and a pass on
+/// level 1's one slice cleared leaves level 0.
+pub fn a_pass_on_a_3d_slice_changes_that_slice_alone<B: Gpu>(mut b: B) {
+    const CONSTANT_FS: &str = "
+    @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.5, 1.0);
+    }
+    @fragment fn fs() -> @location(0) vec4<f32> {
+        return vec4<f32>(0.2, 0.4, 0.6, 0.8);
+    }
+    ";
+    let f = Format::Rgba8Unorm;
+    needs(&b, f, FormatUse::RENDER | FormatUse::COPY_OUT);
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D3,
+            format: f,
+            width: 2,
+            height: 2,
+            depth_or_layers: 3,
+            mip_levels: 2,
+            samples: 1,
+            usage: TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let mut slices: Vec<[u8; 4]> = (0..3).map(|z| subresource_texel(0, z)).collect();
+    let bytes: Vec<u8> = slices.iter().flat_map(|s| s.repeat(4)).collect();
+    b.write_texture(
+        &region(&t, 0, 0, 0, 0),
+        extent(2, 2, 3),
+        &bytes,
+        8,
+        2,
+        WriteMode::Ordered,
+    );
+    let level = |b: &mut B, mip| {
+        b.create_view(
+            &t,
+            &TextureViewDesc {
+                format: f,
+                dimension: ViewDimension::D3,
+                base_mip: mip,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .expect("create_view")
+    };
+    let (v0, v1) = (level(&mut b, 0), level(&mut b, 1));
+    let p = program(&mut b, CONSTANT_FS, "vs", "fs");
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(2, 2);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    let pass = |view, depth_slice, load, store| {
+        let mut pass = color_pass::<B>(view, load);
+        if let Some(c) = pass.colors[0].as_mut() {
+            c.depth_slice = depth_slice;
+            c.store = store;
+        }
+        pass
+    };
+    let check = |b: &mut B, slices: &[[u8; 4]], what: &str| {
+        let got = read_texture(b, region(&t, 0, 0, 0, 0), extent(2, 2, 3), 4);
+        let want: Vec<u8> = slices.iter().flat_map(|s| s.repeat(4)).collect();
+        assert_eq!(got, want, "{what}");
+    };
+    let clear = [10u8, 20, 30, 40];
+    b.begin_pass(&pass(
+        &v0,
+        1,
+        LoadOp::Clear(clear.map(|c| (f32::from(c) / 255.0).to_bits())),
+        StoreOp::Store,
+    ));
+    b.end_pass();
+    slices[1] = clear;
+    check(&mut b, &slices, "slice 1 cleared");
+    b.begin_pass(&pass(&v0, 2, LoadOp::Load, StoreOp::Store));
+    b.draw(&call(
+        &p,
+        &bl,
+        &ds,
+        &rs,
+        &vl,
+        &streams,
+        &vp,
+        Topology::TriangleStrip,
+        vertices(0, 4),
+    ));
+    b.end_pass();
+    slices[2] = [51, 102, 153, 204];
+    check(&mut b, &slices, "slice 2 drawn");
+    b.begin_pass(&pass(&v0, 1, LoadOp::DontCare, StoreOp::Discard));
+    b.end_pass();
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(2, 2, 3), 4);
+    for z in [0usize, 2] {
+        assert_eq!(
+            got[z * 16..(z + 1) * 16],
+            slices[z].repeat(4)[..],
+            "slice {z} after a pass on slice 1 that keeps nothing"
+        );
+    }
+    b.begin_pass(&pass(
+        &v1,
+        0,
+        LoadOp::Clear(clear.map(|c| (f32::from(c) / 255.0).to_bits())),
+        StoreOp::Store,
+    ));
+    b.end_pass();
+    assert_eq!(
+        read_texture(&mut b, region(&t, 1, 0, 0, 0), extent(1, 1, 1), 4),
+        clear,
+        "level 1 cleared"
+    );
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(2, 2, 3), 4);
+    for z in [0usize, 2] {
+        assert_eq!(
+            got[z * 16..(z + 1) * 16],
+            slices[z].repeat(4)[..],
+            "slice {z} after level 1 cleared"
+        );
+    }
+    ok(&mut b);
+}
+
+/// With `STENCIL_PER_FACE`, each face takes its own stencil reference, read mask and write mask. On
+/// a 4 by 4 target cleared to stencil 0, front faces (counter-clockwise) over the left half and back
+/// faces over the right half replace the stencil with references 0x35 and 0x39 through write masks
+/// 0xff and 0x0f: the left half holds 0x35 and the right 0x09. Then a draw passing where the stencil
+/// equals the reference through read masks 0xf0 (reference 0x3a) and 0x0f (reference 0x29) writes
+/// its colour over both halves.
+pub fn stencil_references_and_masks_are_taken_per_face<B: Gpu>(mut b: B) {
+    if !b.caps().features.contains(Features::STENCIL_PER_FACE) {
+        return;
+    }
+    const N: u32 = 4;
+    let f = Format::Depth24PlusStencil8;
+    needs(&b, f, FormatUse::DEPTH_STENCIL | FormatUse::COPY_OUT);
+    let (t, v) = rgba8_target(&mut b, N);
+    let st = texture(
+        &mut b,
+        f,
+        (N, N),
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let sv = view(&mut b, &st, f);
+    // Counter-clockwise triangles over the left half, clockwise ones over the right.
+    let vb = vertex_buffer(
+        &mut b,
+        &[
+            -1.0, -1.0, 0.0, -1.0, -1.0, 1.0, 0.0, -1.0, 0.0, 1.0, -1.0, 1.0, // left
+            0.0, -1.0, 0.0, 1.0, 1.0, -1.0, 0.0, 1.0, 1.0, 1.0, 1.0, -1.0, // right
+        ],
+    );
+    let p = program(&mut b, CONSTANT, "vs", "fs");
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(N, N);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let block = |b: &mut B, compare, pass, read: [u8; 2], write: [u8; 2]| {
+        let face = StencilFace {
+            compare,
+            fail: StencilOp::Keep,
+            depth_fail: StencilOp::Keep,
+            pass,
+        };
+        b.create_depth_stencil(&DepthStencilDesc {
+            depth_compare: None,
+            depth_write: false,
+            stencil: Some((face, face)),
+            stencil_read_mask: read,
+            stencil_write_mask: write,
+            depth_bounds: None,
+        })
+        .expect("create_depth_stencil")
+    };
+    let replace = block(
+        &mut b,
+        CompareFn::Always,
+        StencilOp::Replace,
+        [0xff; 2],
+        [0xff, 0x0f],
+    );
+    let equal = block(
+        &mut b,
+        CompareFn::Equal,
+        StencilOp::Keep,
+        [0xf0, 0x0f],
+        [0xff; 2],
+    );
+    let bl = blend(&mut b, opaque());
+    let attach = |load| DepthAttachment::<B> {
+        view: &sv,
+        depth: Some(AspectOps {
+            load: if load {
+                LoadOp::Load
+            } else {
+                LoadOp::Clear(1.0f32.to_bits())
+            },
+            store: StoreOp::Store,
+            read_only: false,
+        }),
+        stencil: Some(AspectOps {
+            load: if load { LoadOp::Load } else { LoadOp::Clear(0) },
+            store: StoreOp::Store,
+            read_only: false,
+        }),
+    };
+    let draw = |ds, reference| DrawCall {
+        stencil_reference: reference,
+        ..call(
+            &p,
+            &bl,
+            ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleList,
+            vertices(0, 12),
+        )
+    };
+    let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+    pass.depth = Some(attach(false));
+    pass_of(&mut b, &pass, &[draw(&replace, [0x35, 0x39])]);
+    let stencil = read_texture(
+        &mut b,
+        TextureRegion {
+            stencil: true,
+            ..region(&st, 0, 0, 0, 0)
+        },
+        extent(N, N, 1),
+        1,
+    );
+    let want: Vec<u8> = (0..N * N)
+        .map(|i| if i % N < N / 2 { 0x35 } else { 0x09 })
+        .collect();
+    assert_eq!(stencil, want, "stencil after the replacing draw");
+    let mut pass = color_pass::<B>(&v, LoadOp::Clear(f32_bits([0.0, 0.0, 0.0, 1.0])));
+    pass.depth = Some(attach(true));
+    pass_of(&mut b, &pass, &[draw(&equal, [0x3a, 0x29])]);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+    // CONSTANT's (0.25, 0.85, 0.55, 1) in 8 bits.
+    assert_eq!(
+        got,
+        [64u8, 217, 140, 255].repeat((N * N) as usize),
+        "the equal draw on both halves"
+    );
+    ok(&mut b);
+}
+
 /// Generates mips twice over two level ranges of one texture and states both levels after each call.
 pub fn generate_mips_fills_the_levels_each_call_names<B: Gpu>(mut b: B) {
     // `generate_mips` fills the levels each call names: a three-level 4 by 4 texture of grey 200 at level 0
@@ -12974,6 +13443,21 @@ macro_rules! tests {
         #[test]
         fn occlusion_queries_answer_whether_samples_passed() {
             $crate::occlusion_queries_answer_whether_samples_passed($value);
+        }
+
+        #[test]
+        fn stencil_references_and_masks_are_taken_per_face() {
+            $crate::stencil_references_and_masks_are_taken_per_face($value);
+        }
+
+        #[test]
+        fn programs_read_a_view_from_its_own_first_level_and_layer() {
+            $crate::programs_read_a_view_from_its_own_first_level_and_layer($value);
+        }
+
+        #[test]
+        fn a_pass_on_a_3d_slice_changes_that_slice_alone() {
+            $crate::a_pass_on_a_3d_slice_changes_that_slice_alone($value);
         }
 
         #[test]
