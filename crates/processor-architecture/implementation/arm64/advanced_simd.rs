@@ -1189,7 +1189,8 @@ pub(crate) const fn with_element(vector: u128, index: u32, esize: u32, value: u1
         ones(esize).checked_shl(index * esize),
         value.checked_shl(index * esize),
     ) {
-        (Some(mask), Some(shifted)) => (vector & !mask) | (shifted & mask),
+        // The two parts hold apart bits, so they are added.
+        (Some(mask), Some(shifted)) => (vector & !mask) + (shifted & mask),
         _ => vector,
     }
 }
