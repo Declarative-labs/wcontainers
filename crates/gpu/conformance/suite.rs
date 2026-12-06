@@ -6287,14 +6287,20 @@ pub fn texture_writes_from_changing_bytes_land_as_held<B: Gpu>(mut b: B) {
 }
 
 /// A texture write lands in the level and layer its region names on every route a back end
-/// takes: a 4 by 4 texture of two levels and two layers, of `rgba8unorm`, `rgba8snorm` and
-/// `rgb32float` where the back end copies each out, each subresource first written with its own
+/// takes: a 4 by 4 texture of two levels and two layers, of `rgba8unorm`, `rgba8snorm`,
+/// `rgb32float` and `rgb9e5ufloat` where the back end copies each out (the last two kept on the
+/// host by a back end that cannot read them back), each subresource first written with its own
 /// texel; then, after a copy out of level 0's layer 0 that work recorded uses, level 1's layer 1
 /// written over in order, and level 1's layer 0 from bytes another party changes. Level 0's two
 /// layers keep their texels, level 1's take the new ones (the changing bytes each a value they
 /// held). Every fourth byte is 0x3f, so each 32-bit float is finite.
 pub fn texture_writes_land_in_the_level_and_layer_they_name<B: Gpu>(mut b: B) {
-    for format in [Format::Rgba8Unorm, Format::Rgba8Snorm, Format::Rgb32Float] {
+    for format in [
+        Format::Rgba8Unorm,
+        Format::Rgba8Snorm,
+        Format::Rgb32Float,
+        Format::Rgb9e5Float,
+    ] {
         if !b.caps().formats.uses[format as usize].contains(FormatUse::COPY_OUT) {
             continue;
         }
@@ -6648,6 +6654,95 @@ pub fn copies_land_in_the_level_layer_and_place_they_name<B: Gpu>(mut b: B) {
                 want[1][0],
                 "{from:?} into {to:?}: level 1, layer 0 after the buffer copy"
             );
+        }
+        ok(&mut b);
+    }
+}
+
+/// Copies land in the level and face they name in textures of one layer and in cube maps: two 4
+/// by 4 `rgba8unorm` textures of two levels, of one layer and then cube maps of six faces, each
+/// subresource written with texels of its own ([`exact_texels`]). Level 1 of the source's layer 0
+/// (cube face 3) is copied whole into level 1 of the destination's layer 0 (face 4), then a 2 by 2
+/// region at (1, 1) of level 0 of the source's layer 0 (face 5) into (2, 0) of level 0 of the
+/// destination's layer 0 (face 2). Every texel of the destination holds what was copied there or
+/// its own.
+pub fn copies_land_in_the_level_and_face_of_one_layer_and_cube_textures<B: Gpu>(mut b: B) {
+    let format = Format::Rgba8Unorm;
+    needs(&b, format, FormatUse::COPY_OUT);
+    for (layers, cube, faces) in [
+        (1u32, false, [(0u32, 0u32), (0, 0)]),
+        (6, true, [(3, 4), (5, 2)]),
+    ] {
+        let make = |b: &mut B| {
+            b.create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format,
+                width: 4,
+                height: 4,
+                depth_or_layers: layers,
+                mip_levels: 2,
+                samples: 1,
+                usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+                cube,
+                reinterpret: false,
+            })
+            .expect("create_texture")
+        };
+        let (src, dst) = (make(&mut b), make(&mut b));
+        let side = |mip: u32| 4u32 >> mip;
+        let own = |mip: u32, layer: u32, which: u32| {
+            exact_texels(
+                format,
+                (side(mip) * side(mip)) as usize,
+                (16 * which + 6 * mip + layer) as u8,
+            )
+        };
+        for (t, which) in [(&src, 0), (&dst, 1)] {
+            for mip in 0..2 {
+                for layer in 0..layers {
+                    b.write_texture(
+                        &region(t, mip, layer, 0, 0),
+                        extent(side(mip), side(mip), 1),
+                        &own(mip, layer, which),
+                        4 * side(mip),
+                        side(mip),
+                        WriteMode::Ordered,
+                    );
+                }
+            }
+        }
+        let [(a, a_to), (c, c_to)] = faces;
+        b.copy_texture(
+            &region(&src, 1, a, 0, 0),
+            &region(&dst, 1, a_to, 0, 0),
+            extent(2, 2, 1),
+        );
+        b.copy_texture(
+            &region(&src, 0, c, 1, 1),
+            &region(&dst, 0, c_to, 2, 0),
+            extent(2, 2, 1),
+        );
+        for mip in 0..2 {
+            for layer in 0..layers {
+                let mut want = own(mip, layer, 1);
+                if (mip, layer) == (1, a_to) {
+                    want = own(1, a, 0);
+                }
+                if (mip, layer) == (0, c_to) {
+                    let from = own(0, c, 0);
+                    for y in 0..2 {
+                        want[(y * 4 + 2) * 4..][..8]
+                            .copy_from_slice(&from[((1 + y) * 4 + 1) * 4..][..8]);
+                    }
+                }
+                let got = read_texture(
+                    &mut b,
+                    region(&dst, mip, layer, 0, 0),
+                    extent(side(mip), side(mip), 1),
+                    4,
+                );
+                assert_eq!(got, want, "{layers} layers: level {mip}, layer {layer}");
+            }
         }
         ok(&mut b);
     }
@@ -12207,6 +12302,146 @@ pub fn a_signed_normalised_level_drawn_into_reads_back_as_drawn<B: Gpu>(mut b: B
     ok(&mut b);
 }
 
+/// A resolve into a level and layer of a 16-bit packed format rounds an average off the format's
+/// steps onto them. Where the back end masks samples: a 2 by 2 `b5g6r5unorm` target of 4 samples
+/// cleared to (0, 0, 0, 1), then drawn (13 / 31, 0, 0, 1) into samples 0 to 2 only, resolves into
+/// level 1 of layer 1 of a 4 by 4 texture of two levels and two layers. Its red averages 3 * 13 /
+/// 4 = 9.75 of 31, held as 10, which a program loads as 82 of 255 (within 1); the other channels
+/// load 0, 0 and 255.
+pub fn a_resolve_into_a_packed_level_rounds_its_average_to_the_formats_bits<B: Gpu>(mut b: B) {
+    let format = Format::B5g6r5Unorm;
+    let uses = FormatUse::RENDER | FormatUse::RESOLVE | FormatUse::SAMPLE;
+    if !b.caps().formats.uses[format as usize].contains(uses)
+        || !b.caps().formats.takes_samples(format, 4)
+        || !b.caps().features.contains(Features::SAMPLE_MASK)
+    {
+        return;
+    }
+    const DRAWN: &str = "
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return vec4<f32>(13.0 / 31.0, 0.0, 0.0, 1.0);
+}
+";
+    let src = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: 2,
+            height: 2,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 4,
+            usage: TextureUsage::RENDER,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let sv = view(&mut b, &src, format);
+    let drawn = program(&mut b, DRAWN, "vs", "fs");
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let masked = b
+        .create_raster(&RasterDesc {
+            fill: FillMode::Solid,
+            cull: CullMode::None,
+            front: FrontFace::CounterClockwise,
+            depth_bias: 0,
+            depth_bias_slope: 0,
+            depth_bias_clamp: 0,
+            depth_clip: true,
+            scissor: false,
+            line_width: 1.0f32.to_bits(),
+            provoking: any_provoking(&b),
+            depth_minus_one: false,
+            sample_mask: 0b0111,
+        })
+        .expect("create_raster");
+    let vl = positions(&mut b);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    let two = viewport(2, 2);
+    pass_of(
+        &mut b,
+        &color_pass::<B>(&sv, LoadOp::Clear(f32_bits([0.0, 0.0, 0.0, 1.0]))),
+        &[call(
+            &drawn,
+            &bl,
+            &ds,
+            &masked,
+            &vl,
+            &streams,
+            &two,
+            Topology::TriangleStrip,
+            vertices(0, 4),
+        )],
+    );
+    let dst = texture(
+        &mut b,
+        format,
+        (4, 4),
+        2,
+        2,
+        TextureUsage::RENDER | TextureUsage::SAMPLE,
+    );
+    b.resolve(&region(&src, 0, 0, 0, 0), &region(&dst, 1, 1, 0, 0), format);
+    let whole = b
+        .create_view(
+            &dst,
+            &TextureViewDesc {
+                format,
+                dimension: ViewDimension::D2Array,
+                base_mip: 0,
+                mip_count: 2,
+                base_layer: 0,
+                layer_count: 2,
+                stencil: false,
+            },
+        )
+        .expect("create_view");
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 32,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(&whole),
+        }])
+        .expect("create_binding_set");
+    let load = program(&mut b, LOAD_LEVEL_1_LAYER_1, "vs", "fs");
+    let rs = raster(&mut b, CullMode::None);
+    let (target, tv) = rgba8_target(&mut b, 1);
+    let one = viewport(1, 1);
+    pass_of(
+        &mut b,
+        &color_pass::<B>(&tv, LoadOp::Clear([0; 4])),
+        &[DrawCall {
+            bindings: [Some(&set), None, None, None],
+            ..call(
+                &load,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &one,
+                Topology::TriangleStrip,
+                vertices(0, 4),
+            )
+        }],
+    );
+    let loaded = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(1, 1, 1), 4);
+    let want = [82u8, 0, 0, 255];
+    assert!(
+        loaded.iter().zip(&want).all(|(g, w)| g.abs_diff(*w) <= 1),
+        "loaded {loaded:?}, expected {want:?} within 1"
+    );
+    ok(&mut b);
+}
+
 /// A pass resolves into the level and layer its resolve view names, from the colour slot that
 /// names it. Colour slot 1 is a 2 by 2 `rgba8unorm` attachment of 4 samples cleared to (0.2, 0.4,
 /// 0.6, 0.8) that resolves into a view of level 1 of layer 1 of a 4 by 4 texture of two levels and
@@ -14786,6 +15021,16 @@ macro_rules! tests {
         #[test]
         fn a_signed_normalised_level_drawn_into_reads_back_as_drawn() {
             $crate::a_signed_normalised_level_drawn_into_reads_back_as_drawn($value);
+        }
+
+        #[test]
+        fn a_resolve_into_a_packed_level_rounds_its_average_to_the_formats_bits() {
+            $crate::a_resolve_into_a_packed_level_rounds_its_average_to_the_formats_bits($value);
+        }
+
+        #[test]
+        fn copies_land_in_the_level_and_face_of_one_layer_and_cube_textures() {
+            $crate::copies_land_in_the_level_and_face_of_one_layer_and_cube_textures($value);
         }
 
         #[test]
