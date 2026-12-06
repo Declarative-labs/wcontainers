@@ -200,6 +200,7 @@ struct wc_table {
     uint8_t (*fence_finish)(uintptr_t screen, uintptr_t context, uintptr_t fence, uint64_t timeout);
     void (*flush_frontbuffer)(uintptr_t screen, uintptr_t context, uintptr_t ctx, uintptr_t resource, uint32_t level, uint32_t layer, uint64_t winsys_drawable_handle, const struct wc_flat_pipe_box *subbox, uintptr_t nboxes);
     void (*texture_subdata)(uintptr_t screen, uintptr_t context, uintptr_t resource, uint32_t level, uint32_t usage, struct wc_flat_pipe_box area, const uint8_t *data, uintptr_t data_length, uint32_t stride, uint64_t layer_stride);
+    uint8_t (*generate_mipmap)(uintptr_t screen, uintptr_t context, uintptr_t resource, uint32_t format, uint32_t base_level, uint32_t last_level, uint32_t first_layer, uint32_t last_layer);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -367,6 +368,7 @@ static void wc_fence_reference(struct pipe_screen *screen, struct pipe_fence_han
 static bool wc_fence_finish(struct pipe_screen *screen, struct pipe_context *ctx, struct pipe_fence_handle *fence, uint64_t timeout);
 static void wc_flush_frontbuffer(struct pipe_screen *screen, struct pipe_context *ctx, struct pipe_resource *resource, unsigned level, unsigned layer, void *winsys_drawable_handle, unsigned nboxes, struct pipe_box *subbox);
 static void wc_texture_subdata(struct pipe_context *pipe, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *area, const void *data, unsigned stride, uintptr_t layer_stride);
+static bool wc_generate_mipmap(struct pipe_context *pipe, struct pipe_resource *resource, enum pipe_format format, unsigned base_level, unsigned last_level, unsigned first_layer, unsigned last_layer);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
 static void wc_resource_reference(struct pipe_resource *object)
@@ -1222,6 +1224,15 @@ static void wc_texture_subdata(struct pipe_context *pipe, struct pipe_resource *
     free(copied_data);
 }
 
+static bool wc_generate_mipmap(struct pipe_context *pipe, struct pipe_resource *resource, enum pipe_format format, unsigned base_level, unsigned last_level, unsigned first_layer, unsigned last_layer)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!resource)
+        return false;
+    const uint8_t answer = c->screen->table->generate_mipmap(c->screen->key, c->key, ((struct wc_resource *)resource)->key, (uint32_t)format, base_level, last_level, first_layer, last_layer);
+    return answer == 2;
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -1292,6 +1303,7 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->render_condition = wc_render_condition;
     pipe->flush = wc_flush;
     pipe->texture_subdata = wc_texture_subdata;
+    pipe->generate_mipmap = wc_generate_mipmap;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)

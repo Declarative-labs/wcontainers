@@ -208,6 +208,8 @@ pub struct Table {
     flush_frontbuffer: extern "C" fn(usize, usize, usize, usize, u32, u32, u64, *const FlatPipeBox, usize),
     /// `pipe_context.texture_subdata`.
     texture_subdata: extern "C" fn(usize, usize, usize, u32, u32, FlatPipeBox, *const u8, usize, u32, u64),
+    /// `pipe_context.generate_mipmap`.
+    generate_mipmap: extern "C" fn(usize, usize, usize, u32, u32, u32, u32, u32) -> u8,
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -363,6 +365,7 @@ impl<G: Servable> Served<G> {
             fence_finish: fence_finish::<G>,
             flush_frontbuffer: flush_frontbuffer::<G>,
             texture_subdata: texture_subdata::<G>,
+            generate_mipmap: generate_mipmap::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -1391,6 +1394,16 @@ extern "C" fn texture_subdata<G: Servable>(screen: usize, context: usize, resour
         let held = Held::<G>::new();
         let area = area.owned(&held);
         context.texture_subdata(resource.get(), level, values::MapFlags(usage), &area, data, stride, layer_stride);
+    })
+}
+
+/// Mesa's `pipe_context.generate_mipmap`, from its trampoline in serve.c.
+extern "C" fn generate_mipmap<G: Servable>(screen: usize, context: usize, resource: usize, format: u32, base_level: u32, last_level: u32, first_layer: u32, last_layer: u32) -> u8 {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let Some(resource) = served.resources.get(resource) else { return 0 };
+        u8::from(context.generate_mipmap(resource.get(), values::Format(format), base_level, last_level, first_layer, last_layer)) + 1
     })
 }
 
@@ -2636,5 +2649,36 @@ mod tests {
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// `generate_mipmap` refuses each key not held (answering 0), and answers the implementation's flag as 2 for true
+    /// and 1 for false, every number and the format carried whole.
+    ///
+    /// A screen not served, a context not held and a resource not held; with every key held the implementation receives
+    /// the call as given, answering true, then false (tests/served.rs gives a panic of it: Mesa is given false).
+    #[test]
+    fn generate_mipmap_refuses_each_key_not_held() {
+        use crate::flat::FlatResourceTemplate;
+        for truth in [true, false] {
+            let recording = Recording::answering(wcontainers_gallium_recording::Answers { truth, ..wcontainers_gallium_recording::Answers::default() });
+            let log = Arc::clone(&recording.log);
+            let key = registry::keep_screen(Arc::new(Served::new(recording)));
+            let context = context_create::<Recording>(key, 0, 0, 0);
+            let resource = resource_create::<Recording>(key, 0, FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+            assert!(context != 0 && resource != 0, "a context and a resource made");
+            let made = log.calls().len();
+            let generate = |screen: usize, through: usize, resource: usize| super::generate_mipmap::<Recording>(screen, through, resource, 0x8001_0005, 0x8001_0001, 0x8001_0002, 0x8001_0003, 0x8001_0004);
+            assert_eq!([generate(NEVER_HANDED_OUT, context, resource), generate(key, NEVER_HANDED_OUT, resource), generate(key, context, NEVER_HANDED_OUT)], [0, 0, 0], "every call refused");
+            assert_eq!(log.calls().get(made..), Some(&[][..]), "nothing reached");
+            assert_eq!(generate(key, context, resource), if truth { 2 } else { 1 }, "the implementation's answer");
+            let object = wcontainers_gallium_recording::Object::new("Resource", 0);
+            let format = wcontainers_gallium::values::Format(0x8001_0005);
+            let expected = [format!("generate_mipmap resource {object:?} format {format:?} base_level 2147549185 last_level 2147549186 first_layer 2147549187 last_layer 2147549188")];
+            assert_eq!(log.calls().get(made..), Some(&expected[..]), "the call as given");
+            assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+            assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+            assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+            assert_eq!(log.alive(), 0, "nothing of the implementation left");
+        }
     }
 }

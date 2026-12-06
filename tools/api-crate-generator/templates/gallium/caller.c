@@ -41,6 +41,7 @@ int wc_caller_views_kept(uintptr_t address);
 int wc_caller_framebuffer(uintptr_t first, uintptr_t second);
 int wc_caller_blit(uintptr_t first, uintptr_t second);
 int wc_caller_copy(uintptr_t first, uintptr_t second);
+int wc_caller_mipmap(uintptr_t first, uintptr_t second, uint8_t *answers);
 int wc_caller_frontbuffer(uintptr_t first, uintptr_t second);
 int wc_caller_queries(uintptr_t first, uintptr_t second, int ready);
 uintptr_t wc_caller_query_result_size(void);
@@ -1159,6 +1160,41 @@ int wc_caller_copy(uintptr_t first, uintptr_t second)
         resource_let_go(two, other);
     if (b)
         resource_let_go(one, b);
+    if (a)
+        resource_let_go(one, a);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
+    return status;
+}
+
+/* Mipmaps of the first screen's resource generated, each number a value of its own (a format past Mesa's table too:
+ * the glue carries it whole), then as Mesa never would: no resource, and the second screen's resource (refused: none
+ * reaches anything). Each call's answer is written to `answers` (WC_MIPMAP_CALLS of them, 1 for true). 0 when every
+ * object was made, else 2; the resources are let go of and both screens destroyed. */
+#define WC_MIPMAP_CALLS 3
+int wc_caller_mipmap(uintptr_t first, uintptr_t second, uint8_t *answers)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *a = one->resource_create(one, &templat);
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    memset(answers, 0xee, WC_MIPMAP_CALLS);
+    if (!ctx || !a || !other) {
+        status = 2;
+    } else {
+        const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
+        const enum pipe_format format = (enum pipe_format)(WC_PAST_16_BITS + 5);
+        answers[0] = ctx->generate_mipmap(ctx, a, format, top + 1, top + 2, top + 3, top + 4);
+        answers[1] = ctx->generate_mipmap(ctx, NULL, format, top + 1, top + 2, top + 3, top + 4);
+        answers[2] = ctx->generate_mipmap(ctx, other, format, top + 1, top + 2, top + 3, top + 4);
+    }
+    if (other)
+        resource_let_go(two, other);
     if (a)
         resource_let_go(one, a);
     if (ctx)

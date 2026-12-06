@@ -47,6 +47,7 @@ unsafe extern "C" {
     fn wc_caller_framebuffer(first: usize, second: usize) -> i32;
     fn wc_caller_blit(first: usize, second: usize) -> i32;
     fn wc_caller_copy(first: usize, second: usize) -> i32;
+    fn wc_caller_mipmap(first: usize, second: usize, answers: *mut u8) -> i32;
     fn wc_caller_frontbuffer(first: usize, second: usize) -> i32;
     fn wc_caller_queries(first: usize, second: usize, ready: i32) -> i32;
     fn wc_caller_query_result_size() -> usize;
@@ -2350,6 +2351,58 @@ fn copy_run(run: &str) -> Option<Result<(), String>> {
     })())
 }
 
+/// How many calls caller.c's `wc_caller_mipmap` makes (its WC_MIPMAP_CALLS).
+const MIPMAP_CALLS: usize = 3;
+
+/// Mipmaps generated reach the implementation as given, and Mesa is given its answer: true, false, and false where it
+/// panics.
+///
+/// The resource is lent by the glue's handle of it; every number, and the format (past Mesa's table too), is carried
+/// whole. No resource and a resource its screen never made reach nothing and answer false; nothing is left. Each run a
+/// process of its own.
+#[test]
+fn mipmaps_generated_with_the_implementations_answer() {
+    panicking_runs(&["mipmap".to_string(), "mipmap answering false".to_string(), "panicking mipmap".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs a mipmap run in the process `one_panicking_run` makes for it; None for a run of another name.
+///
+/// `mipmap answering false`: the implementation answers false. `panicking mipmap`: it panics at the call.
+fn mipmap_run(run: &str) -> Option<Result<(), String>> {
+    let (panicking, truth) = match run {
+        "mipmap" => (false, true),
+        "mipmap answering false" => (false, false),
+        "panicking mipmap" => (true, true),
+        _ => return None,
+    };
+    Some((|| -> Result<(), String> {
+        // (The call is the one after the context and the resource.)
+        let call = SCREEN_MADE.len() + 2;
+        let first = if panicking { Recording::panicking(call, call + 1, Drops::Quiet) } else { Recording::answering(Answers { truth, ..Answers::default() }) };
+        let second = Recording::new();
+        let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+        let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+        let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+        let mut answers = [0_u8; MIPMAP_CALLS];
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_mipmap takes the two addresses serve returned (serve.c's live struct pipe_screen) and room for WC_MIPMAP_CALLS answers, generates mipmaps of the first's resource and the second's, and destroys both")]
+        // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both; `answers` is ours, of MIPMAP_CALLS bytes.
+        let status = unsafe { wc_caller_mipmap(one, two, answers.as_mut_ptr()) };
+        same(status, 0, "C's status")?;
+        let resource = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
+        let top = TOP_BIT_32 + PAST_16_BITS;
+        let format = wcontainers_gallium::values::Format(PAST_16_BITS + 5);
+        let generated = format!("generate_mipmap resource {resource:?} format {format:?} base_level {} last_level {} first_layer {} last_layer {}", top + 1, top + 2, top + 3, top + 4);
+        let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+        let expected = vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), generated, "destroy".to_string(), "destroy".to_string()];
+        same(after(&first_log), Some(expected), "the first screen's implementation")?;
+        same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
+        same(answers, [u8::from(truth && !panicking), 0, 0], "the answers Mesa was given")?;
+        same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
+        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
+}
+
 /// The calls caller.c's `wc_caller_queries` makes that must reach the first screen's implementation.
 ///
 /// After its context. Mesa's union of a result is lent as `size` zero bytes; every other call of that run is refused.
@@ -3925,7 +3978,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {
