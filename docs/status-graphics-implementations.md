@@ -3415,6 +3415,57 @@ were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments a
   Direct3D 11); k06, w06, w10 and w07 (caught in Chrome only); recording's older guard-term 59; webgl's
   whole guard-term list.
 
+## The forty-second run (2026-12-06): the check's P6 caught, the pass slots planted, index survivors cut
+
+- His main e51fe2498 was already an ancestor of the tip; his interface files are byte-identical (MEASURED). No
+  package naming crates/processor-cores is on this branch.
+- P6 (`open_pass` recording a fitted resolve temporary in colour slot 0): new test
+  `a_fitted_resolve_in_slot_one_holds_its_own_resolved_clear` (slot 0 4x4 with a 4x4 resolve target cleared red,
+  slot 1 2x2 with a 2x2 resolve target cleared green: 16 red, 4 green). P6 is CAUGHT on fresh clones of
+  dbfdeb050 and a1bda8d66 (MEASURED).
+- Siblings, every per-slot array of the pass code planted with its index as 0: passes_methods.rs 10 (the clear's
+  slot, the copy-back and resolve slots in `close`, the load, store, replacement, view and resolve slots in
+  `open_pass`), the counter's binding slots, recording's attachment and blend slots (3), webgpu's target and
+  clear slots (3), webgl's draw buffers, pass resolves and blend targets (3): 20 plants, 20 CAUGHT (new tests:
+  the counter counting a draw with its slot 1 set; a pass resolving from colour slot 1; a target keeping its own
+  write mask beside a BGRX one).
+- Index survivors of the forty-first run, each planted again on fresh clones (dbfdeb050, a0e4d1613, a1bda8d66):
+  - recording 13: 8 CAUGHT; 2 removed (the resolve source's level and layer, reached by nothing: a resolve's
+    source is multisampled, so one level and one layer, recorder.rs refuses any other); 3 equivalent (READ: the
+    literal slice 0 of a resolve and a depth attachment times 0; the TEXTURE_VIEWS mip-range base plus 1 keeps
+    every equality the check compares).
+  - gpu core 6: 5 CAUGHT (the counter's depth copy at level 1 of layer 1; mips of a cube without texture views
+    read from the level above); 1 removed (`copy_samples`' destination slice, always 0: both are multisampled).
+  - webgpu 21: 15 CAUGHT; 6 equivalent (READ: memory.rs 607/609 are the uniform arena's byte size, no index, and
+    a larger arena or the redundant `max(slice)` changes nothing a caller sees; blocks.rs:54 sizes the zero
+    blocks of a level larger, and their length is never read; fill.rs:619 only matches `Some` against `None`).
+  - webgl 95: 22 CAUGHT; 10 equivalent (READ: host.rs 46, 63, 121, 131 bound a region by its level, which only a
+    region past the level, losing the device, reaches; host.rs:110 lays the host copy's levels out larger, read
+    and written through the same offsets; the pass size at 4420 only bounds the scissor handed to GL, which clips
+    it itself; `own_framebuffer`'s view level and layer, 2155 and 2157, are never read: `framebuffer` attaches the
+    key's); 63 open: the twins' whole copies (1592-1655), the pixel-buffer copy (1710, no float blits on Mesa),
+    `bind_source` (2398-2401), the stencil draws (2534, 2558, 2650, 2651), the host copy's refresh and reads
+    (2721, 2801-2804, 6194, 6198, 6323, host.rs 148, 192), the decoded blocks' upload (2872-2943), the
+    signed-normalised minimum marks (5982-6001), `copy_texture_held`'s draw test (6055), depth.rs:297.
+- New shared tests (recording, webgpu and webgl run them): texture writes at a level and layer on every write route
+  (`rgba8unorm`, `rgba8snorm`, `rgb32float`, `rgb9e5ufloat`); copies within one subresource at level 1 of layer 1;
+  copies between subresources and through buffers per format route; copies into one-layer levels and cube faces;
+  buffer and texture copies at 3D slices and array layers (`rgba8unorm`, `b5g6r5unorm`, `rgba8snorm`); a pass
+  resolving into a level and layer; packed resolves at a level and layer, read back and loaded, and one whose
+  average is off the format's steps; a signed-normalised level drawn into, read back, copied out and copied on.
+  Recording: loads and samples at a view's own level and 3D slice; per-sample varyings at each sample's position;
+  dispatches numbered along z; a 3D copy's overlap by slice; a resolve into a level and layer; a replayed pass on
+  a 3D slice. webgpu: BC copies from level 1 of layers 1 and 2; a 3D decoded texture's every slice.
+- cargo-mutants 27.1.0 over the run's code diff (passes_methods.rs, recorder.rs), fresh clone of a0e4d1613: 3
+  caught, 0 missed (MEASURED).
+- Suite at a1bda8d66, fresh clone (MEASURED, ARM64): webgl on Mesa 245 passed, OpenGL ES direct 18, recording,
+  gpu and trace 661, webgpu on lavapipe 445 passed with the known 3 failed and 4 ignored, shaders 158 and 5
+  ignored; clippy (gpu, nir, shaders, recording, wasm32), fmt and the wasm32 builds exit 0; Cargo.lock
+  526bc57ac86a7d02 unchanged.
+- Open, in order: webgl's 63; k20 (ANGLE on Direct3D 11); k06, w06, w10 and w07 (caught in Chrome only);
+  recording's older guard-term 59; webgl's whole guard-term list. n06 is reached only where the counter sums on
+  the GPU, which needs workgroup memory the recorder lacks; it is caught on webgpu.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
