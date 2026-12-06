@@ -1903,7 +1903,8 @@ fn render_target_views_compare_as_their_objects_and_one_let_go_is_gone() {
 #[test]
 fn a_view_of_no_layers_or_levels_or_a_buffer_view_of_no_element_format_is_invalid_either_way() {
     // CreateRenderTargetView's page and D3D11_BUFFER_RTV's: E_INVALIDARG for a view of no layers, and for a buffer's view
-    // of no elements or of a format no element has (a typeless one, or one of blocks of texels: BC1, R8G8_B8G8). A view
+    // of no elements or of a format no element has (a typeless one, or one of blocks of texels: BC1, R8G8_B8G8), and a
+    // call refused makes nothing (no texture on the back end), each within the buffer's 64 bytes. A view
     // of a texture sees at least one level (a shader resource view of none is invalid), and a view drawn into exactly
     // one: the front's own rule, as D3D11_TEX2D_SRV's and D3D11_TEX2D_RTV's pages give each a MipSlice or MipLevels.
     use wcontainers_direct3d_11::enumerations::*;
@@ -1915,15 +1916,23 @@ fn a_view_of_no_layers_or_levels_or_a_buffer_view_of_no_element_format_is_invali
     let texture = device.create_texture_2d(&target_8x4(), &[]).expect("a render target");
     let none = target_view(DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE2DARRAY, [0, 1, 0]);
     assert_eq!(device.create_render_target_view(ResourceRef::Texture2D(&texture), Some(&none)).err(), Some(E_INVALIDARG));
-    let bound = BufferDesc { bind_flags: D3D11_BIND_RENDER_TARGET.0.cast_unsigned(), ..desc(16, D3D11_USAGE_DEFAULT, 0) };
+    let bound = BufferDesc { bind_flags: D3D11_BIND_RENDER_TARGET.0.cast_unsigned(), ..desc(64, D3D11_USAGE_DEFAULT, 0) };
     let buffer = device.create_buffer(&bound, None).expect("a buffer drawn into");
     let made = Resource::Buffer(front.create_buffer(&front_desc(&bound), None).expect("a buffer drawn into"));
-    for (format, words) in [(DXGI_FORMAT_R32_FLOAT, [1, 0, 0]), (DXGI_FORMAT_R32_TYPELESS, [1, 2, 0]), (DXGI_FORMAT_BC1_UNORM, [0, 1, 0]), (DXGI_FORMAT_R8G8_B8G8_UNORM, [0, 1, 0])] {
+    let textures_made = |front: &Front<Recorder>| front.backend.log.iter().filter(|line| line.starts_with("create_texture ")).count();
+    for (format, words) in [(DXGI_FORMAT_R32_FLOAT, [1, 0, 0]), (DXGI_FORMAT_R32_TYPELESS, [1, 2, 0]), (DXGI_FORMAT_BC1_UNORM, [0, 4, 0]), (DXGI_FORMAT_R8G8_B8G8_UNORM, [0, 2, 0])] {
         let asked = target_view(format, D3D11_RTV_DIMENSION_BUFFER, words);
         assert_eq!(device.create_render_target_view(ResourceRef::Buffer(&buffer), Some(&asked)).err(), Some(E_INVALIDARG), "{format:?} {words:?}");
         let span = Target::Buffer { format: format.0.cast_unsigned(), first: words[0], count: words[1] };
+        let before = textures_made(&front);
         assert!(invalid(front.create_render_target_view(&made, Some(span))), "{format:?} {words:?}");
+        assert_eq!(textures_made(&front), before, "{format:?} {words:?}");
     }
+    // A view of elements in the buffer makes its texture.
+    let before = textures_made(&front);
+    let span = Target::Buffer { format: DXGI_FORMAT_R32_FLOAT.0.cast_unsigned(), first: 1, count: 2 };
+    assert!(front.create_render_target_view(&made, Some(span)).is_ok());
+    assert_eq!(textures_made(&front), before + 1);
     let texture = match Resource::Texture(front.create_texture(&front_2d(&target_8x4()), &[]).expect("a render target")) {
         Resource::Texture(texture) => texture,
         Resource::Buffer(_) => unreachable!("a texture was made"),

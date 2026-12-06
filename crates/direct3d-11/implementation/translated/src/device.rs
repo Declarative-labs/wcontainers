@@ -2132,14 +2132,12 @@ impl<B: Gpu> Device<B> {
     ) -> Result<Rc<View<B>>> {
         let gpu_format = format::texture_format_of(format)
             .map_err(|_| Error::InvalidArg("a format a buffer's target view cannot have"))?;
-        let (block_width, block_height, bytes) = FORMAT_FACTS[gpu_format as usize].block;
+        let (_, _, bytes) = FORMAT_FACTS[gpu_format as usize].block;
         let end = (u64::from(first) + u64::from(count)) * u64::from(bytes);
-        if buffer.desc.bind_flags & bind::RENDER_TARGET == 0
-            || format::is_typeless(format)
-            || (block_width, block_height) != (1, 1)
-            || count == 0
-            || end > u64::from(buffer.desc.byte_width)
-        {
+        // The elements' own texture refuses the rest before anything is made: a typeless format has no texture format
+        // (refused above), and no elements (a texture needs a size) or a format of blocks of texels (no such format is
+        // bound as a render target) by the texture's own checks.
+        if buffer.desc.bind_flags & bind::RENDER_TARGET == 0 || end > u64::from(buffer.desc.byte_width) {
             return Err(Error::InvalidArg("a target view of a buffer"));
         }
         let elements = self.create_texture(
