@@ -1,7 +1,7 @@
 //! What the recording back end's program evaluator gives, stated by WGSL's rules.
 //!
-//! Matrix arithmetic, loops left by `break if`, and texel loads outside a view, which the recording back end
-//! answers with zero in every component.
+//! Matrix arithmetic, loops left by `break if`, texel loads outside a view, which the recording back end
+//! answers with zero in every component, and loads and samples at a view's own level and slice.
 
 use crate::recorder::full;
 use crate::{Id, Recorder};
@@ -13,6 +13,9 @@ const PROGRAMS: &str = "
 @group(0) @binding(32) var flat: texture_2d<f32>;
 @group(0) @binding(33) var layered: texture_2d_array<f32>;
 @group(0) @binding(34) var deep: texture_3d<f32>;
+@group(0) @binding(16) var nearest: sampler;
+@group(0) @binding(35) var raised: texture_2d<f32>;
+@group(0) @binding(36) var slices: texture_3d<f32>;
 
 fn word(v: f32) -> u32 { return u32(v); }
 
@@ -62,6 +65,13 @@ fn word(v: f32) -> u32 { return u32(v); }
     out[0] = word(textureLoad(flat, vec2<i32>(x, y), level).r * 100.0);
     out[1] = word(textureLoad(layered, vec2<i32>(x, y), layer, level).g * 100.0);
     out[2] = word(textureLoad(deep, vec3<i32>(x, y, z), level).b * 100.0);
+}
+
+@compute @workgroup_size(1, 1, 1) fn raised_and_slices() {
+    out[0] = word(textureLoad(raised, vec2<i32>(1, 1), 0).r * 255.0 + 0.5);
+    out[1] = word(textureLoad(raised, vec2<i32>(3, 3), 0).r * 255.0 + 0.5);
+    out[2] = word(textureSampleLevel(slices, nearest, vec3<f32>(0.25, 0.25, 0.75), 0.0).r * 255.0 + 0.5);
+    out[3] = word(textureSampleLevel(slices, nearest, vec3<f32>(0.25, 0.25, 0.25), 0.0).r * 255.0 + 0.5);
 }
 ";
 
@@ -261,4 +271,140 @@ fn loads_outside_a_view_read_zero() {
         [0, 0, 0],
         "level -1"
     );
+}
+
+/// A texture of `desc` holding `bytes` from its first level on, and its view of `view`.
+fn filled(r: &mut Recorder, desc: TextureDesc, bytes: &[u8], view: TextureViewDesc) -> Id {
+    let texture = r.create_texture(&desc).unwrap();
+    let mut at = 0;
+    for mip in 0..desc.mip_levels {
+        let n = |v: u32| (v >> mip).max(1);
+        let depth = match desc.dimension {
+            TextureDimension::D3 => n(desc.depth_or_layers),
+            _ => desc.depth_or_layers,
+        };
+        let size = (n(desc.width) * n(desc.height) * depth * 4) as usize;
+        r.write_texture(
+            &TextureRegion {
+                texture: &texture,
+                mip,
+                layer: 0,
+                origin: Origin { x: 0, y: 0, z: 0 },
+                stencil: false,
+            },
+            Extent {
+                width: n(desc.width),
+                height: n(desc.height),
+                depth_or_layers: depth,
+            },
+            &bytes[at..at + size],
+            n(desc.width) * 4,
+            n(desc.height),
+            WriteMode::Ordered,
+        );
+        at += size;
+    }
+    r.create_view(&texture, &view).unwrap()
+}
+
+/// A view's level 0 is the texture's level the view begins at, and a 3D texture is sampled in
+/// the slice its coordinate names.
+///
+/// `raised` views level 1 (2 by 2) of a 4 by 4 texture whose level 0 is white and whose level 1
+/// holds red 10, 20, 30 and 40: a load at (1, 1) reads 40, and one at (3, 3), inside level 0 but
+/// outside the view's level, reads zero. `slices` is 2 by 2 by 2, red 50 in slice 0 and 200 in
+/// slice 1: a nearest sample at depth 0.75 reads slice 1, at 0.25 slice 0.
+#[test]
+fn loads_and_samples_read_the_views_own_level_and_slice() {
+    let mut r = full();
+    let out = buffer(&mut r, 128);
+    let desc = |dimension, width, depth_or_layers, mip_levels| TextureDesc {
+        dimension,
+        format: Format::Rgba8Unorm,
+        width,
+        height: width,
+        depth_or_layers,
+        mip_levels,
+        samples: 1,
+        usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+        cube: false,
+        reinterpret: false,
+    };
+    let view = |dimension, base_mip| TextureViewDesc {
+        format: Format::Rgba8Unorm,
+        dimension,
+        base_mip,
+        mip_count: 1,
+        base_layer: 0,
+        layer_count: 1,
+        stencil: false,
+    };
+    let mut levels = [255u8; 64].to_vec();
+    levels.extend([10u8, 20, 30, 40].iter().flat_map(|&red| [red, 0, 0, 255]));
+    let raised = filled(
+        &mut r,
+        desc(TextureDimension::D2, 4, 1, 2),
+        &levels,
+        view(ViewDimension::D2, 1),
+    );
+    let mut deep = [50u8, 0, 0, 255].repeat(4);
+    deep.extend([200u8, 0, 0, 255].repeat(4));
+    let slices = filled(
+        &mut r,
+        desc(TextureDimension::D3, 2, 2, 1),
+        &deep,
+        view(ViewDimension::D3, 0),
+    );
+    let nearest = r
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .unwrap();
+    let entry_of = |binding: u32, resource| BindingEntry {
+        binding,
+        stages: StageSet::COMPUTE,
+        resource,
+    };
+    let set = r
+        .create_binding_set(&[
+            entry_of(0, storage(&out, 128, true)),
+            entry_of(16, BindingResource::Sampler(&nearest)),
+            entry_of(35, BindingResource::Texture(&raised)),
+            entry_of(36, BindingResource::Texture(&slices)),
+        ])
+        .unwrap();
+    let s = shader(&mut r, "raised_and_slices");
+    let program = r.create_program(&Program::Compute(&s)).unwrap();
+    r.dispatch(&DispatchCall {
+        program: &program,
+        bindings: [Some(&set), None, None, None],
+        immediates: &[],
+        groups: DispatchGroups::Direct([1, 1, 1]),
+    })
+    .unwrap();
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
+    let mut got = vec![0; 16];
+    r.read_back_now(
+        &ReadSource::Buffer {
+            buffer: &out,
+            offset: 0,
+            size: 16,
+        },
+        &mut got,
+    )
+    .unwrap();
+    let words: Vec<u32> = got
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|w| u32::from_le_bytes(*w))
+        .collect();
+    assert_eq!(words, [40, 0, 200, 50]);
 }

@@ -13,6 +13,11 @@ fn ids(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_in
        @builtin(workgroup_id) w: vec3<u32>, @builtin(num_workgroups) n: vec3<u32>) {
     out[g.y * 4u + g.x] = 1000u * w.x + 100u * l + 10u * n.x + n.y;
 }
+@compute @workgroup_size(1, 1, 2)
+fn depths(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>,
+          @builtin(workgroup_id) w: vec3<u32>) {
+    out[g.z] = 100u * w.z + 10u * l.z + 1u;
+}
 @compute @workgroup_size(512, 1, 1) fn wide() { out[0] = 1u; }
 @compute @workgroup_size(16, 16, 2) fn many() { out[0] = 1u; }
 @compute @workgroup_size(1, 1, 65) fn deep() { out[0] = 1u; }
@@ -172,6 +177,21 @@ fn dispatches_run_every_invocation_with_its_ids() {
     r.write_buffer(&out, 0, &[0; 4], WriteMode::NoOverwrite);
     assert_eq!(r.violations.len(), 1);
     assert!(r.violations[0].starts_with("a NoOverwrite write over bytes of buffer"));
+}
+
+/// Invocations and workgroups are numbered along z too.
+///
+/// Workgroups of 1 by 1 by 2 dispatched 1 by 1 by 2 times: global z is 2 w.z + l.z, so word z
+/// holds 100 w.z + 10 l.z + 1: 1, 11, 101 and 111.
+#[test]
+fn dispatches_number_invocations_and_workgroups_along_z() {
+    let mut r = full();
+    let out = buffer(&mut r, 32, BufferUsage::STORAGE);
+    let p = compute(&mut r, "depths").unwrap();
+    let set = storage(&mut r, &out, StageSet::COMPUTE);
+    dispatch(&mut r, &p, &set, [1, 1, 2]).unwrap();
+    assert_eq!(words(&read(&mut r, &out, 16)), [1, 11, 101, 111]);
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
 }
 
 #[test]

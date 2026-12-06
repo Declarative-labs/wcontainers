@@ -1337,6 +1337,11 @@ fn texture_copies_within_one_texture_do_not_overlap() {
         &at(&volume, 0, 0, 2, 0, 0),
         deep,
     );
+    r.copy_texture(
+        &at(&volume, 0, 0, 2, 0, 0),
+        &at(&volume, 0, 0, 0, 0, 0),
+        deep,
+    );
     assert!(r.violations.is_empty());
     let overlap = "a copy between overlapping regions of one texture";
     r.copy_texture(&from, &at(&flat, 1, 1, 0, 0, 0), two);
@@ -1349,6 +1354,56 @@ fn texture_copies_within_one_texture_do_not_overlap() {
         deep,
     );
     assert_eq!(r.violations, [overlap]);
+}
+
+/// A resolve writes the level and layer its destination names, and no other.
+///
+/// A 2 by 2 texture of 4 samples cleared to white resolves into level 1, layer 1 of a 4 by 4
+/// texture of 2 levels and 2 layers: that level's layer holds white, every other subresource
+/// stays zero.
+#[test]
+fn a_resolve_writes_the_level_and_layer_it_names() {
+    let mut r = full();
+    let src = r
+        .create_texture(&TextureDesc {
+            samples: 4,
+            usage: TextureUsage::RENDER,
+            ..texture_desc(Format::Rgba8Unorm, 2)
+        })
+        .unwrap();
+    let v = view(&mut r, &src, Format::Rgba8Unorm);
+    let mut colors: [Option<ColorAttachment<'_, Recorder>>; MAX_COLOR_TARGETS] = Default::default();
+    colors[0] = Some(ColorAttachment {
+        view: &v,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Clear([1.0f32.to_bits(); 4]),
+        store: StoreOp::Store,
+    });
+    r.begin_pass(&PassDesc {
+        colors,
+        depth: None,
+        empty: None,
+        occlusion: None,
+    });
+    r.end_pass();
+    let dst = shaped(&mut r, TextureDimension::D2, 4, 2, 2);
+    r.resolve(
+        &region(&src),
+        &TextureRegion {
+            texture: &dst,
+            mip: 1,
+            layer: 1,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        Format::Rgba8Unorm,
+    );
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
+    // Level 0's two layers of 16 texels, then level 1's two layers of 4.
+    let mut want = vec![0u8; 2 * 64 + 16];
+    want.extend([255u8; 16]);
+    assert_eq!(texture_bytes(&r, dst).unwrap(), want);
 }
 
 #[test]

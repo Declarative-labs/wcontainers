@@ -635,6 +635,82 @@ fn generate_mips_averages_the_four_texels_below_on_every_route() {
     healthy(&mut r);
 }
 
+/// A cube of rgba16uint holding rgba16unorm values, mipped without texture views, reads each
+/// level from the level above it (copied into a 2D array first).
+///
+/// Every face holds 4000 k at texel k of 16 and a face number in alpha. Level 1 of face 3 is the
+/// average of the four texels below each of its texels: 10,000, 18,000, 42,000 and 50,000; level 2
+/// the average of those four, 30,000. Alpha stays the face's own number.
+#[test]
+fn generate_mips_of_a_cube_without_views_reads_each_level_from_the_one_above() {
+    let mut r = with_caps(|c| c.features.remove(Features::TEXTURE_VIEWS));
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::Rgba16Uint,
+        width: 4,
+        height: 4,
+        depth_or_layers: 6,
+        mip_levels: 3,
+        samples: 1,
+        usage: TextureUsage::all().difference(TextureUsage::STORAGE),
+        cube: true,
+        reinterpret: false,
+    };
+    let t = r.create_texture(&desc).unwrap();
+    let at = |mip, layer| TextureRegion {
+        texture: &t,
+        mip,
+        layer,
+        origin: Origin::default(),
+        stencil: false,
+    };
+    let extent = |n| Extent {
+        width: n,
+        height: n,
+        depth_or_layers: 1,
+    };
+    let alpha = |face: u16| 10_000 * face;
+    for face in 0..6u16 {
+        let texels: Vec<u8> = (0..16u16)
+            .flat_map(|k| [4000 * k, 4000 * k, 4000 * k, alpha(face)])
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        r.write_texture(
+            &at(0, face.into()),
+            extent(4),
+            &texels,
+            32,
+            4,
+            WriteMode::Ordered,
+        );
+    }
+    r.generate_mips(&t, &desc, Format::Rgba16Unorm, 1..3, 0..6)
+        .unwrap();
+    let words = |r: &mut Recorder, mip, n: u32| {
+        let mut out = vec![0; (n * n * 8) as usize];
+        r.read_back_now(
+            &ReadSource::Texture {
+                region: at(mip, 3),
+                extent: extent(n),
+            },
+            &mut out,
+        )
+        .unwrap();
+        out.chunks(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect::<Vec<u16>>()
+    };
+    let level =
+        |values: &[u16]| -> Vec<u16> { values.iter().flat_map(|&v| [v, v, v, alpha(3)]).collect() };
+    assert_eq!(
+        words(&mut r, 1, 2),
+        level(&[10_000, 18_000, 42_000, 50_000])
+    );
+    assert_eq!(words(&mut r, 2, 1), level(&[30_000]));
+    assert!(r.slow_paths().counts[SlowPath::ReinterpretCopy as usize] > 0);
+    healthy(&mut r);
+}
+
 #[test]
 fn fans_become_lists_in_the_ring() {
     let mut r = full();
