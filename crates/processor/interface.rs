@@ -1,5 +1,6 @@
 use vstd::prelude::*;
 use wcontainers_logical_core::LogicalCore;
+use wcontainers_machine_owned::MachineOwned;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_volatile_bytes::VolatileBytes;
 
@@ -9,17 +10,12 @@ verus! {
 pub trait Processor<
     MemoryView: VolatileBytes,
     MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
->: Sync {
+>: MachineOwned + Sync {
     type Core: LogicalCore<MemoryView, MemoryCapabilities> + Send;
 
     type ListCoresError;
 
     type RunOnCoreError: Send;
-
-    /// The unique identifier for the "machine" that exclusively contains this processor.
-    ///
-    /// We cannot verify exclusivity, so that property is a trusted assumption that implementations must uphold.
-    spec fn machine(&self) -> vstd::tokens::InstanceId;
 
     /// The number and kind of each logical core of the machine.
     spec fn cores(&self) -> Seq<
