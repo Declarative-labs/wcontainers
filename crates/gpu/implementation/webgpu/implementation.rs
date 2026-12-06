@@ -1950,7 +1950,7 @@ impl Gpu for WebGpu {
                     return self.fail(GpuError::GONE);
                 };
                 give_back_texture_spares(self, &t.0);
-                if pending(t.0.used_in.get()) {
+                if pending(t.0.used_in.get()) || self.lead_pending_texture(&t.0) {
                     self.destroy_after_submit.push(Doomed::Texture(t.0.raw()));
                 } else {
                     t.0.raw().destroy();
