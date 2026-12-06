@@ -143,3 +143,79 @@ fn clears_keep_their_bits_and_are_drawn_only_where_needed() {
     b.float_clears = native;
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// Each target of a pass is cleared by its own format and value, and a clear drawn into one target
+/// writes no other: target 0 (`rgba32float`) cleared to (0.5, 0.25, 2, 1) by the API, target 1
+/// (`rgba32uint`) to a value past 2^24 by a draw (through floats), target 2 (`rgba32float`)
+/// cleared to a NaN by a draw. Each reads back its own clear, with one integer and one float clear
+/// drawn.
+#[test]
+fn each_target_is_cleared_by_its_own_format_and_value() {
+    let mut b = device();
+    let native = b.float_clears;
+    b.float_clears = true;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let cases = [
+        (Format::Rgba32Float, [0.5f32, 0.25, 2.0, 1.0].map(f32::to_bits)),
+        (Format::Rgba32Uint, [1, 2, 3, (1 << 24) + 1]),
+        (Format::Rgba32Float, [0x7fc1_2345, 0, 0, 0x3f80_0000]),
+    ];
+    let made: Vec<_> = cases
+        .iter()
+        .map(|(format, _)| draw::texture_2d(&mut b, *format, 2, 2, usage).unwrap())
+        .collect();
+    let count = |b: &mut WebGpu| {
+        let c = &b.slow_paths().counts;
+        (
+            c[SlowPath::IntegerClearByDraw as usize],
+            c[SlowPath::FloatBitsClearByDraw as usize],
+        )
+    };
+    let before = count(&mut b);
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    for (i, ((_, view), (_, bits))) in made.iter().zip(&cases).enumerate() {
+        pass.colors[i] = Some(ColorAttachment {
+            view,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Clear(*bits),
+            store: StoreOp::Store,
+        });
+    }
+    b.begin_pass(&pass);
+    b.end_pass();
+    let after = count(&mut b);
+    assert_eq!((after.0 - before.0, after.1 - before.1), (1, 1), "drawn");
+    for ((t, _), (format, bits)) in made.iter().zip(&cases) {
+        let source = ReadSource::Texture {
+            region: TextureRegion {
+                texture: t,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            extent: Extent {
+                width: 2,
+                height: 2,
+                depth_or_layers: 1,
+            },
+        };
+        let mut bytes = vec![0; 64];
+        b.read_back_now(&source, &mut bytes).unwrap();
+        let words: Vec<u32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c))
+            .collect();
+        assert_eq!(words, bits.repeat(4), "{format:?}");
+    }
+    b.float_clears = native;
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
