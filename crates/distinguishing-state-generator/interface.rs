@@ -1,13 +1,10 @@
 #![no_std]
 
 use vstd::prelude::*;
-#[cfg(verus_keep_ghost)]
-use vstd::std_specs::iter::IteratorSpec;
 use wcontainers_processor_architecture::{ExecutionState, ProcessorArchitecture};
 
 verus! {
 
-#[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
 pub trait DistinguishingStateGenerator<Architecture: ProcessorArchitecture> {
     /// The states generated for the instruction, in order.
     spec fn states(&self, instruction: Architecture::Instruction) -> Seq<ExecutionState<'static, Architecture>>;
@@ -23,9 +20,9 @@ pub trait DistinguishingStateGenerator<Architecture: ProcessorArchitecture> {
         instruction: Architecture::Instruction,
     ) -> (states: Self::States<'_>)
         ensures
-            states.obeys_prophetic_iter_laws(),
-            states.remaining() == self.states(instruction),
-            states.decrease() is Some,
+            vstd::std_specs::iter::IteratorSpec::obeys_prophetic_iter_laws(&states),
+            vstd::std_specs::iter::IteratorSpec::remaining(&states) == self.states(instruction),
+            vstd::std_specs::iter::IteratorSpec::decrease(&states) is Some,
     ;
 }
 

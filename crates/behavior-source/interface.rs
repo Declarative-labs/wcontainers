@@ -6,14 +6,7 @@ use alloc::vec::Vec;
 use core::convert::Infallible;
 
 use vstd::prelude::*;
-#[cfg(verus_keep_ghost)]
-use vstd::std_specs::iter::IteratorSpec;
 use wcontainers_distinguishing_state_generator::DistinguishingStateGenerator;
-#[cfg(verus_keep_ghost)]
-use wcontainers_processor_architecture::{
-    Assignment, Memory, apply_all, assignments, lemma_apply_all_append, memory_of, receives,
-    simulated_after, state_after, zeroed,
-};
 use wcontainers_processor_architecture::{
     ExecutionState, ExecutionStateExpectation, MemorySink, MemorySnapshot, ProcessorArchitecture,
     Simulator,
@@ -26,7 +19,6 @@ pub mod trusted;
 verus! {
 
 /// Something whose behavior can be measured one instruction at a time, such as a live chip or a recording of one.
-#[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
 pub trait BehaviorSource {
     type Architecture: ProcessorArchitecture;
     #[allow(
@@ -39,10 +31,10 @@ pub trait BehaviorSource {
     spec fn shown(
         &self,
         processor: <Self::Architecture as ProcessorArchitecture>::ProcessorState,
-        memory: Memory<<Self::Architecture as ProcessorArchitecture>::PagePermission>,
+        memory: wcontainers_processor_architecture::Memory<<Self::Architecture as ProcessorArchitecture>::PagePermission>,
     ) -> (
         <Self::Architecture as ProcessorArchitecture>::ProcessorState,
-        Seq<Assignment<<Self::Architecture as ProcessorArchitecture>::PagePermission>>,
+        Seq<wcontainers_processor_architecture::Assignment<<Self::Architecture as ProcessorArchitecture>::PagePermission>>,
     );
 
     /// Executes exactly one instruction on the given processor + memory.
@@ -57,9 +49,9 @@ pub trait BehaviorSource {
         ensures
             result is Ok ==> forall|processor, memory| #[trigger] final(self).shown(processor, memory) == old(self).shown(processor, memory),
             result is Ok ==> ({
-                let (after, changes) = old(self).shown(*old(processor), memory_of(memory.mutations@));
+                let (after, changes) = old(self).shown(*old(processor), wcontainers_processor_architecture::memory_of(memory.mutations@));
                 &&& *final(processor) == after
-                &&& receives(*old(mutation_hook), *final(mutation_hook), changes)
+                &&& wcontainers_processor_architecture::receives(*old(mutation_hook), *final(mutation_hook), changes)
             }),
     ;
 
@@ -70,8 +62,8 @@ pub trait BehaviorSource {
     ) -> (after: Result<ExecutionState<'memory, Self::Architecture>, Self::Error>)
         ensures
             after is Ok ==> forall|processor, memory| #[trigger] final(self).shown(processor, memory) == old(self).shown(processor, memory),
-            after matches Ok(after) ==> (after.processor, memory_of(after.memory_mutations@))
-                == state_after(before, old(self).shown(before.processor, memory_of(before.memory_mutations@))),
+            after matches Ok(after) ==> (after.processor, wcontainers_processor_architecture::memory_of(after.memory_mutations@))
+                == wcontainers_processor_architecture::state_after(before, old(self).shown(before.processor, wcontainers_processor_architecture::memory_of(before.memory_mutations@))),
     {
         let mut mutations = Vec::new();
         self.execute_single_instruction_in_place(
@@ -82,10 +74,10 @@ pub trait BehaviorSource {
             &mut mutations,
         )?;
         proof {
-            assert(assignments(before.memory_mutations@ + mutations@) =~= assignments(before.memory_mutations@) + assignments(mutations@));
-            lemma_apply_all_append(zeroed::<Self::Architecture>(), assignments(before.memory_mutations@), assignments(mutations@));
-            assert(mutations.applied_to(memory_of(before.memory_mutations@))
-                == apply_all(memory_of(before.memory_mutations@), assignments(mutations@)));
+            assert(wcontainers_processor_architecture::assignments(before.memory_mutations@ + mutations@) =~= wcontainers_processor_architecture::assignments(before.memory_mutations@) + wcontainers_processor_architecture::assignments(mutations@));
+            wcontainers_processor_architecture::lemma_apply_all_append(wcontainers_processor_architecture::zeroed::<Self::Architecture>(), wcontainers_processor_architecture::assignments(before.memory_mutations@), wcontainers_processor_architecture::assignments(mutations@));
+            assert(mutations.applied_to(wcontainers_processor_architecture::memory_of(before.memory_mutations@))
+                == wcontainers_processor_architecture::apply_all(wcontainers_processor_architecture::memory_of(before.memory_mutations@), wcontainers_processor_architecture::assignments(mutations@)));
         }
         before.memory_mutations.append(&mut mutations);
         Ok(before)
@@ -127,7 +119,7 @@ pub trait BehaviorSource {
         }
         for before in iterator: generator.generate_states(instruction)
             invariant
-                iterator.iter.obeys_prophetic_iter_laws(),
+                vstd::std_specs::iter::IteratorSpec::obeys_prophetic_iter_laws(&iterator.iter),
                 iterator.seq() == states,
                 forall|processor, memory| #[trigger] self.shown(processor, memory) == old(self).shown(processor, memory),
                 // The candidates are the known behaviors that agreed with the source on every state so far.
@@ -141,14 +133,14 @@ pub trait BehaviorSource {
             // sized as `collect` sizes it, whose type is named since the loop's invariant reads it first.
             let mut simulated_results: Vec<(_, ExecutionStateExpectation<'static, Self::Architecture>)> =
                 Vec::with_capacity(candidates.len());
-            let mut index = 0;
+            let mut index = usize::MIN;
             while index < candidates.len()
                 invariant
                     index <= candidates@.len(),
                     simulated_results@.len() == index,
                     forall|at: int| 0 <= at < index ==> (#[trigger] simulated_results@[at]).0 == candidates@[at]
-                        && (simulated_results@[at].1.processor, memory_of(simulated_results@[at].1.memory_mutations@))
-                            == simulated_after(candidates@[at], before),
+                        && (simulated_results@[at].1.processor, wcontainers_processor_architecture::memory_of(simulated_results@[at].1.memory_mutations@))
+                            == wcontainers_processor_architecture::simulated_after(candidates@[at], before),
                 decreases candidates@.len() - index,
             {
                 let precise = candidates[index];
@@ -169,7 +161,7 @@ pub trait BehaviorSource {
             // VERUS: no proof through a `filter` and `collect` chain here, so the agreeing behaviors are kept by index, in a
             // list made to hold them all.
             let mut agreeing = Vec::with_capacity(simulated_results.len());
-            let mut index = 0;
+            let mut index = usize::MIN;
             while index < simulated_results.len()
                 invariant
                     index <= simulated_results@.len(),
@@ -267,7 +259,7 @@ pub trait BehaviorSource {
         let mut measurements = Vec::new();
         for instruction in iterator: <Self::Architecture as ProcessorArchitecture>::list_instructions()
             invariant
-                iterator.iter.obeys_prophetic_iter_laws(),
+                vstd::std_specs::iter::IteratorSpec::obeys_prophetic_iter_laws(&iterator.iter),
                 iterator.seq() == instructions,
                 instructions == <Self::Architecture as ProcessorArchitecture>::instructions(),
                 shown == (|processor, memory| old(self).shown(processor, memory)),
@@ -291,17 +283,15 @@ pub trait BehaviorSource {
 }
 
 /// What a source shows, as a function of the processor and memory before.
-#[cfg(verus_keep_ghost)]
 pub type Shown<Architecture> = spec_fn(
     <Architecture as ProcessorArchitecture>::ProcessorState,
-    Memory<<Architecture as ProcessorArchitecture>::PagePermission>,
+    wcontainers_processor_architecture::Memory<<Architecture as ProcessorArchitecture>::PagePermission>,
 ) -> (
     <Architecture as ProcessorArchitecture>::ProcessorState,
-    Seq<Assignment<<Architecture as ProcessorArchitecture>::PagePermission>>,
+    Seq<wcontainers_processor_architecture::Assignment<<Architecture as ProcessorArchitecture>::PagePermission>>,
 );
 
-/// The behavior expects what the source shows from the state: the same memory, and a processor with every value the
-/// behavior expects.
+/// The source shows from the state the memory the behavior expects and a processor with every value it expects.
 pub open spec fn agrees_on<Architecture, Behavior>(
     behavior: Behavior,
     shown: Shown<Architecture>,
@@ -311,8 +301,8 @@ pub open spec fn agrees_on<Architecture, Behavior>(
         Architecture: ProcessorArchitecture,
         Behavior: Simulator<Architecture, Error = Infallible>,
 {
-    let (expected, memory) = simulated_after(behavior, state);
-    let (observed, observed_memory) = state_after(state, shown(state.processor, memory_of(state.memory_mutations@)));
+    let (expected, memory) = wcontainers_processor_architecture::simulated_after(behavior, state);
+    let (observed, observed_memory) = wcontainers_processor_architecture::state_after(state, shown(state.processor, wcontainers_processor_architecture::memory_of(state.memory_mutations@)));
     observed_memory == memory && Architecture::meets(observed, expected)
 }
 
@@ -344,8 +334,7 @@ pub open spec fn alone_agrees<Architecture, Behavior>(
     &&& forall|other| #[trigger] known.contains(other) ==> (agrees_on_every_state(other, shown, states) <==> other == behavior)
 }
 
-/// Each of the first `count` instructions of the architecture, in order, with the one known behavior that alone agrees
-/// with what the source shows on every state generated for it.
+/// The first `count` instructions in order, each with the one known behavior that alone agrees with the source on its states.
 pub open spec fn measured_alone<Architecture>(
     measurements: Seq<(Architecture::Instruction, Architecture::PreciseInstruction)>,
     count: int,

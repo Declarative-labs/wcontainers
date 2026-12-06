@@ -7,21 +7,18 @@ use alloc::vec::{self, Vec};
 // VERUS: `multi_cartesian_product` runs in a trusted function, so `Itertools` is imported there.
 use itertools::MultiProduct;
 use vstd::prelude::*;
-#[cfg(verus_keep_ghost)]
-use vstd::std_specs::iter::IteratorSpec;
 use wcontainers_processor_architecture::{ExecutionState, ProcessorArchitecture};
 
+// `Iterator` for `CriticalStates`, with its specification.
+mod critical_states;
 mod trusted;
 #[cfg(test)]
 mod trusted_tests;
 
 use trusted::map_multi_cartesian_product;
-#[cfg(verus_keep_ghost)]
-use trusted::product;
 
 verus! {
 
-#[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
 pub trait InstructionInputDomain<Architecture: ProcessorArchitecture>: Sized {
     /// The type of one input of an instruction, which does not depend on the types of its other inputs.
     type OperandType: Copy + Eq;
@@ -50,18 +47,18 @@ pub trait InstructionInputDomain<Architecture: ProcessorArchitecture>: Sized {
     /// Returns the type of each of the instruction's operands, in the order of its signature.
     fn list_operand_types(&self, instruction: Architecture::Instruction) -> (operand_types: Self::OperandTypes<'_>)
         ensures
-            operand_types.obeys_prophetic_iter_laws(),
-            operand_types.remaining() == self.operand_types(instruction),
-            operand_types.produces() == Seq::new(operand_types.remaining().len(), |index: int| true),
+            vstd::std_specs::iter::IteratorSpec::obeys_prophetic_iter_laws(&operand_types),
+            vstd::std_specs::iter::IteratorSpec::remaining(&operand_types) == self.operand_types(instruction),
+            vstd::std_specs::iter::IteratorSpec::produces(&operand_types) == Seq::new(vstd::std_specs::iter::IteratorSpec::remaining(&operand_types).len(), |index: int| true),
     ;
 
     /// Returns the values of the type at which the behavior of an instruction can change.
     fn generate_critical_values(&self, operand_type: Self::OperandType)
     -> (critical_values: Self::CriticalValues<'_>)
         ensures
-            critical_values.obeys_prophetic_iter_laws(),
-            critical_values.remaining() == self.critical_values(operand_type),
-            critical_values.produces() == Seq::new(critical_values.remaining().len(), |index: int| true),
+            vstd::std_specs::iter::IteratorSpec::obeys_prophetic_iter_laws(&critical_values),
+            vstd::std_specs::iter::IteratorSpec::remaining(&critical_values) == self.critical_values(operand_type),
+            vstd::std_specs::iter::IteratorSpec::produces(&critical_values) == Seq::new(vstd::std_specs::iter::IteratorSpec::remaining(&critical_values).len(), |index: int| true),
     ;
 
     /// Returns an execution state in which the next instruction executed is the given instruction with the given operands.
@@ -84,9 +81,9 @@ pub trait InstructionInputDomain<Architecture: ProcessorArchitecture>: Sized {
         ensures
             critical_states.domain == self,
             critical_states.instruction == instruction,
-            critical_states.combinations.obeys_prophetic_iter_laws(),
-            critical_states.combinations.remaining().map_values(|operands: Vec<Self::OperandValue>| operands@)
-                == product(self.operand_types(instruction).map_values(|operand_type| self.critical_values(operand_type))),
+            vstd::std_specs::iter::IteratorSpec::obeys_prophetic_iter_laws(&critical_states.combinations),
+            vstd::std_specs::iter::IteratorSpec::remaining(&critical_states.combinations).map_values(|operands: Vec<Self::OperandValue>| operands@)
+                == trusted::product(self.operand_types(instruction).map_values(|operand_type| self.critical_values(operand_type))),
     {
         CriticalStates {
             domain: self,
@@ -118,48 +115,6 @@ where
     pub domain: &'domain Domain,
     pub instruction: Architecture::Instruction,
     pub combinations: MultiProduct<vec::IntoIter<Domain::OperandValue>>,
-}
-
-#[cfg(verus_keep_ghost)]
-impl<Domain, Architecture> vstd::std_specs::iter::IteratorSpecImpl for CriticalStates<'_, Domain, Architecture>
-where
-    Domain: InstructionInputDomain<Architecture>,
-    Architecture: ProcessorArchitecture,
-{
-    open spec fn obeys_prophetic_iter_laws(&self) -> bool {
-        self.combinations.obeys_prophetic_iter_laws()
-    }
-
-    #[verifier::prophetic]
-    open spec fn remaining(&self) -> Seq<ExecutionState<'static, Architecture>> {
-        self.combinations.remaining().map_values(|operands: Vec<Domain::OperandValue>| self.domain.state(self.instruction, operands@))
-    }
-
-    #[verifier::prophetic]
-    open spec fn produces(&self) -> Seq<bool> {
-        self.combinations.produces()
-    }
-
-    open spec fn decrease(&self) -> Option<nat> {
-        self.combinations.decrease()
-    }
-
-    open spec fn peek(&self, index: int) -> Option<ExecutionState<'static, Architecture>> {
-        None
-    }
-}
-
-impl<Domain, Architecture> Iterator for CriticalStates<'_, Domain, Architecture>
-where
-    Domain: InstructionInputDomain<Architecture>,
-    Architecture: ProcessorArchitecture,
-{
-    type Item = ExecutionState<'static, Architecture>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let operands = self.combinations.next()?;
-        Some(self.domain.build_state(self.instruction, &operands))
-    }
 }
 
 } // verus!

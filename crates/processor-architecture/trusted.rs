@@ -8,9 +8,9 @@ use core::ptr;
 use rangemap::RangeMap;
 #[cfg(verus_keep_ghost)]
 use vstd::laws_eq::obeys_concrete_eq;
+use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::std_specs::cmp::PartialOrdSpec;
-use vstd::prelude::*;
 
 verus! {
 

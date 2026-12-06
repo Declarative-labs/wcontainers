@@ -73,6 +73,28 @@ pub fn simulation_is_deterministic<Architecture, S>(
     }
 }
 
+/// Whether a processor meets an expectation depends on its value alone, as `clone_is_identity` states: the processor a
+/// state holds and its clone meet the expectation `simulate` gives in the same way.
+pub fn meeting_an_expectation_depends_on_the_value_alone<Architecture, S>(
+    cases: impl IntoIterator<Item = (S, ExecutionState<'static, Architecture>)>,
+) where
+    Architecture: ProcessorArchitecture,
+    S: Simulator<Architecture>,
+{
+    for (simulator, before) in cases {
+        let Ok(expectation) =
+            simulator.simulate(&before.processor, before.memory(), &mut Vec::new())
+        else {
+            continue;
+        };
+        let cloned = before.processor.clone();
+        assert_eq!(
+            Architecture::meets_expectations(&before.processor, &expectation),
+            Architecture::meets_expectations(&cloned, &expectation),
+        );
+    }
+}
+
 /// Checks that the sink takes every kind of mutation.
 ///
 /// Value assignments empty, borrowed, and owned running past the last address; permission assignments empty and over
@@ -127,6 +149,11 @@ macro_rules! tests {
         #[test]
         fn simulation_is_deterministic() {
             $crate::simulation_is_deterministic($cases);
+        }
+
+        #[test]
+        fn meeting_an_expectation_depends_on_the_value_alone() {
+            $crate::meeting_an_expectation_depends_on_the_value_alone($cases);
         }
     };
     ($sink:expr) => {

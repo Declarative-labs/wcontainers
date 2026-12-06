@@ -9,28 +9,20 @@ mod foreign_implementation {
 
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
-#[cfg(verus_keep_ghost)]
-use core::convert::Infallible;
 use core::ops::Range;
 
-#[cfg(verus_keep_ghost)]
-use vstd::laws_eq::obeys_concrete_eq;
 use vstd::prelude::*;
-#[cfg(verus_keep_ghost)]
-use vstd::std_specs::cmp::PartialEqSpec;
-#[cfg(verus_keep_ghost)]
-use vstd::std_specs::iter::IteratorSpec;
 
 // `MemorySnapshot::diff`, with its proof.
 mod memory_diff;
 mod trusted;
 #[cfg(test)]
 mod trusted_tests;
+mod type_implementations;
 
 verus! {
 
 /// One processor architecture, as a program running on it sees it.
-#[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
 pub trait ProcessorArchitecture: Sized + Clone {
     /// All stateful components of the processor.
     type ProcessorState: Clone + Eq;
@@ -53,14 +45,12 @@ pub trait ProcessorArchitecture: Sized + Clone {
     const ADDRESSABLE: Range<u64>;
     const DEFAULT_PERMISSION: Self::PagePermission;
 
-    /// The instructions of the architecture, in the order they are listed; an implementation Verus does not verify
-    /// leaves them unstated.
+    /// The architecture's instructions in listed order; unstated when unverified.
     open spec fn instructions() -> Seq<Self::Instruction> {
         arbitrary()
     }
 
-    /// The behaviors a chip is known to show for the instruction, in the order they are listed; an implementation
-    /// Verus does not verify leaves them unstated.
+    /// The behaviors a chip is known to show for the instruction in listed order; unstated when unverified.
     open spec fn known_behaviors(instruction: Self::Instruction) -> Seq<Self::PreciseInstruction> {
         arbitrary()
     }
@@ -68,8 +58,8 @@ pub trait ProcessorArchitecture: Sized + Clone {
     /// `==` on permissions and on instructions holds exactly for the same value.
     proof fn equality_is_identity()
         ensures
-            obeys_concrete_eq::<Self::PagePermission>(),
-            obeys_concrete_eq::<Self::Instruction>(),
+            vstd::laws_eq::obeys_concrete_eq::<Self::PagePermission>(),
+            vstd::laws_eq::obeys_concrete_eq::<Self::Instruction>(),
     ;
 
     /// A processor's clone is the same value.
@@ -81,21 +71,20 @@ pub trait ProcessorArchitecture: Sized + Clone {
     /// Returns the set of instructions of the architecture.
     fn list_instructions() -> (instructions: Self::Instructions)
         ensures
-            instructions.obeys_prophetic_iter_laws(),
-            instructions.remaining() == Self::instructions(),
-            instructions.decrease() is Some,
+            vstd::std_specs::iter::IteratorSpec::obeys_prophetic_iter_laws(&instructions),
+            vstd::std_specs::iter::IteratorSpec::remaining(&instructions) == Self::instructions(),
+            vstd::std_specs::iter::IteratorSpec::decrease(&instructions) is Some,
     ;
 
     /// Returns the set of behaviors a chip is known to show for the instruction.
     fn list_known_behaviors(instruction: Self::Instruction) -> (behaviors: Self::KnownBehaviors)
         ensures
-            behaviors.obeys_prophetic_iter_laws(),
-            behaviors.remaining() == Self::known_behaviors(instruction),
-            behaviors.decrease() is Some,
+            vstd::std_specs::iter::IteratorSpec::obeys_prophetic_iter_laws(&behaviors),
+            vstd::std_specs::iter::IteratorSpec::remaining(&behaviors) == Self::known_behaviors(instruction),
+            vstd::std_specs::iter::IteratorSpec::decrease(&behaviors) is Some,
     ;
 
-    /// The observed processor has every value the expectation holds; an implementation Verus does not verify leaves
-    /// it unstated.
+    /// The observed processor has every value the expectation holds; unstated when unverified.
     open spec fn meets(observed: Self::ProcessorState, expectation: Self::ProcessorStateExpectation) -> bool {
         arbitrary()
     }
@@ -176,7 +165,7 @@ pub open spec fn simulated_after<'memory, Architecture, Behavior>(
 ) -> (Architecture::ProcessorStateExpectation, Memory<Architecture::PagePermission>)
     where
         Architecture: ProcessorArchitecture,
-        Behavior: Simulator<Architecture, Error = Infallible>,
+        Behavior: Simulator<Architecture, Error = core::convert::Infallible>,
 {
     let memory = memory_of(before.memory_mutations@);
     match behavior.simulation(before.processor, memory) {
@@ -186,7 +175,7 @@ pub open spec fn simulated_after<'memory, Architecture, Behavior>(
     }
 }
 
-/// The processor and memory a state leaves once its processor becomes the outcome's and its memory receives the outcome's changes.
+/// The processor and memory a state leaves with the outcome's processor and memory changes.
 pub open spec fn state_after<'memory, Architecture: ProcessorArchitecture>(
     before: ExecutionState<'memory, Architecture>,
     outcome: (Architecture::ProcessorState, Seq<Assignment<Architecture::PagePermission>>),
@@ -204,7 +193,6 @@ pub open spec fn receives<Architecture: ProcessorArchitecture, Sink: MemorySink<
         #[trigger] after.applied_to(memory) == apply_all(before.applied_to(memory), changes)
 }
 
-#[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
 pub trait Simulator<Architecture: ProcessorArchitecture> {
     #[allow(
         reviewable::explicit_shared_error,
@@ -212,7 +200,7 @@ pub trait Simulator<Architecture: ProcessorArchitecture> {
     )]
     type Error;
 
-    /// The processor this instruction expects and the changes it makes to memory, or its error, from the processor and memory before; an implementation Verus does not verify leaves it unstated.
+    /// The processor this instruction expects and its memory changes, or its error; unstated when unverified.
     open spec fn simulation(
         &self,
         processor: Architecture::ProcessorState,
@@ -222,8 +210,6 @@ pub trait Simulator<Architecture: ProcessorArchitecture> {
     }
 
     /// Simulates applying this instruction to the given processor + memory.
-    ///
-    /// The processor expected afterwards is returned, memory changes are written through the hook.
     fn simulate(
         &self,
         processor: &Architecture::ProcessorState,
@@ -262,7 +248,6 @@ pub trait Simulator<Architecture: ProcessorArchitecture> {
 }
 
 // VERUS: no contract on what a closure has received, so the memory hook is a trait.
-#[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
 pub trait MemorySink<Architecture: ProcessorArchitecture> {
     /// The memory after every change the sink has received, applied in order to the given memory.
     spec fn applied_to(&self, memory: Memory<Architecture::PagePermission>) -> Memory<Architecture::PagePermission>;
@@ -277,7 +262,7 @@ pub trait MemorySink<Architecture: ProcessorArchitecture> {
 /// All state that some instruction might mutate during execution.
 pub struct ExecutionState<'memory, Architecture: ProcessorArchitecture> {
     pub processor: Architecture::ProcessorState,
-    /// The changes that have been applied to the memory (as if it started from a fully zeroed out state), in chronological order.
+    /// The changes applied in order to the zeroed memory.
     pub memory_mutations: Vec<MemoryDelta<'memory, Architecture>>,
 }
 
@@ -285,11 +270,11 @@ pub struct ExecutionState<'memory, Architecture: ProcessorArchitecture> {
 #[derive(Clone)]
 pub struct ExecutionStateExpectation<'memory, Architecture: ProcessorArchitecture> {
     pub processor: Architecture::ProcessorStateExpectation,
-    /// The changes expected to have been applied to the memory (as if it started from a fully zeroed out state), in chronological order.
+    /// The changes expected applied in order to the zeroed memory.
     pub memory_mutations: Vec<MemoryDelta<'memory, Architecture>>,
 }
 
-// VERUS: no specification of a derived `Clone`, so `MemoryDelta`'s `Clone` is written out below.
+// VERUS: no specification of a derived `Clone`, so it is written out beside.
 #[derive(PartialEq, Eq)]
 pub enum MemoryDelta<'memory, Architecture: ProcessorArchitecture> {
     PermissionAssignment {
@@ -302,210 +287,9 @@ pub enum MemoryDelta<'memory, Architecture: ProcessorArchitecture> {
     },
 }
 
-impl<Architecture: ProcessorArchitecture> View for MemoryDelta<'_, Architecture> {
-    type V = Assignment<Architecture::PagePermission>;
-
-    /// The change as the specification reads it.
-    open spec fn view(&self) -> Assignment<Architecture::PagePermission> {
-        match self {
-            MemoryDelta::PermissionAssignment { addresses, permission } =>
-                Assignment::PermissionAssignment { addresses: *addresses, permission: *permission },
-            MemoryDelta::ValueAssignment { start, bytes } => Assignment::ValueAssignment { start: *start, bytes: bytes@ },
-        }
-    }
-}
-
-// VERUS: no specification of a derived `Clone`, so it is written out as derived.
-impl<Architecture: ProcessorArchitecture> Clone for ExecutionState<'_, Architecture> {
-    fn clone(&self) -> (cloned: Self)
-        ensures
-            cloned.processor == self.processor,
-            memory_of(cloned.memory_mutations@) == memory_of(self.memory_mutations@),
-    {
-        let cloned = ExecutionState {
-            processor: self.processor.clone(),
-            memory_mutations: self.memory_mutations.clone(),
-        };
-        proof {
-            Architecture::clone_is_identity();
-            assert(vstd::pervasive::cloned(self.processor, cloned.processor));
-            assert(assignments(cloned.memory_mutations@) =~= assignments(self.memory_mutations@));
-        }
-        cloned
-    }
-}
-
-// VERUS: no specification of a derived `Clone`, so it is written out as derived.
-impl<Architecture: ProcessorArchitecture> Clone for MemoryDelta<'_, Architecture> {
-    fn clone(&self) -> (cloned: Self)
-        ensures
-            cloned@ == self@,
-    {
-        match self {
-            Self::PermissionAssignment {
-                addresses,
-                permission,
-            } => Self::PermissionAssignment {
-                addresses: addresses.start..addresses.end,
-                permission: *permission,
-            },
-            Self::ValueAssignment { start, bytes } => Self::ValueAssignment {
-                start: *start,
-                // VERUS: no `Cow::clone`, so its two cases are written out.
-                bytes: match bytes {
-                    Cow::Borrowed(borrowed) => Cow::Borrowed(*borrowed),
-                    Cow::Owned(owned) => Cow::Owned(owned.clone()),
-                },
-            },
-        }
-    }
-}
-
-impl<Architecture: ProcessorArchitecture> MemoryDelta<'_, Architecture> {
-    pub fn into_owned(self) -> (owned: MemoryDelta<'static, Architecture>)
-        ensures
-            owned@ == self@,
-    {
-        match self {
-            Self::PermissionAssignment {
-                addresses,
-                permission,
-            } => MemoryDelta::PermissionAssignment {
-                addresses,
-                permission,
-            },
-            Self::ValueAssignment { start, bytes } => MemoryDelta::ValueAssignment {
-                start,
-                // VERUS: no `Cow::into_owned`, so its two cases are written out.
-                bytes: Cow::Owned(match bytes {
-                    Cow::Borrowed(borrowed) => memory_diff::bytes_to_vec(borrowed),
-                    Cow::Owned(owned) => owned,
-                }),
-            },
-        }
-    }
-}
-
 /// Memory as the mutations applied to it from a fully zeroed out state, in chronological order.
 pub struct MemorySnapshot<'snapshot, 'memory, Architecture: ProcessorArchitecture> {
     pub mutations: &'snapshot [MemoryDelta<'memory, Architecture>],
-}
-
-#[cfg(verus_keep_ghost)]
-impl<Architecture: ProcessorArchitecture> vstd::std_specs::cmp::PartialEqSpecImpl for MemorySnapshot<'_, '_, Architecture> {
-    open spec fn obeys_eq_spec() -> bool {
-        true
-    }
-
-    /// The same byte and permission at every address.
-    open spec fn eq_spec(&self, other: &Self) -> bool {
-        memory_of(self.mutations@) == memory_of(other.mutations@)
-    }
-}
-
-/// Two snapshots are equal when they hold the same memory, regardless of the order of mutations.
-impl<Architecture: ProcessorArchitecture> PartialEq for MemorySnapshot<'_, '_, Architecture> {
-    fn eq(&self, other: &Self) -> bool {
-        // VERUS: no closure that captures a mutable reference, so the mutations are collected and counted.
-        let mut mutations = Vec::new();
-        let ghost none = mutations;
-        self.diff(other, &mut mutations);
-        proof {
-            // A diff that sends nothing leaves the memory as it was.
-            if mutations@.len() == 0 {
-                let changes = choose|changes: Seq<Assignment<Architecture::PagePermission>>|
-                    #![trigger apply_all(memory_of(self.mutations@), changes)] receives(none, mutations, changes)
-                    && apply_all(memory_of(self.mutations@), changes) == memory_of(other.mutations@);
-                assert(mutations.applied_to(memory_of(self.mutations@)) == apply_all(none.applied_to(memory_of(self.mutations@)), changes));
-            }
-        }
-        mutations.is_empty()
-    }
-}
-
-impl<Architecture: ProcessorArchitecture> Eq for MemorySnapshot<'_, '_, Architecture> {}
-
-#[cfg(verus_keep_ghost)]
-impl<Architecture: ProcessorArchitecture> vstd::std_specs::cmp::PartialEqSpecImpl for ExecutionState<'_, Architecture> {
-    open spec fn obeys_eq_spec() -> bool {
-        <Architecture::ProcessorState as vstd::std_specs::cmp::PartialEqSpec>::obeys_eq_spec()
-    }
-
-    /// The processors are `==` and the memory is the same at every address.
-    open spec fn eq_spec(&self, other: &Self) -> bool {
-        self.processor.eq_spec(&other.processor) && memory_of(self.memory_mutations@) == memory_of(other.memory_mutations@)
-    }
-}
-
-/// Two states are equal when they hold the same processor and the same memory.
-impl<Architecture: ProcessorArchitecture> PartialEq for ExecutionState<'_, Architecture> {
-    fn eq(&self, other: &Self) -> bool {
-        self.processor == other.processor && self.memory() == other.memory()
-    }
-}
-
-impl<Architecture: ProcessorArchitecture> Eq for ExecutionState<'_, Architecture> {}
-
-impl<'memory, Architecture: ProcessorArchitecture> ExecutionState<'memory, Architecture> {
-    /// Returns the memory of this state.
-    pub fn memory(&self) -> (memory: MemorySnapshot<'_, 'memory, Architecture>)
-        ensures
-            memory.mutations@ == self.memory_mutations@,
-    {
-        MemorySnapshot {
-            mutations: &self.memory_mutations,
-        }
-    }
-
-    /// Returns whether this observed state has the memory and every processor value the expectation holds.
-    pub fn meets_expectations(
-        &self,
-        expectation: &ExecutionStateExpectation<'_, Architecture>,
-    ) -> (meets: bool)
-        ensures
-            meets == (memory_of(self.memory_mutations@) == memory_of(expectation.memory_mutations@)
-                && Architecture::meets(self.processor, expectation.processor)),
-    {
-        self.memory() == expectation.memory()
-            && Architecture::meets_expectations(&self.processor, &expectation.processor)
-    }
-}
-
-#[cfg(verus_keep_ghost)]
-impl<Architecture: ProcessorArchitecture> vstd::std_specs::cmp::PartialEqSpecImpl for ExecutionStateExpectation<'_, Architecture> {
-    open spec fn obeys_eq_spec() -> bool {
-        <Architecture::ProcessorStateExpectation as vstd::std_specs::cmp::PartialEqSpec>::obeys_eq_spec()
-    }
-
-    /// The processor expectations are `==` and the memory is the same at every address.
-    open spec fn eq_spec(&self, other: &Self) -> bool {
-        self.processor.eq_spec(&other.processor) && memory_of(self.memory_mutations@) == memory_of(other.memory_mutations@)
-    }
-}
-
-/// Two expectations are equal when they hold the same processor expectation and the same memory.
-impl<Architecture: ProcessorArchitecture> PartialEq
-    for ExecutionStateExpectation<'_, Architecture>
-{
-    fn eq(&self, other: &Self) -> bool {
-        self.processor == other.processor && self.memory() == other.memory()
-    }
-}
-
-impl<Architecture: ProcessorArchitecture> Eq for ExecutionStateExpectation<'_, Architecture> {}
-
-impl<'memory, Architecture: ProcessorArchitecture>
-    ExecutionStateExpectation<'memory, Architecture>
-{
-    /// Returns the memory this expectation holds.
-    pub fn memory(&self) -> (memory: MemorySnapshot<'_, 'memory, Architecture>)
-        ensures
-            memory.mutations@ == self.memory_mutations@,
-    {
-        MemorySnapshot {
-            mutations: &self.memory_mutations,
-        }
-    }
 }
 
 } // verus!
