@@ -1446,8 +1446,8 @@ impl Writer<'_, '_> {
             };
             // The element's size as the generated text names it: from its type (`super::size_text`).
             let sized = match &item.what {
-                super::Pointed::Values { rust, size } if super::primitive_size(rust) == Some(*size) => format!("size_of::<{rust}>()"),
-                super::Pointed::Records { coded, .. } => format!("size_of::<{}>()", coded.mirror),
+                super::Pointed::Values { rust, size } => super::size_text(&Part::Value { c: (*rust).to_string(), rust: (*rust).to_string(), form: ValueForm::Same }, *size),
+                super::Pointed::Records { coded } => super::size_text(&Part::StructIn { optional: false, coded: (**coded).clone() }, coded.size),
                 _ => size.to_string(),
             };
             let chunk = if sized.starts_with("size_of") { format!("{{ {sized} }}") } else { sized.clone() };

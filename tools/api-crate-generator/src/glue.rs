@@ -1809,6 +1809,45 @@ mod uint64_tests {
 }
 
 #[cfg(test)]
+mod size_tests {
+    use super::{Coded, GUID_ABI, Part, ValueForm, primitive_size, size_argument, size_text};
+
+    fn value(c: &str) -> Part {
+        Part::Value { c: c.to_string(), rust: c.to_string(), form: ValueForm::Same }
+    }
+
+    fn structure(size: u64) -> Part {
+        let coded = Coded { size, mirror: "ThingLayout".to_string(), ident: "thing".to_string(), path: "Thing".to_string(), decode_only: false, texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), selected: None };
+        Part::StructIn { optional: false, coded }
+    }
+
+    #[test]
+    fn each_primitive_is_the_size_the_rust_reference_gives_on_a_64_bit_target() {
+        // The Rust reference's "Primitive data layout" table; usize and isize are 8 bytes on a 64-bit target.
+        let rows = [("u8", 1), ("i8", 1), ("u16", 2), ("i16", 2), ("u32", 4), ("i32", 4), ("f32", 4), ("u64", 8), ("i64", 8), ("f64", 8), ("usize", 8), ("isize", 8)];
+        for (name, size) in rows {
+            assert_eq!(primitive_size(name), Some(size), "{name}");
+        }
+        assert_eq!(primitive_size("bool"), None);
+        assert_eq!(primitive_size("u128"), None);
+    }
+
+    #[test]
+    fn a_size_is_named_by_its_type_only_when_the_type_is_that_size() {
+        assert_eq!(size_text(&value("u32"), 4), "size_of::<u32>()");
+        assert_eq!(size_text(&value("u16"), 2), "size_of::<u16>()");
+        assert_eq!(size_text(&value("u32"), 8), "8");
+        assert_eq!(size_text(&value("u16"), 4), "4");
+        assert_eq!(size_text(&value("Other"), 4), "4");
+        assert_eq!(size_text(&value(GUID_ABI), 16), format!("size_of::<{GUID_ABI}>()"));
+        assert_eq!(size_text(&structure(24), 24), "size_of::<ThingLayout>()");
+        assert_eq!(size_text(&structure(24), 16), "16");
+        assert_eq!(size_argument(&value("u32"), 4), "{ size_of::<u32>() }");
+        assert_eq!(size_argument(&value("u32"), 8), "8");
+    }
+}
+
+#[cfg(test)]
 mod limit_tests {
     /// The value a limit's text (`1 << n`) states, as the emitted code computes it.
     fn shifted(text: &str) -> Option<u64> {
