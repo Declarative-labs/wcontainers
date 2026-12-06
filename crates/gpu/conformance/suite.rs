@@ -3534,7 +3534,10 @@ pub fn occlusion_queries_answer_whether_samples_passed<B: Gpu>(mut b: B) {
 
 /// The occlusion counter's count on the back end: a quad over 37 by 21 pixels of a 40 by 24 target
 /// (sizes no workgroup divides), with one sample and four, through `end` and through `end_into` (a
-/// back end that computes sums it on the GPU and copies it; the default reads back).
+/// back end that computes sums it on the GPU and copies it; the default reads back). With indirect
+/// draws, a query of the quad drawn directly, a flush, and the quad drawn indirectly (whose count of
+/// primitives is not known, so it is read back) writes both counts through `end_into`: where the
+/// first was summed on the GPU, the GPU's part and the part read back together.
 pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
     const COUNTED: &str = "
     @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
@@ -3648,6 +3651,54 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
                 "{samples} samples, into {into}"
             );
         }
+        if b.caps().features.contains(Features::INDIRECT) {
+            let args = buffer(
+                &mut b,
+                16,
+                BufferUsage::INDIRECT | BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+            );
+            b.write_buffer(&args, 0, &words(&[4, 1, 0, 0]), WriteMode::Discard);
+            counter.begin(&mut b, &mut passes).expect("begin");
+            for range in [
+                vertices(0, 4),
+                DrawRange::Indirect {
+                    args: &args,
+                    offset: 0,
+                },
+            ] {
+                let c = call(
+                    &p,
+                    &bl,
+                    &ds,
+                    &rs,
+                    &vl,
+                    &streams,
+                    &vp,
+                    Topology::TriangleStrip,
+                    range,
+                );
+                let facts = CountedDraw {
+                    counting: &counting,
+                    alpha_to_coverage: false,
+                    writes_depth_stencil: false,
+                    instances_step_by_one: true,
+                };
+                counter.draw(&mut b, &mut passes, &c, &facts).expect("draw");
+                passes.before_draw(&mut b, &[]).expect("before_draw");
+                b.draw(&c);
+                counter.flush(&mut b, &mut passes).expect("flush");
+            }
+            counter
+                .end_into(&mut b, &mut passes, &heap, 8)
+                .expect("end_into");
+            passes.close(&mut b).expect("close");
+            let bytes = read_buffer(&mut b, &heap, 8, 8);
+            assert_eq!(
+                u64::from_le_bytes(bytes.try_into().unwrap()),
+                2 * 37 * 21 * u64::from(samples),
+                "{samples} samples, direct and indirect"
+            );
+        }
         // A query with no draws, after counts that may have been summed on the GPU, writes 0.
         counter.begin(&mut b, &mut passes).expect("begin");
         counter
@@ -3659,6 +3710,138 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
             u64::from_le_bytes(bytes.try_into().unwrap()),
             0,
             "{samples} samples, no draws"
+        );
+        passes.close(&mut b).expect("close");
+    }
+    ok(&mut b);
+}
+
+/// The occlusion counter counts each query on a counting target of its own targets' size and sample
+/// count, and each draw with its own alpha to coverage. One counter: a quad over 37 by 21 pixels of a
+/// single-sampled 40 by 24 target, then over 17 by 9 pixels of a single-sampled 20 by 12 one, then
+/// over 37 by 21 pixels of a four-sample 40 by 24 one, each counted alone (37 x 21, 17 x 9, and
+/// 37 x 21 x 4 samples). Then, on the four-sample target, a draw whose counting program writes alpha
+/// 0 with alpha to coverage, which covers no sample (Direct3D 11 and Vulkan: alpha 0 gives an empty
+/// coverage mask), counts 0, and the same draw without it counts every sample.
+pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut b: B) {
+    const COUNTED: &str = "
+    @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.5, 1.0);
+    }
+    @fragment fn fs() -> @location(0) vec4<f32> {
+        return vec4<f32>(0.5);
+    }
+    @fragment fn counting() -> @location(0) vec4<f32> {
+        return vec4<f32>(1.0);
+    }
+    @fragment fn transparent() -> @location(0) vec4<f32> {
+        return vec4<f32>(1.0, 1.0, 1.0, 0.0);
+    }
+    ";
+    let format = Format::Rgba8Unorm;
+    needs(&b, format, FormatUse::RENDER);
+    let p = program(&mut b, COUNTED, "vs", "fs");
+    let counting = program(&mut b, COUNTED, "vs", "counting");
+    let transparent = program(&mut b, COUNTED, "vs", "transparent");
+    let vb = vertex_buffer(&mut b, &QUAD);
+    let bl = blend(&mut b, opaque());
+    let covering = b
+        .create_blend(&BlendDesc {
+            targets: [opaque(); MAX_COLOR_TARGETS],
+            same_for_all: true,
+            alpha_to_coverage: true,
+            logic_op: None,
+        })
+        .expect("create_blend");
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    // (target width, height, samples, counted width, height, counting program, alpha to coverage,
+    // count)
+    let cases = [
+        (40, 24, 1, 37, 21, &counting, false, 37 * 21),
+        (20, 12, 1, 17, 9, &counting, false, 17 * 9),
+        (40, 24, 4, 37, 21, &counting, false, 37 * 21 * 4),
+        (40, 24, 4, 37, 21, &transparent, true, 0),
+        (40, 24, 4, 37, 21, &transparent, false, 37 * 21 * 4),
+    ];
+    for (width, height, samples, w, h, program, coverage, want) in cases {
+        let texture = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format,
+                width,
+                height,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples,
+                usage: TextureUsage::RENDER,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        let v = view(&mut b, &texture, format);
+        let mut colors: [Option<ColorTarget<B>>; MAX_COLOR_TARGETS] = Default::default();
+        colors[0] = Some(ColorTarget {
+            target: Target {
+                view: v,
+                texture,
+                format,
+                mip: 0,
+                layer: 0,
+                depth_slice: 0,
+                width,
+                height,
+                samples,
+            },
+            resolve: None,
+        });
+        passes
+            .set_targets(
+                &mut b,
+                PassTargets {
+                    colors,
+                    depth: None,
+                    empty: None,
+                },
+            )
+            .expect("set_targets");
+        let vp = [Viewport {
+            width: (w as f32).to_bits(),
+            height: (h as f32).to_bits(),
+            ..viewport(width, height)[0]
+        }];
+        counter.begin(&mut b, &mut passes).expect("begin");
+        let c = call(
+            &p,
+            if coverage { &covering } else { &bl },
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            vertices(0, 4),
+        );
+        let facts = CountedDraw {
+            counting: program,
+            alpha_to_coverage: coverage,
+            writes_depth_stencil: false,
+            instances_step_by_one: true,
+        };
+        counter.draw(&mut b, &mut passes, &c, &facts).expect("draw");
+        passes.before_draw(&mut b, &[]).expect("before_draw");
+        b.draw(&c);
+        let count = counter.end(&mut b, &mut passes).expect("end");
+        assert_eq!(
+            count, want,
+            "{width} by {height}, {samples} samples, {w} by {h} counted, alpha to coverage {coverage}"
         );
         passes.close(&mut b).expect("close");
     }
@@ -12796,6 +12979,11 @@ macro_rules! tests {
         #[test]
         fn the_occlusion_counter_counts_every_sample_that_passes() {
             $crate::the_occlusion_counter_counts_every_sample_that_passes($value);
+        }
+
+        #[test]
+        fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage() {
+            $crate::the_occlusion_counter_uses_a_target_of_each_size_and_coverage($value);
         }
 
         #[test]
