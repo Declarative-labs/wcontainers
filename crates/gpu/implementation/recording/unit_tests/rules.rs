@@ -51,6 +51,10 @@ struct R { n: u32, a: array<vec4<f32>> }
 @fragment fn first_element() -> @location(0) vec4<f32> {
     return r.a[0];
 }
+@group(0) @binding(35) var ta: texture_2d_array<f32>;
+@fragment fn loads_layer() -> @location(0) vec4<f32> {
+    return textureLoad(ta, vec2<i32>(0, 0), 0, 0);
+}
 struct Out { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32> }
 @vertex fn vs_out(@location(0) v: vec2<f32>) -> Out {
     return Out(vec4<f32>(v, 0.5, 1.0), vec4<f32>(1.0));
@@ -1801,6 +1805,68 @@ fn a_discard_texture_write_gives_the_texture_fresh_contents() {
         Some(&[9; 16][..]),
         "the copy recorded before the discard"
     );
+}
+
+/// A draw uses every level and layer of a view it reads: after a draw reading a view of two levels
+/// (and, of an array, two levels and two layers), a no-overwrite write into the view's first and
+/// into its last subresource is refused until the work is waited for.
+#[test]
+fn a_draw_uses_every_level_and_layer_of_a_view_it_reads() {
+    for (program, layers, dimension, binding) in [
+        ("loads", 1, ViewDimension::D2, 32),
+        ("loads_layer", 2, ViewDimension::D2Array, 35),
+    ] {
+        for (mip, layer) in [(0, 0), (1, layers - 1)] {
+            let mut d = Drawing::new();
+            let p = d.program(program);
+            let t =
+                d.r.create_texture(&TextureDesc {
+                    mip_levels: 2,
+                    depth_or_layers: layers,
+                    ..texture_desc(Format::Rgba8Unorm, 4)
+                })
+                .unwrap();
+            let v =
+                d.r.create_view(
+                    &t,
+                    &TextureViewDesc {
+                        format: Format::Rgba8Unorm,
+                        dimension,
+                        base_mip: 0,
+                        mip_count: 2,
+                        base_layer: 0,
+                        layer_count: layers,
+                        stencil: false,
+                    },
+                )
+                .unwrap();
+            let set =
+                d.r.create_binding_set(&[BindingEntry {
+                    binding,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Texture(&v),
+                }])
+                .unwrap();
+            d.begin();
+            d.draw(&p, Some(&set), Topology::TriangleList, false);
+            d.r.end_pass();
+            assert!(d.r.violations.is_empty(), "{:?}", d.r.violations);
+            let at = TextureRegion {
+                mip,
+                layer,
+                ..region(&t)
+            };
+            d.r.write_texture(&at, extent(1), &[2; 4], 4, 1, WriteMode::NoOverwrite);
+            assert_eq!(
+                d.r.violations,
+                [format!(
+                    "a NoOverwrite write over texels of texture {} an unfinished command or an ordered write touches",
+                    n(&t)
+                )],
+                "{program}: level {mip}, layer {layer}"
+            );
+        }
+    }
 }
 
 #[test]
