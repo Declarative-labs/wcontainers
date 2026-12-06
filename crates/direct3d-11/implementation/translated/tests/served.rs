@@ -33,7 +33,7 @@ use wcontainers_direct3d_11::enumerations::{
 use wcontainers_direct3d_11::structures::{Box as BoxDesc, BufferDesc, SubresourceData, Texture2DDesc};
 use wcontainers_direct3d_11::{Buffer as _, DeviceChild as _, Direct3D11, Resource as _, ResourceRef};
 use wcontainers_direct3d_11::{Device as _, DeviceContext as _};
-use wcontainers_direct3d_11_served::{Served, ServedBuffer, ServedDevice, ServedDeviceContext};
+use wcontainers_direct3d_11_served::{Served, ServedBuffer, ServedDevice, ServedDeviceContext, ServedTexture2D};
 use wcontainers_direct3d_11_translated::desc::{BufferDesc as FrontDesc, map};
 use wcontainers_direct3d_11_translated::object::{Buffer as FrontBuffer, Resource};
 use wcontainers_direct3d_11_translated::served::{MappedBytes, NO_VIDEO, NOT_HARDWARE, Translated, device_arguments};
@@ -680,6 +680,8 @@ fn a_copy_past_a_buffers_end_is_dropped_up_to_the_edge_of_u32() {
     // region's width past what a u32 holds is past it too. 12 is the last place 4 bytes fit in 16.
     let four = BoxDesc { left: 0, top: 0, front: 0, right: 4, bottom: 1, back: 1 };
     let past = [13, u32::MAX - 3, u32::MAX - 2, u32::MAX];
+    // A source box past the source's end is no copy either.
+    let beyond = BoxDesc { left: 12, top: 0, front: 0, right: 20, bottom: 1, back: 1 };
     let mut wanted = vec![0; 16];
     wanted[12..].copy_from_slice(&counting(4));
     let (device, _, context) = at_11_0();
@@ -688,6 +690,7 @@ fn a_copy_past_a_buffers_end_is_dropped_up_to_the_edge_of_u32() {
     for x in past {
         context.copy_subresource_region(ResourceRef::Buffer(&target), 0, x, 0, 0, ResourceRef::Buffer(&source), 0, Some(&four));
     }
+    context.copy_subresource_region(ResourceRef::Buffer(&target), 0, 0, 0, 0, ResourceRef::Buffer(&source), 0, Some(&beyond));
     assert_eq!(read(&context, &target), vec![0; 16]);
     context.copy_subresource_region(ResourceRef::Buffer(&target), 0, 12, 0, 0, ResourceRef::Buffer(&source), 0, Some(&four));
     assert_eq!(read(&context, &target), wanted);
@@ -699,6 +702,8 @@ fn a_copy_past_a_buffers_end_is_dropped_up_to_the_edge_of_u32() {
     for x in past {
         assert_eq!(front.copy_subresource_region(&to, 0, [x, 0, 0], &from, 0, Some(&front_four)), Ok(()), "{x}");
     }
+    let front_beyond = wcontainers_direct3d_11_translated::desc::Box3 { left: 12, top: 0, front: 0, right: 20, bottom: 1, back: 1 };
+    assert_eq!(front.copy_subresource_region(&to, 0, [0; 3], &from, 0, Some(&front_beyond)), Ok(()));
     assert_eq!(front_read(&mut front, &made), vec![0; 16]);
     assert_eq!(front.copy_subresource_region(&to, 0, [12, 0, 0], &from, 0, Some(&front_four)), Ok(()));
     assert_eq!(front_read(&mut front, &made), wanted);
@@ -1109,4 +1114,56 @@ fn every_dxgi_export_refuses_and_no_dxgi_object_is_made() {
         assert!(refuses, "{line}");
     }
     assert_eq!(exports, 6, "{answers:?}");
+}
+
+#[test]
+fn a_texture_update_given_fewer_bytes_than_its_box_writes_nothing() {
+    // UpdateSubresource's page: the box's rows at SrcRowPitch, its last row whole; fewer bytes are no update.
+    let row = 4 * TEXEL;
+    let target_desc = Texture2DDesc { usage: D3D11_USAGE_DEFAULT, cpu_access_flags: 0, ..staging_2d(4, 2, 1) };
+    let (device, _, context) = at_11_0();
+    let target = device.create_texture_2d(&target_desc, &[SubresourceData { sys_mem: vec![0; (2 * row) as usize], sys_mem_pitch: row, sys_mem_slice_pitch: 2 * row }]).expect("a texture");
+    // Two rows of two texels at a pitch of 12: 12 + 8 bytes.
+    let region = BoxDesc { left: 0, top: 0, front: 0, right: 2, bottom: 2, back: 1 };
+    context.update_subresource(ResourceRef::Texture2D(&target), 0, Some(&region), &counting(19), 12, 0);
+    let read_back = |target: &ServedTexture2D<Translated<Recorder>>| {
+        let whole = device.create_texture_2d(&staging_2d(4, 2, 1), &[]).expect("a staging texture");
+        context.copy_resource(ResourceRef::Texture2D(&whole), ResourceRef::Texture2D(target));
+        let mapped = context.map(ResourceRef::Texture2D(&whole), 0, D3D11_MAP_READ, 0).expect("a staging texture maps for reading");
+        let rows = rows_of(&mapped, 2, row);
+        context.unmap(ResourceRef::Texture2D(&whole), 0);
+        rows
+    };
+    assert_eq!(read_back(&target), vec![0; (2 * row) as usize]);
+    context.update_subresource(ResourceRef::Texture2D(&target), 0, Some(&region), &counting(20), 12, 0);
+    let mut wanted = vec![0; (2 * row) as usize];
+    wanted[..8].copy_from_slice(&counting(20)[..8]);
+    wanted[row as usize..row as usize + 8].copy_from_slice(&counting(20)[12..20]);
+    assert_eq!(read_back(&target), wanted);
+    let mut front = front();
+    let bytes = vec![0; (2 * row) as usize];
+    let made = Resource::Texture(front.create_texture(&front_2d(&target_desc), &[wcontainers_direct3d_11_translated::desc::SubresourceData { bytes: &bytes, row_pitch: row, slice_pitch: 2 * row }]).expect("a texture"));
+    let front_region = wcontainers_direct3d_11_translated::desc::Box3 { left: 0, top: 0, front: 0, right: 2, bottom: 2, back: 1 };
+    assert_eq!(wcontainers_direct3d_11_translated::update_length(&made, 0, Some(&front_region), 12, 0), Some(20));
+    assert!(invalid(front.update_subresource(&made, 0, Some(&front_region), &counting(19), 12, 0)));
+}
+
+#[test]
+fn each_levels_initial_data_is_as_long_as_that_level() {
+    // D3D11_SUBRESOURCE_DATA's page: subresource 1 of a texture of two levels is level 1, half as wide and high: of a
+    // 4 x 2 texture, 2 x 1 texels, one row of 8 bytes.
+    let desc = Texture2DDesc { mip_levels: 2, ..staging_2d(4, 2, 1) };
+    let row = 4 * TEXEL;
+    let level_0 = SubresourceData { sys_mem: counting(2 * row), sys_mem_pitch: row, sys_mem_slice_pitch: 2 * row };
+    let level_1 = |length: u32| SubresourceData { sys_mem: counting(length), sys_mem_pitch: 2 * TEXEL, sys_mem_slice_pitch: 2 * TEXEL };
+    let (device, _, _) = at_11_0();
+    assert!(device.create_texture_2d(&desc, &[level_0.clone(), level_1(2 * TEXEL)]).is_ok());
+    assert_eq!(device.create_texture_2d(&desc, &[level_0, level_1(2 * TEXEL - 1)]).err(), Some(E_INVALIDARG));
+    // A 3D texture's level 1 of a 4 x 2 x 2 one is 2 x 1 x 1.
+    use wcontainers_direct3d_11::structures::Texture3DDesc;
+    let access = (D3D11_CPU_ACCESS_READ.0 | D3D11_CPU_ACCESS_WRITE.0).cast_unsigned();
+    let volume = Texture3DDesc { width: 4, height: 2, depth: 2, mip_levels: 2, format: DXGI_FORMAT_R8G8B8A8_UNORM, usage: D3D11_USAGE_STAGING, bind_flags: 0, cpu_access_flags: access, misc_flags: 0 };
+    let slices = SubresourceData { sys_mem: counting(4 * row), sys_mem_pitch: row, sys_mem_slice_pitch: 2 * row };
+    assert!(device.create_texture_3d(&volume, &[slices.clone(), level_1(2 * TEXEL)]).is_ok());
+    assert_eq!(device.create_texture_3d(&volume, &[slices, level_1(2 * TEXEL - 1)]).err(), Some(E_INVALIDARG));
 }
