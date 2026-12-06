@@ -221,50 +221,16 @@ fn other_view(unknown: bool, what: &'static str) -> windows::core::Error {
     }
 }
 
-pub fn rtv(d: &D3D11_RENDER_TARGET_VIEW_DESC) -> Result<ViewDesc> {
-    let f = d.Format;
-    unsafe {
-        let u = &d.Anonymous;
-        Ok(match d.ViewDimension {
-            D3D11_RTV_DIMENSION_TEXTURE1D => {
-                view(f, ViewDim::Texture1D, (u.Texture1D.MipSlice, 1), (0, 1))
-            }
-            D3D11_RTV_DIMENSION_TEXTURE1DARRAY => {
-                let a = u.Texture1DArray;
-                let layers = (a.FirstArraySlice, a.ArraySize);
-                view(f, ViewDim::Texture1DArray, (a.MipSlice, 1), layers)
-            }
-            D3D11_RTV_DIMENSION_TEXTURE2D => {
-                view(f, ViewDim::Texture2D, (u.Texture2D.MipSlice, 1), (0, 1))
-            }
-            D3D11_RTV_DIMENSION_TEXTURE2DARRAY => {
-                let a = u.Texture2DArray;
-                let layers = (a.FirstArraySlice, a.ArraySize);
-                view(f, ViewDim::Texture2DArray, (a.MipSlice, 1), layers)
-            }
-            D3D11_RTV_DIMENSION_TEXTURE3D => {
-                let a = u.Texture3D;
-                view(
-                    f,
-                    ViewDim::Texture3D,
-                    (a.MipSlice, 1),
-                    (a.FirstWSlice, a.WSize),
-                )
-            }
-            D3D11_RTV_DIMENSION_TEXTURE2DMS => view(f, ViewDim::Texture2DMS, (0, 1), (0, 1)),
-            D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY => {
-                let a = u.Texture2DMSArray;
-                let layers = (a.FirstArraySlice, a.ArraySize);
-                view(f, ViewDim::Texture2DMSArray, (0, 1), layers)
-            }
-            other => {
-                return Err(other_view(
-                    other == D3D11_RTV_DIMENSION_UNKNOWN,
-                    "render target views of buffers",
-                ));
-            }
-        })
-    }
+/// What a render target view's description names, read by the front (`wcontainers_direct3d_11::views`) from the words
+/// of its union: the member of three holds every word.
+pub fn rtv(d: &D3D11_RENDER_TARGET_VIEW_DESC) -> Result<wcontainers_direct3d_11::views::Target> {
+    let words = unsafe { d.Anonymous.Texture2DArray };
+    wcontainers_direct3d_11::views::render_target(
+        d.Format.0 as u32,
+        wcontainers_direct3d_11_interface::enumerations::RtvDimension(d.ViewDimension.0),
+        [words.MipSlice, words.FirstArraySlice, words.ArraySize],
+    )
+    .map_err(super::hresult)
 }
 
 /// An unordered access view of a texture.
@@ -348,54 +314,20 @@ pub fn uav_back(v: &ViewDesc) -> D3D11_UNORDERED_ACCESS_VIEW_DESC {
     d
 }
 
+/// The description `GetDesc` answers for a render target view of a texture, as the front answers it
+/// (`wcontainers_direct3d_11::views`): its dimension, and the words of its union written through the member of three.
 pub fn rtv_back(v: &ViewDesc) -> D3D11_RENDER_TARGET_VIEW_DESC {
+    let (dimension, [first, second, third]) = wcontainers_direct3d_11::views::render_target_back(v);
     let mut d = D3D11_RENDER_TARGET_VIEW_DESC {
         Format: DXGI_FORMAT(v.format as i32),
+        ViewDimension: D3D11_RTV_DIMENSION(dimension.0),
         ..Default::default()
     };
-    let (mip, first, size) = (v.first_mip, v.first_layer, v.layer_count);
-    match v.dimension {
-        ViewDim::Texture1D => {
-            d.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE1D;
-            d.Anonymous.Texture1D = D3D11_TEX1D_RTV { MipSlice: mip };
-        }
-        ViewDim::Texture1DArray => {
-            d.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE1DARRAY;
-            d.Anonymous.Texture1DArray = D3D11_TEX1D_ARRAY_RTV {
-                MipSlice: mip,
-                FirstArraySlice: first,
-                ArraySize: size,
-            };
-        }
-        ViewDim::Texture2D => {
-            d.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-            d.Anonymous.Texture2D = D3D11_TEX2D_RTV { MipSlice: mip };
-        }
-        ViewDim::Texture2DMS => d.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DMS,
-        ViewDim::Texture2DMSArray => {
-            d.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY;
-            d.Anonymous.Texture2DMSArray = D3D11_TEX2DMS_ARRAY_RTV {
-                FirstArraySlice: first,
-                ArraySize: size,
-            };
-        }
-        ViewDim::Texture3D => {
-            d.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE3D;
-            d.Anonymous.Texture3D = D3D11_TEX3D_RTV {
-                MipSlice: mip,
-                FirstWSlice: first,
-                WSize: size,
-            };
-        }
-        _ => {
-            d.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DARRAY;
-            d.Anonymous.Texture2DArray = D3D11_TEX2D_ARRAY_RTV {
-                MipSlice: mip,
-                FirstArraySlice: first,
-                ArraySize: size,
-            };
-        }
-    }
+    d.Anonymous.Texture2DArray = D3D11_TEX2D_ARRAY_RTV {
+        MipSlice: first,
+        FirstArraySlice: second,
+        ArraySize: third,
+    };
     d
 }
 
