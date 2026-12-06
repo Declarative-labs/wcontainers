@@ -11313,6 +11313,196 @@ pub fn stencil_references_and_masks_are_taken_per_face<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// The pass tracker draws into each target's own level, layer and slice, fitted or not. Two
+/// `rgba8unorm` targets of 4 by 4: level 1 of layer 1 of an 8 by 8 2D array of two levels and two
+/// layers, and slice 1 of a 4 by 4 by 2 3D texture; every texel of both written 9 first. A draw
+/// writes (0.2, 0.4, 0.6, 0.8) into the first and (0.8, 0.6, 0.4, 0.2) into the second: those two
+/// subresources hold the colours and every other keeps 9. Then the same with an 8 by 8 target
+/// first, so both are fitted into temporaries and copied back.
+pub fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice<B: Gpu>(mut b: B) {
+    const TWO: &str = "
+    struct Out { @location(0) a: vec4<f32>, @location(1) b: vec4<f32>, @location(2) c: vec4<f32> }
+    @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.5, 1.0);
+    }
+    @fragment fn fs() -> Out {
+        return Out(vec4<f32>(0.2, 0.4, 0.6, 0.8), vec4<f32>(0.8, 0.6, 0.4, 0.2), vec4<f32>(1.0));
+    }
+    ";
+    let f = Format::Rgba8Unorm;
+    needs(&b, f, FormatUse::RENDER | FormatUse::COPY_OUT);
+    if b.caps().limits.color_targets < 3 {
+        return;
+    }
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let first = [51u8, 102, 153, 204];
+    let second = [204u8, 153, 102, 51];
+    let p = program(&mut b, TWO, "vs", "fs");
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    for fitted in [false, true] {
+        let array = texture(&mut b, f, (8, 8), 2, 2, usage);
+        let volume = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D3,
+                format: f,
+                width: 4,
+                height: 4,
+                depth_or_layers: 2,
+                mip_levels: 1,
+                samples: 1,
+                usage,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        for (mip, layer) in [(0u32, 0u32), (0, 1), (1, 0), (1, 1)] {
+            let side = 8 >> mip;
+            b.write_texture(
+                &region(&array, mip, layer, 0, 0),
+                extent(side, side, 1),
+                &vec![9; (4 * side * side) as usize],
+                4 * side,
+                side,
+                WriteMode::Ordered,
+            );
+        }
+        b.write_texture(
+            &region(&volume, 0, 0, 0, 0),
+            extent(4, 4, 2),
+            &[9; 4 * 4 * 4 * 2],
+            16,
+            4,
+            WriteMode::Ordered,
+        );
+        let target = |b: &mut B, texture: &B::Texture, three_d: bool| {
+            let view = b
+                .create_view(
+                    texture,
+                    &TextureViewDesc {
+                        format: f,
+                        dimension: if three_d {
+                            ViewDimension::D3
+                        } else {
+                            ViewDimension::D2
+                        },
+                        base_mip: u32::from(!three_d),
+                        mip_count: 1,
+                        base_layer: u32::from(!three_d),
+                        layer_count: 1,
+                        stencil: false,
+                    },
+                )
+                .expect("create_view");
+            Target {
+                view,
+                texture: texture.clone(),
+                format: f,
+                mip: u32::from(!three_d),
+                layer: u32::from(!three_d),
+                depth_slice: u32::from(three_d),
+                width: 4,
+                height: 4,
+                samples: 1,
+            }
+        };
+        let mut colors: [Option<ColorTarget<B>>; MAX_COLOR_TARGETS] = Default::default();
+        let mut slot = 0;
+        if fitted {
+            let wide = texture(&mut b, f, (8, 8), 1, 1, usage);
+            let view = view(&mut b, &wide, f);
+            colors[0] = Some(ColorTarget {
+                target: Target {
+                    view,
+                    texture: wide,
+                    format: f,
+                    mip: 0,
+                    layer: 0,
+                    depth_slice: 0,
+                    width: 8,
+                    height: 8,
+                    samples: 1,
+                },
+                resolve: None,
+            });
+            slot = 1;
+        }
+        colors[slot] = Some(ColorTarget {
+            target: target(&mut b, &array, false),
+            resolve: None,
+        });
+        colors[slot + 1] = Some(ColorTarget {
+            target: target(&mut b, &volume, true),
+            resolve: None,
+        });
+        let mut passes = PassTracker::default();
+        passes
+            .set_targets(
+                &mut b,
+                PassTargets {
+                    colors,
+                    depth: None,
+                    empty: None,
+                },
+            )
+            .expect("set_targets");
+        let vp = viewport(4, 4);
+        let c = call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            vertices(0, 4),
+        );
+        passes.before_draw(&mut b, &[]).expect("before_draw");
+        b.draw(&c);
+        passes.close(&mut b).expect("close");
+        // The program writes `first` at location 0 and `second` at 1; with the wide target first,
+        // the array takes location 1's and the volume location 2's (white).
+        let (into_array, into_volume) = if fitted {
+            (second, [255u8; 4])
+        } else {
+            (first, second)
+        };
+        for (mip, layer) in [(0u32, 0u32), (0, 1), (1, 0), (1, 1)] {
+            let side = 8 >> mip;
+            let want = if (mip, layer) == (1, 1) {
+                into_array
+            } else {
+                [9; 4]
+            };
+            assert_eq!(
+                read_texture(
+                    &mut b,
+                    region(&array, mip, layer, 0, 0),
+                    extent(side, side, 1),
+                    4
+                ),
+                want.repeat((side * side) as usize),
+                "fitted {fitted}: array level {mip} layer {layer}"
+            );
+        }
+        let got = read_texture(&mut b, region(&volume, 0, 0, 0, 0), extent(4, 4, 2), 4);
+        assert_eq!(
+            got,
+            [[9u8; 4].repeat(16), into_volume.repeat(16)].concat(),
+            "fitted {fitted}: volume slices 0 and 1"
+        );
+    }
+    ok(&mut b);
+}
+
 /// Loads texel (0, 0) of level 1 of layer 1 of a 2D array at binding 32.
 const LOAD_LEVEL_1_LAYER_1: &str = "
 @group(0) @binding(32) var t: texture_2d_array<f32>;
@@ -13632,6 +13822,11 @@ macro_rules! tests {
         #[test]
         fn a_draw_into_a_16_bit_packed_level_layer_or_slice_holds_its_bits() {
             $crate::a_draw_into_a_16_bit_packed_level_layer_or_slice_holds_its_bits($value);
+        }
+
+        #[test]
+        fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice() {
+            $crate::the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice($value);
         }
 
         #[test]
