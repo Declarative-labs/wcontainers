@@ -601,24 +601,27 @@ fn multisampled_targets_of_different_sizes_are_fitted_through_the_resolved_value
     multisampled_targets_fitted(false);
 }
 
-/// Integer samples cannot be resolved, so without reading samples in programs the tracker reports
-/// the fitting absent.
+/// Integer samples, unsigned and signed, cannot be resolved, so without reading samples in
+/// programs the tracker reports the fitting absent.
 #[test]
 fn integer_multisampled_targets_need_multisample_reads_to_be_fitted() {
-    let mut k = Kit::on(with_caps(|c| c.features.remove(Features::MULTISAMPLE_READ)));
-    let mut passes = PassTracker::default();
-    let small = k.target_of(2, 2, Format::Rgba8Uint, 4);
-    let large = k.target_of(3, 3, Format::Rgba8Uint, 4);
-    let mut targets = colors(small);
-    targets.colors[1] = Some(ColorTarget {
-        target: large,
-        resolve: None,
-    });
-    passes.set_targets(&mut k.r, targets).unwrap();
-    assert_eq!(
-        passes.before_draw(&mut k.r, &[]),
-        Err(GpuError::Absent(Features::MULTISAMPLE_READ))
-    );
+    for format in [Format::Rgba8Uint, Format::Rgba8Sint] {
+        let mut k = Kit::on(with_caps(|c| c.features.remove(Features::MULTISAMPLE_READ)));
+        let mut passes = PassTracker::default();
+        let small = k.target_of(2, 2, format, 4);
+        let large = k.target_of(3, 3, format, 4);
+        let mut targets = colors(small);
+        targets.colors[1] = Some(ColorTarget {
+            target: large,
+            resolve: None,
+        });
+        passes.set_targets(&mut k.r, targets).unwrap();
+        assert_eq!(
+            passes.before_draw(&mut k.r, &[]),
+            Err(GpuError::Absent(Features::MULTISAMPLE_READ)),
+            "{format:?}"
+        );
+    }
 }
 
 /// An explicit pass on a colour target and a depth buffer cleared to 1.0 with `depth` ops, whose
@@ -1440,11 +1443,21 @@ fn the_occlusion_counter_counts_past_its_formats_bound_in_halves() {
         })
         .unwrap();
     k.r.write_buffer(&list, 0, &corners, WriteMode::Discard);
+    // Indices 0, 1, 2, ... in 32 bits, as many as the list has vertices.
+    let numbers: Vec<u8> = (0..7500u32).flat_map(u32::to_le_bytes).collect();
+    let indices =
+        k.r.create_buffer(&BufferDesc {
+            size: numbers.len() as u64,
+            usage: BufferUsage::INDEX | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    k.r.write_buffer(&indices, 0, &numbers, WriteMode::Discard);
 
-    // Each draw: (vertex buffer, topology, vertices, instances).
-    let mut counted = |k: &mut Kit, draws: &[(&Id, Topology, u32, u32)]| {
+    // Each draw: (vertex buffer, topology, vertices, instances, indexed).
+    let mut counted = |k: &mut Kit, draws: &[(&Id, Topology, u32, u32, bool)]| {
         counter.begin(&mut k.r, &mut passes).unwrap();
-        for &(vertices, topology, count, instances) in draws {
+        for &(vertices, topology, count, instances, indexed) in draws {
             let viewport = [Viewport {
                 x: 0f32.to_bits(),
                 y: 0f32.to_bits(),
@@ -1465,7 +1478,11 @@ fn the_occlusion_counter_counts_past_its_formats_bound_in_halves() {
                 vertex_layout: &k.layout,
                 bindings: [Some(&set), None, None, None],
                 vertex_buffers: &streams,
-                index: None,
+                index: indexed.then_some(IndexBinding {
+                    buffer: &indices,
+                    offset: 0,
+                    format: IndexFormat::Uint32,
+                }),
                 topology,
                 restart: false,
                 viewports: &viewport,
@@ -1473,11 +1490,21 @@ fn the_occlusion_counter_counts_past_its_formats_bound_in_halves() {
                 blend_constant: [0; 4],
                 stencil_reference: [0; 2],
                 immediates: &[],
-                range: DrawRange::Vertices {
-                    first: 0,
-                    count,
-                    first_instance: 0,
-                    instances,
+                range: if indexed {
+                    DrawRange::Indexed {
+                        first: 0,
+                        count,
+                        base_vertex: 0,
+                        first_instance: 0,
+                        instances,
+                    }
+                } else {
+                    DrawRange::Vertices {
+                        first: 0,
+                        count,
+                        first_instance: 0,
+                        instances,
+                    }
                 },
             };
             counter
@@ -1492,19 +1519,25 @@ fn the_occlusion_counter_counts_past_its_formats_bound_in_halves() {
     };
     let quad = k.quad;
     let strip = Topology::TriangleStrip;
-    // One draw of 3,000 instances: counted whole (full), then as 1,500 and 1,500.
-    assert_eq!(counted(&mut k, &[(&quad, strip, 4, 3000)]), (12_000, 3));
-    // One list of 2,500 triangles: whole, then 1,250 and 1,250.
-    let list_draw = (&list, Topology::TriangleList, 7500, 1);
-    assert_eq!(counted(&mut k, &[list_draw]), (10_000, 3));
+    // One draw of 3,000 instances: counted whole (full), then as 1,500 and 1,500; the same drawn
+    // by indices.
+    for indexed in [false, true] {
+        let draw = (&quad, strip, 4, 3000, indexed);
+        assert_eq!(counted(&mut k, &[draw]), (12_000, 3), "indexed {indexed}");
+    }
+    // One list of 2,500 triangles: whole, then 1,250 and 1,250; the same drawn by indices.
+    for indexed in [false, true] {
+        let list_draw = (&list, Topology::TriangleList, 7500, 1, indexed);
+        assert_eq!(counted(&mut k, &[list_draw]), (10_000, 3), "indexed {indexed}");
+    }
     // Three draws of 1,000 instances: whole, then the first alone and the other two together.
-    let thousand = (&quad, strip, 4, 1000);
+    let thousand = (&quad, strip, 4, 1000, false);
     assert_eq!(
         counted(&mut k, &[thousand, thousand, thousand]),
         (12_000, 6)
     );
     // Below the bound, counted once.
-    assert_eq!(counted(&mut k, &[(&quad, strip, 4, 2000)]), (8_000, 1));
+    assert_eq!(counted(&mut k, &[(&quad, strip, 4, 2000, false)]), (8_000, 1));
     k.healthy();
 }
 
