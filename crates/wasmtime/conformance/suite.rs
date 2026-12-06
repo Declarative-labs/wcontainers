@@ -127,6 +127,7 @@ pub fn host_memory_shows_its_file<W: Wasmtime>(wasmtime: W) {
     for past in [
         u64::MIN..end + 1,
         end..end + 1,
+        end + 1..end + 1,
         end + 1..end + 2,
         u64::MAX - 1..u64::MAX,
         end + 2..end + 1,
@@ -136,6 +137,19 @@ pub fn host_memory_shows_its_file<W: Wasmtime>(wasmtime: W) {
             "bytes at {past:#x?}, past the length, were lent"
         );
     }
+    // Each start ends one byte before it: at the first byte, at a page and at the length.
+    for start in [MISALIGNMENT, page() as u64, end] {
+        assert!(
+            wasmtime
+                .host_memory_bytes(&memory, start..start - MISALIGNMENT)
+                .is_none(),
+            "bytes were lent for offsets {start:#x} to one byte before it"
+        );
+    }
+    let last = wasmtime
+        .host_memory_bytes(&memory, end - MISALIGNMENT..end)
+        .expect("the last byte");
+    assert_eq!(last.len(), MISALIGNMENT, "the last byte alone");
     let at_end = wasmtime
         .host_memory_bytes(&memory, end..end)
         .expect("no bytes at the length");
@@ -250,20 +264,40 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
         (length + page..length + 2 * page, u64::MIN),
         (top - page..top, u64::MIN),
         (MISALIGNMENT..page, u64::MIN),
+        (page - MISALIGNMENT..2 * page, u64::MIN),
         (u64::MIN..page, MISALIGNMENT),
+        (u64::MIN..page, page - MISALIGNMENT),
         (u64::MIN..MISALIGNMENT, u64::MIN),
+        (u64::MIN..page - MISALIGNMENT, u64::MIN),
         (u64::MIN..page + MISALIGNMENT, u64::MIN),
         (MISALIGNMENT..page + MISALIGNMENT, u64::MIN),
         (0..page, length),
         (0..2 * page, length - page),
         (0..page, top),
-        (page..page, u64::MIN),
-        (2 * page..page, u64::MIN),
     ] {
         assert_eq!(
             wasmtime.map_file(&memory, addresses.clone(), file.as_fd(), offset),
             Err(Errno::INVAL),
             "{addresses:#x?} mapped from {offset:#x}"
+        );
+    }
+    // Each start ends one byte before it, so one end of the two is not whole pages.
+    for start in [MISALIGNMENT, page, length] {
+        assert_eq!(
+            wasmtime.map_file(&memory, start..start - MISALIGNMENT, file.as_fd(), u64::MIN),
+            Err(Errno::INVAL),
+            "addresses {start:#x} to one byte before it mapped"
+        );
+    }
+    // The interface states no answer for addresses of no page, nor for whole pages that end before they start; a
+    // mapping of no address changes nothing, and a refused one changes nothing either.
+    write_word(&wasmtime, &memory, page, WORD);
+    for addresses in [page..page, 2 * page..page] {
+        let _ = wasmtime.map_file(&memory, addresses.clone(), file.as_fd(), u64::MIN);
+        assert_eq!(
+            read_word(&wasmtime, &memory, page),
+            WORD,
+            "the page after a mapping of {addresses:#x?}"
         );
     }
     let short = sealed_file(length as usize - misalignment);
@@ -282,20 +316,23 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
         Ok(()),
         "the last page of the memory"
     );
+    assert_eq!(
+        wasmtime.map_file(&memory, u64::MIN..page, file.as_fd(), length - page),
+        Ok(()),
+        "the last page of the file"
+    );
 }
 
-/// Returns the documented answer to a shared writable mapping of a file that holds the seals.
+/// Returns the documented answer to a mapping of a file that holds the seals; none for a file sealed against writing.
 ///
-/// `EINVAL` for a file that may shrink (the interface), else mmap(2)'s `EPERM` for one sealed against writing.
-///
-/// <https://man7.org/linux/man-pages/man2/mmap.2.html#ERRORS>
-fn answer_to_seals(seals: SealFlags) -> Result<(), Errno> {
+/// `EINVAL` for a file that may shrink, else success; the interface states nothing of a file sealed against writing.
+fn answer_to_seals(seals: SealFlags) -> Option<Result<(), Errno>> {
     if !seals.contains(SealFlags::SHRINK) {
-        Err(Errno::INVAL)
+        Some(Err(Errno::INVAL))
     } else if seals.intersects(SealFlags::WRITE.union(SealFlags::FUTURE_WRITE)) {
-        Err(Errno::PERM)
+        None
     } else {
-        Ok(())
+        Some(Ok(()))
     }
 }
 
@@ -348,9 +385,10 @@ pub fn each_seal_set_gets_its_documented_answer<W: Wasmtime>(wasmtime: W) {
         let seals = rustix::fs::fcntl_get_seals(&file).expect("the file's seals");
         let answer = answer_to_seals(seals);
         let made = wasmtime.new_host_memory(file.as_fd(), length, guard);
+        let made_answer = made.as_ref().map(|_| ()).map_err(|error| *error);
         assert_eq!(
-            made.as_ref().map(|_| ()).map_err(|error| *error),
-            answer,
+            answer.unwrap_or(made_answer),
+            made_answer,
             "a host memory over a file sealed {seals:?}"
         );
         if let Ok(made) = made {
@@ -361,12 +399,13 @@ pub fn each_seal_set_gets_its_documented_answer<W: Wasmtime>(wasmtime: W) {
             );
         }
         write_word(&wasmtime, &memory, at, !WORD);
+        let mapped = wasmtime.map_file(&memory, at..at + at, file.as_fd(), at);
         assert_eq!(
-            wasmtime.map_file(&memory, at..at + at, file.as_fd(), at),
-            answer,
+            answer.unwrap_or(mapped),
+            mapped,
             "a page of a file sealed {seals:?} mapped over a host memory"
         );
-        let shown = if answer.is_ok() { WORD } else { !WORD };
+        let shown = if mapped.is_ok() { WORD } else { !WORD };
         assert_eq!(
             read_word(&wasmtime, &memory, at),
             shown,
@@ -566,9 +605,14 @@ pub fn store_memory_past_its_host_memory_is_refused<W: Wasmtime>(wasmtime: W) {
         .new_host_memory(file.as_fd(), length, BOUNDED_GUARD_BYTES as usize)
         .expect("a host memory");
     let ty = MemoryType::new64(BOUNDED_PAGES, Some(BOUNDED_PAGES));
+    let host_page = page() as u64;
     for (reservation, guard, fits) in [
         (length_bytes, BOUNDED_GUARD_BYTES, true),
+        (length_bytes + MISALIGNMENT, BOUNDED_GUARD_BYTES, false),
+        (length_bytes + host_page, BOUNDED_GUARD_BYTES, false),
         (length_bytes + WASM_PAGE_BYTES, BOUNDED_GUARD_BYTES, false),
+        (length_bytes, BOUNDED_GUARD_BYTES + MISALIGNMENT, false),
+        (length_bytes, BOUNDED_GUARD_BYTES + host_page, false),
         (length_bytes, BOUNDED_GUARD_BYTES + WASM_PAGE_BYTES, false),
         (
             length_bytes + WASM_PAGE_BYTES,

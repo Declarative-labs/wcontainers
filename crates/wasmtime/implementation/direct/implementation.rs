@@ -622,10 +622,12 @@ mod tests {
         );
         assert!(memory.grow_to(length).is_ok(), "a growth to the length");
         assert_eq!(memory.byte_size(), length);
-        assert!(
-            memory.grow_to(length + wasm_page()).is_err(),
-            "a growth past the length"
-        );
+        for past in [length + 1, length + wasm_page()] {
+            assert!(
+                memory.grow_to(past).is_err(),
+                "a growth to {past:#x}, past the length"
+            );
+        }
         assert_eq!(
             memory.byte_size(),
             length,
@@ -643,8 +645,11 @@ mod tests {
         for (minimum, maximum, reserved, guard, fits) in [
             (page, length, length, page, true),
             (length, length, length, page, true),
+            (page, length + 1, page, page, false),
             (page, length + page, page, page, false),
+            (page, page, length + 1, page, false),
             (page, page, length + page, page, false),
+            (page, length, length, page + 1, false),
             (page, length, length, length, false),
         ] {
             ask(&creator, &reservation, &one_page());
@@ -677,10 +682,12 @@ mod tests {
             "a growth to the reservation"
         );
         assert_eq!(made.byte_size(), reserved);
-        assert!(
-            made.grow_to(reserved + page).is_err(),
-            "a growth past the reservation"
-        );
+        for past in [reserved + 1, reserved + page] {
+            assert!(
+                made.grow_to(past).is_err(),
+                "a growth to {past:#x}, past the reservation"
+            );
+        }
         assert_eq!(
             made.byte_size(),
             reserved,
