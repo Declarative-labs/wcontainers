@@ -249,16 +249,8 @@ fn step(
         return precision.to_infinity(first.sign != second.sign);
     }
     let constant = if square_root { 3 } else { 2 };
-    let product = if first.kind == Kind::Zero || second.kind == Kind::Zero {
-        Real {
-            sign: first.sign != second.sign,
-            significand: 0,
-            exponent: 0,
-            sticky: false,
-        }
-    } else {
-        multiply_reals(to_real(first), to_real(second))
-    };
+    // A zero's real has no significand, so a zero product adds nothing to the constant.
+    let product = multiply_reals(to_real(first), to_real(second));
     let mut sum = add_reals(
         Real {
             sign: false,
@@ -333,16 +325,11 @@ pub fn convert_element(conversion: Conversion, source: u64, fpcr: u64, flags: &m
         Conversion::FromInteger { bits, unsigned, to } => {
             let mask = u64::MAX >> (u64::BITS - bits);
             let negative = !unsigned && (source >> (bits - 1)) & 1 != 0;
+            // The most negative integer's magnitude, one past the signed range, still fits the bits.
             let magnitude = if negative {
                 source.wrapping_neg() & mask
             } else {
                 source & mask
-            };
-            // The most negative integer's magnitude is one past the signed range, and still fits the bits.
-            let magnitude = if negative && magnitude == 0 {
-                1 << (bits - 1)
-            } else {
-                magnitude
             };
             if magnitude == 0 {
                 to.to_zero(false)
