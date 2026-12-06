@@ -1,0 +1,30 @@
+[package]
+name = "wcontainers-processor-software-logical-cores"
+description = "A processor that keeps the machine's software logical cores, numbered once each, and lends each to one work at a time."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+wcontainers-capability-table = { path = "../../../capability-table" }
+wcontainers-address-space-software-memory-management-unit = { path = "../../../address-space/implementation/software-memory-management-unit" }
+wcontainers-logical-core = { path = "../../../logical-core" }
+wcontainers-machine-owned = { path = "../../../machine-owned" }
+wcontainers-processor = { path = "../.." }
+wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+wcontainers-processor-conformance = { path = "../../conformance" }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true
