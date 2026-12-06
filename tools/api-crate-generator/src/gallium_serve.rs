@@ -2235,6 +2235,49 @@ const BUFFER_TESTS: &str = r#"
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.alive(), 0, "nothing of the implementation left");
     }
+
+    /// `set_constant_buffer` refuses a screen, a context or a resource not held, a given byte past 1, and constants the
+    /// buffer names but that are not held as C copied them (C's length other than the buffer's size): refused, never
+    /// taken as none. With every key held the implementation receives a resource's range, one constant byte lent from
+    /// C's copy (its offset the resource's, not applied), and none.
+    #[test]
+    fn constant_buffers_refuse_each_key_not_held() {
+        use crate::flat::FlatConstantBuffer;
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        assert!(context != 0, "a context made");
+        let resource = resource_create::<Recording>(key, 0, crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(resource != 0, "a resource made");
+        let made = log.calls().len();
+        let constants = [0x81_u8, 0x92, 0xa3];
+        let address = constants.as_ptr().expose_provenance();
+        let buffer = |held: usize, user: usize, size: u32| FlatConstantBuffer { buffer: held, buffer_offset: 0x8001_0001, buffer_size: size, user_buffer: user };
+        let set = |screen: usize, through: usize, given: u8, flat: FlatConstantBuffer, copy: &[u8]| super::set_constant_buffer::<Recording>(screen, through, -3, 0x8001_0002, given, flat, copy.as_ptr(), copy.len());
+        set(NEVER_HANDED_OUT, context, 1, buffer(resource, 0, 4), &[]);
+        set(key, NEVER_HANDED_OUT, 1, buffer(resource, 0, 4), &[]);
+        set(key, context, 1, buffer(NEVER_HANDED_OUT, 0, 4), &[]);
+        set(key, context, 2, buffer(resource, 0, 4), &[]);
+        set(key, context, 1, buffer(0, address, 3), constants.get(..2).unwrap_or_default());
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        set(key, context, 1, buffer(resource, 0, 4), &[]);
+        set(key, context, 1, buffer(0, address, 1), constants.get(..1).unwrap_or_default());
+        set(key, context, 0, buffer(0, 0, 0), &[]);
+        let object = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
+        let ranged = wcontainers_gallium::ConstantBuffer { buffer: Some(&object), buffer_offset: 0x8001_0001, buffer_size: 4, user_buffer: None };
+        let client: wcontainers_gallium::ConstantBuffer<'_, wcontainers_gallium_recording::Object> = wcontainers_gallium::ConstantBuffer { buffer: None, buffer_offset: 0x8001_0001, buffer_size: 1, user_buffer: constants.get(..1) };
+        let expected = [
+            format!("set_constant_buffer shader MesaShaderStage(-3) index 2147549186 buf {:?}", Some(&ranged)),
+            format!("set_constant_buffer shader MesaShaderStage(-3) index 2147549186 buf {:?}", Some(&client)),
+            "set_constant_buffer shader MesaShaderStage(-3) index 2147549186 buf None".to_string(),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
 "#;
 
 /// The unit tests of each state's deleter (one each, in serve.rs's tests): given a key not held (a screen not served, a
