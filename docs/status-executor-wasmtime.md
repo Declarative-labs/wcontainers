@@ -8,7 +8,43 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-06: each refusal tried at its edge (newest)
+## X2, 2026-12-06 later: each refusal check tried while the others sit at their edge (newest)
+
+His main `e51fe2498` merged first (`c8baf6945`): 112 files of his interface folders checked against it, 0 differ
+(MEASURED). The packages that still named the removed `crates/processor-cores` (its three implementations, the
+observation collector's pinned behavior sources, the collected instruction set, `tools/collect-observations`) are
+removed in `7f24c011a`, with their members entry; they are kept in git at `8240abedb`. The workspace now loads as
+committed: `cargo metadata` exits 0 in a fresh clone, with no build copy patched (MEASURED).
+
+The check of run 66 found two plants alive, C01 and C06, each a check whose cause was never the one deciding: offsets
+past the length that end exactly at it were refused only for their end, and a length a byte past whole pages only for
+its too-short file. The rule now: a refusal decided by several checks, joined by `||` or `&&` or one after another, has a
+case for each check one unit past its limit while every other check sits exactly at its own. Each such pair is planted
+with one check weakened by the other: it refuses only while the other is not at its edge (plants J01 to J30).
+
+New cases: offsets from a byte past, a page past and the top of `u64` back to the length; lengths and guards off whole
+pages over a file of exactly the length asked; ends off whole pages, and addresses past the length, mapped from a file
+that holds exactly them; addresses of no page that are not whole pages; whole pages from past the length back to it; the
+last page of a file that may shrink at the end of the memory; the last page of the file at the end of the memory, taken;
+and four unit rows passing the maximum or the reservation while the other two bounds sit at theirs.
+
+MEASURED in fresh clones on the ARM64 machine (Linux 7.0, 4 KiB pages):
+- Before, at `7f24c011a`: C01, C06, J05, J08, J11 and J12 survive (J01 is C01). J12 maps a file past the memory's length
+  into its guard when the file holds exactly the addresses asked, a host-safety hole of the kind C01 is.
+- After, at `7aaa2de57`: 352 plants (run 66's 306, the check's C01-C17, J01-J30 but J09): 324 caught, 26 duplicates,
+  2 survived, 0 not compiled; unplanted before and after, each job, 174 passed, 0 failed. C01 fails at suite.rs:151,
+  C06 at :255. Survivors as accepted before: G066 (equivalent mmap hint) and P16 (valid under the interface).
+- Pairs not planted, each with its reason, in `joint_plants.py list`: two are equivalent (a mapping of no byte is
+  refused by mmap(2) itself), three cannot hold together (an end at the length is whole pages; an overflowing sum never
+  meets a file's size; reversed addresses wrap past any file).
+- cargo-mutants 27.1.0 over `direct/implementation.rs`: 75 caught, 0 missed, 0 timeout, 8 unviable.
+- Repeats: reservation, unmapping and the whole direct crate 20 of 20 each.
+- Bar: fmt, clippy, check and every test command exit 0; binaries as run 66 (direct conformance 15/0, unit 10/0;
+  executor conformance 23/0). Linter: the same 16 (file, rule) pairs as run 66, none on a line of this run.
+
+Correction: run 66 below says 16 KiB pages; the machine has 4 KiB pages (`getconf PAGESIZE` 4096, measured by the check).
+
+## X2, 2026-12-06: each refusal tried at its edge
 
 His main `592448b52` merged first (`1ddc743cf`): 110 files of his interface folders checked against it, 0 differ;
 `crates/volatile-bytes`, `crates/channel` and `crates/capability-table` equal his main (MEASURED, `git diff`).
