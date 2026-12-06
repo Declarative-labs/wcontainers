@@ -1,5 +1,5 @@
 //! This front through Direct3D 11's generated traits: `Translated` serves the device, its immediate context, buffers,
-//! textures and render target views (crate `wcontainers-direct3d-11-served`), and every other method refuses as the served crate writes it (Flush among
+//! textures, render target views and depth stencil views (crate `wcontainers-direct3d-11-served`), and every other method refuses as the served crate writes it (Flush among
 //! them: a Map for reading waits for the GPU itself, so a Flush that does nothing is one Direct3D allows).
 //!
 //! The front shares its objects by `Rc` and is used from one thread, while the traits' objects are sent between threads:
@@ -23,16 +23,17 @@ use wcontainers_direct3d_11::enumerations::{
     CreateDeviceFlag, D3D11_CREATE_DEVICE_DEBUG, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
     D3D11_RESOURCE_DIMENSION_BUFFER, D3D11_RESOURCE_DIMENSION_TEXTURE1D,
     D3D11_RESOURCE_DIMENSION_TEXTURE2D, D3D11_RESOURCE_DIMENSION_TEXTURE3D,
-    D3D11_RTV_DIMENSION_BUFFER, D3D11_TEXTURE_LAYOUT_UNDEFINED, Map, ResourceDimension, RtvDimension, Usage,
+    D3D11_RTV_DIMENSION_BUFFER, D3D11_TEXTURE_LAYOUT_UNDEFINED, DsvDimension, Map, ResourceDimension, RtvDimension, Usage,
 };
 use wcontainers_direct3d_11::structures::{
     Box as BoxDesc, BufferDesc as BufferDescription, BufferRtv, BufferRtvAnonymous1, BufferRtvAnonymous2,
-    MappedSubresource, RenderTargetViewDesc, RenderTargetViewDescAnonymous, SubresourceData, Tex1DArrayRtv, Tex1DRtv,
+    DepthStencilViewDesc, DepthStencilViewDescAnonymous, MappedSubresource, Tex1DArrayDsv, Tex1DDsv, Tex2DArrayDsv,
+    Tex2DDsv, Tex2DmsArrayDsv, Tex2DmsDsv, RenderTargetViewDesc, RenderTargetViewDescAnonymous, SubresourceData, Tex1DArrayRtv, Tex1DRtv,
     Tex2DArrayRtv, Tex2DRtv, Tex2DmsArrayRtv, Tex2DmsRtv, Tex3DRtv, Texture1DDesc, Texture2DDesc, Texture2DDesc1,
     Texture3DDesc, Texture3DDesc1,
 };
 use wcontainers_direct3d_11_served::{
-    Serve, Served, ServedBuffer, ServedDevice, ServedDeviceContext,
+    Serve, Served, ServedBuffer, ServedDepthStencilView, ServedDevice, ServedDeviceContext,
     ServedDirectXGraphicsInfrastructureAdapter, ServedRenderTargetView, ServedTexture1D, ServedTexture2D,
     ServedTexture3D,
 };
@@ -53,10 +54,10 @@ use wcontainers_gpu::Gpu;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::context::Mapped as FrontMapped;
-use crate::desc::{Box3, BufferDesc, SubresourceData as FrontData, TexDim, TextureDesc};
+use crate::desc::{Box3, BufferDesc, SubresourceData as FrontData, TexDim, TextureDesc, ViewDesc};
 use crate::error::{Error, WARNING_PREFIX, warn_once};
 use crate::object::{Resource, View};
-use crate::views::{Target, TargetWords, render_target, render_target_back};
+use crate::views::{StencilWords, Target, TargetWords, depth_stencil, depth_stencil_back, render_target, render_target_back};
 use crate::{Color, Device};
 
 /// The feature levels Direct3D 11 knows, which a program's list may name.
@@ -305,6 +306,30 @@ fn target_desc(format: u32, dimension: RtvDimension, [first, second, third]: Tar
     }
 }
 
+/// The words of a depth stencil view description's union (`crate::views`), read from its member of three words.
+fn stencil_words(desc: &DepthStencilViewDesc) -> StencilWords {
+    let words = desc.anonymous.texture_2d_array;
+    [words.mip_slice, words.first_array_slice, words.array_size]
+}
+
+/// A depth stencil view's description of `format`, `dimension`, read-only `flags` and union `words`, each member from
+/// the same words.
+fn stencil_desc(format: u32, dimension: DsvDimension, flags: u32, [first, second, third]: StencilWords) -> DepthStencilViewDesc {
+    DepthStencilViewDesc {
+        format: Format(format.cast_signed()),
+        view_dimension: dimension,
+        flags,
+        anonymous: DepthStencilViewDescAnonymous {
+            texture_1d: Tex1DDsv { mip_slice: first },
+            texture_1d_array: Tex1DArrayDsv { mip_slice: first, first_array_slice: second, array_size: third },
+            texture_2d: Tex2DDsv { mip_slice: first },
+            texture_2d_array: Tex2DArrayDsv { mip_slice: first, first_array_slice: second, array_size: third },
+            texture_2dms: Tex2DmsDsv { unused_field_nothing_to_define: first },
+            texture_2dms_array: Tex2DmsArrayDsv { first_array_slice: first, array_size: second },
+        },
+    }
+}
+
 /// Memory a Map lends until its Unmap: a copy of the front's bytes of the mapping, taken at Map and given back at
 /// Unmap. Shared by every clone.
 #[derive(Clone, Debug, Default)]
@@ -392,7 +417,7 @@ struct Confined<B: Gpu> {
     /// Each mapping until its Unmap, by the buffer's number and the subresource: the front's memory for it, and the
     /// bytes lent for it.
     mappings: HashMap<(u64, u32), (FrontMapped, MappedBytes)>,
-    /// Every render target view alive, by its number.
+    /// Every view alive, of every kind, by its number.
     views: HashMap<u64, Rc<View<B>>>,
 }
 
@@ -459,9 +484,31 @@ impl<B: Gpu> Confined<B> {
                 target_desc(view.desc.format, dimension, words)
             }
         };
+        Ok((self.hold_view(view), answered))
+    }
+
+    /// Holds the view `made` under a number of its own.
+    fn hold_view(&mut self, made: Rc<View<B>>) -> u64 {
         let number = NEXT_RESOURCE.fetch_add(1, Ordering::Relaxed);
-        self.views.insert(number, view);
-        Ok((number, answered))
+        self.views.insert(number, made);
+        number
+    }
+
+    /// A depth stencil view of the resource of number `resource`, as `given` names it, and the description it answers:
+    /// the defaults resolved, the flags as given.
+    fn create_depth_stencil_view(&mut self, resource: u64, given: Option<ViewDesc>) -> Result<(u64, DepthStencilViewDesc), HResult> {
+        let resource = self.resource(resource)?;
+        let view = self.front.create_depth_stencil_view(&resource, given).map_err(Error::hresult)?;
+        let (dimension, flags, words) = depth_stencil_back(&view.desc);
+        let answered = stencil_desc(view.desc.format, dimension, flags, words);
+        Ok((self.hold_view(view), answered))
+    }
+
+    /// `ClearDepthStencilView` of the view of number `view`, if this device made it and it is alive.
+    fn clear_depth_stencil_view(&mut self, view: u64, flags: u32, depth: f32, stencil: u8) {
+        if let Some(view) = self.views.get(&view).cloned() {
+            self.front.clear_depth_stencil_view(&view, flags, depth, stencil);
+        }
     }
 
     /// `ClearRenderTargetView` of the view of number `view`, if this device made it and it is alive.
@@ -658,21 +705,27 @@ impl<B: Gpu> Hash for TranslatedBuffer<B> {
     }
 }
 
-/// A render target view: its device, its number in the device's table, its resource and its description.
+/// A view of any kind: its device, its number in the device's table, its resource and its description `D`.
 ///
 /// The resource is held as long as the view, as COM's view holds its resource.
-pub struct TranslatedRenderTargetView<B: Gpu + 'static> {
-    shared: Arc<ViewShared<B>>,
+pub struct TranslatedView<B: Gpu + 'static, D> {
+    shared: Arc<ViewShared<B, D>>,
 }
 
-struct ViewShared<B: Gpu + 'static> {
+/// A render target view.
+pub type TranslatedRenderTargetView<B> = TranslatedView<B, RenderTargetViewDesc>;
+
+/// A depth stencil view.
+pub type TranslatedDepthStencilView<B> = TranslatedView<B, DepthStencilViewDesc>;
+
+struct ViewShared<B: Gpu + 'static, D> {
     device: TranslatedDevice<B>,
     number: u64,
     resource: ResourceObject<Served<Translated<B>>>,
-    desc: RenderTargetViewDesc,
+    desc: D,
 }
 
-impl<B: Gpu + 'static> Drop for ViewShared<B> {
+impl<B: Gpu + 'static, D> Drop for ViewShared<B, D> {
     /// The front lets go of the view when no clone is left, with no wait for the job.
     fn drop(&mut self) {
         let number = self.number;
@@ -683,23 +736,30 @@ impl<B: Gpu + 'static> Drop for ViewShared<B> {
     }
 }
 
-impl<B: Gpu + 'static> Clone for TranslatedRenderTargetView<B> {
-    fn clone(&self) -> TranslatedRenderTargetView<B> {
-        TranslatedRenderTargetView { shared: Arc::clone(&self.shared) }
+impl<B: Gpu + 'static, D> Clone for TranslatedView<B, D> {
+    fn clone(&self) -> TranslatedView<B, D> {
+        TranslatedView { shared: Arc::clone(&self.shared) }
     }
 }
 
-impl<B: Gpu + 'static> PartialEq for TranslatedRenderTargetView<B> {
-    fn eq(&self, other: &TranslatedRenderTargetView<B>) -> bool {
+impl<B: Gpu + 'static, D> PartialEq for TranslatedView<B, D> {
+    fn eq(&self, other: &TranslatedView<B, D>) -> bool {
         self.shared.number == other.shared.number
     }
 }
 
-impl<B: Gpu + 'static> Eq for TranslatedRenderTargetView<B> {}
+impl<B: Gpu + 'static, D> Eq for TranslatedView<B, D> {}
 
-impl<B: Gpu + 'static> Hash for TranslatedRenderTargetView<B> {
+impl<B: Gpu + 'static, D> Hash for TranslatedView<B, D> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.shared.number.hash(state);
+    }
+}
+
+impl<B: Gpu + 'static> TranslatedDevice<B> {
+    /// The view of number `number` the front made of `resource`, answering `desc`.
+    fn view<D>(&self, number: u64, resource: &ResourceRef<'_, Served<Translated<B>>>, desc: D) -> TranslatedView<B, D> {
+        TranslatedView { shared: Arc::new(ViewShared { device: self.clone(), number, resource: object_of(resource), desc }) }
     }
 }
 
@@ -790,7 +850,7 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
     type CryptoSession = Infallible;
     type Debug = Infallible;
     type DepthStencilState = Infallible;
-    type DepthStencilView = Infallible;
+    type DepthStencilView = TranslatedDepthStencilView<B>;
     type Device = TranslatedDevice<B>;
     type DeviceContext = TranslatedContext<B>;
     type DomainShader = Infallible;
@@ -904,8 +964,48 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         let (view, desc) = object
             .run(move |confined| confined.create_render_target_view(number, given))
             .ok_or(DXGI_ERROR_DEVICE_REMOVED)??;
-        let shared = ViewShared { device: object.clone(), number: view, resource: object_of(&resource), desc };
-        Ok(ServedRenderTargetView(TranslatedRenderTargetView { shared: Arc::new(shared) }))
+        Ok(ServedRenderTargetView(object.view(view, &resource, desc)))
+    }
+
+    fn device_device_create_depth_stencil_view(
+        object: &TranslatedDevice<B>,
+        resource: ResourceRef<'_, Served<Self>>,
+        desc: Option<&DepthStencilViewDesc>,
+    ) -> Result<ServedDepthStencilView<Self>, HResult> {
+        let given = desc
+            .map(|desc| depth_stencil(desc.format.0.cast_unsigned(), desc.view_dimension, desc.flags, stencil_words(desc)))
+            .transpose()
+            .map_err(Error::hresult)?;
+        let number = number_of(&resource);
+        let (view, desc) = object
+            .run(move |confined| confined.create_depth_stencil_view(number, given))
+            .ok_or(DXGI_ERROR_DEVICE_REMOVED)??;
+        Ok(ServedDepthStencilView(object.view(view, &resource, desc)))
+    }
+
+    fn depth_stencil_view_depth_stencil_view_get_desc(object: &TranslatedDepthStencilView<B>) -> DepthStencilViewDesc {
+        object.shared.desc
+    }
+
+    fn depth_stencil_view_view_get_resource(
+        object: &TranslatedDepthStencilView<B>,
+    ) -> Option<ResourceObject<Served<Self>>> {
+        Some(object_again(&object.shared.resource))
+    }
+
+    fn depth_stencil_view_device_child_get_device(object: &TranslatedDepthStencilView<B>) -> Option<ServedDevice<Self>> {
+        Some(ServedDevice(object.shared.device.clone()))
+    }
+
+    fn device_context_device_context_clear_depth_stencil_view(
+        object: &TranslatedContext<B>,
+        depth_stencil_view: &ServedDepthStencilView<Self>,
+        clear_flags: u32,
+        depth: f32,
+        stencil: u8,
+    ) {
+        let view = depth_stencil_view.0.shared.number;
+        let _ = object.device.run(move |confined| confined.clear_depth_stencil_view(view, clear_flags, depth, stencil));
     }
 
     fn render_target_view_render_target_view_get_desc(object: &TranslatedRenderTargetView<B>) -> RenderTargetViewDesc {
