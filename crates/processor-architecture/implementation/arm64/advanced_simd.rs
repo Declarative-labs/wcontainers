@@ -1175,15 +1175,23 @@ const fn ones(bits: u32) -> u128 {
     }
 }
 
-/// The element of `esize` bits at the index.
-const fn element(vector: u128, index: u32, esize: u32) -> u128 {
-    (vector >> (index * esize)) & ones(esize)
+/// The element of `esize` bits at the index; zero for an element past the vector, so that no build wraps the shift.
+pub(crate) const fn element(vector: u128, index: u32, esize: u32) -> u128 {
+    match vector.checked_shr(index * esize) {
+        Some(shifted) => shifted & ones(esize),
+        None => 0,
+    }
 }
 
-/// The vector with the element at the index replaced.
-const fn with_element(vector: u128, index: u32, esize: u32, value: u128) -> u128 {
-    let mask = ones(esize) << (index * esize);
-    (vector & !mask) | ((value << (index * esize)) & mask)
+/// The vector with the element at the index replaced; unchanged for an element past the vector.
+pub(crate) const fn with_element(vector: u128, index: u32, esize: u32, value: u128) -> u128 {
+    match (
+        ones(esize).checked_shl(index * esize),
+        value.checked_shl(index * esize),
+    ) {
+        (Some(mask), Some(shifted)) => (vector & !mask) | (shifted & mask),
+        _ => vector,
+    }
 }
 
 /// The element as an integer, signed or not.
