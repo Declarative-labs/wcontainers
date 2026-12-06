@@ -1031,6 +1031,7 @@ fn copies_between_a_combined_format_and_another_lose_the_device() {
         (R32Sint, Depth32FloatStencil8),
         (Depth32Float, Depth32FloatStencil8),
         (Depth32FloatStencil8, Depth32Float),
+        (Depth32FloatStencil8, R32Float),
         (Depth24Plus, Depth24PlusStencil8),
         (Depth24PlusStencil8, Depth24Plus),
     ];

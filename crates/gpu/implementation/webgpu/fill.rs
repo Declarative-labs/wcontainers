@@ -67,7 +67,8 @@ pub(crate) enum DepthSource {
 
 impl DepthSource {
     /// How a copy into the depth of `dst` reads a source of `src`, a format of its typeless group.
-    /// A combined format is copied only from itself (`copy_texture_impl` refuses the rest).
+    /// A combined format is read only from itself: `None` for the rest, which `copy_texture_impl`
+    /// then refuses.
     pub(crate) fn of(src: Format, dst: Format) -> Option<DepthSource> {
         use Format::*;
         match (dst, src) {

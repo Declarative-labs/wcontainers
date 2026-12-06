@@ -1162,13 +1162,11 @@ pub(crate) fn copy_texture_impl(
         forget_texture(gpu, &temp);
         return;
     }
-    // A combined format is copied with both aspects.
+    // A combined format is copied with both aspects, only from and into itself: into depth from
+    // another format no `DepthSource` reads it and stencil takes only its own format, and into a
+    // colour format WebGPU refuses the copy.
     let combined = FORMAT_FACTS[sf as usize].kind == FormatKind::DepthStencil
         || FORMAT_FACTS[df as usize].kind == FormatKind::DepthStencil;
-    if combined && sf != df {
-        gpu.fail("a copy between a combined depth-stencil format and another format");
-        return;
-    }
     // WebGPU copies depth and stencil only between equal formats and only whole; the rest
     // are draws writing each aspect.
     if FORMAT_FACTS[df as usize].depth_stencil && (sf != df || !whole) {
