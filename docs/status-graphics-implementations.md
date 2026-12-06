@@ -3368,6 +3368,53 @@ were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments a
   compute.rs); gpu core's `sum == 0` (n06); 7 index plants in the occlusion counter's pool and the pass tracker's
   store op; webgl's index audit 39 (host.rs decoders, copy loops); webgl's whole guard-term list.
 
+## The forty-first run (2026-12-06): the check's c08 and G8 caught, every index read planted
+
+- His main e51fe2498 was already merged (an ancestor of the tip); his 38 interface files are byte-identical
+  (MEASURED). No package naming crates/processor-cores is on this branch, so nothing was removed.
+- c08 (webgl `begin_pass` judging a level's slices by level 0): new check
+  `a_cleared_slice_replaces_only_a_level_of_one_slice` (a 2x2x2 `rgba8snorm` 3D texture of two levels:
+  level 1's one slice cleared reads the clear; slice 0 of level 0 cleared leaves slice 1's -128, whose read
+  is refused). c08 and its neighbour c08n (level + 1) are CAUGHT on the whole webgl suite (MEASURED, fresh
+  clones of 364b07520 and 7d51ee9e5).
+- G8 (webgpu's stencil-copy refusal): `copies_between_a_combined_format_and_another_lose_the_device` now
+  copies into `stencil8` from both combined formats and `r8uint`; G8 is CAUGHT (same two clones).
+- Siblings: the index tool now plants every READ of a level, layer, slice or sample index by name (mip,
+  base_mip, level, layer, base_layer, slice, depth_slice, sample, face, origin z, and their kin) as the
+  index times 0 and the index plus 1. Over every gpu file but Metal: 515 sites, 1,030 plants, all run.
+  First pass: webgpu 236 (185 caught, 27 survived, 24 did not build), webgl 360 (229, 109, 22), recording
+  364 (243, 69, 52), gpu core 58 (39, 15, 4), trace 12 (10, 2). Plants on an integer `Option` were run
+  again through `map`; the level-of-detail enum was planted by hand as a float. The rest that did not
+  build are no index: the mip filter, depth values named z, shader IR handles and enums, per-face stencil
+  states, a level size array.
+- New tests (shared suite unless named): views read from their own first level and layer; a pass on a
+  3D slice changes that slice alone; per-face stencil references and masks (run on a recorder with
+  `STENCIL_PER_FACE`); the pass tracker at a level, layer and slice, fitted or not; 16-bit packed
+  formats drawn at a level, layer and slice; the occlusion counter on pooled targets of two sizes, with
+  alpha to coverage, and a count summed partly on the GPU and partly read back; recording rules for the
+  level and layer a draw reads and uses and for a pass's resolve and depth targets in use; webgl's
+  per-level smallest-value mark.
+- Old survivors closed: n06 (end_into's sum term) CAUGHT; the counter's pooled-target indexes O382,
+  O531, O662 and the alpha-to-coverage slot O505 CAUGHT. R9 was equivalent (a replaced attachment
+  discarded by the front is never copied back), so the override is removed: the front's store op is
+  taken.
+- At the tip, survivors of index plants left: webgl 95 (host.rs's level clamps, copy and mip routes),
+  webgpu 21 (memory.rs copies, blocks.rs, the resolve into a packed target, a packed copy), recording 13
+  outside the test-only sequence.rs, gpu core 6 (the counter's depth copy at a level or layer,
+  defaults.rs:116, passes_methods.rs:483), trace 0. Read as equivalent: recording's resolve and depth
+  attachment slice times 0 (always slice 0), the TEXTURE_VIEWS mip-range list plus 1 (equality kept),
+  the resolve source's level times 0 (one level when multisampled), webgpu's zeroed block levels
+  (blocks.rs:54), webgl host.rs's clamps of a region to its level (only a region past the level, which
+  loses the device, reaches them).
+- cargo-mutants 27.1.0 over the run's code diff (passes_methods.rs): 1 caught, 0 missed (MEASURED).
+- Suite at 7d51ee9e5, fresh clone (MEASURED, ARM64): webgl on Mesa 236 passed, OpenGL ES direct 18,
+  recording, gpu and trace 625, webgpu on lavapipe 436 passed with the known 3 failed and 4 ignored,
+  shaders 158 and 5 ignored; clippy (gpu, nir, shaders, recording, wasm32), fmt and the wasm32 builds
+  exit 0; Cargo.lock 526bc57ac86a7d02 unchanged.
+- Open, in order: webgl's 95 index survivors, webgpu's 21, recording's 13, gpu core's 6; k20 (ANGLE on
+  Direct3D 11); k06, w06, w10 and w07 (caught in Chrome only); recording's older guard-term 59; webgl's
+  whole guard-term list.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
