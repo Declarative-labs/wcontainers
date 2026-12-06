@@ -517,7 +517,7 @@ unsafe fn create_for_program(
         DriverType(driver_type),
         Hmodule(software.0 as usize),
         CreateDeviceFlag(flags),
-        listed.as_deref(),
+        listed.as_deref().unwrap_or_default(),
         sdk_version,
     ) {
         Ok(asked) => asked,

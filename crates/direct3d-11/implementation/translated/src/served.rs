@@ -113,14 +113,15 @@ impl<B: Gpu> Device<B> {
 }
 
 /// The checks `D3D11CreateDevice` makes of its arguments before it makes anything, and the feature levels it asks the
-/// front for (none: Direct3D's default list). `levels` is none where the program passed no list; an empty list names no
-/// level to make.
+/// front for (none: Direct3D's default list). `levels` holds the program's list: no list and a list of no levels are one
+/// answer, Direct3D's default list (the page's "If pFeatureLevels is set to NULL" list), as the generated traits carry
+/// both as one empty list.
 pub fn device_arguments(
     adapter: bool,
     driver_type: DriverType,
     software: Hmodule,
     flags: CreateDeviceFlag,
-    levels: Option<&[FeatureLevel]>,
+    levels: &[FeatureLevel],
     sdk_version: u32,
 ) -> Result<Vec<u32>, HResult> {
     // With an adapter the driver type is unknown; without one it is named. A software rasteriser's module goes with the
@@ -144,14 +145,10 @@ pub fn device_arguments(
         warn_once(NO_VIDEO);
         return Err(DXGI_ERROR_UNSUPPORTED);
     }
-    let asked = levels.unwrap_or_default();
-    if asked.iter().any(|level| !KNOWN_LEVELS.contains(level)) {
+    if levels.iter().any(|level| !KNOWN_LEVELS.contains(level)) {
         return Err(E_INVALIDARG);
     }
-    if levels.is_some_and(<[FeatureLevel]>::is_empty) {
-        return Err(DXGI_ERROR_UNSUPPORTED);
-    }
-    Ok(asked.iter().map(|level| level.0.cast_unsigned()).collect())
+    Ok(levels.iter().map(|level| level.0.cast_unsigned()).collect())
 }
 
 /// A buffer's description in the front's terms.
@@ -729,9 +726,7 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         feature_levels: &[FeatureLevel],
         sdk_version: u32,
     ) -> Result<(ServedDevice<Self>, FeatureLevel, ServedDeviceContext<Self>), HResult> {
-        // The traits carry no list as an empty one: Direct3D's default list.
-        let levels = (!feature_levels.is_empty()).then_some(feature_levels);
-        let asked = device_arguments(adapter.is_some(), driver_type, software, flags, levels, sdk_version)?;
+        let asked = device_arguments(adapter.is_some(), driver_type, software, flags, feature_levels, sdk_version)?;
         let device = self.spawn(asked, flags)?;
         let level = device.shared.level;
         let context = TranslatedContext { device: device.clone() };
