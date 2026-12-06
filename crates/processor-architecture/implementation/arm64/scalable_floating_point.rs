@@ -610,6 +610,17 @@ pub fn list_floating_point_operands(form: FloatingPointForm) -> &'static [Scalab
         source(ZN, Rotated),
         CONTROL,
     ];
+    // FSCALE's second source holds signed integers.
+    const SCALE: &[ScalableOperand] = &[
+        O::ElementSize(SIZE),
+        source(ZD, Packed),
+        O::PredicateSource(PG),
+        O::VectorSource {
+            number: ZN,
+            registers: 1,
+        },
+        CONTROL,
+    ];
     const UNARY: &[ScalableOperand] = &[
         O::ElementSize(SIZE),
         O::VectorSourceDestination(ZD),
@@ -661,6 +672,7 @@ pub fn list_floating_point_operands(form: FloatingPointForm) -> &'static [Scalab
     ];
     match form {
         FloatingPointForm::Unpredicated(_) => UNPREDICATED,
+        FloatingPointForm::Predicated(ElementOperation::Scale) => SCALE,
         FloatingPointForm::Predicated(_) => PREDICATED,
         FloatingPointForm::Unary(_) => UNARY,
         FloatingPointForm::Immediate { .. } => IMMEDIATE,
@@ -676,18 +688,14 @@ pub fn list_floating_point_operands(form: FloatingPointForm) -> &'static [Scalab
     }
 }
 
-/// The precision of a form's elements, none where the size field is unallocated: a byte has none.
-pub fn to_element_precision(form: FloatingPointForm, word: u32) -> Option<Precision> {
-    match form {
-        FloatingPointForm::Convert(Conversion::Precision { from, .. }) => Some(from),
-        FloatingPointForm::Convert(Conversion::ToInteger { from, .. }) => Some(from),
-        FloatingPointForm::Convert(Conversion::FromInteger { to, .. }) => Some(to),
-        _ => match SIZE.read(word) {
-            1 => Some(Precision::Half),
-            2 => Some(Precision::Single),
-            3 => Some(Precision::Double),
-            _ => None,
-        },
+/// The precision the size field gives the elements of a form other than a conversion, whose lanes
+/// `to_conversion_lanes` gives; none where it is unallocated: a byte has none.
+pub fn to_element_precision(word: u32) -> Option<Precision> {
+    match SIZE.read(word) {
+        1 => Some(Precision::Half),
+        2 => Some(Precision::Single),
+        3 => Some(Precision::Double),
+        _ => None,
     }
 }
 
@@ -697,7 +705,7 @@ pub fn to_element_bits(form: FloatingPointForm, word: u32) -> Option<u32> {
         FloatingPointForm::Convert(conversion) => {
             Some(to_conversion_lanes(conversion).0.container_bits)
         }
-        _ => to_element_precision(form, word).map(Precision::to_bits),
+        _ => to_element_precision(word).map(Precision::to_bits),
     }
 }
 
@@ -707,12 +715,14 @@ pub fn simulate_floating_point_form<LevelSpecific>(
     word: u32,
     form: FloatingPointForm,
 ) -> Result<(), Exception> {
-    let (Some(precision), Some(esize)) = (
-        to_element_precision(form, word),
-        to_element_bits(form, word),
-    ) else {
+    if let FloatingPointForm::Convert(conversion) = form {
+        simulate_conversion(processor, word, conversion);
+        return Ok(());
+    }
+    let Some(precision) = to_element_precision(word) else {
         return Err(Exception::UndefinedInstruction);
     };
+    let esize = precision.to_bits();
     let fpcr = processor.floating_point_control;
     let mut flags = 0;
     let elements = VECTOR_BITS / esize;
@@ -845,46 +855,67 @@ pub fn simulate_floating_point_form<LevelSpecific>(
                 );
             }
         }
-        FloatingPointForm::Convert(conversion) => {
-            let (source, target) = to_conversion_lanes(conversion);
-            let source_bits = source.kind.to_bits();
-            let conversion = match conversion {
-                Conversion::FromInteger { unsigned, to, .. } if crate::planted::is(2029) => {
-                    Conversion::FromInteger {
-                        bits: esize,
-                        unsigned,
-                        to,
-                    }
-                }
-                other => other,
-            };
-            for index in (0..elements).filter(|index| active(*index)) {
-                let value = if crate::planted::is(2029) {
-                    element(first, index)
-                } else {
-                    element(first, index) & (u64::MAX >> (u64::BITS - source_bits))
-                };
-                let converted = convert_element(conversion, value, fpcr, &mut flags);
-                // A signed integer narrower than its container is sign-extended; any other result is zero-extended.
-                let converted = match (conversion, target.kind) {
-                    (
-                        Conversion::ToInteger {
-                            unsigned: false, ..
-                        },
-                        LaneKind::Integer { bits },
-                    ) if bits < esize && !crate::planted::is(2028) => {
-                        (((converted << (u64::BITS - bits)) as i64) >> (u64::BITS - bits)) as u64
-                            & (u64::MAX >> (u64::BITS - esize))
-                    }
-                    _ => converted,
-                };
-                put(index, converted);
-            }
-        }
+        FloatingPointForm::Convert(_) => unreachable!("a conversion is simulated apart"),
     }
     processor.vector_registers[ZD.read(word) as usize] = result;
     processor.floating_point_status |= flags;
     Ok(())
+}
+
+/// Applies a conversion to the active elements of the registers the word names, adding the flags they raise to FPSR.
+fn simulate_conversion<LevelSpecific>(
+    processor: &mut Processor<LevelSpecific>,
+    word: u32,
+    conversion: Conversion,
+) {
+    let (source, target) = to_conversion_lanes(conversion);
+    let esize = source.container_bits;
+    let fpcr = processor.floating_point_control;
+    let mut flags = 0;
+    let elements = VECTOR_BITS / esize;
+    let predicate = read_predicate(processor, word, PG);
+    let first = read_vector(processor, word, ZN, 0);
+    let element = |vector: u128, index: u32| read_element(vector, index, esize) as u64;
+    let mut result = read_vector(processor, word, ZD, 0);
+    let mut put = |index: u32, value: u64| {
+        let mask = (u128::MAX >> (u128::BITS - esize)) << (index * esize);
+        result = (result & !mask) | (u128::from(value) << (index * esize));
+    };
+    let source_bits = source.kind.to_bits();
+    let conversion = match conversion {
+        Conversion::FromInteger { unsigned, to, .. } if crate::planted::is(2029) => {
+            Conversion::FromInteger {
+                bits: esize,
+                unsigned,
+                to,
+            }
+        }
+        other => other,
+    };
+    for index in (0..elements).filter(|index| is_active(predicate, *index, esize)) {
+        let value = if crate::planted::is(2029) {
+            element(first, index)
+        } else {
+            element(first, index) & (u64::MAX >> (u64::BITS - source_bits))
+        };
+        let converted = convert_element(conversion, value, fpcr, &mut flags);
+        // A signed integer is sign-extended to its container; any other result is zero-extended.
+        let converted = match (conversion, target.kind) {
+            (
+                Conversion::ToInteger {
+                    unsigned: false, ..
+                },
+                LaneKind::Integer { bits },
+            ) if !crate::planted::is(2028) => {
+                (((converted << (u64::BITS - bits)) as i64) >> (u64::BITS - bits)) as u64
+                    & (u64::MAX >> (u64::BITS - esize))
+            }
+            _ => converted,
+        };
+        put(index, converted);
+    }
+    processor.vector_registers[ZD.read(word) as usize] = result;
+    processor.floating_point_status |= flags;
 }
 
 #[cfg(test)]
