@@ -1206,8 +1206,7 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("D3D11CreateDevice", "sdk_version", "direct3d_11::constants::D3D11_SDK_VERSION"),
     // D3D11_BUFFER_DESC of a 12-byte structured buffer of three 4-byte elements for shader resource views the CPU writes
     // (D3D11_USAGE_DYNAMIC, BIND_SHADER_RESOURCE 0x8, CPU_ACCESS_WRITE 0x10000, MISC_BUFFER_STRUCTURED 0x40, stride 4:
-    // CreateBuffer's page lets a structured buffer be no vertex or index buffer), and its 12 initial bytes. Every number
-    // of a description in this list is its own, so that one field read for another is seen.
+    // CreateBuffer's page lets a structured buffer be no vertex or index buffer), and its 12 initial bytes.
     ("ID3D11Device::CreateBuffer", "desc", "&direct3d_11::structures::BufferDesc { byte_width: 12_u32, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 64_u32, structure_byte_stride: 4_u32 }"),
     ("ID3D11Device::CreateBuffer", "initial_data", "Some(&direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=12_u8).collect(), sys_mem_pitch: 13_u32, sys_mem_slice_pitch: 14_u32 })"),
     // Each texture below is clamped to a level (D3D11_RESOURCE_MISC_RESOURCE_CLAMP, 0x80), a flag a dynamic texture may
@@ -1215,13 +1214,20 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
     // 6 texels of R8G8B8A8_UNORM, one level, two slices: each one row of 24 bytes.
     ("ID3D11Device::CreateTexture1D", "desc", "&direct3d_11::structures::Texture1DDesc { width: 6_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }"),
     ("ID3D11Device::CreateTexture1D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=48_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 26_u32 }]"),
+    // Every number of a description here is its own, so that one field read for another is seen.
     // 4 x 3 texels of R8G8B8A8_UNORM, one level, two slices (subresources 0 and 1), each at a row pitch of 16: three rows,
-    // 48 bytes. One sample, of quality 0: a single sample has that quality alone (DXGI_SAMPLE_DESC's page).
-    ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }"),
+    // 48 bytes. One sample, of quality 0: a single sample has that quality alone (DXGI_SAMPLE_DESC's page). Of default
+    // usage, bound for shader resources and render targets (0x8 | 0x20), so that a render target view is made of it.
+    ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 40_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }"),
     ("ID3D11Device::CreateTexture2D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 50_u32 }]"),
     // 4 x 3 x 2 texels of R8G8B8A8_UNORM, one level, at a row pitch of 16 and a slice pitch of 48: 96 bytes.
     ("ID3D11Device::CreateTexture3D", "desc", "&direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }"),
     ("ID3D11Device::CreateTexture3D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }]"),
+    // A render target view of the whole of the 2D texture's first level, both slices (CreateRenderTargetView's page: no
+    // description views the resource's whole first level), made and driven alike: with no texture yet, no call (each
+    // closure's own nothing).
+    ("ID3D11Device::CreateRenderTargetView", "resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"),
+    ("ID3D11Device::CreateRenderTargetView", "desc", "None"),
     // The 2D texture's second subresource (its second slice), so that a subresource passed as 0 is seen, and the box of
     // its texel (1, 0) (one row, one slice): one texel of R8G8B8A8_UNORM, 4 bytes, uploaded.
     ("ID3D11DeviceContext::UpdateSubresource", "dst_resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),
