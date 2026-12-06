@@ -4483,9 +4483,14 @@ pub fn captures_write_location_outputs_packed_in_draw_order<B: Gpu>(mut b: B) {
     // 47 is too small for it, though the second's 4-byte ones fit their 24.
     if b.caps().limits.capture_buffers >= 2 {
         let (ta, ti) = (buffer(&mut b, 48, usage), buffer(&mut b, 24, usage));
+        let short = [(&ta, 47), (&ti, 24)].map(|(buffer, size)| BufferRange {
+            buffer,
+            offset: 0,
+            size,
+        });
         assert!(
             matches!(
-                b.capture_vertices(&call, &[range(&ta, 47), range(&ti, 24)], false),
+                b.capture_vertices(&call, &short, false),
                 Err(GpuError::Invalid(_))
             ),
             "the first target one byte short"
