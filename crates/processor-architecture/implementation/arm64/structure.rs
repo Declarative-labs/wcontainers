@@ -442,3 +442,7 @@ pub(crate) fn list_structure_behaviors(
         })
     })
 }
+
+#[cfg(test)]
+#[path = "structure_tests.rs"]
+mod tests;
