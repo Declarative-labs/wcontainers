@@ -1111,7 +1111,11 @@ fn each_colour_target_keeps_its_own_load_op() {
             .unwrap();
         let before = k.calls("begin_pass");
         passes.before_draw(&mut k.r, &[]).unwrap();
-        assert_eq!(k.calls("begin_pass"), before + 2, "target {cleared} cleared");
+        assert_eq!(
+            k.calls("begin_pass"),
+            before + 2,
+            "target {cleared} cleared"
+        );
         passes.close(&mut k.r).unwrap();
         k.healthy();
     }
@@ -1585,7 +1589,11 @@ fn the_occlusion_counter_counts_past_its_formats_bound_in_halves() {
     // One list of 2,500 triangles: whole, then 1,250 and 1,250; the same drawn by indices.
     for indexed in [false, true] {
         let list_draw = (&list, Topology::TriangleList, 7500, 1, indexed);
-        assert_eq!(counted(&mut k, &[list_draw]), (10_000, 3), "indexed {indexed}");
+        assert_eq!(
+            counted(&mut k, &[list_draw]),
+            (10_000, 3),
+            "indexed {indexed}"
+        );
     }
     // Three draws of 1,000 instances: whole, then the first alone and the other two together.
     let thousand = (&quad, strip, 4, 1000, false);
@@ -1594,7 +1602,10 @@ fn the_occlusion_counter_counts_past_its_formats_bound_in_halves() {
         (12_000, 6)
     );
     // Below the bound, counted once.
-    assert_eq!(counted(&mut k, &[(&quad, strip, 4, 2000, false)]), (8_000, 1));
+    assert_eq!(
+        counted(&mut k, &[(&quad, strip, 4, 2000, false)]),
+        (8_000, 1)
+    );
     k.healthy();
 }
 

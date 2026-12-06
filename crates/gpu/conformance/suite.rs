@@ -2118,14 +2118,7 @@ pub fn stencil_operations_and_tests<B: Gpu>(mut b: B) {
 fn stencil_operations_and_tests_in<B: Gpu>(b: &mut B, format: Format) {
     const N: u32 = 4;
     let (t, v) = rgba8_target(b, N);
-    let st = texture(
-        b,
-        format,
-        (N, N),
-        1,
-        1,
-        TextureUsage::RENDER,
-    );
+    let st = texture(b, format, (N, N), 1, 1, TextureUsage::RENDER);
     let sv = view(b, &st, format);
     let vb = vertex_buffer(
         b,
@@ -12226,7 +12219,11 @@ pub fn depth_tests_and_writes_in_every_depth_format<B: Gpu>(mut b: B) {
         let sv = depth_stencil_target(&mut b, format, n);
         let combined = FORMAT_FACTS[format as usize].kind == FormatKind::DepthStencil;
         let stencil = combined.then_some(0);
-        pass_of(&mut b, &pass_with::<B>(&v, Some((&sv, 1.0, stencil))), &draws);
+        pass_of(
+            &mut b,
+            &pass_with::<B>(&v, Some((&sv, 1.0, stencil))),
+            &draws,
+        );
         let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
         assert_eq!(got, want, "{format:?}");
     }

@@ -156,7 +156,10 @@ fn each_target_is_cleared_by_its_own_format_and_value() {
     b.float_clears = true;
     let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
     let cases = [
-        (Format::Rgba32Float, [0.5f32, 0.25, 2.0, 1.0].map(f32::to_bits)),
+        (
+            Format::Rgba32Float,
+            [0.5f32, 0.25, 2.0, 1.0].map(f32::to_bits),
+        ),
         (Format::Rgba32Uint, [1, 2, 3, (1 << 24) + 1]),
         (Format::Rgba32Float, [0x7fc1_2345, 0, 0, 0x3f80_0000]),
     ];
