@@ -121,6 +121,24 @@ fn an_up_to_date_core_keeps_its_copies_outside_the_ranges() {
 }
 
 #[test]
+fn answers_no_for_a_cleared_row_over_one_range_or_several() {
+    for cores in [1, MANY_CORES] {
+        let (mut core, mut space, _table) = joined(cores);
+        assert!(space.set_permissions(&FIRST, READ_ONLY).is_ok());
+        let both = [over(FIRST)[0], over(SECOND)[0]];
+        assert!(space.presumed_translation_lookaside_buffer_may_overlap(core.core_index(), &both));
+        invalidate(&mut core, &mut space, &both);
+        for ranges in [&over(FIRST)[..], &over(SECOND)[..], &both[..]] {
+            assert!(
+                !space.presumed_translation_lookaside_buffer_may_overlap(core.core_index(), ranges),
+                "a cleared row was said to may still hold a shard over {} ranges",
+                ranges.len()
+            );
+        }
+    }
+}
+
+#[test]
 fn a_core_one_change_behind_keeps_its_copies_outside_ranges_that_cover_the_change() {
     for cores in [1, MANY_CORES] {
         let (mut core, mut space, _table) = joined(cores);
