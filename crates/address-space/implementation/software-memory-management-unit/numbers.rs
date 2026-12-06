@@ -12,8 +12,9 @@ verus! {
 
 broadcast use {vstd::set::group_set_lemmas, vstd::set_lib::range_set_properties};
 
-/// Core numbers owned together, with the place of the machine's address-space numbers; two parts combine only when they own no
-/// number in common and agree on that place.
+/// A part of a machine's registry: some core numbers, and the place of its address-space numbers.
+///
+/// Two parts combine only when they own no number in common and agree on that place.
 #[verifier::ext_equal]
 pub enum CoreNumbers {
     Owned(Set<nat>, Option<Loc>),
@@ -113,8 +114,7 @@ pub open spec fn spaces_of(token: Resource<CoreNumbers>) -> Loc {
     token.value()->Owned_1->Some_0
 }
 
-/// Makes a listing's registry, holding every number below `count` and naming a place for address-space numbers; its place names
-/// the listing.
+/// Makes a registry that holds every core number below `count` and names a place for address-space numbers.
 pub proof fn new_registry(count: nat) -> (tracked registry: Resource<CoreNumbers>)
     ensures
         registry.value() is Owned,
@@ -204,8 +204,7 @@ pub proof fn lemma_places_agree(
     assert(CoreNumbers::op(second.value(), with_second) == both.value());
 }
 
-/// The numbers a machine gives its address spaces: the next one free, which board each one names, and the registry's part that ties
-/// them to the machine.
+/// The numbers a machine gives its address spaces, with the board each one names and the registry part that ties them to it.
 pub struct SpaceNumbers {
     next: u64,
     names: Tracked<GhostMapAuth<u64, BoardPredicate>>,

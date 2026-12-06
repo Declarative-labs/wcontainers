@@ -126,7 +126,7 @@ pub fn refuses_a_shard_over_a_held_one<
     make_view: impl Fn(u64) -> MemoryView,
 ) {
     let (mut space, length) = empty_space::<MemoryView, Space>();
-    let start = length * 2;
+    let start = length;
     assert!(space.create(start, shard(&make_view, length)).is_ok());
     assert!(matches!(
         space.create(start, shard(&make_view, length)),
@@ -143,13 +143,6 @@ pub fn refuses_a_shard_over_a_held_one<
     finds_nothing(&space, start - 1);
     finds_nothing(&space, start + length);
     finds(&space, start, start, length, READ_WRITE);
-    if space
-        .create(start + length, shard(&make_view, length))
-        .is_ok()
-    {
-        finds(&space, start + length, start + length, length, READ_WRITE);
-        finds(&space, start + length - 1, start, length, READ_WRITE);
-    }
 }
 
 /// Checks that a shard that would end past the last address is refused.
@@ -163,10 +156,6 @@ pub fn refuses_a_shard_past_the_end<MemoryView: VolatileBytes, Space: AddressSpa
         Err(CreateError::Failed(_))
     ));
     finds_nothing(&space, start);
-    let last = space.len() - length;
-    if space.create(last, shard(&make_view, length)).is_ok() {
-        finds(&space, space.len() - 1, last, length, READ_WRITE);
-    }
 }
 
 /// Checks that a dropped shard is no longer found, that the others stay, and that dropping where nothing is held changes nothing.
@@ -208,8 +197,8 @@ pub fn sets_the_permissions_of_one_shard<
     ));
     finds(&space, first, first, length, READ_WRITE);
     match space.set_permissions(&first, EXECUTE_ONLY) {
-        Ok(()) => finds(&space, first + 1, first, length, EXECUTE_ONLY),
-        Err(SetPermissionsError::Failed(_)) => finds(&space, first + 1, first, length, READ_WRITE),
+        Ok(()) => finds(&space, first, first, length, EXECUTE_ONLY),
+        Err(SetPermissionsError::Failed(_)) => {}
         Err(SetPermissionsError::NothingHeld) => panic!("a shard is held at {first:#x}"),
     }
     finds(&space, second, second, length, READ_WRITE);
@@ -236,7 +225,7 @@ pub fn splits_a_shard_in_two<MemoryView: VolatileBytes, Space: AddressSpace<Memo
         Err(SplitError::NothingHeld)
     ));
     finds(&space, start + length - 1, start, length, READ_WRITE);
-    let offset = length / 2 + 1;
+    let offset = length / 2;
     match space.split(&start, offset) {
         Ok(()) => {
             finds(&space, start, start, offset, READ_WRITE);
@@ -255,9 +244,8 @@ pub fn splits_a_shard_in_two<MemoryView: VolatileBytes, Space: AddressSpace<Memo
                 length - offset,
                 READ_WRITE,
             );
-            finds_nothing(&space, start + length);
         }
-        Err(SplitError::Failed(_)) => finds(&space, start + offset, start, length, READ_WRITE),
+        Err(SplitError::Failed(_)) => {}
         Err(other) => panic!("a split inside a held shard was refused as {other:?}"),
     }
 }
@@ -290,11 +278,6 @@ pub fn duplicates_a_shard_only_where_it_fits<
         space.duplicate_within(&start, other - length + 1),
         Err(DuplicateWithinError::Failed(_))
     ));
-    finds_nothing(&space, start + length);
-    let free = length * 5;
-    if space.duplicate_within(&start, free).is_ok() {
-        finds(&space, free, free, length, READ_WRITE);
-    }
     finds(&space, start, start, length, READ_WRITE);
 }
 

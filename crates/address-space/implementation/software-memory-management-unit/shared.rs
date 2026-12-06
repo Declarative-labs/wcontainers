@@ -2,10 +2,10 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use vstd::prelude::*;
+use vstd::resource::Loc;
 use vstd::resource::frac::FracGhost;
 use vstd::resource::ghost_var::GhostVar;
 use vstd::resource::map::GhostPersistentPointsTo;
-use vstd::resource::Loc;
 use vstd::rwlock::{RwLock, RwLockPredicate};
 use wcontainers_address_space::*;
 use wcontainers_memory_shard::MemoryShard;

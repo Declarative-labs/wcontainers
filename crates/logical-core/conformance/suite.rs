@@ -164,7 +164,7 @@ pub fn lends_the_bytes_of_the_shard_at_the_address<
     let mut placed = place(&mut table, &mut new_space, &make_view, u64::MIN, READ_WRITE);
     let index = core.core_index();
     core.set_memory_capabilities(&table, &mut [&mut placed.space]);
-    let offset = placed.shard_length / 2 + 1;
+    let offset = SHARDS_IN_SPACE;
     let before = byte_in_shard(&placed, offset - 1);
     for written in [WRITTEN, u8::MIN] {
         let Ok(mut bytes) = core.borrow_for_write(placed.address(offset), 1) else {
@@ -231,8 +231,9 @@ pub fn refuses_what_no_shard_allows<
         "no address space holds the byte"
     );
     assert!(
-        core.borrow_for_read(u64::MIN, 1, Access::Read).is_err(),
-        "no address space holds address zero"
+        core.borrow_for_read(placed.shard_start, 1, Access::Read)
+            .is_err(),
+        "the shard was found at its address in the address space, not in the task"
     );
 }
 

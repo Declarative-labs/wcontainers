@@ -152,6 +152,8 @@ const LOOKUP_GIVES_THE_FIRST_CAPABILITY: u8 = 9;
 const DROPS_EVERYTHING: u8 = 10;
 const GETS_INSIDE_AN_ADDRESS_SPACE: u8 = 11;
 const DUPLICATE_SHORTER: u8 = 12;
+const LOOKUP_REPORTS_THE_ADDRESS_AS_START: u8 = 13;
+const DROPS_THE_ONE_HOLDING_THE_ADDRESS: u8 = 14;
 
 /// Capabilities under their starts in a `BTreeMap`, with the mistake `WRONG`.
 struct Reference<const WRONG: u8> {
@@ -222,6 +224,11 @@ impl<const WRONG: u8>
         match WRONG {
             DROPS_NOTHING => {}
             DROPS_EVERYTHING => self.placed.clear(),
+            DROPS_THE_ONE_HOLDING_THE_ADDRESS => {
+                if let Some(start) = self.lookup(*identifier).map(|(start, _)| start) {
+                    self.placed.remove(&start);
+                }
+            }
             _ => {
                 self.placed.remove(identifier);
             }
@@ -303,7 +310,12 @@ impl<const WRONG: u8> MemoryCapabilityTable<NoBytes> for Reference<WRONG> {
             } else {
                 address < end
             };
-            (first <= address && inside).then_some((start, capability))
+            let reported = if WRONG == LOOKUP_REPORTS_THE_ADDRESS_AS_START {
+                address
+            } else {
+                start
+            };
+            (first <= address && inside).then_some((reported, capability))
         })
     }
 }
@@ -352,6 +364,8 @@ fn refuses_each_wrong_version() {
         passed_by::<DROPS_EVERYTHING>(3),
         passed_by::<GETS_INSIDE_AN_ADDRESS_SPACE>(1),
         passed_by::<DUPLICATE_SHORTER>(4),
+        passed_by::<LOOKUP_REPORTS_THE_ADDRESS_AS_START>(1),
+        passed_by::<DROPS_THE_ONE_HOLDING_THE_ADDRESS>(3),
     ]
     .into_iter()
     .flatten()

@@ -126,8 +126,9 @@ pub open spec fn state_of<V: VolatileBytes>(space_ghost: SpaceGhost<V>, covers: 
     }
 }
 
-/// The newest shards an address space keeps for its own lookups, which cores cache it, each core's row (ghost only),
-/// the count of changes, the range the last one touched, each core's cleared-up-to count, and its ghost parts.
+/// The parts of an address space: its newest shards, which cores cache it, and each core's row and counters.
+///
+/// It also keeps the count of changes, the range the last one touched, and its ghost parts.
 #[verifier::reject_recursive_types(V)]
 pub struct SpaceParts<V> {
     pub shards: Vec<(u64, MemoryShard<V>)>,
@@ -164,7 +165,9 @@ pub open spec fn lies_in<V: VolatileBytes>(
         <= range.address + range.length)
 }
 
-/// What the counters say of a caching core's row: cleared up to the last change, it holds no address; up to the one before, it lies in the last change's range.
+/// What the counters say of a caching core's row.
+///
+/// Cleared up to the last change, it holds no address; up to the one before, it lies in the last change's range.
 pub open spec fn counters_hold<V: VolatileBytes>(parts: SpaceParts<V>, core: int) -> bool {
     let row = parts.rows@[core];
     let cleared = parts.cleared@[core];
@@ -179,7 +182,7 @@ pub open spec fn counters_hold<V: VolatileBytes>(parts: SpaceParts<V>, core: int
         row.contains(held) ==> lies_in(held, parts.last_change)
 }
 
-/// Whether one of the ranges holds all of `last`.
+/// Says whether one of the ranges holds all of `last`.
 pub open spec fn ranges_cover(ranges: Seq<AddressRange>, last: AddressRange) -> bool {
     exists|index: int|
         0 <= index < ranges.len() && #[trigger] ranges[index].address <= last.address
@@ -516,7 +519,7 @@ fn per_core(value: bool) -> (made: Vec<bool>)
     made
 }
 
-/// Whether the access is one the permissions allow.
+/// Says whether the access is one the permissions allow.
 fn permits(permissions: MemoryPermissions, access: &Access) -> (allowed: bool)
     ensures
         allowed == match *access {
@@ -538,7 +541,7 @@ fn permits(permissions: MemoryPermissions, access: &Access) -> (allowed: bool)
     }
 }
 
-/// Whether two sets of permissions are the same.
+/// Says whether two sets of permissions are the same.
 fn same_permissions(first: MemoryPermissions, second: MemoryPermissions) -> (same: bool)
     ensures
         same == (first == second),
@@ -552,7 +555,7 @@ fn same_permissions(first: MemoryPermissions, second: MemoryPermissions) -> (sam
     data && first.execute == second.execute
 }
 
-/// Whether a shard at `start` holds the `length` bytes from `offset` and allows the access.
+/// Says whether a shard at `start` holds the `length` bytes from `offset` and allows the access.
 fn allows<V: VolatileBytes>(
     start: u64,
     shard: &MemoryShard<V>,
@@ -568,7 +571,7 @@ fn allows<V: VolatileBytes>(
     length as u128) <= start as u128 + size as u128 && permits(shard.permissions, access)
 }
 
-/// Whether no address of a shard of `length` bytes at `start` lies in one of the ranges.
+/// Says whether no address of a shard of `length` bytes at `start` lies in one of the ranges.
 #[verifier::loop_isolation(false)]
 fn outside<V: VolatileBytes>(
     start: u64,
@@ -739,7 +742,7 @@ fn numbers_with(numbers: &Vec<u64>, replaced: u64, value: u64) -> (made: Vec<u64
     made
 }
 
-/// Whether one of the ranges holds all of `last`.
+/// Says whether one of the ranges holds all of `last`.
 #[verifier::loop_isolation(false)]
 fn covers_last(ranges: &[AddressRange], last: AddressRange) -> (covered: bool)
     ensures
@@ -1262,7 +1265,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
         found
     }
 
-    /// Whether a shard of `length` bytes at `start` fits beside every other shard and within the address space.
+    /// Says whether a shard of `length` bytes at `start` fits beside every other shard and within the address space.
     #[verifier::loop_isolation(false)]
     fn fits(&self, start: u64, length: u64) -> (fit: bool)
         ensures
@@ -1312,8 +1315,9 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
         true
     }
 
-    /// Records the core as caching the address space with an empty row cleared up to the last change, moves its share of its floor out,
-    /// and raises its floor to the newest state.
+    /// Records the core as caching the address space with an empty row cleared up to the last change.
+    ///
+    /// It moves the core's share of its floor out and raises its floor to the newest state.
     // Verified in its own prover, so that items added elsewhere in this file do not change its proof.
     #[verifier::spinoff_prover]
     fn enroll(
@@ -1820,7 +1824,7 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
 }
 
 impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
-    /// The board behind the address space's lock; for host tests that hold every lock.
+    /// Returns the board behind the address space's lock, for host tests that hold every lock.
     pub fn board(&self) -> &Shared<V> {
         &self.shared
     }
@@ -1838,8 +1842,9 @@ impl<V: SharedVolatileBytes + Copy> SoftwareAddressSpace<V> {
         self.parts.members[core as usize]
     }
 
-    /// Makes an empty address space of the machine whose numbers `numbers` gives, covering `length_covered` addresses, or none when
-    /// the machine has no number left.
+    /// Makes an empty address space of the machine `numbers` belongs to, covering `length_covered` addresses.
+    ///
+    /// It makes none when the machine has no number left.
     pub fn new_on(numbers: &mut SpaceNumbers, length_covered: u64) -> (made: Option<Self>)
         ensures
             final(numbers).machine() == old(numbers).machine(),
@@ -2496,8 +2501,9 @@ pub open spec fn board_of<V>(joined: JoinedSpace<V>) -> BoardPredicate {
     joined.board_record.value().1
 }
 
-/// Whether what a core keeps for an address space is well formed, named by the capability's number among the machine's address
-/// spaces (`spaces`), and every copy in it is justified.
+/// Whether what a core keeps for an address space is well formed and every copy in it is justified.
+///
+/// It is named by the capability's number among the machine's address spaces (`spaces`).
 pub open spec fn joined_holds_copies<V: VolatileBytes>(
     joined: JoinedSpace<V>,
     capability: SoftwareAddressSpaceCapability,
@@ -3178,8 +3184,9 @@ impl<V: SharedVolatileBytes + Copy> CoreParts<V> {
         parts.memory_capabilities = Ghost(memory);
     }
 
-    /// Keeps only the copies outside the ranges (none, for a full invalidate), and has the address space take them out of the core's row,
-    /// raise its floor and set its count, without a step that can unwind.
+    /// Keeps only the copies outside the ranges, and has the address space take them out of the core's row.
+    ///
+    /// A full invalidate keeps none; the address space raises its floor and sets its count, without a step that can unwind.
     fn commit_invalidate(
         parts: &mut CoreParts<V>,
         core: u64,
@@ -3373,8 +3380,7 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
         SoftwareLogicalCore::new(index, memory, Tracked(number))
     }
 
-    /// Makes a machine's cores, each pointed at a task's table, and the numbers of its address spaces; the top level makes one per
-    /// machine.
+    /// Makes a machine's cores, each pointed at a task's table, and the numbers of its address spaces.
     pub fn new_machine(memory: &SoftwareMemoryCapabilityTable<V>) -> (made: (
         Vec<Self>,
         SpaceNumbers,
@@ -3412,37 +3418,37 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
         (cores, numbers)
     }
 
-    /// How many accesses this core lent through an entry it already held, without a lock.
+    /// Counts the accesses this core lent through an entry it already held, without a lock.
     pub fn hits(&self) -> u64 {
         self.hits
     }
 
-    /// How many times this core dropped copies.
+    /// Counts the times this core dropped copies.
     pub fn drops(&self) -> u64 {
         self.drops
     }
 
-    /// How many times this core took an address space's lock to update its row.
+    /// Counts the times this core took an address space's lock to update its row.
     pub fn row_updates(&self) -> u64 {
         self.row_updates
     }
 
-    /// How many address spaces this core joined.
+    /// Counts the address spaces this core joined.
     pub fn joins(&self) -> u64 {
         self.joins
     }
 
-    /// How many address spaces this core left.
+    /// Counts the address spaces this core left.
     pub fn leaves(&self) -> u64 {
         self.leaves
     }
 
-    /// How many misses this core served by reading an address space's board under its shared lock.
+    /// Counts the misses this core served by reading an address space's board under its shared lock.
     pub fn fills(&self) -> u64 {
         self.fills
     }
 
-    /// How many entries this core holds.
+    /// Counts the entries this core holds.
     pub fn copy_count(&self) -> usize {
         self.parts.entries.len()
     }
@@ -4128,7 +4134,7 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareLogicalCore<V> {
         }
     }
 
-    /// The copies this core holds that lie outside the ranges.
+    /// Returns the copies this core holds that lie outside the ranges.
     #[verifier::loop_isolation(false)]
     fn entries_outside(&self, ranges: &[AddressRange]) -> (kept: Vec<CachedShard<V>>)
         ensures

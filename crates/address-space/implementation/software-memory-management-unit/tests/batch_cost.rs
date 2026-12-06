@@ -1,5 +1,6 @@
-//! The cost of the batched invalidate: counts the core's drops and row updates for
-//! today's one-address-space body, a batch of one and a batch of three, and asks each address space about the core after.
+//! The cost of the batched invalidate, as the core's drops and row updates.
+//!
+//! It counts them for the one-address-space body, a batch of one and a batch of three, and asks each address space about the core after.
 #![allow(unused_imports)]
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -88,7 +89,7 @@ impl SharedVolatileBytes for StaticBytes {
 /// Where each address space starts in the task.
 const STARTS: [u64; 3] = [0x1_0000, 0x2_0000, 0x3_0000];
 
-/// Three address spaces of one shard each, a task that holds all three, and core 0 holding a copy of each shard.
+/// Makes three address spaces of one shard each, a task that holds all three, and core 0 holding a copy of each shard.
 fn setup() -> (
     SoftwareLogicalCore<StaticBytes>,
     Vec<SoftwareAddressSpace<StaticBytes>>,

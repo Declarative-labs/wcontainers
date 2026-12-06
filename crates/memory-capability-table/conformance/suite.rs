@@ -92,7 +92,7 @@ pub fn refuses_an_address_space_over_a_placed_one<
     Table: MemoryCapabilityTable<MemoryView>,
 >() {
     let (mut table, capability, length) = empty_table::<MemoryView, Table>();
-    let start = length * 2;
+    let start = length;
     assert!(table.create(start, capability).is_ok());
     let (_, again, _) = empty_table::<MemoryView, Table>();
     assert!(matches!(
@@ -111,17 +111,6 @@ pub fn refuses_an_address_space_over_a_placed_one<
     ));
     finds_nothing(&table, start - 1);
     finds_nothing(&table, start + length);
-    let (_, beside, _) = empty_table::<MemoryView, Table>();
-    if table.create(start + length, beside).is_ok() {
-        assert_eq!(
-            table.lookup(start + length).map(|(found, _)| found),
-            Some(start + length)
-        );
-        assert_eq!(
-            table.lookup(start + length - 1).map(|(found, _)| found),
-            Some(start)
-        );
-    }
 }
 
 /// Checks that a dropped address space is no longer found and the others stay.

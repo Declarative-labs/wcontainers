@@ -42,7 +42,7 @@ impl vstd::std_specs::cmp::PartialEqSpecImpl for SoftwareAddressSpaceCapability 
 }
 
 impl PartialEq for SoftwareAddressSpaceCapability {
-    /// Two capabilities are one when they have the same number and length: two integer comparisons.
+    /// Says whether two capabilities have the same number and length.
     fn eq(&self, other: &SoftwareAddressSpaceCapability) -> (same: bool) {
         self.number == other.number && self.length == other.length
     }

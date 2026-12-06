@@ -65,6 +65,10 @@ const SPLITS_AT_THE_END: u8 = 15;
 const SPLIT_KEEPS_NO_PERMISSIONS: u8 = 16;
 const DUPLICATES_FROM_NOTHING: u8 = 17;
 const LENGTH_OF_ONE_SHARD_LESS: u8 = 18;
+const HOLDS_A_SHARD_AT_THE_LAST_ADDRESS_WHEN_NEW: u8 = 19;
+const LOOKUP_ONLY_AT_THE_EDGES: u8 = 20;
+const REFUSED_CREATE_LEAVES_A_BYTE_BESIDE: u8 = 21;
+const DROPS_THE_SHARD_HOLDING_THE_ADDRESS: u8 = 22;
 
 /// A capability of the reference address space: its number.
 #[derive(PartialEq, Debug, Clone, Copy)]
@@ -95,9 +99,13 @@ impl<const WRONG: u8> Reference<WRONG> {
         let Some(end) = start.checked_add(length) else {
             return false;
         };
-        let past_end_allowed = WRONG == PLACES_PAST_THE_END;
+        let room = if WRONG == PLACES_PAST_THE_END {
+            self.length + 1
+        } else {
+            self.length
+        };
         let overlap_allowed = WRONG == PLACES_OVER_A_HELD_SHARD;
-        (past_end_allowed || end <= self.length)
+        end <= room
             && (overlap_allowed
                 || self.shards.iter().all(|(&other, shard)| {
                     Some(other) == except || end <= other || other + shard.backing.len() <= start
@@ -118,6 +126,18 @@ impl<const WRONG: u8>
 {
     fn new() -> Result<Self, MemoryError> {
         let mut shards = BTreeMap::new();
+        if WRONG == HOLDS_A_SHARD_AT_THE_LAST_ADDRESS_WHEN_NEW {
+            shards.insert(
+                LENGTH - 1,
+                MemoryShard {
+                    backing: leaked(1),
+                    permissions: MemoryPermissions {
+                        data: wcontainers_memory_shard::DataPermission::Read,
+                        execute: false,
+                    },
+                },
+            );
+        }
         if WRONG == HOLDS_A_SHARD_WHEN_NEW {
             shards.insert(
                 u64::MIN,
@@ -150,6 +170,20 @@ impl<const WRONG: u8>
             });
         }
         if !self.fits(identifier, config.backing.len(), None) {
+            if WRONG == REFUSED_CREATE_LEAVES_A_BYTE_BESIDE {
+                let beside = self
+                    .lookup(identifier)
+                    .map(|(start, shard)| start + shard.backing.len());
+                if let Some(beside) = beside.filter(|beside| !self.shards.contains_key(beside)) {
+                    self.shards.insert(
+                        beside,
+                        MemoryShard {
+                            backing: leaked(1),
+                            permissions: config.permissions,
+                        },
+                    );
+                }
+            }
             return Err(CreateError::Failed(MemoryError::Overlap));
         }
         self.shards.insert(identifier, config);
@@ -165,6 +199,12 @@ impl<const WRONG: u8>
 
     fn drop(&mut self, identifier: &u64) {
         if WRONG == DROPS_NOTHING {
+            return;
+        }
+        if WRONG == DROPS_THE_SHARD_HOLDING_THE_ADDRESS {
+            if let Some(start) = self.lookup(*identifier).map(|(start, _)| start) {
+                self.shards.remove(&start);
+            }
             return;
         }
         if self.shards.remove(identifier).is_some() && WRONG == LENGTH_SHRINKS_ON_DROP {
@@ -245,7 +285,9 @@ impl<const WRONG: u8> AddressSpace<LeakedBytes> for Reference<WRONG> {
             } else {
                 address < end
             };
-            (first <= address && inside).then_some((start, shard))
+            let at_an_edge = address == start || address + 1 == end;
+            (first <= address && inside && (WRONG != LOOKUP_ONLY_AT_THE_EDGES || at_an_edge))
+                .then_some((start, shard))
         })
     }
 
@@ -418,6 +460,10 @@ fn refuses_each_wrong_version() {
         passed_by::<SPLIT_KEEPS_NO_PERMISSIONS>(6),
         passed_by::<DUPLICATES_FROM_NOTHING>(7),
         passed_by::<LENGTH_OF_ONE_SHARD_LESS>(8),
+        passed_by::<HOLDS_A_SHARD_AT_THE_LAST_ADDRESS_WHEN_NEW>(0),
+        passed_by::<LOOKUP_ONLY_AT_THE_EDGES>(1),
+        passed_by::<REFUSED_CREATE_LEAVES_A_BYTE_BESIDE>(2),
+        passed_by::<DROPS_THE_SHARD_HOLDING_THE_ADDRESS>(4),
     ]
     .into_iter()
     .flatten()

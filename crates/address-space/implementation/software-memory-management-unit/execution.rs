@@ -1,4 +1,5 @@
-//! A software executor that runs one store instruction on a core, and an interrupt flag that is never raised.
+//! A software executor that stores through a core, and an interrupt flag that is never raised.
+//!
 //! A run sets nothing on the core: the kernel sets the task's memory capabilities first, and the run's requires carry them in.
 use vstd::prelude::*;
 use wcontainers_address_space::*;

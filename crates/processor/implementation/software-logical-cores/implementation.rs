@@ -85,8 +85,7 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
         self.machine@
     }
 
-    /// Makes the machine's processor with its cores, each pointed at a task's table, and the numbers of the machine's address spaces;
-    /// the top level makes one per machine.
+    /// Makes the machine's processor with its cores, each pointed at a task's table, and the numbers of its address spaces.
     pub fn new(memory: &SoftwareMemoryCapabilityTable<V>) -> (made: (Self, SpaceNumbers))
         ensures
             made.0.machine_of() == made.1.machine(),

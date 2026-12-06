@@ -1,5 +1,6 @@
-//! Three cores on three threads, one address space held by three tasks, changes while other cores run, a range invalidate that keeps
-//! the copy outside the range, and the kernel asking about each core until every row is clear.
+//! Three cores on three threads sharing one address space through three tasks while it changes.
+//!
+//! A range invalidate keeps the copy outside the range, and the kernel asks about each core until every row is clear.
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use vstd::prelude::*;
@@ -104,14 +105,14 @@ pub open spec fn ready<V: SharedVolatileBytes + Copy + 'static>(
             == capability
 }
 
-/// One range from address zero.
+/// Returns one range from address zero.
 fn range_from_zero(length: u64) -> (ranges: Vec<AddressRange>) {
     let mut ranges = Vec::new();
     ranges.push(AddressRange { address: 0, length });
     ranges
 }
 
-/// A core's handler: takes the kernel's lock, clears the core's own row over the ranges, and says whether its own row is clear of them.
+/// Handles an invalidate on a core: clears its own row over the ranges under the kernel's lock, and says whether the row is clear.
 fn invalidate_own_core<V: SharedVolatileBytes + Copy + 'static>(
     core: &mut SoftwareLogicalCore<V>,
     index: u64,
@@ -147,8 +148,9 @@ fn invalidate_own_core<V: SharedVolatileBytes + Copy + 'static>(
     cleared
 }
 
-/// Sets a task's table on a core that has joined the task's one address space, handing nothing over: the core keeps every
-/// address space it joined, so it holds every address space of the table, which is what a run requires.
+/// Sets a task's table on a core that joined the task's one address space, handing nothing over.
+///
+/// The core keeps every address space it joined, so it holds every one of the table, which is what a run requires.
 fn set_handing_nothing<V: SharedVolatileBytes + Copy + 'static>(
     core: &mut SoftwareLogicalCore<V>,
     memory_capabilities: &SoftwareMemoryCapabilityTable<V>,
@@ -239,7 +241,7 @@ fn load_handing<V: SharedVolatileBytes + Copy + 'static>(
     missing.len() == 0
 }
 
-/// What another core's thread does: runs its task twice, is interrupted, and clears its own row over the narrowed range.
+/// Runs another core's thread: its task twice, an interrupt, and a clear of its own row over the narrowed range.
 fn other_core<V: SharedVolatileBytes + Copy + 'static>(
     mut core: SoftwareLogicalCore<V>,
     index: u64,
@@ -312,7 +314,7 @@ fn task_memory<V: SharedVolatileBytes + Copy>(
     }
 }
 
-/// Whether a task's table places two address spaces by their own lengths: the long one cannot start inside the short one, and can right after it.
+/// Says whether a task's table places two address spaces by their own lengths, not one fixed length.
 fn places_by_own_length<V: SharedVolatileBytes + Copy>(
     long: &SoftwareAddressSpace<V>,
     short: &SoftwareAddressSpace<V>,
@@ -356,7 +358,7 @@ fn every_row_clear<V: SharedVolatileBytes + Copy>(
     clear
 }
 
-/// Three cores on three threads read one address space through three tasks while the first changes it, then the kernel asks about each core.
+/// Runs three cores on three threads that read one address space through three tasks while the first changes it.
 pub fn three_cores_one_address_space<V: SharedVolatileBytes + Copy + Send + Sync + 'static>(
     view: V,
     other_view: V,
