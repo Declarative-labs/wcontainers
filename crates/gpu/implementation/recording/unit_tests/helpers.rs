@@ -40,6 +40,13 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
 @fragment fn per_sample(@builtin(sample_index) i: u32) -> @location(0) vec4<f32> {
     return vec4<f32>(f32(i) / 3.0, 0.0, 0.0, 1.0);
 }
+struct Varied { @builtin(position) p: vec4<f32>, @location(0) @interpolate(perspective, sample) u: f32 }
+@vertex fn varied(@location(0) p: vec2<f32>) -> Varied {
+    return Varied(vec4<f32>(p, 0.5, 1.0), (p.x + 1.0) * 0.5);
+}
+@fragment fn at_sample(@location(0) @interpolate(perspective, sample) u: f32) -> @location(0) vec4<f32> {
+    return vec4<f32>(u, 0.0, 0.0, 1.0);
+}
 ";
 
 /// What the tests draw with: one recorder and the blocks they share.
@@ -601,6 +608,37 @@ fn multisampled_targets_of_different_sizes_are_fitted_through_the_resolved_value
     multisampled_targets_fitted(false);
 }
 
+/// A program run per sample sees its varyings at that sample's own position.
+///
+/// On a 1 by 1 target of 4 samples, a varying of the framebuffer's x interpolated at the sample
+/// holds each sample's x in WebGPU's standard 4-sample pattern: 0.375, 0.875, 0.125 and 0.625,
+/// stored as red 96, 223, 32 and 159.
+#[test]
+fn a_program_run_per_sample_sees_each_samples_own_position() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let target = k.target_of(1, 1, Format::Rgba8Unorm, 4);
+    let v = shader(&mut k.r, "varied", ShaderStage::Vertex);
+    let f = shader(&mut k.r, "at_sample", ShaderStage::Fragment);
+    let program =
+        k.r.create_program(&Program::Render {
+            vertex: &v,
+            fragment: Some(&f),
+        })
+        .unwrap();
+    let none = k.depth(None, false);
+    passes
+        .set_targets(&mut k.r, colors(target.clone()))
+        .unwrap();
+    let area = passes.before_draw(&mut k.r, &[]).unwrap();
+    k.draw((1, 1), area, &program, &none, [None; MAX_BINDING_SETS]);
+    passes.close(&mut k.r).unwrap();
+    k.healthy();
+    let held = texture_bytes(&k.r, target.texture).unwrap();
+    let reds: Vec<u8> = (0..4).map(|s| held[s * 4]).collect();
+    assert_eq!(reds, [96, 223, 32, 159]);
+}
+
 /// Integer samples, unsigned and signed, cannot be resolved, so without reading samples in
 /// programs the tracker reports the fitting absent.
 #[test]
@@ -1149,6 +1187,45 @@ fn each_colour_target_keeps_its_own_load_op() {
         [0, 255, 0, 255].repeat(4)
     );
     k.healthy();
+}
+
+/// A resolve target fitted in a colour slot other than 0 holds its own slot's resolved value.
+///
+/// Slot 0 is a 4 by 4 multisampled target with a 4 by 4 resolve target, cleared to red; slot 1 a
+/// 2 by 2 one with a 2 by 2 resolve target, cleared to green, so slot 1's target and resolve
+/// target are fitted into temporaries of the pass's size. A resolve target holds the resolved
+/// value of its attachment after the pass (WebGPU `resolveTarget`): red in all 16 texels of slot
+/// 0's, green in all 4 of slot 1's.
+#[test]
+fn a_fitted_resolve_in_slot_one_holds_its_own_resolved_clear() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let first = k.target(4, 4, Format::Rgba8Unorm);
+    let second = k.target(2, 2, Format::Rgba8Unorm);
+    let mut targets = colors(k.target_of(4, 4, Format::Rgba8Unorm, 4));
+    targets.colors[0].as_mut().unwrap().resolve = Some(first.clone());
+    targets.colors[1] = Some(ColorTarget {
+        target: k.target_of(2, 2, Format::Rgba8Unorm, 4),
+        resolve: Some(second.clone()),
+    });
+    passes.set_targets(&mut k.r, targets).unwrap();
+    passes
+        .clear_color(&mut k.r, 0, f32s([1.0, 0.0, 0.0, 1.0]))
+        .unwrap();
+    passes
+        .clear_color(&mut k.r, 1, f32s([0.0, 1.0, 0.0, 1.0]))
+        .unwrap();
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    passes.close(&mut k.r).unwrap();
+    k.healthy();
+    assert_eq!(
+        texture_bytes(&k.r, first.texture).unwrap(),
+        [255, 0, 0, 255].repeat(16)
+    );
+    assert_eq!(
+        texture_bytes(&k.r, second.texture).unwrap(),
+        [0, 255, 0, 255].repeat(4)
+    );
 }
 
 /// A query past its set's room ends only the interface query that was begun.
@@ -2385,6 +2462,81 @@ fn the_occlusion_counter_copies_the_depth_once_a_query() {
     // 0.5 passes its 4 samples against 0.6; 0.55 none against the 0.5 the first wrote.
     assert_eq!(counter.end(&mut k.r, &mut passes).unwrap(), 4);
     assert_eq!(k.calls("copy_texture"), copies + 1);
+    k.healthy();
+}
+
+/// A depth target at level 1 and layer 1 of a 4 by 4 texture of 2 levels and 2 layers is copied
+/// from that level and layer.
+///
+/// Only level 1's layer 1 is cleared to 0.6; the rest holds 0.0. A draw at 0.5 writing depth
+/// with `Less` passes its 4 samples against 0.6, and none against 0.0.
+#[test]
+fn the_occlusion_counter_copies_the_depth_from_the_targets_level_and_layer() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let p = k.program("color");
+    let counting = k.program("counting");
+    let writes = k.depth(Some(CompareFn::Less), true);
+    let near = k.params(0, [1.0; 4], 0.5);
+    let texture =
+        k.r.create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Depth32Float,
+            width: 4,
+            height: 4,
+            depth_or_layers: 2,
+            mip_levels: 2,
+            samples: 1,
+            usage: TextureUsage::RENDER | TextureUsage::COPY_SRC,
+            cube: false,
+            reinterpret: false,
+        })
+        .unwrap();
+    let view =
+        k.r.create_view(
+            &texture,
+            &TextureViewDesc {
+                format: Format::Depth32Float,
+                dimension: ViewDimension::D2,
+                base_mip: 1,
+                mip_count: 1,
+                base_layer: 1,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .unwrap();
+    let mut targets = colors(k.target(2, 2, Format::Rgba8Unorm));
+    targets.depth = Some(Target {
+        view,
+        texture,
+        format: Format::Depth32Float,
+        mip: 1,
+        layer: 1,
+        depth_slice: 0,
+        width: 2,
+        height: 2,
+        samples: 1,
+    });
+    passes.set_targets(&mut k.r, targets).unwrap();
+    passes
+        .clear_depth_stencil(&mut k.r, Some(0.6f32.to_bits()), None)
+        .unwrap();
+    passes.close(&mut k.r).unwrap();
+    counter.begin(&mut k.r, &mut passes).unwrap();
+    counted_draw(
+        &mut k,
+        &mut passes,
+        &mut counter,
+        (&p, &counting),
+        (&writes, true),
+        &near,
+        2.0,
+        (None, 4, 1),
+    )
+    .unwrap();
+    assert_eq!(counter.end(&mut k.r, &mut passes).unwrap(), 4);
     k.healthy();
 }
 

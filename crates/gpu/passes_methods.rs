@@ -592,8 +592,8 @@ impl<B: Gpu> PassTracker<B> {
                     (None, r) => r.as_ref().map(|r| &r.view),
                 },
                 load,
-                // A replaced attachment's temporary takes the front's store op: one discarded leaves
-                // its target undefined after the copy back, as the front asked.
+                // A replaced attachment's temporary takes the front's store op: one discarded is
+                // never copied back, so its target is left as the front's discard allows.
                 store,
             });
         }
