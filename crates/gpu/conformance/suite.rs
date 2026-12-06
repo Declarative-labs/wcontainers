@@ -11313,6 +11313,185 @@ pub fn stencil_references_and_masks_are_taken_per_face<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Loads texel (0, 0) of level 1 of layer 1 of a 2D array at binding 32.
+const LOAD_LEVEL_1_LAYER_1: &str = "
+@group(0) @binding(32) var t: texture_2d_array<f32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return textureLoad(t, vec2<i32>(0, 0), 1, 1);
+}
+";
+
+/// Loads texel (0, 0) of slice 1 of level 0 of a 3D texture at binding 32.
+const LOAD_SLICE_1: &str = "
+@group(0) @binding(32) var t: texture_3d<f32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return textureLoad(t, vec3<i32>(0, 0, 1), 0);
+}
+";
+
+/// A draw into a 16-bit packed format holds the format's own bits wherever it draws: level 1 of
+/// layer 1 of a 2D array of two levels and two layers, and slice 1 of a 3D texture of two slices.
+/// The draw writes (0.3, 0.45, 0.8, 1); `b5g6r5unorm` holds red 9 of 31, green 28 of 63 and blue
+/// 25 of 31, `bgr5a1unorm` red 9, green 14 and blue 25 of 31 and alpha 1, which load as 74, 113 (115
+/// for 5 bits), 206 and 255 out of 255, within 1. (Each channel rounds alike from the float and
+/// from its 8-bit value cut to the format's bits, as Mesa's llvmpipe stores it.)
+pub fn a_draw_into_a_16_bit_packed_level_layer_or_slice_holds_its_bits<B: Gpu>(mut b: B) {
+    const DRAWN: &str = "
+    @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.5, 1.0);
+    }
+    @fragment fn fs() -> @location(0) vec4<f32> {
+        return vec4<f32>(0.3, 0.45, 0.8, 1.0);
+    }
+    ";
+    let drawn = program(&mut b, DRAWN, "vs", "fs");
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    let (target, tv) = rgba8_target(&mut b, 1);
+    for (format, want) in [
+        (Format::B5g6r5Unorm, [74u8, 113, 206, 255]),
+        (Format::Bgr5a1Unorm, [74, 115, 206, 255]),
+    ] {
+        if !b.caps().formats.uses[format as usize].contains(FormatUse::RENDER | FormatUse::SAMPLE) {
+            continue;
+        }
+        for three_d in [false, true] {
+            let t = b
+                .create_texture(&TextureDesc {
+                    dimension: if three_d {
+                        TextureDimension::D3
+                    } else {
+                        TextureDimension::D2
+                    },
+                    format,
+                    width: 4,
+                    height: 4,
+                    depth_or_layers: 2,
+                    mip_levels: if three_d { 1 } else { 2 },
+                    samples: 1,
+                    usage: TextureUsage::RENDER | TextureUsage::SAMPLE,
+                    cube: false,
+                    reinterpret: false,
+                })
+                .expect("create_texture");
+            let into = b
+                .create_view(
+                    &t,
+                    &TextureViewDesc {
+                        format,
+                        dimension: if three_d {
+                            ViewDimension::D3
+                        } else {
+                            ViewDimension::D2
+                        },
+                        base_mip: u32::from(!three_d),
+                        mip_count: 1,
+                        base_layer: u32::from(!three_d),
+                        layer_count: 1,
+                        stencil: false,
+                    },
+                )
+                .expect("create_view");
+            let side = if three_d { 4 } else { 2 };
+            let mut pass = color_pass::<B>(&into, LoadOp::Clear([0; 4]));
+            if let Some(c) = pass.colors[0].as_mut() {
+                c.depth_slice = u32::from(three_d);
+            }
+            let vp = viewport(side, side);
+            pass_of(
+                &mut b,
+                &pass,
+                &[call(
+                    &drawn,
+                    &bl,
+                    &ds,
+                    &rs,
+                    &vl,
+                    &streams,
+                    &vp,
+                    Topology::TriangleStrip,
+                    vertices(0, 4),
+                )],
+            );
+            let whole = b
+                .create_view(
+                    &t,
+                    &TextureViewDesc {
+                        format,
+                        dimension: if three_d {
+                            ViewDimension::D3
+                        } else {
+                            ViewDimension::D2Array
+                        },
+                        base_mip: 0,
+                        mip_count: if three_d { 1 } else { 2 },
+                        base_layer: 0,
+                        layer_count: if three_d { 1 } else { 2 },
+                        stencil: false,
+                    },
+                )
+                .expect("create_view");
+            let set = b
+                .create_binding_set(&[BindingEntry {
+                    binding: 32,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Texture(&whole),
+                }])
+                .expect("create_binding_set");
+            let source = if three_d {
+                LOAD_SLICE_1
+            } else {
+                LOAD_LEVEL_1_LAYER_1
+            };
+            let load = program(&mut b, source, "vs", "fs");
+            let one = viewport(1, 1);
+            pass_of(
+                &mut b,
+                &color_pass::<B>(&tv, LoadOp::Clear([0; 4])),
+                &[DrawCall {
+                    bindings: [Some(&set), None, None, None],
+                    ..call(
+                        &load,
+                        &bl,
+                        &ds,
+                        &rs,
+                        &vl,
+                        &streams,
+                        &one,
+                        Topology::TriangleStrip,
+                        vertices(0, 4),
+                    )
+                }],
+            );
+            let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(1, 1, 1), 4);
+            let what = if three_d {
+                "slice 1 of a 3D texture"
+            } else {
+                "level 1 of layer 1"
+            };
+            if got.iter().zip(&want).any(|(g, w)| g.abs_diff(*w) > 1) {
+                panic!("{format:?}, {what}: {got:?}, expected {want:?} within 1");
+            }
+            b.destroy(Object::BindingSet(set));
+            b.destroy(Object::Program(load));
+        }
+    }
+    ok(&mut b);
+}
+
 /// Generates mips twice over two level ranges of one texture and states both levels after each call.
 pub fn generate_mips_fills_the_levels_each_call_names<B: Gpu>(mut b: B) {
     // `generate_mips` fills the levels each call names: a three-level 4 by 4 texture of grey 200 at level 0
@@ -13448,6 +13627,11 @@ macro_rules! tests {
         #[test]
         fn stencil_references_and_masks_are_taken_per_face() {
             $crate::stencil_references_and_masks_are_taken_per_face($value);
+        }
+
+        #[test]
+        fn a_draw_into_a_16_bit_packed_level_layer_or_slice_holds_its_bits() {
+            $crate::a_draw_into_a_16_bit_packed_level_layer_or_slice_holds_its_bits($value);
         }
 
         #[test]
