@@ -511,6 +511,11 @@ impl<B: Gpu> TranslatedDevice<B> {
     pub fn resources_held(&self) -> Option<usize> {
         self.run(|confined| confined.resources.len())
     }
+
+    /// How many render target views the device's front holds alive.
+    pub fn views_held(&self) -> Option<usize> {
+        self.run(|confined| confined.views.len())
+    }
 }
 
 impl<B: Gpu> Clone for TranslatedDevice<B> {

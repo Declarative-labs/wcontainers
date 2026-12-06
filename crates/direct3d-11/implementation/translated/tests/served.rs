@@ -1689,3 +1689,28 @@ fn a_render_target_view_is_cleared_to_its_color_either_way() {
     front.copy_resource(&copied, &made).expect("a copy of one shape");
     assert_eq!(cleared_view(&front.backend.log, color), "0+1 layers 1+1");
 }
+
+#[test]
+fn render_target_views_compare_as_their_objects_and_one_let_go_is_gone() {
+    // COM's identity: a view equals itself and its clones and no other, even of the same resource and description; equal
+    // views hash alike (std's Hash). A view's last holder let go, the front holds it no more.
+    use std::hash::{BuildHasher, RandomState};
+    let state = RandomState::new();
+    let (device, _, _) = at_11_0();
+    let texture = device.create_texture_2d(&target_8x4(), &[]).expect("a render target");
+    let one = device.create_render_target_view(ResourceRef::Texture2D(&texture), None).expect("a render target view");
+    let other = device.create_render_target_view(ResourceRef::Texture2D(&texture), None).expect("a render target view");
+    let twin = one.clone();
+    assert!(twin == one);
+    assert!(other != one);
+    assert_eq!(state.hash_one(&one), state.hash_one(&twin));
+    assert_eq!(device.0.views_held(), Some(2));
+    drop(one);
+    assert_eq!(device.0.views_held(), Some(2));
+    drop(twin);
+    assert_eq!(device.0.views_held(), Some(1));
+    drop(other);
+    assert_eq!(device.0.views_held(), Some(0));
+    // The view held its texture: with the views gone, the texture alone is left.
+    assert_eq!(device.0.resources_held(), Some(1));
+}
