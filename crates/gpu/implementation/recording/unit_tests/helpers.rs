@@ -1538,7 +1538,7 @@ fn the_occlusion_counter_counts_past_its_formats_bound_in_halves() {
                 index: indexed.then_some(IndexBinding {
                     buffer: &indices,
                     offset: 0,
-                    format: IndexFormat::Uint32,
+                    format: IndexFormat::U32,
                 }),
                 topology,
                 restart: false,
