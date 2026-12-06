@@ -70,7 +70,8 @@ fn run(instruction: Instruction<Infallible>, word: u32, before: &Processor<()>) 
 }
 
 /// Each case gives Arm's vector register, and changes nothing else; a word whose size the instruction leaves
-/// unallocated is undefined. Every instruction this file models has cases.
+/// unallocated is undefined, and `is_unallocated` says so of exactly those words. Every instruction this file models
+/// has cases.
 #[test]
 fn each_integer_instruction_gives_arms_state() {
     let mut failures: Vec<String> = Vec::new();
@@ -114,6 +115,9 @@ fn each_integer_instruction_gives_arms_state() {
         };
         if !right {
             failures.push(format!("{line}\n  model: {:x?}", got.vector_registers));
+        }
+        if crate::scalable::is_unallocated(instruction, word) != (after == "undefined") {
+            failures.push(format!("{line}\n  is_unallocated disagrees"));
         }
         named.insert(name);
         checked += 1;
