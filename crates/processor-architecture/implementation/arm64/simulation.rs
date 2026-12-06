@@ -82,6 +82,16 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
         let mut branch_target = None;
         let mut undecided = None;
         let fetched = fetch(memory, processor.program_counter);
+        // A behavior's model decodes its instruction's word without the checks the list's fixed bits make, so a word
+        // of any other instruction is refused here.
+        if let (Ok(word), Some(instruction)) = (fetched, self.to_implemented_instruction())
+            && let Some(record) = instruction.to_record()
+        {
+            assert!(
+                record.fixed_bits.is_matching(word),
+                "a behavior of {instruction:?} is applied to {word:#010x}, which is no encoding of its instruction"
+            );
+        }
         // Where the step relation states this instruction's step on the word, its own step is the simulation: it raised
         // or completed the instruction. A behavior of a chip without the instruction is the relation's step on a chip
         // that lacks its encoding; a load or store's, on one that decides its open cases with the behavior's choices;

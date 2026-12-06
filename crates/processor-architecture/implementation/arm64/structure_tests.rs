@@ -15,19 +15,25 @@ use wcontainers_processor_architecture::{ExecutionState, MemoryDelta, Simulator}
 use super::*;
 use crate::behavior::list_known_behaviors;
 use crate::{
-    Arm64, DataAccess, Exception, InstructionFetch, LISTED_INSTRUCTIONS, User, ZERO_PROCESSOR,
+    AccessDirection, Arm64, DataAccess, Exception, FaultStatus, InstructionFetch,
+    LISTED_INSTRUCTIONS, User, ZERO_PROCESSOR,
 };
 
-/// One `info` line for each instruction, then one case per line: the instruction, its word, the choice of a misaligned
-/// SP the case holds for (`sp=F` faults, `sp=A` accesses, `*` both) and the planted bug (0 for none); the registers and
-/// the 128 bytes of memory before, every other register and byte zero; and what Arm's pseudocode changes,
-/// `w=<address>:<bytes>` for the bytes it writes, or the exception. All values hexadecimal.
+/// One `info` line for each instruction, then one case per line: the instruction, its word, the choices the case holds
+/// for (`sp=F` a misaligned SP faults, `sp=A` it accesses, `tag=K` a fault address keeps its tag, `tag=C` it clears the
+/// tag's top nibble, `af=N` a store across a fault writes nothing, `af=B` the bytes below it; `*` any) and the planted
+/// bug (0 for none); the registers, the 128 bytes of memory before, every other register and byte zero, and `page=none`
+/// or `page=ro` where the second data page has no entry or is read-only; and what Arm's pseudocode changes,
+/// `w=<address>:<bytes>` for the bytes it writes, `abort=<r|w>:<t3|p3>:<address>` for a data abort, or the exception.
+/// All values hexadecimal.
 const CASES: &str = include_str!("structure_cases.txt");
 /// The page the word runs from.
 const CODE: u64 = 1 << 12;
-/// The two read-write pages the cases' addresses lie in.
+/// The two read-write pages the cases' addresses lie in, the second of which a fault case takes away or makes
+/// read-only.
 const DATA: u64 = 0x1_0000;
-const DATA_BYTES: u64 = 2 << 12;
+const PAGE: u64 = 1 << 12;
+const DATA_BYTES: u64 = 2 * PAGE;
 
 fn number(text: &str) -> u64 {
     u64::from_str_radix(text, 16).expect("hexadecimal")
@@ -93,7 +99,7 @@ fn to_instruction(name: &str) -> Instruction<Infallible> {
         .expect("a listed instruction")
 }
 
-/// The structure behaviors of the instruction, with the choice of a misaligned SP the case names.
+/// The structure behaviors of the instruction that make every choice the case names.
 fn to_behaviors(
     instruction: Instruction<Infallible>,
     choice: &str,
@@ -101,15 +107,63 @@ fn to_behaviors(
     list_known_behaviors::<Infallible, Infallible>(instruction)
         .into_iter()
         .filter(|behavior| match behavior {
-            PreciseInstruction::Structure { choices, .. } => match choice {
-                "*" => true,
-                "sp=F" => choices.misaligned_stack_pointer == MisalignedStackPointer::Faults,
-                "sp=A" => choices.misaligned_stack_pointer == MisalignedStackPointer::Accesses,
-                _ => panic!("no choice {choice}"),
-            },
+            PreciseInstruction::Structure { choices, .. } => {
+                choice == "*"
+                    || choice.split(',').all(|token| match token {
+                        "sp=F" => {
+                            choices.misaligned_stack_pointer == MisalignedStackPointer::Faults
+                        }
+                        "sp=A" => {
+                            choices.misaligned_stack_pointer == MisalignedStackPointer::Accesses
+                        }
+                        "tag=K" => choices.fault_address_tag == FaultAddressTag::KeepsTopByte,
+                        "tag=C" => choices.fault_address_tag == FaultAddressTag::ClearsTopNibble,
+                        "af=N" => choices.across_fault == Some(StoreAcrossFault::WritesNothing),
+                        "af=B" => {
+                            choices.across_fault == Some(StoreAcrossFault::WritesBytesBelowFault)
+                        }
+                        _ => panic!("no choice {token}"),
+                    })
+            }
             _ => false,
         })
         .collect()
+}
+
+/// The second data page as a case's `page=` names it: no entry, or read-only.
+fn to_second_page(page: &str) -> MemoryDelta<'static, Arm64<User>> {
+    let permission = match page {
+        "none" => PagePermission::Unmapped,
+        "ro" => PagePermission::Mapped {
+            data_access: DataAccess::ReadOnly,
+            instruction_fetch: InstructionFetch::Forbidden,
+        },
+        _ => panic!("no page {page}"),
+    };
+    MemoryDelta::PermissionAssignment {
+        addresses: DATA + PAGE..DATA + 2 * PAGE,
+        permission,
+    }
+}
+
+/// The data abort an `abort=<r|w>:<t3|p3>:<address>` names.
+fn to_data_abort(value: &str) -> Exception {
+    let [access, status, address] = value.split(':').collect::<Vec<_>>()[..] else {
+        panic!("access:status:address: {value}")
+    };
+    Exception::DataAbort {
+        status: match status {
+            "t3" => FaultStatus::TranslationFaultLevel3,
+            "p3" => FaultStatus::PermissionFaultLevel3,
+            _ => panic!("no fault {status}"),
+        },
+        access: match access {
+            "r" => AccessDirection::Read,
+            "w" => AccessDirection::Write,
+            _ => panic!("no access {access}"),
+        },
+        address: number(address),
+    }
 }
 
 /// Each case gives Arm's registers, bytes written and exception, for every behavior of the choice it names, and changes
@@ -139,16 +193,20 @@ fn each_structure_instruction_gives_arms_state() {
             ..ZERO_PROCESSOR
         };
         let mut memory = None;
+        let mut second_page = None;
         for token in before.split(' ') {
             let (name, value) = token.split_once('=').expect("name=value");
             if name == "m" {
                 let (start, bytes) = value.split_once(':').expect("address:bytes");
                 memory = Some(to_memory(word, number(start), to_bytes(bytes)));
+            } else if name == "page" {
+                second_page = Some(to_second_page(value));
             } else {
                 assign(&mut processor, name, value);
             }
         }
-        let memory = memory.expect("the memory before");
+        let mut memory = memory.expect("the memory before");
+        memory.extend(second_page);
         let mut expected = processor.clone();
         let mut written: BTreeMap<u64, u8> = BTreeMap::new();
         match after {
@@ -158,7 +216,11 @@ fn each_structure_instruction_gives_arms_state() {
                 expected.program_counter = CODE + 4;
                 for token in after.split(' ').filter(|token| *token != "none") {
                     let (name, value) = token.split_once('=').expect("name=value");
-                    if name == "w" {
+                    if name == "abort" {
+                        // A faulting instruction does not complete: no register changes.
+                        expected.program_counter = CODE;
+                        expected.exception = Some(to_data_abort(value));
+                    } else if name == "w" {
                         let (start, bytes) = value.split_once(':').expect("address:bytes");
                         for (index, byte) in to_bytes(bytes).into_iter().enumerate() {
                             written.insert(number(start) + index as u64, byte);
@@ -213,7 +275,7 @@ fn each_structure_instruction_gives_arms_state() {
         failures.len(),
         failures[..failures.len().min(8)].join("\n")
     );
-    assert_eq!((checked, raised, wrote), (2401, 321, 958));
+    assert_eq!((checked, raised, wrote), (3103, 1023, 1222));
     assert_eq!(named.len(), 150);
 }
 
@@ -328,4 +390,23 @@ fn text_is_the_same_only_byte_for_byte() {
         ],
         [true, true, false, false, false, false]
     );
+}
+
+/// A structure behavior is applied only to a word of its instruction: its decode leaves out the checks the list's fixed
+/// bits make, so the Simulator refuses a word that lacks one of them.
+#[test]
+#[should_panic(expected = "which is no encoding of its instruction")]
+fn a_structure_behavior_refuses_a_word_of_another_instruction() {
+    let instruction = to_instruction("Ld1Four");
+    let fixed = instruction.to_record().expect("listed").fixed_bits;
+    let word = fixed.value ^ (1 << fixed.mask.trailing_zeros());
+    let behavior = to_behaviors(instruction, "*")[0];
+    let state = ExecutionState {
+        processor: Processor {
+            program_counter: CODE,
+            ..ZERO_PROCESSOR
+        },
+        memory_mutations: to_memory(word, DATA, Vec::new()),
+    };
+    let _ = behavior.simulate_state(state);
 }
