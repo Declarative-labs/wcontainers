@@ -1446,6 +1446,25 @@ impl FlatGridInfo {
         keys.object(ObjectKind::Resource, self.indirect_draw_count);
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::GridInfo<'a, G::Resource>> {
+        Some(wcontainers_gallium::GridInfo {
+            variable_shared_mem: self.variable_shared_mem,
+            work_dim: self.work_dim,
+            block: self.block,
+            last_block: self.last_block,
+            grid: self.grid,
+            grid_base: self.grid_base,
+            indirect: held.resource(self.indirect)?,
+            indirect_offset: self.indirect_offset,
+            indirect_stride: self.indirect_stride,
+            draw_count: self.draw_count,
+            indirect_draw_count_offset: self.indirect_draw_count_offset,
+            indirect_draw_count: held.resource(self.indirect_draw_count)?,
+        })
+    }
 }
 
 /// Mesa's `pipe_image_view.u.tex` as the glue's C copies it (`struct wc_flat_pipe_image_view__u__tex` of flat.h).

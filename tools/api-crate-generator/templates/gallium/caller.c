@@ -44,6 +44,7 @@ int wc_caller_blit(uintptr_t first, uintptr_t second);
 int wc_caller_copy(uintptr_t first, uintptr_t second);
 int wc_caller_mipmap(uintptr_t first, uintptr_t second, uint8_t *answers);
 int wc_caller_clear(uintptr_t address);
+int wc_caller_clear_surfaces(uintptr_t first, uintptr_t second);
 int wc_caller_frontbuffer(uintptr_t first, uintptr_t second);
 int wc_caller_queries(uintptr_t first, uintptr_t second, int ready);
 uintptr_t wc_caller_query_result_size(void);
@@ -1279,6 +1280,95 @@ int wc_caller_clear(uintptr_t address)
         ctx->destroy(ctx);
     }
     screen->destroy(screen);
+    return status;
+}
+
+/* A surface naming `texture`, each field a value of its own past the width a narrower copy would keep (as
+ * `filled_framebuffer`'s first color buffer; tests/served.rs's `surface_of` states it). */
+static void filled_surface(struct pipe_surface *surface, struct pipe_resource *texture)
+{
+    memset(surface, 0, sizeof *surface);
+    surface->reference.count = -(int32_t)(WC_PAST_16_BITS + 10);
+    surface->format = WC_PAST_8_BITS + 20;
+    surface->nr_samples = WC_PAST_8_BITS + 30;
+    surface->first_layer = WC_PAST_8_BITS + 40;
+    surface->last_layer = WC_PAST_8_BITS + 50;
+    surface->level = WC_TOP_BIT_32 + WC_PAST_16_BITS + 60;
+    surface->texture = texture;
+}
+
+/* A grid naming `indirect` and `count` (each a resource or none), each number a value of its own with its top bit set
+ * (tests/served.rs's `grid_launched` states it). Its global buffers, which the trait does not carry, none. */
+static void filled_grid(struct pipe_grid_info *grid, struct pipe_resource *indirect, struct pipe_resource *count)
+{
+    const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
+    memset(grid, 0, sizeof *grid);
+    grid->variable_shared_mem = top + 101;
+    grid->work_dim = top + 102;
+    for (unsigned i = 0; i < 3; i++) {
+        grid->block[i] = top + 110 + i;
+        grid->last_block[i] = top + 120 + i;
+        grid->grid[i] = top + 130 + i;
+        grid->grid_base[i] = top + 140 + i;
+    }
+    grid->indirect = indirect;
+    grid->indirect_offset = top + 151;
+    grid->indirect_stride = top + 152;
+    grid->draw_count = top + 153;
+    grid->indirect_draw_count_offset = top + 154;
+    grid->indirect_draw_count = count;
+}
+
+/* Surfaces cleared and grids launched through a context of the first screen, each number a value of its own: a color
+ * target with the render condition, a depth and stencil surface without it, and a grid naming the first screen's
+ * resource as its indirect buffer, then as its count; then as Mesa never would, each refused (reaching nothing): a
+ * surface naming the second screen's resource, no surface, no color, a grid naming the second screen's resource, no
+ * grid. 0 when the context and both resources were made, else 2; everything is let go of and both screens destroyed. */
+int wc_caller_clear_surfaces(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *a = one->resource_create(one, &templat);
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    if (!ctx || !a || !other) {
+        status = 2;
+    } else {
+        const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
+        struct pipe_surface surface, foreign;
+        filled_surface(&surface, a);
+        filled_surface(&foreign, other);
+        union pipe_color_union color;
+        color.ui[0] = top + 3;
+        color.ui[1] = top + 4;
+        color.ui[2] = top + 5;
+        color.ui[3] = top + 6;
+        struct pipe_grid_info grid;
+        ctx->clear_render_target(ctx, &surface, &color, top + 11, top + 12, top + 13, top + 14, true);
+        ctx->clear_depth_stencil(ctx, &surface, top + 21, -0.1875, top + 22, top + 23, top + 24, top + 25, top + 26, false);
+        filled_grid(&grid, a, NULL);
+        ctx->launch_grid(ctx, &grid);
+        filled_grid(&grid, NULL, a);
+        ctx->launch_grid(ctx, &grid);
+        ctx->clear_render_target(ctx, &foreign, &color, top + 11, top + 12, top + 13, top + 14, true);
+        ctx->clear_render_target(ctx, NULL, &color, top + 11, top + 12, top + 13, top + 14, true);
+        ctx->clear_render_target(ctx, &surface, NULL, top + 11, top + 12, top + 13, top + 14, true);
+        ctx->clear_depth_stencil(ctx, &foreign, top + 21, -0.1875, top + 22, top + 23, top + 24, top + 25, top + 26, false);
+        ctx->clear_depth_stencil(ctx, NULL, top + 21, -0.1875, top + 22, top + 23, top + 24, top + 25, top + 26, false);
+        filled_grid(&grid, other, NULL);
+        ctx->launch_grid(ctx, &grid);
+        ctx->launch_grid(ctx, NULL);
+    }
+    if (other)
+        resource_let_go(two, other);
+    if (a)
+        resource_let_go(one, a);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
     return status;
 }
 

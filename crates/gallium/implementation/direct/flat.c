@@ -23,6 +23,7 @@ void wc_flat_pipe_draw_indirect_info_from(const struct pipe_draw_indirect_info *
 void wc_flat_pipe_draw_info_from(const struct pipe_draw_info *in, struct wc_flat_pipe_draw_info *out);
 void wc_flat_pipe_draw_start_count_bias_from(const struct pipe_draw_start_count_bias *in, struct wc_flat_pipe_draw_start_count_bias *out);
 void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out);
+void wc_flat_pipe_grid_info_from(const struct pipe_grid_info *in, struct wc_flat_pipe_grid_info *out);
 void wc_flat_pipe_poly_stipple_from(const struct pipe_poly_stipple *in, struct wc_flat_pipe_poly_stipple *out);
 void wc_flat_pipe_rasterizer_state_from(const struct pipe_rasterizer_state *in, struct wc_flat_pipe_rasterizer_state *out);
 void wc_flat_pipe_resource_from(const struct pipe_resource *in, struct wc_flat_pipe_resource *out);
@@ -31,6 +32,7 @@ void wc_flat_pipe_sampler_view_from(const struct pipe_sampler_view *in, struct w
 void wc_flat_pipe_scissor_state_from(const struct pipe_scissor_state *in, struct wc_flat_pipe_scissor_state *out);
 void wc_flat_pipe_shader_state_from(const struct pipe_shader_state *in, struct wc_flat_pipe_shader_state *out);
 void wc_flat_pipe_stencil_ref_from(const struct pipe_stencil_ref *in, struct wc_flat_pipe_stencil_ref *out);
+void wc_flat_pipe_surface_from(const struct pipe_surface *in, struct wc_flat_pipe_surface *out);
 void wc_flat_pipe_vertex_element_from(const struct pipe_vertex_element *in, struct wc_flat_pipe_vertex_element *out);
 void wc_flat_pipe_viewport_state_from(const struct pipe_viewport_state *in, struct wc_flat_pipe_viewport_state *out);
 
@@ -624,6 +626,31 @@ void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in
     out->resolve = wc_key_of_resource(in->resolve);
 }
 
+void wc_flat_pipe_grid_info_from(const struct pipe_grid_info *in, struct wc_flat_pipe_grid_info *out)
+{
+    memset(out, 0, sizeof *out);
+    out->variable_shared_mem = in->variable_shared_mem;
+    out->work_dim = in->work_dim;
+    for (unsigned i0 = 0; i0 < 3; i0++) {
+        out->block[i0] = in->block[i0];
+    }
+    for (unsigned i0 = 0; i0 < 3; i0++) {
+        out->last_block[i0] = in->last_block[i0];
+    }
+    for (unsigned i0 = 0; i0 < 3; i0++) {
+        out->grid[i0] = in->grid[i0];
+    }
+    for (unsigned i0 = 0; i0 < 3; i0++) {
+        out->grid_base[i0] = in->grid_base[i0];
+    }
+    out->indirect = wc_key_of_resource(in->indirect);
+    out->indirect_offset = in->indirect_offset;
+    out->indirect_stride = in->indirect_stride;
+    out->draw_count = in->draw_count;
+    out->indirect_draw_count_offset = in->indirect_draw_count_offset;
+    out->indirect_draw_count = wc_key_of_resource(in->indirect_draw_count);
+}
+
 void wc_flat_pipe_poly_stipple_from(const struct pipe_poly_stipple *in, struct wc_flat_pipe_poly_stipple *out)
 {
     memset(out, 0, sizeof *out);
@@ -831,6 +858,18 @@ void wc_flat_pipe_stencil_ref_from(const struct pipe_stencil_ref *in, struct wc_
     for (unsigned i0 = 0; i0 < 2; i0++) {
         out->ref_value[i0] = in->ref_value[i0];
     }
+}
+
+void wc_flat_pipe_surface_from(const struct pipe_surface *in, struct wc_flat_pipe_surface *out)
+{
+    memset(out, 0, sizeof *out);
+    out->reference.count = in->reference.count;
+    out->format = in->format;
+    out->nr_samples = in->nr_samples;
+    out->first_layer = in->first_layer;
+    out->last_layer = in->last_layer;
+    out->level = in->level;
+    out->texture = wc_key_of_resource(in->texture);
 }
 
 void wc_flat_pipe_vertex_element_from(const struct pipe_vertex_element *in, struct wc_flat_pipe_vertex_element *out)

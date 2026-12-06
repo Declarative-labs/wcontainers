@@ -913,6 +913,7 @@ void wc_flat_pipe_draw_start_count_bias_from(const struct pipe_draw_start_count_
 struct pipe_framebuffer_state;
 void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out);
 struct pipe_grid_info;
+void wc_flat_pipe_grid_info_from(const struct pipe_grid_info *in, struct wc_flat_pipe_grid_info *out);
 struct pipe_image_view;
 struct pipe_mesh_caps;
 struct pipe_poly_stipple;
@@ -940,6 +941,7 @@ struct pipe_stencil_state;
 struct pipe_stream_output;
 struct pipe_stream_output_info;
 struct pipe_surface;
+void wc_flat_pipe_surface_from(const struct pipe_surface *in, struct wc_flat_pipe_surface *out);
 struct pipe_tex2d_from_buf;
 struct pipe_vertex_buffer;
 struct pipe_vertex_element;

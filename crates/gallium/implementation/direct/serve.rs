@@ -212,6 +212,12 @@ pub struct Table {
     generate_mipmap: extern "C" fn(usize, usize, usize, u32, u32, u32, u32, u32) -> u8,
     /// `pipe_context.clear`.
     clear: extern "C" fn(usize, usize, u32, u32, u8, u8, FlatScissorState, u32, u32, u32, u32, f64, u32),
+    /// `pipe_context.clear_render_target`.
+    clear_render_target: extern "C" fn(usize, usize, FlatSurface, u32, u32, u32, u32, u32, u32, u32, u32, u8),
+    /// `pipe_context.clear_depth_stencil`.
+    clear_depth_stencil: extern "C" fn(usize, usize, FlatSurface, u32, f64, u32, u32, u32, u32, u32, u8),
+    /// `pipe_context.launch_grid`.
+    launch_grid: extern "C" fn(usize, usize, FlatGridInfo),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -369,6 +375,9 @@ impl<G: Servable> Served<G> {
             texture_subdata: texture_subdata::<G>,
             generate_mipmap: generate_mipmap::<G>,
             clear: clear::<G>,
+            clear_render_target: clear_render_target::<G>,
+            clear_depth_stencil: clear_depth_stencil::<G>,
+            launch_grid: launch_grid::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -1424,6 +1433,47 @@ extern "C" fn clear<G: Servable>(screen: usize, context: usize, buffers: u32, co
             None
         };
         context.clear(buffers, color_clear_mask, stencil_clear_mask, scissor_state.as_ref(), &[color0, color1, color2, color3], depth, stencil);
+    })
+}
+
+/// Mesa's `pipe_context.clear_render_target`, from its trampoline in serve.c.
+extern "C" fn clear_render_target<G: Servable>(screen: usize, context: usize, dst: FlatSurface, color0: u32, color1: u32, color2: u32, color3: u32, dstx: u32, dsty: u32, width: u32, height: u32, render_condition_enabled: u8) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let mut keys = Keys::default();
+        dst.keys(&mut keys);
+        let held = served.held(&keys);
+        let Some(dst) = dst.owned(&held) else { return };
+        let Some(render_condition_enabled) = flag(render_condition_enabled) else { return };
+        context.clear_render_target(&dst, &[color0, color1, color2, color3], dstx, dsty, width, height, render_condition_enabled);
+    })
+}
+
+/// Mesa's `pipe_context.clear_depth_stencil`, from its trampoline in serve.c.
+extern "C" fn clear_depth_stencil<G: Servable>(screen: usize, context: usize, dst: FlatSurface, clear_flags: u32, depth: f64, stencil: u32, dstx: u32, dsty: u32, width: u32, height: u32, render_condition_enabled: u8) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let mut keys = Keys::default();
+        dst.keys(&mut keys);
+        let held = served.held(&keys);
+        let Some(dst) = dst.owned(&held) else { return };
+        let Some(render_condition_enabled) = flag(render_condition_enabled) else { return };
+        context.clear_depth_stencil(&dst, clear_flags, depth, stencil, dstx, dsty, width, height, render_condition_enabled);
+    })
+}
+
+/// Mesa's `pipe_context.launch_grid`, from its trampoline in serve.c.
+extern "C" fn launch_grid<G: Servable>(screen: usize, context: usize, info: FlatGridInfo) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let mut keys = Keys::default();
+        info.keys(&mut keys);
+        let held = served.held(&keys);
+        let Some(info) = info.owned(&held) else { return };
+        context.launch_grid(&info);
     })
 }
 
@@ -2731,6 +2781,62 @@ mod tests {
             format!("clear buffers 2147549185 color_clear_mask 2147549186 stencil_clear_mask 165 scissor_state None color {color:?} depth -0.1875 stencil 2147549191"),
         ];
         assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// `clear_render_target`, `clear_depth_stencil` and `launch_grid` refuse each key not held and a flag's byte other than 0
+    /// or 1, and carry the rest whole.
+    ///
+    /// A screen not served, a context not held, a surface's or a grid's resource not held, and the render condition's byte
+    /// at 2 reach nothing; with every key held and the byte 0 or 1, the implementation receives the surface naming the
+    /// resource, the flag as given, and the grid with no resource named.
+    #[test]
+    fn surface_clears_refuse_each_key_not_held() {
+        use crate::flat::FlatGridInfo;
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        assert!(context != 0, "a context made");
+        let resource = resource_create::<Recording>(key, 0, crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(resource != 0, "a resource made");
+        let made = log.calls().len();
+        let surface = |texture: usize| FlatSurface { reference: FlatReference { count: -7 }, format: 9, nr_samples: 4, first_layer: 2, last_layer: 3, level: 0x8001_0001, texture };
+        let target = |screen: usize, through: usize, texture: usize, condition: u8| super::clear_render_target::<Recording>(screen, through, surface(texture), 0x8001_0002, 0x8001_0003, 0x8001_0004, 0x8001_0005, 0x8001_0006, 0x8001_0007, 0x8001_0008, 0x8001_0009, condition);
+        let depth = |screen: usize, through: usize, texture: usize, condition: u8| super::clear_depth_stencil::<Recording>(screen, through, surface(texture), 0x8001_000a, 0.75, 0x8001_000b, 0x8001_000c, 0x8001_000d, 0x8001_000e, 0x8001_000f, condition);
+        let grid = |indirect: usize| FlatGridInfo { variable_shared_mem: 1, work_dim: 2, block: [3, 4, 5], last_block: [6, 7, 8], grid: [9, 10, 11], grid_base: [12, 13, 14], indirect, indirect_offset: 15, indirect_stride: 16, draw_count: 17, indirect_draw_count_offset: 18, indirect_draw_count: 0 };
+        target(NEVER_HANDED_OUT, context, resource, 1);
+        target(key, NEVER_HANDED_OUT, resource, 1);
+        target(key, context, NEVER_HANDED_OUT, 1);
+        target(key, context, resource, 2);
+        depth(NEVER_HANDED_OUT, context, resource, 0);
+        depth(key, NEVER_HANDED_OUT, resource, 0);
+        depth(key, context, NEVER_HANDED_OUT, 0);
+        depth(key, context, resource, 2);
+        super::launch_grid::<Recording>(NEVER_HANDED_OUT, context, grid(0));
+        super::launch_grid::<Recording>(key, NEVER_HANDED_OUT, grid(0));
+        super::launch_grid::<Recording>(key, context, grid(NEVER_HANDED_OUT));
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        target(key, context, resource, 1);
+        target(key, context, resource, 0);
+        depth(key, context, resource, 1);
+        depth(key, context, resource, 0);
+        super::launch_grid::<Recording>(key, context, grid(0));
+        let object = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
+        let owned = wcontainers_gallium::Surface { reference: wcontainers_gallium::Reference { count: -7 }, format: wcontainers_gallium::values::Format(9), nr_samples: 4, first_layer: 2, last_layer: 3, level: 0x8001_0001, texture: Some(&object) };
+        let color = [0x8001_0002_u32, 0x8001_0003, 0x8001_0004, 0x8001_0005];
+        let launched = wcontainers_gallium::GridInfo::<wcontainers_gallium_recording::Object> { variable_shared_mem: 1, work_dim: 2, block: [3, 4, 5], last_block: [6, 7, 8], grid: [9, 10, 11], grid_base: [12, 13, 14], indirect: None, indirect_offset: 15, indirect_stride: 16, draw_count: 17, indirect_draw_count_offset: 18, indirect_draw_count: None };
+        let expected = [
+            format!("clear_render_target dst {owned:?} color {color:?} dstx 2147549190 dsty 2147549191 width 2147549192 height 2147549193 render_condition_enabled true"),
+            format!("clear_render_target dst {owned:?} color {color:?} dstx 2147549190 dsty 2147549191 width 2147549192 height 2147549193 render_condition_enabled false"),
+            format!("clear_depth_stencil dst {owned:?} clear_flags 2147549194 depth 0.75 stencil 2147549195 dstx 2147549196 dsty 2147549197 width 2147549198 height 2147549199 render_condition_enabled true"),
+            format!("clear_depth_stencil dst {owned:?} clear_flags 2147549194 depth 0.75 stencil 2147549195 dstx 2147549196 dsty 2147549197 width 2147549198 height 2147549199 render_condition_enabled false"),
+            format!("launch_grid info {launched:?}"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.alive(), 0, "nothing of the implementation left");

@@ -50,6 +50,7 @@ unsafe extern "C" {
     fn wc_caller_copy(first: usize, second: usize) -> i32;
     fn wc_caller_mipmap(first: usize, second: usize, answers: *mut u8) -> i32;
     fn wc_caller_clear(address: usize) -> i32;
+    fn wc_caller_clear_surfaces(first: usize, second: usize) -> i32;
     fn wc_caller_frontbuffer(first: usize, second: usize) -> i32;
     fn wc_caller_queries(first: usize, second: usize, ready: i32) -> i32;
     fn wc_caller_query_result_size() -> usize;
@@ -2426,6 +2427,90 @@ fn clear_run(run: &str) -> Option<Result<(), String>> {
     })())
 }
 
+/// The surface caller.c's `filled_surface` gives, naming `texture`, as the implementation must receive it (p_state.h:412:
+/// a format, a sample count and two layers of 16 bits each, a level of 32).
+fn surface_of(texture: Option<&Arc<wcontainers_gallium_recording::Object>>) -> wcontainers_gallium::Surface<'_, wcontainers_gallium_recording::Object> {
+    use wcontainers_gallium::values::Format;
+    use wcontainers_gallium::{Reference, Surface};
+    Surface {
+        reference: Reference { count: -i32::try_from(PAST_16_BITS + 10).unwrap_or(i32::MAX) },
+        format: Format(PAST_8_BITS + 20),
+        nr_samples: PAST_8_BITS + 30,
+        first_layer: PAST_8_BITS + 40,
+        last_layer: PAST_8_BITS + 50,
+        level: TOP_BIT_32 + PAST_16_BITS + 60,
+        texture,
+    }
+}
+
+/// The grid caller.c's `filled_grid` gives, naming `indirect` and `count`, as the implementation must receive it: every
+/// number of p_state.h:951 whole (each 32 bits, its top bit set).
+fn grid_launched(indirect: Option<&Arc<wcontainers_gallium_recording::Object>>, count: Option<&Arc<wcontainers_gallium_recording::Object>>) -> String {
+    let top = TOP_BIT_32 + PAST_16_BITS;
+    let info = wcontainers_gallium::GridInfo {
+        variable_shared_mem: top + 101,
+        work_dim: top + 102,
+        block: [top + 110, top + 111, top + 112],
+        last_block: [top + 120, top + 121, top + 122],
+        grid: [top + 130, top + 131, top + 132],
+        grid_base: [top + 140, top + 141, top + 142],
+        indirect,
+        indirect_offset: top + 151,
+        indirect_stride: top + 152,
+        draw_count: top + 153,
+        indirect_draw_count_offset: top + 154,
+        indirect_draw_count: count,
+    };
+    format!("launch_grid info {info:?}")
+}
+
+/// Surfaces cleared and grids launched reach the implementation as given: the surface naming its resource by the glue's
+/// handle, the color's four words, every number, the depth and the render condition's flag whole; each grid with its
+/// resources.
+///
+/// A surface or a grid naming a resource its screen never made, no surface, no color and no grid reach nothing; nothing
+/// is left. A process of its own.
+#[test]
+fn surfaces_cleared_and_grids_launched_as_given() {
+    panicking_runs(&["clear surfaces".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs the surfaces' run in the process `one_panicking_run` makes for it; None for a run of another name.
+fn clear_surfaces_run(run: &str) -> Option<Result<(), String>> {
+    if run != "clear surfaces" {
+        return None;
+    }
+    Some((|| -> Result<(), String> {
+        let (first, second) = (Recording::new(), Recording::new());
+        let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+        let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+        let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_clear_surfaces takes the two addresses serve returned (serve.c's live struct pipe_screen), clears surfaces and launches grids through a context of the first, and destroys both")]
+        // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+        let status = unsafe { wc_caller_clear_surfaces(one, two) };
+        same(status, 0, "C's status")?;
+        let resource = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
+        let top = TOP_BIT_32 + PAST_16_BITS;
+        let color = [top + 3, top + 4, top + 5, top + 6];
+        let surface = surface_of(Some(&resource));
+        let expected = vec![
+            PLAIN_CONTEXT.to_string(),
+            RESOURCE_FILLED.to_string(),
+            format!("clear_render_target dst {surface:?} color {color:?} dstx {} dsty {} width {} height {} render_condition_enabled true", top + 11, top + 12, top + 13, top + 14),
+            format!("clear_depth_stencil dst {surface:?} clear_flags {} depth -0.1875 stencil {} dstx {} dsty {} width {} height {} render_condition_enabled false", top + 21, top + 22, top + 23, top + 24, top + 25, top + 26),
+            grid_launched(Some(&resource), None),
+            grid_launched(None, Some(&resource)),
+            "destroy".to_string(),
+            "destroy".to_string(),
+        ];
+        let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+        same(after(&first_log), Some(expected), "the first screen's implementation")?;
+        same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
+        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
+}
+
 /// How many calls caller.c's `wc_caller_mipmap` makes (its WC_MIPMAP_CALLS).
 const MIPMAP_CALLS: usize = 3;
 
@@ -4053,7 +4138,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| release_run(run)).or_else(|| clear_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| release_run(run)).or_else(|| clear_run(run)).or_else(|| clear_surfaces_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {
