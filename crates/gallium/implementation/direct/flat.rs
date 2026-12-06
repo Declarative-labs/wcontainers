@@ -1100,9 +1100,20 @@ impl FlatConstantBuffer {
     /// Lists the objects and the client memory this copy names.
     pub fn keys(&self, keys: &mut Keys) {
         keys.object(ObjectKind::Resource, self.buffer);
-        keys.memory(self.user_buffer, usize::try_from(self.buffer_offset).unwrap_or(usize::MAX), usize::try_from(self.buffer_size).unwrap_or(usize::MAX));
+        keys.memory(self.user_buffer, 0, usize::try_from(self.buffer_size).unwrap_or(usize::MAX));
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ConstantBuffer<'a, G::Resource>> {
+        Some(wcontainers_gallium::ConstantBuffer {
+            buffer: held.resource(self.buffer)?,
+            buffer_offset: self.buffer_offset,
+            buffer_size: self.buffer_size,
+            user_buffer: held.memory(self.user_buffer, 0, usize::try_from(self.buffer_size).unwrap_or(usize::MAX))?,
+        })
+    }
 }
 
 /// Mesa's `pipe_stencil_state` as the glue's C copies it (`struct wc_flat_pipe_stencil_state` of flat.h).

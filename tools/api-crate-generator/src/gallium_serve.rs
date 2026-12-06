@@ -196,6 +196,12 @@ enum Arg {
     /// C copies it where given (a structure of zeros where not) and passes whether it was, as a byte; Rust lends its owned
     /// value or none, refusing a byte other than 0 or 1.
     Given(&'static str, &'static str),
+    /// A plain structure Mesa points at or not, holding client memory read from its start: (name, structure, the field
+    /// holding the memory's address, the field of its length), as gallium_glue's MEMORY_LENGTH says.
+    ///
+    /// As `Given`; C also copies the memory once, from its copy of the structure (none where it names none or a length of
+    /// 0), and passes the copy and its length; Rust holds the copy as the memory the structure names, and lends it.
+    GivenMemory(&'static str, &'static str, &'static str, &'static str),
     /// Mesa's `union pipe_color_union`, which it points at: (name). C refuses none and passes its four words (`ui`) by
     /// value; Rust lends them as the four words they are.
     Color(&'static str),
@@ -301,6 +307,10 @@ const SET_SHADER_BUFFERS: &[Arg] = &[
     Arg::GivenStructures("count", "buffers", "pipe_shader_buffer", Declared::Const),
     Arg::Number("writable_bitmask"),
 ];
+
+/// The arguments of `set_constant_buffer` (p_context.h:592): the stage, the slot, and the buffer or none (none unbinds),
+/// which may name constants in client memory.
+const SET_CONSTANT_BUFFER: &[Arg] = &[Arg::SignedEnumerated("shader", "mesa_shader_stage", "MesaShaderStage"), Arg::Number("index"), Arg::GivenMemory("buf", "pipe_constant_buffer", "user_buffer", "buffer_size")];
 
 /// The argument of `launch_grid` (p_context.h:1094): the grid.
 const LAUNCH_GRID: &[Arg] = &[Arg::Structure("info", "pipe_grid_info", Declared::Const)];
@@ -454,16 +464,53 @@ const SLICE: &[(&str, &str, Served)] = &[
     ("pipe_context", "launch_grid", Served::Reads(LAUNCH_GRID)),
     ("pipe_context", "set_vertex_buffers", Served::Reads(SET_VERTEX_BUFFERS)),
     ("pipe_context", "set_shader_buffers", Served::Reads(SET_SHADER_BUFFERS)),
+    ("pipe_context", "set_constant_buffer", Served::Reads(SET_CONSTANT_BUFFER)),
 ];
+
+/// The planned pointers filled with Mesa's own function (the plan's `Role::MesaFills`), served without a trampoline:
+/// (structure, pointer, the header of Mesa's that declares the function).
+///
+/// The function is the plan's. serve.c sets the pointer to it as it sets each trampoline, and links Mesa's library of it.
+const MESA_FILLED: &[(&str, &str, &str)] = &[("pipe_context", "get_sample_position", "util/u_sample_positions.h")];
+
+/// The function the plan fills a pointer with (`Role::MesaFills`).
+fn mesa_function(structure: &str, pointer: &str) -> Result<&'static str, String> {
+    let entry = PLAN.iter().find(|entry| entry.structure == structure && entry.pointer == pointer).ok_or_else(|| format!("{structure}.{pointer}: not planned"))?;
+    entry.roles.iter().find_map(|role| if let crate::gallium::Role::MesaFills(function) = role { Some(*function) } else { None }).ok_or_else(|| format!("{structure}.{pointer}: not filled by Mesa in the plan"))
+}
 
 /// held.rs's `ObjectKind`, in its order: the kinds plain data names by key.
 const OBJECT_KINDS: &[&str] = &["Resource", "StreamOutputTarget", "SamplerView", "Context"];
 
-/// The served pointers whose glue lends client bytes (an `Arg::Bytes` of a `Served::Reads`), in the slice's order.
+/// The served pointers whose glue lends a copy of memory Mesa's side may change while the implementation is called, and
+/// whose copy only such a change shows, in the slice's order.
 ///
-/// The bytes Mesa's side may change while the implementation is called.
-pub fn lending_client_bytes() -> Vec<&'static str> {
-    SLICE.iter().filter(|(_, _, how)| matches!(how, Served::Reads(args) if args.iter().any(|arg| matches!(arg, Arg::Bytes(..) | Arg::BoxBytes(..))))).map(|(_, pointer, _)| *pointer).collect()
+/// Client bytes (`Arg::Bytes`, `Arg::BoxBytes`), and a list C copies of a structure whose flat copy has Mesa's own
+/// layout (`gallium_glue::mesa_layout`): a list of any other structure shows its copy in its values (keys for objects,
+/// flags and bit-fields checked, members selected).
+pub fn lending_copies(header: &Header) -> Result<Vec<&'static str>, String> {
+    let mut lending = Vec::new();
+    for (_, pointer, how) in SLICE {
+        let lends = match how {
+            Served::Reads(args) | Served::Asks(args) => {
+                let mut lends = false;
+                for arg in *args {
+                    lends |= match arg {
+                        Arg::Bytes(..) | Arg::BoxBytes(..) | Arg::GivenMemory(..) => true,
+                        Arg::Structures(_, _, structure, _) | Arg::GivenStructures(_, _, structure, _) => crate::gallium_glue::mesa_layout(structure, header)?,
+                        _ => false,
+                    };
+                }
+                lends
+            }
+            Served::Draw => crate::gallium_glue::mesa_layout(DRAW_STRUCTURES[2], header)?,
+            _ => false,
+        };
+        if lends {
+            lending.push(*pointer);
+        }
+    }
+    Ok(lending)
 }
 
 /// The structures a served pointer takes from Mesa (each copied by serve.c through its `_from`), in the slice's order.
@@ -498,7 +545,7 @@ pub fn served_structures() -> Vec<&'static str> {
         .copied()
         // (A call's structures, after the others.)
         .chain(SLICE.iter().flat_map(|(_, _, how)| match how {
-            Served::Reads(args) | Served::Asks(args) => args.iter().filter_map(|arg| if let Arg::Structure(_, structure, _) | Arg::Structures(_, _, structure, _) | Arg::GivenStructures(_, _, structure, _) | Arg::Given(_, structure) = arg { Some(*structure) } else { None }).collect(),
+            Served::Reads(args) | Served::Asks(args) => args.iter().filter_map(|arg| if let Arg::Structure(_, structure, _) | Arg::Structures(_, _, structure, _) | Arg::GivenStructures(_, _, structure, _) | Arg::Given(_, structure) | Arg::GivenMemory(_, structure, _, _) = arg { Some(*structure) } else { None }).collect(),
             _ => Vec::new(),
         }))
         .collect()
@@ -657,6 +704,7 @@ fn entry_types(how: Served) -> Option<(String, String, String, &'static str)> {
                 Arg::GivenStructures(_, name, structure, _) => format!("uint8_t {name}_given, const struct {} *{name}", c_flat(structure)),
                 Arg::Double(name) => format!("double {name}"),
                 Arg::Given(name, structure) => format!("uint8_t {name}_given, struct {} {name}", c_flat(structure)),
+                Arg::GivenMemory(name, structure, field, _) => format!("uint8_t {name}_given, struct {} {name}, const uint8_t *{name}_{field}, uintptr_t {name}_{field}_length", c_flat(structure)),
                 Arg::Color(name) => format!("uint32_t {name}0, uint32_t {name}1, uint32_t {name}2, uint32_t {name}3"),
             }).collect();
             let rust: Vec<String> = args.iter().map(|arg| match arg {
@@ -673,6 +721,7 @@ fn entry_types(how: Served) -> Option<(String, String, String, &'static str)> {
                 Arg::GivenStructures(_, name, structure, _) => format!("{name}_given: u8, {name}: *const {}", rust_flat(structure)),
                 Arg::Double(name) => format!("{name}: f64"),
                 Arg::Given(name, structure) => format!("{name}_given: u8, {name}: {}", rust_flat(structure)),
+                Arg::GivenMemory(name, structure, field, _) => format!("{name}_given: u8, {name}: {}, {name}_{field}: *const u8, {name}_{field}_length: usize", rust_flat(structure)),
                 Arg::Color(name) => format!("{name}0: u32, {name}1: u32, {name}2: u32, {name}3: u32"),
             }).collect();
             if matches!(how, Served::Asks(_)) { ("uint8_t".into(), c.join(", "), rust.join(", "), "u8") } else { ("void".into(), c.join(", "), rust.join(", "), "") }
@@ -1044,6 +1093,12 @@ fn reads_body(found: &str, callee: &str, pointer: &str, args: &[Arg], refusing: 
                 "    #[expect(unsafe_code, reason = \"serve.c's wc_{pointer} passes its own copy of the client's {bytes}, {bytes}_length of them (the reach of the box), written, freed only after this entry returns and written by nothing else meanwhile; none (and 0) where the box reads none\")]\n    // SAFETY: the pointer and the length are those of serve.c's copy, live for this call; none is not read.\n    let {bytes}: &[u8] = if {bytes}_length == 0 {{ &[] }} else {{ unsafe {{ core::slice::from_raw_parts({bytes}, {bytes}_length) }} }};"
             );
         }
+        if let Arg::GivenMemory(name, _, field, _) = arg {
+            let _ = writeln!(
+                body,
+                "    #[expect(unsafe_code, reason = \"serve.c's wc_{pointer} passes its own copy of the client memory {name}'s {field} names, {name}_{field}_length bytes from its start, written, freed only after this entry returns and written by nothing else meanwhile; none (and 0) where it names none or none of it\")]\n    // SAFETY: the pointer and the length are those of serve.c's copy, live for this call; none is not read.\n    let {name}_{field}_copy: &[u8] = if {name}_{field}_length == 0 {{ &[] }} else {{ unsafe {{ core::slice::from_raw_parts({name}_{field}, {name}_{field}_length) }} }};"
+            );
+        }
         if let Arg::Bytes(length, bytes) = arg {
             let _ = writeln!(
                 body,
@@ -1052,7 +1107,9 @@ fn reads_body(found: &str, callee: &str, pointer: &str, args: &[Arg], refusing: 
         }
     }
     let structures: Vec<(&str, &str)> = args.iter().filter_map(|arg| if let Arg::Structure(name, structure, _) = arg { Some((*name, *structure)) } else { None }).collect();
-    let given: Vec<(&str, &str)> = args.iter().filter_map(|arg| if let Arg::Given(name, structure) = arg { Some((*name, *structure)) } else { None }).collect();
+    let given: Vec<(&str, &str)> = args.iter().filter_map(|arg| if let Arg::Given(name, structure) | Arg::GivenMemory(name, structure, _, _) = arg { Some((*name, *structure)) } else { None }).collect();
+    // (Memory C copied, held as the range its structure names: from its start, of the length C copied.)
+    let memory: Vec<String> = args.iter().filter_map(|arg| if let Arg::GivenMemory(name, _, field, _) = arg { Some(format!("    held.memory.push((({name}.{field}, 0, {name}_{field}_length), {name}_{field}_copy.to_vec()));\n")) } else { None }).collect();
     let lists: Vec<(&str, &str)> = args.iter().filter_map(|arg| if let Arg::Structures(_, name, structure, _) | Arg::GivenStructures(_, name, structure, _) = arg { Some((*name, *structure)) } else { None }).collect();
     if structures.iter().chain(&lists).chain(&given).any(|(_, structure)| naming(structure)) {
         body.push_str("    let mut keys = Keys::default();\n");
@@ -1062,7 +1119,12 @@ fn reads_body(found: &str, callee: &str, pointer: &str, args: &[Arg], refusing: 
         for (name, _) in &lists {
             let _ = writeln!(body, "    {name}.iter().for_each(|element| element.keys(&mut keys));");
         }
-        body.push_str("    let held = served.held(&keys);\n");
+        if memory.is_empty() {
+            body.push_str("    let held = served.held(&keys);\n");
+        } else {
+            body.push_str("    let mut held = served.held(&keys);\n");
+            body.push_str(&memory.concat());
+        }
     } else if !structures.is_empty() || !lists.is_empty() || !given.is_empty() {
         body.push_str("    let held = Held::<G>::new();\n");
     }
@@ -1077,7 +1139,7 @@ fn reads_body(found: &str, callee: &str, pointer: &str, args: &[Arg], refusing: 
     }
     // (A structure given or not: refused where the byte is neither 0 nor 1; its owned value made only where given.)
     for arg in args {
-        if let Arg::Given(name, structure) = arg {
+        if let Arg::Given(name, structure) | Arg::GivenMemory(name, structure, _, _) = arg {
             let owned = owned_named(name, name, structure, refusing).replace("    let ", "        let ");
             let _ = writeln!(body, "    let Some({name}_given) = flag({name}_given) else {{ return 0 }};\n    let {name} = if {name}_given {{\n{owned}        Some({name})\n    }} else {{\n        None\n    }};");
         }
@@ -1103,7 +1165,7 @@ fn reads_body(found: &str, callee: &str, pointer: &str, args: &[Arg], refusing: 
             Arg::Structures(_, name, _, _) => format!("&{name}"),
             Arg::GivenStructures(_, name, _, _) => format!("{name}_given.then_some(&{name}[..])"),
             Arg::Byte(name) | Arg::Double(name) | Arg::Flag(name) => (*name).to_string(),
-            Arg::Given(name, _) => format!("{name}.as_ref()"),
+            Arg::Given(name, _) | Arg::GivenMemory(name, ..) => format!("{name}.as_ref()"),
             Arg::Color(name) => format!("&[{name}0, {name}1, {name}2, {name}3]"),
         })
         .collect();
@@ -1346,6 +1408,15 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
                         let flat = c_flat(structure);
                         let _ = writeln!(copies, "    static const struct {structure} no_{name};\n    struct {flat} flat_{name};\n    {flat}_from({name} ? {name} : &no_{name}, &flat_{name});");
                         passed.push(format!("{name} != NULL, flat_{name}"));
+                    }
+                    // (As `Given`, then the memory its copy names, from its start, copied once: its address and its length read
+                    // from C's copy, none where either is 0.)
+                    Arg::GivenMemory(name, structure, field, size) => {
+                        let _ = write!(params, ", const struct {structure} *{name}");
+                        let flat = c_flat(structure);
+                        let _ = writeln!(copies, "    static const struct {structure} no_{name};\n    struct {flat} flat_{name};\n    {flat}_from({name} ? {name} : &no_{name}, &flat_{name});\n    const uintptr_t {name}_{field}_length = flat_{name}.{field} ? (uintptr_t)flat_{name}.{size} : 0;\n    uint8_t *copied_{name}_{field} = NULL;\n    if ({name}_{field}_length) {{\n        copied_{name}_{field} = wc_calloc({name}_{field}_length, 1);\n        if (!copied_{name}_{field})\n            return;\n        memcpy(copied_{name}_{field}, (const void *)flat_{name}.{field}, {name}_{field}_length);\n    }}");
+                        passed.push(format!("{name} != NULL, flat_{name}, copied_{name}_{field}, {name}_{field}_length"));
+                        let _ = writeln!(freed, "    free(copied_{name}_{field});");
                     }
                     Arg::Color(name) => {
                         let _ = write!(params, ", const union pipe_color_union *{name}");
@@ -2286,8 +2357,22 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
         let line = format!("    pipe->{pointer} = wc_{};\n", entry_name(structure, pointer));
         if *structure == "pipe_screen" { screen_pointers.push_str(&line.replace("pipe->", "screen->")) } else { context_pointers.push_str(&line) }
     }
+    // (Mesa's own functions, after the trampolines; each header once.)
+    let mut mesa_headers = String::new();
+    for (structure, pointer, header) in MESA_FILLED {
+        let line = format!("    pipe->{pointer} = {};\n", mesa_function(structure, pointer)?);
+        if *structure == "pipe_screen" { screen_pointers.push_str(&line.replace("pipe->", "screen->")) } else { context_pointers.push_str(&line) }
+        let include = format!("#include \"{header}\"\n");
+        if !mesa_headers.contains(&include) {
+            mesa_headers.push_str(&include);
+        }
+    }
+    if !c.contains("#include \"util/ralloc.h\"\n") {
+        return Err("serve.c: no include of util/ralloc.h to put Mesa's headers after".to_string());
+    }
+    c = c.replacen("#include \"util/ralloc.h\"\n", &format!("#include \"util/ralloc.h\"\n{mesa_headers}"), 1);
     let _ = writeln!(c, "static void wc_context_pointers(struct pipe_context *pipe)\n{{\n{context_pointers}}}\n\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)\n{{\n    struct wc_screen *s = wc_calloc(1, sizeof *s);\n    if (!s)\n        return 0;\n    s->key = key;\n    s->table = table;\n    /* (The list's own prev is written as links come and go, and never read: zero.) */\n    s->held.next = &s->held;\n    atomic_flag_clear(&s->held_lock);\n    struct pipe_screen *screen = &s->base;\n{screen_pointers}{CAPS_C}{kept_asked}    return (uintptr_t)screen;\n}}\n\n/* The table's size, which the Rust side checks against its own. */\nsize_t wc_table_size(void)\n{{\n    return sizeof(struct wc_table);\n}}");
-    Ok((rust_file, c, format!("GALLIUM SERVED: {} pointers of the slice (of {} planned)\n", SLICE.len(), PLAN.len())))
+    Ok((rust_file, c, format!("GALLIUM SERVED: {} pointers of the slice (of {} planned): {} by a trampoline, {} with Mesa's own function\n", SLICE.len() + MESA_FILLED.len(), PLAN.len(), SLICE.len(), MESA_FILLED.len())))
 }
 
 #[cfg(test)]
@@ -2499,5 +2584,18 @@ mod tests {
             let planned = planned.unwrap_or_else(|| panic!("{structure}.{pointer}: not planned"));
             assert!(!planned.roles.iter().any(|role| matches!(role, Role::MesaFills(_) | Role::SameAs(_))), "{structure}.{pointer}");
         }
+    }
+
+    /// Every pointer filled with Mesa's own function is planned so, with the plan's function, and is not also a
+    /// trampoline; a pointer the plan does not fill is refused.
+    #[test]
+    fn mesa_filled_pointers_are_the_plans() {
+        for (structure, pointer, _) in super::MESA_FILLED {
+            assert!(!SLICE.iter().any(|(s, p, _)| s == structure && p == pointer), "{structure}.{pointer}: also a trampoline");
+        }
+        assert_eq!(super::mesa_function("pipe_context", "get_sample_position"), Ok("u_default_get_sample_position"));
+        assert_eq!(super::mesa_function("pipe_context", "texture_map"), Ok("u_transfer_helper_transfer_map"));
+        assert_eq!(super::mesa_function("pipe_context", "draw_vbo"), Err("pipe_context.draw_vbo: not filled by Mesa in the plan".to_string()));
+        assert_eq!(super::mesa_function("pipe_context", "no_such"), Err("pipe_context.no_such: not planned".to_string()));
     }
 }

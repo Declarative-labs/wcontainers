@@ -222,6 +222,8 @@ pub struct Table {
     set_vertex_buffers: extern "C" fn(usize, usize, *const FlatVertexBuffer, usize),
     /// `pipe_context.set_shader_buffers`.
     set_shader_buffers: extern "C" fn(usize, usize, i32, u32, u32, u8, *const FlatShaderBuffer, u32),
+    /// `pipe_context.set_constant_buffer`.
+    set_constant_buffer: extern "C" fn(usize, usize, i32, u32, u8, FlatConstantBuffer, *const u8, usize),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -384,6 +386,7 @@ impl<G: Servable> Served<G> {
             launch_grid: launch_grid::<G>,
             set_vertex_buffers: set_vertex_buffers::<G>,
             set_shader_buffers: set_shader_buffers::<G>,
+            set_constant_buffer: set_constant_buffer::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -1514,6 +1517,29 @@ extern "C" fn set_shader_buffers<G: Servable>(screen: usize, context: usize, sha
         let held = served.held(&keys);
         let Some(buffers) = buffers.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return };
         context.set_shader_buffers(values::MesaShaderStage(shader), start_slot, count, buffers_given.then_some(&buffers[..]), writable_bitmask);
+    })
+}
+
+/// Mesa's `pipe_context.set_constant_buffer`, from its trampoline in serve.c.
+extern "C" fn set_constant_buffer<G: Servable>(screen: usize, context: usize, shader: i32, index: u32, buf_given: u8, buf: FlatConstantBuffer, buf_user_buffer: *const u8, buf_user_buffer_length: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_set_constant_buffer passes its own copy of the client memory buf's user_buffer names, buf_user_buffer_length bytes from its start, written, freed only after this entry returns and written by nothing else meanwhile; none (and 0) where it names none or none of it")]
+        // SAFETY: the pointer and the length are those of serve.c's copy, live for this call; none is not read.
+        let buf_user_buffer_copy: &[u8] = if buf_user_buffer_length == 0 { &[] } else { unsafe { core::slice::from_raw_parts(buf_user_buffer, buf_user_buffer_length) } };
+        let mut keys = Keys::default();
+        buf.keys(&mut keys);
+        let mut held = served.held(&keys);
+        held.memory.push(((buf.user_buffer, 0, buf_user_buffer_length), buf_user_buffer_copy.to_vec()));
+        let Some(buf_given) = flag(buf_given) else { return };
+        let buf = if buf_given {
+            let Some(buf) = buf.owned(&held) else { return };
+            Some(buf)
+        } else {
+            None
+        };
+        context.set_constant_buffer(values::MesaShaderStage(shader), index, buf.as_ref());
     })
 }
 

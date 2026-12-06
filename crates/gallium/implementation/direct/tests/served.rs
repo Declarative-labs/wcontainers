@@ -61,6 +61,9 @@ unsafe extern "C" {
     fn wc_caller_subdata(first: usize, second: usize) -> i32;
     fn wc_caller_texture_subdata(first: usize, second: usize) -> i32;
     fn wc_caller_scribble();
+    fn wc_caller_draw_listed(context: usize, draw: *const CallerDraw) -> i32;
+    fn wc_caller_constant_buffers(first: usize, second: usize) -> i32;
+    fn wc_caller_sample_positions(address: usize, positions: *mut f32) -> i32;
     fn wc_caller_subdata_client(into: *mut u8);
     fn wc_caller_mixed_view(address: usize) -> i32;
     fn wc_caller_context(address: usize) -> usize;
@@ -2307,15 +2310,22 @@ fn flushed_to_front() -> [String; 3] {
 ///
 /// `panicking frontbuffer`: the implementation panics at the first flush.
 fn frontbuffer_run(run: &str) -> Option<Result<(), String>> {
-    let panicking = match run {
-        "frontbuffer" => false,
-        "panicking frontbuffer" => true,
+    let (panicking, scribbled) = match run {
+        "frontbuffer" => (false, false),
+        "panicking frontbuffer" => (true, false),
+        "scribbled frontbuffer" => (false, true),
         _ => return None,
     };
     Some((|| -> Result<(), String> {
         // (The first flush is the call after the two contexts and the resource.)
         let flush = SCREEN_MADE.len() + 3;
-        let first = if panicking { Recording::panicking(flush, flush + 1, Drops::Quiet) } else { Recording::new() };
+        let first = if panicking {
+            Recording::panicking(flush, flush + 1, Drops::Quiet)
+        } else if scribbled {
+            Recording::answering(Answers { during: Some(scribble), ..Answers::default() })
+        } else {
+            Recording::new()
+        };
         let second = Recording::new();
         let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
         let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
@@ -2331,6 +2341,10 @@ fn frontbuffer_run(run: &str) -> Option<Result<(), String>> {
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), destroyed.clone(), destroyed]), "the second screen's implementation")?;
         same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
+        // (The hook runs as each of the three flushes reaching the implementation begins, before it is recorded: given the
+        // calls recorded before it. C refills the boxes before each, so each record shows C's copy, made before the hook.)
+        let hooked = if scribbled { vec![flush, flush + 1, flush + 2] } else { Vec::new() };
+        same(scribbled_at(), hooked, "the calls the hook ran at, by the calls recorded before each")?;
         same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
@@ -2340,10 +2354,12 @@ fn frontbuffer_run(run: &str) -> Option<Result<(), String>> {
 /// its own, with every box given (none, two, and one); a panic at the flush stays in Rust.
 ///
 /// No resource, a count with no boxes, a resource or a context its screen never made, and the allocation of C's copy of
-/// the boxes refused reach nothing; nothing is left. Each run a process of its own.
+/// the boxes refused reach nothing; nothing is left. `scribbled frontbuffer`: the client's boxes change as each flush
+/// reaching the implementation begins (`scribble`), which must not reach it: it is given C's copy, made before. Each
+/// run a process of its own.
 #[test]
 fn resources_flushed_to_the_front() {
-    panicking_runs(&["frontbuffer".to_string(), "panicking frontbuffer".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+    panicking_runs(&["frontbuffer".to_string(), "panicking frontbuffer".to_string(), "scribbled frontbuffer".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
 /// A region copied and a resource flushed reach the implementation as given, and a panic at the copy stays in Rust.
@@ -2525,6 +2541,72 @@ fn clear_surfaces_run(run: &str) -> Option<Result<(), String>> {
 #[test]
 fn vertex_and_shader_buffers_set_as_given() {
     panicking_runs(&["buffers".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs a run of the constant buffers in the process `one_panicking_run` makes for it; None for a run of another name.
+///
+/// `scribbled constant buffers`: the client's constants change as each call reaching the implementation begins.
+fn constant_buffers_run(run: &str) -> Option<Result<(), String>> {
+    use wcontainers_gallium::ConstantBuffer;
+    use wcontainers_gallium::values::MesaShaderStage;
+    let scribbled = match run {
+        "constant buffers" => false,
+        "scribbled constant buffers" => true,
+        _ => return None,
+    };
+    Some((|| -> Result<(), String> {
+        let first = if scribbled { Recording::answering(Answers { during: Some(scribble), ..Answers::default() }) } else { Recording::new() };
+        let second = Recording::new();
+        let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+        let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+        let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_constant_buffers takes the two addresses serve returned (serve.c's live struct pipe_screen), sets constant buffers through a context of the first, and destroys both")]
+        // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+        let status = unsafe { wc_caller_constant_buffers(one, two) };
+        same(status, 0, "C's status")?;
+        let resource = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
+        let top = TOP_BIT_32 + PAST_16_BITS;
+        let stage = MesaShaderStage(i32::try_from(PAST_16_BITS + 5).unwrap_or(i32::MAX));
+        let set = |index: u32, buffer: Option<&ConstantBuffer<'_, wcontainers_gallium_recording::Object>>| format!("set_constant_buffer shader {stage:?} index {index} buf {buffer:?}");
+        let expected = vec![
+            PLAIN_CONTEXT.to_string(),
+            RESOURCE_FILLED.to_string(),
+            set(top + 60, Some(&ConstantBuffer { buffer: Some(&resource), buffer_offset: top + 61, buffer_size: top + 62, user_buffer: None })),
+            set(top + 63, Some(&ConstantBuffer { buffer: None, buffer_offset: top + 64, buffer_size: CONSTANTS.len().try_into().unwrap_or(u32::MAX), user_buffer: Some(&constants()) })),
+            set(top + 65, Some(&ConstantBuffer { buffer: None, buffer_offset: top + 64, buffer_size: 0, user_buffer: Some(&[]) })),
+            set(top + 66, None),
+            "destroy".to_string(),
+            "destroy".to_string(),
+        ];
+        let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+        same(after(&first_log), Some(expected), "the first screen's implementation")?;
+        same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
+        // (The hook runs as each of the four calls reaching the implementation begins, before it is recorded: given the
+        // calls recorded before it, the context and the resource first. C filled the constants just before the second and
+        // copied them before its hook ran.)
+        let set_first = SCREEN_MADE.len() + 2;
+        let hooked = if scribbled { vec![set_first, set_first + 1, set_first + 2, set_first + 3] } else { Vec::new() };
+        same(scribbled_at(), hooked, "the calls the hook ran at, by the calls recorded before each")?;
+        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
+}
+
+/// caller.c's WC_CONSTANT_BYTES: the constants it gives in client memory.
+const CONSTANTS: std::ops::Range<u32> = 0..24;
+
+/// The constants caller.c gives in client memory: the bytes 3 + 7 * i.
+fn constants() -> Vec<u8> {
+    CONSTANTS.map(|at| u8::try_from((3 + 7 * at) % 256).unwrap_or(u8::MAX)).collect()
+}
+
+/// Constant buffers reach the implementation as given: a resource with its range, constants in client memory (C's copy
+/// of them, from their start, the offset not applied), client memory of no length, and none. The copy's allocation
+/// refused, or another screen's resource, reaches nothing; nothing is left. `scribbled constant buffers`: the client's
+/// constants change as each call begins (`scribble`), which must not reach it. Each run a process of its own.
+#[test]
+fn constant_buffers_reach_the_implementation_as_given() {
+    panicking_runs(&["constant buffers".to_string(), "scribbled constant buffers".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
 /// Runs the buffers' run in the process `one_panicking_run` makes for it; None for a run of another name.
@@ -3392,7 +3474,7 @@ fn give_draw(context: usize, draw: CallerDraw, list: &[CallerStartCountBias]) {
 /// second allocation's refusal. Nothing is left. A process of its own.
 #[test]
 fn draws_reach_the_implementation_as_given_or_are_refused() {
-    panicking_runs(&["draws".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+    panicking_runs(&["draws".to_string(), "scribbled draws".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
 /// A draw whose call panics stays in Rust: C frees its copies, the process lives and nothing is left (a process of its own).
@@ -3739,6 +3821,33 @@ fn draw_run(run: &str) -> Option<Result<(), String>> {
             }
             same(cases.len(), 34, "draws tried (15 accepted, 19 refused; counted apart from draw_cases)")?;
             same(wrong, Vec::<String>::new(), "draws whose outcome is not the case's")?;
+            same(log.alive(), 0, "values of the implementation alive")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        // (The client's list changes as the draw is served: the implementation is given C's copy, made before.)
+        "scribbled draws" => (|| -> Result<(), String> {
+            let recording = Recording::answering(Answers { during: Some(scribble), ..Answers::default() });
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_context takes the address serve returned (serve.c's live struct pipe_screen) and makes a context of it")]
+            // SAFETY: the address is the screen serve made just now, not yet destroyed.
+            let context = unsafe { wc_caller_context(address) };
+            same(context != 0, true, "the context made")?;
+            let list = draw_list(&[(2, 9, 0), (0x8001_0001, 0x0001_0002, -0x7001_0003)]);
+            let draw = CallerDraw { draws: list.as_ptr().expose_provenance(), num_draws: u32::try_from(list.len()).unwrap_or(u32::MAX), ..draw_base() };
+            let before = log.calls().len();
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_draw_listed takes a live context of wc_caller_context's and a draw whose list is this test's own, live for the call, which it copies into its own list first")]
+            // SAFETY: the context is live; the list outlives the call and names no object.
+            let status = unsafe { wc_caller_draw_listed(context, &raw const draw) };
+            same(status, 0, "C's status")?;
+            same(log.calls().get(before..).map(<[String]>::to_vec), Some(vec![drawn(&draw, None, None, None, &list)]), "the draw that reached the implementation")?;
+            same(scribbled_at(), vec![before], "the calls the hook ran at, by the calls recorded before each")?;
+            #[expect(unsafe_code, reason = "caller.c: each call takes a live object made above and destroys it once")]
+            // SAFETY: the context and the screen are live and each destroyed once, here.
+            unsafe {
+                wc_caller_context_destroy(context);
+                wc_caller_screen_destroy(address);
+            }
             same(log.alive(), 0, "values of the implementation alive")?;
             same(leaks_now(), false, "memory serve.c allocated is left")
         })(),
@@ -4200,7 +4309,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| release_run(run)).or_else(|| clear_run(run)).or_else(|| clear_surfaces_run(run)).or_else(|| buffers_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| release_run(run)).or_else(|| clear_run(run)).or_else(|| clear_surfaces_run(run)).or_else(|| buffers_run(run)).or_else(|| constant_buffers_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {
@@ -4423,4 +4532,33 @@ fn one_panicking_run() {
         Ok(()) => println!("RUN {run} HELD"),
         Err(problem) => panic!("{problem}"),
     }
+}
+
+/// The standard sample pattern of Direct3D (D3D11_STANDARD_MULTISAMPLE_PATTERN, Microsoft's documentation of
+/// D3D11_STANDARD_MULTISAMPLE_QUALITY_LEVELS), which Gallium's default positions follow: for 1, 2, 4, 8 and 16 samples,
+/// each sample's offset from the pixel's center in sixteenths of a pixel (x, y; y down). One sample is at the center.
+const STANDARD_SAMPLE_OFFSETS: [&[(i8, i8)]; 5] = [
+    &[(0, 0)],
+    &[(4, 4), (-4, -4)],
+    &[(-2, -6), (6, -2), (-6, 2), (2, 6)],
+    &[(1, -3), (-1, 3), (5, 1), (-3, -5), (-5, 5), (-7, -1), (3, 7), (7, -7)],
+    &[(1, 1), (-1, -3), (-3, 2), (4, -1), (-5, -2), (2, 5), (5, 3), (3, -5), (-2, 6), (0, -7), (-4, -6), (-6, 4), (-8, 0), (7, -4), (6, 7), (-7, -8)],
+];
+
+/// The samples caller.c's `wc_caller_sample_positions` asks positions of, over all its counts (1 + 2 + 4 + 8 + 16).
+const SAMPLES_ASKED: usize = 31;
+
+/// A context's sample positions are Mesa's own default (the plan fills get_sample_position with
+/// u_default_get_sample_position): each sample of 1, 2, 4, 8 and 16 at its standard position, the pixel's center plus
+/// its offset, in pixels from the pixel's corner.
+#[test]
+fn sample_positions_are_the_standard_pattern() {
+    let address = wcontainers_gallium_direct::serve::serve(Recording::new()).unwrap_or_else(|| panic!("the screen is not served"));
+    let mut positions = [f32::NAN; SAMPLES_ASKED * 2];
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_sample_positions takes the address serve returned (serve.c's live struct pipe_screen), writes exactly 62 floats to the address it is given and destroys the screen")]
+    // SAFETY: the screen was made just now, not yet destroyed; the address is of 62 floats of ours, borrowed for the call only.
+    let status = unsafe { wc_caller_sample_positions(address, positions.as_mut_ptr()) };
+    assert_eq!(status, 0, "C's status");
+    let standard: Vec<f32> = STANDARD_SAMPLE_OFFSETS.iter().flat_map(|offsets| offsets.iter()).flat_map(|(x, y)| [0.5 + f32::from(*x) / 16.0, 0.5 + f32::from(*y) / 16.0]).collect();
+    assert_eq!(positions.to_vec(), standard);
 }

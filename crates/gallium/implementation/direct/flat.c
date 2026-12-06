@@ -18,6 +18,7 @@ void wc_flat_pipe_blit_info_from(const struct pipe_blit_info *in, struct wc_flat
 void wc_flat_pipe_box_from(const struct pipe_box *in, struct wc_flat_pipe_box *out);
 void wc_flat_pipe_clip_state_from(const struct pipe_clip_state *in, struct wc_flat_pipe_clip_state *out);
 void wc_flat_pipe_compute_state_from(const struct pipe_compute_state *in, struct wc_flat_pipe_compute_state *out);
+void wc_flat_pipe_constant_buffer_from(const struct pipe_constant_buffer *in, struct wc_flat_pipe_constant_buffer *out);
 void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil_alpha_state *in, struct wc_flat_pipe_depth_stencil_alpha_state *out);
 void wc_flat_pipe_draw_indirect_info_from(const struct pipe_draw_indirect_info *in, struct wc_flat_pipe_draw_indirect_info *out);
 void wc_flat_pipe_draw_info_from(const struct pipe_draw_info *in, struct wc_flat_pipe_draw_info *out);
@@ -526,6 +527,15 @@ void wc_flat_pipe_compute_state_from(const struct pipe_compute_state *in, struct
 {
     memset(out, 0, sizeof *out);
     out->static_shared_mem = in->static_shared_mem;
+}
+
+void wc_flat_pipe_constant_buffer_from(const struct pipe_constant_buffer *in, struct wc_flat_pipe_constant_buffer *out)
+{
+    memset(out, 0, sizeof *out);
+    out->buffer = wc_key_of_resource(in->buffer);
+    out->buffer_offset = in->buffer_offset;
+    out->buffer_size = in->buffer_size;
+    out->user_buffer = (uintptr_t)in->user_buffer;
 }
 
 void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil_alpha_state *in, struct wc_flat_pipe_depth_stencil_alpha_state *out)

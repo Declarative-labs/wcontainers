@@ -17,7 +17,8 @@ const SERVE_SOURCE: &str = "serve.c";
 const CALLER_SOURCE: &str = "caller.c";
 const HOSTILE_FEATURE: &str = "CARGO_FEATURE_HOSTILE";
 const GLUE_LIBRARY: &str = "wcontainers_gallium_direct_glue";
-/// Mesa's libraries the hostile caller's reference links (by folder in Mesa's build), and how cargo is told.
+/// Mesa's libraries the glue links (by folder in Mesa's build), and how cargo is told: serve.c fills pointers with Mesa's
+/// own functions (Gallium's auxiliary library), and the hostile caller's reference is Mesa's u_init_pipe_screen_caps.
 const REFERENCE_LIBRARIES: &[(&str, &str)] = &[("src/gallium/auxiliary", "gallium"), ("src/util", "mesa_util")];
 const LINK_SEARCH: &str = "cargo::rustc-link-search=native=";
 const LINK_STATIC: &str = "cargo::rustc-link-lib=static=";
@@ -58,13 +59,11 @@ fn main() {
     let clang_args: Vec<String> = includes.iter().map(|folder| format!("-I{}", folder.display())).chain(flags).collect();
     println!("{RUSTC_ENV}{CLANG_ARGS}{ASSIGN}{}", clang_args.join(ARGUMENT_SEPARATOR));
     glue.compile(GLUE_LIBRARY);
-    if hostile {
-        // The caller's reference for the screen's capabilities: Mesa's u_init_pipe_screen_caps (Gallium's auxiliary
-        // library) and what it calls of Mesa's utilities, linked after the glue.
-        for (folder, library) in REFERENCE_LIBRARIES {
-            println!("{LINK_SEARCH}{}", build.join(folder).display());
-            println!("{LINK_STATIC}{library}");
-        }
+    // Mesa's functions serve.c fills pointers with, and the caller's reference for the screen's capabilities (Mesa's
+    // u_init_pipe_screen_caps), from Gallium's auxiliary library and what it calls of Mesa's utilities, after the glue.
+    for (folder, library) in REFERENCE_LIBRARIES {
+        println!("{LINK_SEARCH}{}", build.join(folder).display());
+        println!("{LINK_STATIC}{library}");
     }
     println!("{CFG}");
 }

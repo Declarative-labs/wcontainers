@@ -24,15 +24,17 @@ const HEADER_C: &str = "/* Written by tools/api-crate-generator from Mesa 26.3.1
 /// says why each is carried): an expression over the flat copy's fields, or the length the call gives.
 const MEMORY_LENGTH: &[(&str, MemoryLength)] = &[
     ("pipe_draw_info.index.user", MemoryLength::IndexBytes),
-    ("pipe_constant_buffer.user_buffer", MemoryLength::Fields("buffer_offset", "buffer_size")),
+    // (From its start: Mesa's own reader copies `buffer_size` bytes from `user_buffer`, u_inlines.h:754; `buffer_offset` is
+    // the resource's.)
+    ("pipe_constant_buffer.user_buffer", MemoryLength::FromStart("buffer_size")),
 ];
 
 #[derive(Clone, Copy)]
 enum MemoryLength {
     /// The indices the draws of the call read, from index 0 (draw_vbo computes it from its draws).
     IndexBytes,
-    /// `size` bytes from `offset`, both fields of the structure.
-    Fields(&'static str, &'static str),
+    /// `size` bytes from its start, a field of the structure.
+    FromStart(&'static str),
 }
 
 /// What one field of a flat copy holds.
@@ -63,6 +65,15 @@ struct Field {
 /// The flat name of a structure: `pipe_draw_info.index` to `wc_flat_pipe_draw_info__index`.
 pub(crate) fn c_flat(name: &str) -> String {
     format!("wc_flat_{}", name.replace('.', "__"))
+}
+
+/// Whether a structure's flat copy has Mesa's own layout: every field a whole number (no bit-field, no declared value,
+/// no flag, object, client memory or nested structure), so the copy holds Mesa's bytes as they are.
+///
+/// A trampoline passing Mesa's own structures in place of its copy would then give the same values: only a change of
+/// Mesa's memory while the call is served shows the copy (the recording's `during` hook).
+pub(crate) fn mesa_layout(name: &str, header: &Header) -> Result<bool, String> {
+    Ok(fields(name, header)?.iter().all(|field| matches!(field.kind, Kind::Number { bits: None, value: None, .. })))
 }
 
 /// Its Rust mirror: `FlatDrawInfoIndex`.
@@ -355,9 +366,9 @@ fn keys_of(field: &Field, place: &str, siblings: &[Field], depth: usize, out: &m
         Kind::Memory(MemoryLength::IndexBytes) => {
             let _ = writeln!(out, "{indent}keys.memory({value}, 0, keys.index_bytes);");
         }
-        Kind::Memory(MemoryLength::Fields(offset, size)) => {
+        Kind::Memory(MemoryLength::FromStart(size)) => {
             let sibling = |name: &str| siblings.iter().find(|field| field.c == name).map(|field| field.rust.clone()).unwrap_or_default();
-            let _ = writeln!(out, "{indent}keys.memory({value}, usize::try_from(self.{}).unwrap_or(usize::MAX), usize::try_from(self.{}).unwrap_or(usize::MAX));", sibling(offset), sibling(size));
+            let _ = writeln!(out, "{indent}keys.memory({value}, 0, usize::try_from(self.{}).unwrap_or(usize::MAX));", sibling(size));
         }
         Kind::Nested(_) => {
             let _ = writeln!(out, "{indent}{place}.keys(keys);");
@@ -413,9 +424,9 @@ fn owned_value(field: &Field, place: &str, siblings: &[Field], depth: usize, ref
         Kind::Flag => (format!("flag({value})?"), true),
         Kind::Object(kind) => (format!("held.{}({value})?", crate::names::snake_case(kind)), true),
         Kind::Memory(MemoryLength::IndexBytes) => (format!("held.memory({value}, 0, held.index_bytes)?"), true),
-        Kind::Memory(MemoryLength::Fields(offset, size)) => {
+        Kind::Memory(MemoryLength::FromStart(size)) => {
             let sibling = |name: &str| siblings.iter().find(|field| field.c == name).map(|field| field.rust.clone()).unwrap_or_default();
-            (format!("held.memory({value}, usize::try_from(self.{}).unwrap_or(usize::MAX), usize::try_from(self.{}).unwrap_or(usize::MAX))?", sibling(offset), sibling(size)), true)
+            (format!("held.memory({value}, 0, usize::try_from(self.{}).unwrap_or(usize::MAX))?", sibling(size)), true)
         }
         Kind::Nested(inner) if refusing(inner) => (format!("{place}.owned(held)?"), true),
         Kind::Nested(_) => (format!("{place}.owned(held)"), false),
@@ -1153,14 +1164,17 @@ mod tests {
         assert_eq!(owned_value(&declared, "self.x", &[], 0, &|_| true), ("self.x.each_ref().map(|element0| wcontainers_gallium::values::V(*element0))".to_string(), false));
     }
 
-    /// Client memory whose length is two fields of its structure is read by those two fields' own names.
+    /// Client memory whose length is a field of its structure is read from its start by that field's own name.
     #[test]
     fn memory_by_its_siblings() {
         let named = |c: &str, rust: &str| Field { c: c.to_string(), rust: rust.to_string(), kind: Kind::Number { rust: "u32", bits: None, value: None }, dims: Vec::new() };
         let siblings = [named("first", "first_rust"), named("offset", "offset_rust"), named("size", "size_rust")];
-        let memory = field(Kind::Memory(MemoryLength::Fields("offset", "size")), &[]);
-        let expected = "held.memory(self.x, usize::try_from(self.offset_rust).unwrap_or(usize::MAX), usize::try_from(self.size_rust).unwrap_or(usize::MAX))?";
+        let memory = field(Kind::Memory(MemoryLength::FromStart("size")), &[]);
+        let expected = "held.memory(self.x, 0, usize::try_from(self.size_rust).unwrap_or(usize::MAX))?";
         assert_eq!(owned_value(&memory, "self.x", &siblings, 0, &|_| true), (expected.to_string(), true));
+        let mut keys = String::new();
+        keys_of(&memory, "self.x", &siblings, 0, &mut keys);
+        assert_eq!(keys, "        keys.memory(self.x, 0, usize::try_from(self.size_rust).unwrap_or(usize::MAX));\n");
     }
 
     /// A structure can be refused exactly when a field of it can, through structures held by value; a structure holding

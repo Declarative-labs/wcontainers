@@ -70,7 +70,8 @@ pub struct Answers {
     ///
     /// As an implementation may, until `Log::let_go_kept`.
     pub keeps: bool,
-    /// A function called as each method lent client bytes begins (none by default).
+    /// A function called as each method lent a copy of memory Mesa's side may change begins (none by default): client
+    /// bytes, or a list whose copy has Mesa's own layout.
     ///
     /// It is given the number of calls recorded before that method's. A hostile implementation calling back into its caller: a test changes client memory while a call is served.
     pub during: Option<fn(usize)>,
@@ -360,6 +361,7 @@ impl Gallium for Recording {
     }
 
     fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: &[PipeBox]) {
+        self.log.during();
         let ctx_shown = ctx.map(|context| context.number);
         self.log.record(format!("flush_frontbuffer ctx {ctx_shown:?} resource {resource:?} level {level:?} layer {layer:?} winsys_drawable_handle {winsys_drawable_handle:?} subbox {subbox:?}"));
         self.log.keep(resource);
@@ -635,6 +637,7 @@ impl GalliumContext for RecordingContext {
     }
 
     fn draw_vbo(&self, info: &DrawInfo<'_, <Self::Screen as Gallium>::Resource>, drawid_offset: u32, indirect: Option<&DrawIndirectInfo<'_, <Self::Screen as Gallium>::Resource, <Self::Screen as Gallium>::StreamOutputTarget>>, draws: &[DrawStartCountBias]) {
+        self.log.during();
         self.log.record(format!("draw_vbo info {info:?} drawid_offset {drawid_offset:?} indirect {indirect:?} draws {draws:?}"));
     }
 
@@ -725,6 +728,7 @@ impl GalliumContext for RecordingContext {
     }
 
     fn set_constant_buffer(&self, shader: values::MesaShaderStage, index: u32, buf: Option<&ConstantBuffer<'_, <Self::Screen as Gallium>::Resource>>) {
+        self.log.during();
         self.log.record(format!("set_constant_buffer shader {shader:?} index {index:?} buf {buf:?}"));
     }
 

@@ -71,7 +71,7 @@ const CLIENT_MEMORY: &[(&str, &str, &str)] = &[
     (
         "pipe_constant_buffer",
         "user_buffer",
-        "the constants in client memory, `buffer_size` bytes from `buffer_offset`. st/mesa uploads its own when the driver reports prefer_real_buffer_in_constbuf0 (u_inlines.h:749, st_atom_constbuf.c:124), but Mesa's blitter, a helper the driver calls, passes its clear color so (u_blitter.c:1607, 2501, 2939)",
+        "the constants in client memory, `buffer_size` bytes from its start (as Mesa's own reader copies them, u_inlines.h:754; `buffer_offset` is the resource's). st/mesa uploads its own when the driver reports prefer_real_buffer_in_constbuf0 (u_inlines.h:749, st_atom_constbuf.c:124), but Mesa's blitter, a helper the driver calls, passes its clear color so (u_blitter.c:1607, 2501, 2939)",
     ),
 ];
 
@@ -888,7 +888,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     let crate_folder = out.join("crates").join("gallium");
     std::fs::create_dir_all(&crate_folder).map_err(|error| error.to_string())?;
     let glue_report = crate::gallium_glue::generate(&header, &structures.written, &values, &crate_folder)?;
-    let recording_report = crate::gallium_recording::generate(&written, &header, &crate_folder, &crate::gallium_serve::lending_client_bytes())?;
+    let recording_report = crate::gallium_recording::generate(&written, &header, &crate_folder, &crate::gallium_serve::lending_copies(&header)?)?;
     std::fs::write(crate_folder.join("interface.rs"), &interface).map_err(|error| error.to_string())?;
     std::fs::write(crate_folder.join("values.rs"), crate::gallium_values::rust(&values, HEADER)).map_err(|error| error.to_string())?;
     std::fs::write(

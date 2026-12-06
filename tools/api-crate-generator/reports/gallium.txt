@@ -1,8 +1,8 @@
 GALLIUM INTERFACE: 97 methods, 47 structures, 21 kinds; left out 20 fields; values: 48 enumerations, 1098 values
 PLANTS gallium-caps: 799 plants, FNV-1a 89dcbb952d632547
-PLANTS gallium-flags: 984 plants, FNV-1a 6e745f0150caade3
-PLANTS gallium-cleanup: 14 plants, FNV-1a 80082869349bdbcc
+PLANTS gallium-flags: 984 plants, FNV-1a 8cb6dc1b76822fdb
+PLANTS gallium-cleanup: 14 plants, FNV-1a 0657be163d3d2b9b
 GALLIUM GLUE: 47 flat structures (37 with a flattening function), 683 fields; counted kinds Resource Fence SamplerView StreamOutputTarget
-GALLIUM SERVED: 87 pointers of the slice (of 100 planned)
-PLANTS gallium-recording: 9 plants, FNV-1a 6494e9bc30605512
-GALLIUM RECORDING: 97 methods, 2 lent client bytes
+GALLIUM SERVED: 89 pointers of the slice (of 100 planned): 88 by a trampoline, 1 with Mesa's own function
+PLANTS gallium-recording: 15 plants, FNV-1a 9bdcfdd44189bce0
+GALLIUM RECORDING: 97 methods, 5 lent a copy

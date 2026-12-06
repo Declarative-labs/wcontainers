@@ -47,6 +47,7 @@ int wc_caller_mipmap(uintptr_t first, uintptr_t second, uint8_t *answers);
 int wc_caller_clear(uintptr_t address);
 int wc_caller_clear_surfaces(uintptr_t first, uintptr_t second);
 int wc_caller_buffers(uintptr_t first, uintptr_t second);
+int wc_caller_constant_buffers(uintptr_t first, uintptr_t second);
 int wc_caller_frontbuffer(uintptr_t first, uintptr_t second);
 int wc_caller_queries(uintptr_t first, uintptr_t second, int ready);
 uintptr_t wc_caller_query_result_size(void);
@@ -102,6 +103,8 @@ struct wc_caller_draw {
     uintptr_t count_from_stream_output;
 };
 void wc_caller_draw(uintptr_t context, const struct wc_caller_draw *draw);
+int wc_caller_draw_listed(uintptr_t context, const struct wc_caller_draw *draw);
+int wc_caller_sample_positions(uintptr_t address, float *positions);
 uintptr_t wc_caller_target(uintptr_t context, uintptr_t resource, uint32_t offset, uint32_t size);
 int wc_caller_target_as_made(uintptr_t target, uintptr_t resource, uintptr_t context, uint32_t offset, uint32_t size);
 int wc_caller_target_count(uintptr_t target);
@@ -1878,6 +1881,17 @@ int wc_caller_buffers(uintptr_t first, uintptr_t second)
  * would: no resource, a count with no boxes, the second screen's resource, the second screen's context, and the
  * allocation of C's copy of the boxes refused (each reaching nothing). 0 when every object was made, else 2; the objects
  * are let go of and both screens destroyed. */
+/* The boxes wc_caller_frontbuffer gives, which wc_caller_scribble changes (each byte 0xee): its own, refilled before each
+ * call that reaches the implementation, so each call is given `filled_box` from 60 and from 70. */
+static struct pipe_box wc_frontbuffer_boxes[2];
+
+static struct pipe_box *frontbuffer_boxes_filled(void)
+{
+    filled_box(&wc_frontbuffer_boxes[0], 60);
+    filled_box(&wc_frontbuffer_boxes[1], 70);
+    return wc_frontbuffer_boxes;
+}
+
 int wc_caller_frontbuffer(uintptr_t first, uintptr_t second)
 {
     struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
@@ -1894,12 +1908,10 @@ int wc_caller_frontbuffer(uintptr_t first, uintptr_t second)
     } else {
         const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
         void *drawable = (void *)(uintptr_t)WC_DRAWABLE;
-        struct pipe_box boxes[2];
-        filled_box(&boxes[0], 60);
-        filled_box(&boxes[1], 70);
         one->flush_frontbuffer(one, NULL, a, top + 1, top + 2, drawable, 0, NULL);
-        one->flush_frontbuffer(one, ctx, a, top + 3, top + 4, drawable, 2, boxes);
-        one->flush_frontbuffer(one, ctx, a, top + 7, top + 8, drawable, 1, &boxes[1]);
+        one->flush_frontbuffer(one, ctx, a, top + 3, top + 4, drawable, 2, frontbuffer_boxes_filled());
+        one->flush_frontbuffer(one, ctx, a, top + 7, top + 8, drawable, 1, &frontbuffer_boxes_filled()[1]);
+        struct pipe_box *boxes = frontbuffer_boxes_filled();
         one->flush_frontbuffer(one, ctx, NULL, top + 5, top + 6, drawable, 2, boxes);
         one->flush_frontbuffer(one, ctx, a, top + 5, top + 6, drawable, 1, NULL);
         one->flush_frontbuffer(one, ctx, other, top + 5, top + 6, drawable, 2, boxes);
@@ -2136,10 +2148,24 @@ void wc_caller_fence_life(uintptr_t address)
 /* The client's bytes wc_caller_subdata gives, which wc_caller_scribble changes. */
 static uint8_t wc_subdata_client[WC_SUBDATA_BYTES];
 
-/* The client's bytes changed (each 0xee), as another thread of the client may change them while a call is served. */
+/* The constants wc_caller_constant_buffers gives in client memory (tests/served.rs's CONSTANTS), which wc_caller_scribble
+ * changes. */
+#define WC_CONSTANT_BYTES 24
+static uint8_t wc_constant_client[WC_CONSTANT_BYTES];
+
+/* The most draws wc_caller_draw_listed gives, and its list, which wc_caller_scribble changes. */
+#define WC_DRAW_LIST 4
+static struct pipe_draw_start_count_bias wc_draw_list[WC_DRAW_LIST];
+
+/* The client's memory changed (each byte 0xee), as another thread of the client may change it while a call is served:
+ * the bytes wc_caller_subdata gives, the boxes wc_caller_frontbuffer gives, the list wc_caller_draw_listed gives and the
+ * constants wc_caller_constant_buffers gives. */
 void wc_caller_scribble(void)
 {
     memset(wc_subdata_client, 0xee, sizeof wc_subdata_client);
+    memset(wc_frontbuffer_boxes, 0xee, sizeof wc_frontbuffer_boxes);
+    memset(wc_draw_list, 0xee, sizeof wc_draw_list);
+    memset(wc_constant_client, 0xee, sizeof wc_constant_client);
 }
 
 /* The client's bytes wc_caller_subdata gives, as they are now: all WC_SUBDATA_BYTES of them, copied into `into`. */
@@ -5983,6 +6009,103 @@ void wc_caller_draw(uintptr_t context, const struct wc_caller_draw *draw)
     indirect.indirect_draw_count = (struct pipe_resource *)draw->indirect_draw_count;
     indirect.count_from_stream_output = (struct pipe_stream_output_target *)draw->count_from_stream_output;
     ctx->draw_vbo(ctx, draw->info_given ? &info : NULL, draw->drawid_offset, draw->indirect_given ? &indirect : NULL, (const struct pipe_draw_start_count_bias *)draw->draws, draw->num_draws);
+}
+
+/* `draw` given as wc_caller_draw gives it, its list (num_draws of them, at most WC_DRAW_LIST) first copied into caller.c's
+ * own list, which wc_caller_scribble changes: the list Mesa gives is memory another thread may change while the call is
+ * served. 0 when given, 2 for a list longer than WC_DRAW_LIST. */
+int wc_caller_draw_listed(uintptr_t context, const struct wc_caller_draw *draw)
+{
+    if (draw->num_draws > WC_DRAW_LIST)
+        return 2;
+    memcpy(wc_draw_list, (const void *)draw->draws, draw->num_draws * sizeof wc_draw_list[0]);
+    struct wc_caller_draw listed = *draw;
+    listed.draws = (uintptr_t)wc_draw_list;
+    wc_caller_draw(context, &listed);
+    return 0;
+}
+
+/* Constant buffers set through a context of the first screen, each number a value of its own, of a stage past Mesa's
+ * table: the first screen's resource at an offset and a size; WC_CONSTANT_BYTES constants in client memory, the bytes
+ * 3 + 7 * i, with an offset the glue must not apply to them (Mesa's own reader copies from user_buffer's start,
+ * u_inlines.h:754), filled just before that call; client memory of a length of 0; then none (the slot unbound). Then each
+ * refused (reaching nothing): the client memory when its copy's allocation is refused and, as Mesa never would, the
+ * second screen's resource. 0 when the context and both resources were made, else 2; everything is let go of and both
+ * screens destroyed. */
+int wc_caller_constant_buffers(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *a = one->resource_create(one, &templat);
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    if (!ctx || !a || !other) {
+        status = 2;
+    } else {
+        const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
+        const mesa_shader_stage stage = (mesa_shader_stage)(WC_PAST_16_BITS + 5);
+        struct pipe_constant_buffer buffer;
+        memset(&buffer, 0, sizeof buffer);
+        buffer.buffer = a;
+        buffer.buffer_offset = top + 61;
+        buffer.buffer_size = top + 62;
+        ctx->set_constant_buffer(ctx, stage, top + 60, &buffer);
+        struct pipe_constant_buffer client;
+        memset(&client, 0, sizeof client);
+        client.buffer_offset = top + 64;
+        client.buffer_size = WC_CONSTANT_BYTES;
+        client.user_buffer = wc_constant_client;
+        for (unsigned i = 0; i < WC_CONSTANT_BYTES; i++)
+            wc_constant_client[i] = (uint8_t)(3 + 7 * i);
+        ctx->set_constant_buffer(ctx, stage, top + 63, &client);
+        client.buffer_size = 0;
+        ctx->set_constant_buffer(ctx, stage, top + 65, &client);
+        ctx->set_constant_buffer(ctx, stage, top + 66, NULL);
+        /* Out of memory for the copy of the constants: refused. */
+        client.buffer_size = WC_CONSTANT_BYTES;
+        wc_gallium_refuse_allocation(0);
+        ctx->set_constant_buffer(ctx, stage, top + 63, &client);
+        wc_gallium_refuse_allocation(-1);
+        buffer.buffer = other;
+        ctx->set_constant_buffer(ctx, stage, top + 60, &buffer);
+    }
+    if (other)
+        resource_let_go(two, other);
+    if (a)
+        resource_let_go(one, a);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
+    return status;
+}
+
+/* The sample counts Mesa's frontend asks positions of (multisample.c:96 asks each sample of the framebuffer's count). */
+static const unsigned WC_SAMPLE_COUNTS[] = {1, 2, 4, 8, 16};
+
+/* Each sample's position as a context of the screen at `address` answers it, as Mesa's frontend asks
+ * (get_sample_position), for 1, 2, 4, 8 and 16 samples in that order, each sample in order: two floats a sample (x, y),
+ * 62 in all, written to `positions`. 0 when the context was made and has the pointer, else 2; the screen is destroyed. */
+int wc_caller_sample_positions(uintptr_t address, float *positions)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    int status = 0;
+    if (!ctx || !ctx->get_sample_position) {
+        status = 2;
+    } else {
+        size_t at = 0;
+        for (size_t count = 0; count < sizeof WC_SAMPLE_COUNTS / sizeof WC_SAMPLE_COUNTS[0]; count++) {
+            for (unsigned sample = 0; sample < WC_SAMPLE_COUNTS[count]; sample++, at += 2)
+                ctx->get_sample_position(ctx, WC_SAMPLE_COUNTS[count], sample, &positions[at]);
+        }
+    }
+    if (ctx)
+        ctx->destroy(ctx);
+    screen->destroy(screen);
+    return status;
 }
 
 /* A stream output target of the resource at `resource` (an address, 0 for none) and the range given, made through the

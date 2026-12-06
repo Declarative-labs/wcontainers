@@ -902,6 +902,7 @@ void wc_flat_pipe_compute_caps_to(const struct wc_flat_pipe_compute_caps *in, st
 struct pipe_compute_state;
 void wc_flat_pipe_compute_state_from(const struct pipe_compute_state *in, struct wc_flat_pipe_compute_state *out);
 struct pipe_constant_buffer;
+void wc_flat_pipe_constant_buffer_from(const struct pipe_constant_buffer *in, struct wc_flat_pipe_constant_buffer *out);
 struct pipe_depth_stencil_alpha_state;
 void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil_alpha_state *in, struct wc_flat_pipe_depth_stencil_alpha_state *out);
 struct pipe_draw_indirect_info;

@@ -686,7 +686,7 @@ pub struct ConstantBuffer<'a, Resource> {
     pub buffer_offset: u32,
     /// The `buffer_size` of `pipe_constant_buffer`.
     pub buffer_size: u32,
-    /// The `user_buffer` of `pipe_constant_buffer`: the constants in client memory, `buffer_size` bytes from `buffer_offset`. st/mesa uploads its own when the driver reports prefer_real_buffer_in_constbuf0 (u_inlines.h:749, st_atom_constbuf.c:124), but Mesa's blitter, a helper the driver calls, passes its clear color so (u_blitter.c:1607, 2501, 2939).
+    /// The `user_buffer` of `pipe_constant_buffer`: the constants in client memory, `buffer_size` bytes from its start (as Mesa's own reader copies them, u_inlines.h:754; `buffer_offset` is the resource's). st/mesa uploads its own when the driver reports prefer_real_buffer_in_constbuf0 (u_inlines.h:749, st_atom_constbuf.c:124), but Mesa's blitter, a helper the driver calls, passes its clear color so (u_blitter.c:1607, 2501, 2939).
     pub user_buffer: Option<&'a [u8]>,
 }
 
