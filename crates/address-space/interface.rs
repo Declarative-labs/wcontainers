@@ -1,0 +1,340 @@
+#![no_std]
+
+use thiserror::Error;
+use vstd::prelude::*;
+use wcontainers_capability_table::{CapabilityConfig, CapabilityTable};
+use wcontainers_memory_shard::{MemoryPermissions, MemoryShard};
+use wcontainers_volatile_bytes::VolatileBytes;
+
+verus! {
+
+/// A table of memory shards under the addresses they start at, which the cores that joined it read through.
+// TODO: state how the memory of a dropped memory shard comes back, which waits on the views' shares of their memory.
+pub trait AddressSpace<MemoryView: VolatileBytes>: CapabilityTable<
+    u64,
+    MemoryShard<MemoryView>,
+    MemoryShard<MemoryView>,
+    MemoryError,
+    MemoryError,
+    MemoryError,
+    MemoryError,
+> {
+    /// A type that refers to this address space, as a capability that can be placed in some separate capability table.
+    type AddressSpaceCapability: CapabilityConfig<Self::AddressSpaceCapability>;
+
+    /// How many addresses the address space that a capability reaches covers, from zero.
+    spec fn length_of(capability: Self::AddressSpaceCapability) -> u64;
+
+    spec fn capability(&self) -> Self::AddressSpaceCapability;
+
+    /// Each joined core's row: the old memory shards, or parts of them, that a change took out since the core last invalidated them, which it may still use.
+    spec fn presumed_translation_lookaside_buffers(&self) -> Map<
+        CoreIndex,
+        PlacedMemoryShards<MemoryView>,
+    >;
+
+    proof fn lemma_ensures_on_change(&self, after: &Self)
+        requires
+            self.ensures_on_change(after),
+        ensures
+            after.capability() == self.capability(),
+            keeps_presumed_translation_lookaside_buffers(
+                self.state(),
+                self.presumed_translation_lookaside_buffers(),
+                after.state(),
+                after.presumed_translation_lookaside_buffers(),
+            ),
+    ;
+
+    broadcast proof fn lemma_always_true(&self)
+        ensures
+            shards_are_disjoint(#[trigger] self.state()),
+            memory_shards_lie_within(self.state(), Self::length_of(self.capability())),
+    ;
+
+    /// A capability that places an address space in a task's memory capabilities describes only itself.
+    proof fn lemma_capability_describes_itself(
+        config: Self::AddressSpaceCapability,
+        capability: Self::AddressSpaceCapability,
+    )
+        requires
+            config.describes(capability),
+        ensures
+            config == capability,
+    ;
+
+    /// Reads how many addresses this address space covers.
+    fn len(&self) -> (length: u64)
+        ensures
+            length == Self::length_of(self.capability()),
+    ;
+
+    fn make_capability(&self) -> (capability: Self::AddressSpaceCapability)
+        ensures
+            capability == self.capability(),
+    ;
+
+    /// Looks up the shard that contains an address, with the address the shard starts at.
+    fn lookup(&self, address: u64) -> (found: Option<(u64, &MemoryShard<MemoryView>)>)
+        ensures
+            ({
+                let shards = self.state();
+                match found {
+                    Some((start, shard)) => {
+                        &&& shards.contains_key(start)
+                        &&& *shard == shards.index(start)
+                        &&& contains_address(start, *shard, address)
+                    },
+                    None => forall|start: u64| #[trigger]
+                        shards.contains_key(start) ==> !contains_address(
+                            start,
+                            shards.index(start),
+                            address,
+                        ),
+                }
+            }),
+    ;
+
+    fn set_permissions(&mut self, address: &u64, permissions: MemoryPermissions) -> (set: Result<
+        (),
+        SetPermissionsError,
+    >)
+        ensures
+            old(self).ensures_on_change(final(self)),
+            ({
+                let before = old(self).state();
+                let after = final(self).state();
+                match set {
+                    Ok(_) => {
+                        let shard = before.index(*address);
+                        let changed = after.index(*address);
+
+                        &&& before.contains_key(*address)
+                        &&& after.contains_key(*address)
+                        &&& after.remove(*address) == before.remove(*address)
+                        &&& changed.backing == shard.backing
+                        &&& changed.permissions == permissions
+                    },
+                    Err(SetPermissionsError::NothingHeld) => !before.contains_key(*address) && after
+                        == before,
+                    Err(SetPermissionsError::Failed(_)) => before.contains_key(*address) && after
+                        == before,
+                }
+            }),
+    ;
+
+    /// Splits a shard `offset` bytes in, into two views of its allocation with its permissions.
+    fn split(&mut self, address: &u64, offset: u64) -> (split: Result<(), SplitError>)
+        ensures
+            old(self).ensures_on_change(final(self)),
+            ({
+                let before = old(self).state();
+                let after = final(self).state();
+                match split {
+                    Ok(_) => {
+                        let shard = before.index(*address);
+                        let second_address = (*address + offset) as u64;
+                        let first = after.index(*address);
+                        let second = after.index(second_address);
+
+                        &&& before.contains_key(*address)
+                        &&& 0 < offset < shard.backing.spec_view_target().length
+                        &&& *address + offset <= u64::MAX
+                        &&& after.contains_key(*address)
+                        &&& after.contains_key(second_address)
+                        &&& after.remove(*address).remove(second_address) == before.remove(*address)
+                        &&& wcontainers_volatile_bytes::views_bytes_of(
+                            first.backing,
+                            shard.backing,
+                            0,
+                            offset as int,
+                        )
+                        &&& wcontainers_volatile_bytes::views_bytes_of(
+                            second.backing,
+                            shard.backing,
+                            offset as int,
+                            shard.backing.spec_view_target().length - offset,
+                        )
+                        &&& first.permissions == shard.permissions
+                        &&& second.permissions == shard.permissions
+                    },
+                    Err(SplitError::NothingHeld) => !before.contains_key(*address) && after
+                        == before,
+                    Err(SplitError::OutsideShard) => before.contains_key(*address) && !(0 < offset
+                        < before.index(*address).backing.spec_view_target().length) && after
+                        == before,
+                    Err(SplitError::Failed(_)) => before.contains_key(*address) && after == before,
+                }
+            }),
+    ;
+
+    /// Says whether a core's row may still hold a memory shard over the ranges; a no means it holds none, a yes promises nothing.
+    fn presumed_translation_lookaside_buffer_may_overlap(
+        &self,
+        core_index: u64,
+        ranges: &[AddressRange],
+    ) -> (may_overlap: bool)
+        ensures
+            !may_overlap && self.presumed_translation_lookaside_buffers().contains_key(
+                core_index as CoreIndex,
+            ) ==> memory_shards_are_outside_ranges(
+                self.presumed_translation_lookaside_buffers().index(core_index as CoreIndex),
+                ranges@,
+            ),
+    ;
+}
+
+/// Which logical core; an exec call names it by the same number as a `u64`.
+pub type CoreIndex = nat;
+
+/// Memory shards, each with the address it starts at.
+pub type PlacedMemoryShards<MemoryView> = Set<(u64, MemoryShard<MemoryView>)>;
+
+/// A range of `length` addresses from `address`.
+#[derive(Clone, Copy)]
+pub struct AddressRange {
+    pub address: u64,
+    pub length: u64,
+}
+
+/// Whether no address is both in a shard that starts at `start` and in one of the ranges.
+pub open spec fn shard_is_outside_ranges<MemoryView: VolatileBytes>(
+    start: u64,
+    shard: MemoryShard<MemoryView>,
+    ranges: Seq<AddressRange>,
+) -> bool {
+    forall|index: int, address: u64|
+        #![trigger ranges[index], contains_address(start, shard, address)]
+        0 <= index < ranges.len() && contains_address(start, shard, address) ==> !(
+        ranges[index].address <= address < ranges[index].address + ranges[index].length)
+}
+
+pub open spec fn memory_shards_are_outside_ranges<MemoryView: VolatileBytes>(
+    shards: PlacedMemoryShards<MemoryView>,
+    ranges: Seq<AddressRange>,
+) -> bool {
+    forall|start: u64, shard: MemoryShard<MemoryView>| #[trigger]
+        shards.contains((start, shard)) ==> shard_is_outside_ranges(start, shard, ranges)
+}
+
+/// Whether a change kept each core's row and added to it exactly the memory shards it took out.
+pub open spec fn keeps_presumed_translation_lookaside_buffers<MemoryView: VolatileBytes>(
+    before: Map<u64, MemoryShard<MemoryView>>,
+    buffer_before: Map<CoreIndex, PlacedMemoryShards<MemoryView>>,
+    after: Map<u64, MemoryShard<MemoryView>>,
+    buffer_after: Map<CoreIndex, PlacedMemoryShards<MemoryView>>,
+) -> bool {
+    &&& buffer_after.dom() == buffer_before.dom()
+    &&& forall|core: CoreIndex| #[trigger]
+        buffer_before.contains_key(core) ==> buffer_after.index(core) == buffer_before.index(
+            core,
+        ).union(before.kv_pairs().difference(after.kv_pairs()))
+}
+
+/// Whether a memory shard that starts at `start` is part of one that starts at `from`: some of its bytes, with its permissions.
+pub open spec fn is_part_of<MemoryView: VolatileBytes>(
+    start: u64,
+    part: MemoryShard<MemoryView>,
+    from: u64,
+    shard: MemoryShard<MemoryView>,
+) -> bool {
+    &&& part.permissions == shard.permissions
+    &&& from <= start
+    &&& start + part.backing.spec_view_target().length <= from
+        + shard.backing.spec_view_target().length
+    &&& wcontainers_volatile_bytes::views_bytes_of(
+        part.backing,
+        shard.backing,
+        start - from,
+        part.backing.spec_view_target().length as int,
+    )
+}
+
+pub open spec fn are_parts_of<MemoryView: VolatileBytes>(
+    parts: PlacedMemoryShards<MemoryView>,
+    shards: PlacedMemoryShards<MemoryView>,
+) -> bool {
+    forall|start: u64, part: MemoryShard<MemoryView>| #[trigger]
+        parts.contains((start, part)) ==> exists|from: u64, shard: MemoryShard<MemoryView>|
+         #[trigger]
+            shards.contains((from, shard)) && is_part_of(start, part, from, shard)
+}
+
+/// Whether every memory shard ends within the first `length` addresses.
+pub open spec fn memory_shards_lie_within<MemoryView: VolatileBytes>(
+    shards: Map<u64, MemoryShard<MemoryView>>,
+    length: u64,
+) -> bool {
+    forall|start: u64| #[trigger]
+        shards.contains_key(start) ==> start + shards.index(start).backing.spec_view_target().length
+            <= length
+}
+
+pub open spec fn shards_are_disjoint<MemoryView: VolatileBytes>(
+    shards: Map<u64, MemoryShard<MemoryView>>,
+) -> bool {
+    forall|first: u64, second: u64|
+        #![trigger shards.contains_key(first), shards.contains_key(second)]
+        shards.contains_key(first) && shards.contains_key(second) && first != second ==> first
+            + shards.index(first).backing.spec_view_target().length <= second || second
+            + shards.index(second).backing.spec_view_target().length <= first
+}
+
+/// Whether a shard that starts at `start` contains an address.
+pub open spec fn contains_address<MemoryView: VolatileBytes>(
+    start: u64,
+    shard: MemoryShard<MemoryView>,
+    address: u64,
+) -> bool {
+    start <= address < start + shard.backing.spec_view_target().length
+}
+
+/// Whether a shard that starts at `start` holds the `length` bytes from an address and its permissions allow an access.
+pub open spec fn shard_allows_access<MemoryView: VolatileBytes>(
+    start: u64,
+    shard: MemoryShard<MemoryView>,
+    address: u64,
+    length: nat,
+    access: wcontainers_memory_shard::Access,
+) -> bool {
+    let MemoryPermissions { data, execute } = shard.permissions;
+
+    &&& contains_address(start, shard, address)
+    &&& address + length <= start + shard.backing.spec_view_target().length
+    &&& match access {
+        wcontainers_memory_shard::Access::Read => data is Read || data is ReadWrite,
+        wcontainers_memory_shard::Access::Write => data is ReadWrite,
+        wcontainers_memory_shard::Access::Execute => execute,
+    }
+}
+
+#[derive(Debug, Error)]
+#[verifier::external_derive]
+pub enum MemoryError {
+    #[error("the shard would overlap a shard the task already holds")]
+    Overlap,
+    #[error("no memory is left")]
+    OutOfMemory,
+}
+
+#[derive(Debug, Error)]
+#[verifier::external_derive]
+pub enum SetPermissionsError {
+    #[error("no shard is held at the address")]
+    NothingHeld,
+    #[error(transparent)]
+    Failed(MemoryError),
+}
+
+#[derive(Debug, Error)]
+#[verifier::external_derive]
+pub enum SplitError {
+    #[error("no shard is held at the address")]
+    NothingHeld,
+    #[error("the offset does not lie inside the shard")]
+    OutsideShard,
+    #[error(transparent)]
+    Failed(MemoryError),
+}
+
+} // verus!

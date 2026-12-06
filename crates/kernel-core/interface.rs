@@ -32,7 +32,12 @@ pub open spec fn holds_no_memory<
     MemoryView: VolatileBytes,
     Capabilities: MemoryCapabilityTable<MemoryView>,
 >(capabilities: Capabilities) -> bool {
-    capabilities.state() == Map::<u64, wcontainers_memory_shard::MemoryShard<MemoryView>>::empty()
+    capabilities.state() == Map::<
+        u64,
+        <Capabilities::AddressSpace as wcontainers_address_space::AddressSpace<
+            MemoryView,
+        >>::AddressSpaceCapability,
+    >::empty()
 }
 
 } // verus!
