@@ -194,12 +194,39 @@ pub proof fn lemma_model_move(m: Machine, rd: u32, half: u64, k: u64, keep: bool
     super::model::lemma_registers_from(m.x, 31);
     assert(p.general_purpose_registers@.len() == 31);
     assert(p.general_purpose_registers@[rd as int] == m.x[rd as int]);
+    let x = m.x[rd as int];
+    let value = if keep { kept_half(x, half, k) } else { (half << ((16 * k) as u64)) as u64 };
+    let operation = decoded_integer(word_bits(w))->Some_0;
+    lemma_move_effect(p, w, rd, half, k, keep, x);
+    lemma_integer_step_writes(p, m, w, ops, operation, rd, value, RegisterThirtyOne::ZeroRegister);
+}
+
+/// THE MODEL'S EFFECT OF A MOVE, from what it reads: `movz` writes `half << 16k` to x`rd`, `movk` puts `half` at bits
+/// `16k` of x`rd` (holding `x`), keeping the rest.
+proof fn lemma_move_effect(p: Processor<Infallible>, w: u32, rd: u32, half: u64, k: u64, keep: bool, x: u64)
+    requires
+        rd < 31,
+        half < 0x1_0000,
+        k < 3,
+        decoded_integer(word_bits(w)) == Some(if keep { IntegerOperation::MoveWideKeep } else { IntegerOperation::MoveWideZero }),
+        operands_read(p, w, move_operands()) == Some((
+            Some((rd, RegisterThirtyOne::ZeroRegister)),
+            Some(RegisterWidth::Bits64),
+            seq![half as int, (16 * k) as int],
+        )),
+        p.general_purpose_registers@[rd as int] == x,
+        p.general_purpose_registers@.len() == 31,
+    ensures
+        integer_effect(p, w, move_operands(), decoded_integer(word_bits(w))->Some_0) is Ok,
+        integer_effect(p, w, move_operands(), decoded_integer(word_bits(w))->Some_0)->Ok_0.0
+            == Some((rd, if keep { kept_half(x, half, k) } else { (half << ((16 * k) as u64)) as u64 }, RegisterThirtyOne::ZeroRegister)),
+{
+    let ops = move_operands();
     let sources = seq![half as int, (16 * k) as int].map_values(|value: int| value as u64);
     assert(sources =~= seq![half, (16 * k) as u64]);
     vstd::arithmetic::power2::lemma2_to64();
     vstd::arithmetic::power2::lemma2_to64_rest();
     let s = (16 * k) as u64;
-    let x = m.x[rd as int];
     assert(s == 0 || s == 16 || s == 32);
     assert(pow2(s as nat) <= 0x1_0000_0000);
     assert(half * pow2(s as nat) < 0x1_0000_0000_0000) by (nonlinear_arith)
@@ -239,7 +266,6 @@ pub proof fn lemma_model_move(m: Machine, rd: u32, half: u64, k: u64, keep: bool
     let operation = decoded_integer(word_bits(w))->Some_0;
     assert(integer_effect(p, w, ops, operation) is Ok);
     assert(integer_effect(p, w, ops, operation)->Ok_0.0 == Some((rd, value, RegisterThirtyOne::ZeroRegister)));
-    lemma_integer_step_writes(p, m, w, ops, operation, rd, value, RegisterThirtyOne::ZeroRegister);
 }
 
 /// The exit's and the floor call's move words are [`move_word`]s.
