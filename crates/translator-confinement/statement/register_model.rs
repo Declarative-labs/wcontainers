@@ -512,14 +512,10 @@ proof fn shifted_adds_by_value(m: Machine)
     assert(p == 0x1_0000_0000);
     assert(a.x.len() == 31 && a.x[1] == 5u64 && a.x[2] == 7u64);
     lemma_model_add_lsl(a, ADD_X1_X1_X2_LSL32, 1, 1, 2, 32);
-    assert(7 * p == 0x7_0000_0000) by (nonlinear_arith)
-        requires
-            p == 0x1_0000_0000;
-    assert(0x7_0000_0000int % two_to_64() == 0x7_0000_0000);
-    assert((5 + 0x7_0000_0000int) % two_to_64() == 0x7_0000_0005);
     let sa = model_add(a, ADD_X1_X1_X2_LSL32);
-    // The lemma's sum at these values, before the arithmetic.
-    assert(sa.after.x[1] == ((5int + (7int * p as int) % two_to_64()) % two_to_64()) as u64);
+    // The lemma's sum at these values, then the arithmetic.
+    assert(sa.after.x[1] == ((5int + (7int * 0x1_0000_0000int) % two_to_64()) % two_to_64()) as u64);
+    assert((5int + (7int * 0x1_0000_0000int) % two_to_64()) % two_to_64() == 0x7_0000_0005) by (compute);
     assert(sa.after.x[1] == 0x7_0000_0005u64);
     assert(sa.after.x[2] == 7u64);
 }
@@ -541,14 +537,10 @@ proof fn shifted_adds_by_value_wrapping(m: Machine)
     assert(p == 0x1_0000_0000);
     assert(b.x.len() == 31 && b.x[1] == 0u64 && b.x[2] == 0xffff_ffff_0000_0001u64);
     lemma_model_add_lsl(b, ADD_X1_X1_X2_LSL32, 1, 1, 2, 32);
-    assert(0xffff_ffff_0000_0001 * p == 0xffff_ffff_0000_0001_0000_0000) by (nonlinear_arith)
-        requires
-            p == 0x1_0000_0000;
-    assert(0xffff_ffff_0000_0001_0000_0000int % two_to_64() == 0x1_0000_0000);
-    assert((0 + 0x1_0000_0000int) % two_to_64() == 0x1_0000_0000);
     let sb = model_add(b, ADD_X1_X1_X2_LSL32);
-    // The lemma's sum at these values, before the arithmetic.
-    assert(sb.after.x[1] == ((0int + (0xffff_ffff_0000_0001int * p as int) % two_to_64()) % two_to_64()) as u64);
+    // The lemma's sum at these values, then the arithmetic.
+    assert(sb.after.x[1] == ((0int + (0xffff_ffff_0000_0001int * 0x1_0000_0000int) % two_to_64()) % two_to_64()) as u64);
+    assert((0int + (0xffff_ffff_0000_0001int * 0x1_0000_0000int) % two_to_64()) % two_to_64() == 0x1_0000_0000) by (compute);
     assert(sb.after.x[1] == 0x1_0000_0000u64);
 }
 
