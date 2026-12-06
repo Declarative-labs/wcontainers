@@ -592,12 +592,9 @@ impl<B: Gpu> PassTracker<B> {
                     (None, r) => r.as_ref().map(|r| &r.view),
                 },
                 load,
-                // A replaced attachment's temporary is copied back after the pass.
-                store: if open.colors[i].is_some() {
-                    StoreOp::Store
-                } else {
-                    store
-                },
+                // A replaced attachment's temporary takes the front's store op: one discarded leaves
+                // its target undefined after the copy back, as the front asked.
+                store,
             });
         }
         if let Some(d) = &targets.depth {
