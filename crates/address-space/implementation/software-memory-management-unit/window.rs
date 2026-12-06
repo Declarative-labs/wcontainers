@@ -1,7 +1,7 @@
 //! A window of `length` bytes into a view, `offset` bytes in: what a table lends for one access.
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
-use wcontainers_volatile_bytes::{MemoryViewTarget, copied, ever_holds};
+use wcontainers_volatile_bytes::{copied, ever_holds, MemoryViewTarget};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 verus! {

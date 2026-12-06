@@ -154,6 +154,8 @@ const GETS_INSIDE_AN_ADDRESS_SPACE: u8 = 11;
 const DUPLICATE_SHORTER: u8 = 12;
 const LOOKUP_REPORTS_THE_ADDRESS_AS_START: u8 = 13;
 const DROPS_THE_ONE_HOLDING_THE_ADDRESS: u8 = 14;
+const REFUSED_PLACEMENT_LEAVES_ONE_BESIDE: u8 = 15;
+const REFUSED_DUPLICATE_LEAVES_ONE_BESIDE: u8 = 16;
 
 /// Capabilities under their starts in a `BTreeMap`, with the mistake `WRONG`.
 struct Reference<const WRONG: u8> {
@@ -161,6 +163,16 @@ struct Reference<const WRONG: u8> {
 }
 
 impl<const WRONG: u8> Reference<WRONG> {
+    /// Places the capability right after the placed address space that holds `address`, where nothing starts.
+    fn place_beside(&mut self, address: u64, capability: Capability) {
+        let beside = self
+            .lookup(address)
+            .map(|(start, placed)| start + placed.length);
+        if let Some(beside) = beside.filter(|beside| !self.placed.contains_key(beside)) {
+            self.placed.insert(beside, capability);
+        }
+    }
+
     fn fits(&self, start: u64, length: u64) -> bool {
         WRONG == PLACES_OVER_A_PLACED_ONE
             || self.placed.iter().all(|(&other, capability)| {
@@ -207,6 +219,9 @@ impl<const WRONG: u8>
             });
         }
         if !self.fits(identifier, config.length) {
+            if WRONG == REFUSED_PLACEMENT_LEAVES_ONE_BESIDE {
+                self.place_beside(identifier, config);
+            }
             return Err(CreateError::Failed(PlacementError::Overlap));
         }
         self.placed.insert(identifier, config);
@@ -250,6 +265,9 @@ impl<const WRONG: u8>
             return Err(DuplicateWithinError::IdentifierTaken);
         }
         if WRONG != DUPLICATES_OVER_A_PLACED_ONE && !self.fits(new_identifier, capability.length) {
+            if WRONG == REFUSED_DUPLICATE_LEAVES_ONE_BESIDE {
+                self.place_beside(new_identifier, capability);
+            }
             return Err(DuplicateWithinError::Failed(PlacementError::Overlap));
         }
         let copied = if WRONG == DUPLICATE_SHORTER {
@@ -366,6 +384,8 @@ fn refuses_each_wrong_version() {
         passed_by::<DUPLICATE_SHORTER>(4),
         passed_by::<LOOKUP_REPORTS_THE_ADDRESS_AS_START>(1),
         passed_by::<DROPS_THE_ONE_HOLDING_THE_ADDRESS>(3),
+        passed_by::<REFUSED_PLACEMENT_LEAVES_ONE_BESIDE>(2),
+        passed_by::<REFUSED_DUPLICATE_LEAVES_ONE_BESIDE>(4),
     ]
     .into_iter()
     .flatten()

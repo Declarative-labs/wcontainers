@@ -19,7 +19,7 @@ use wcontainers_memory_capability_table::{MemoryCapabilityTable, PlacementError}
 use wcontainers_memory_shard::{Access, DataPermission, MemoryPermissions, MemoryShard};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
-/// Bytes that live as long as the test binary.
+/// Bytes that live as long as the test binary, each made unlike the bytes beside it.
 #[derive(Clone, Copy)]
 struct LeakedBytes {
     bytes: &'static [AtomicU8],
@@ -28,7 +28,7 @@ struct LeakedBytes {
 fn leaked(length: u64) -> LeakedBytes {
     let length = usize::try_from(length).expect("a test view fits the host's addresses");
     LeakedBytes {
-        bytes: Vec::from_iter((usize::MIN..length).map(|_| AtomicU8::new(u8::MIN))).leak(),
+        bytes: Vec::from_iter((usize::MIN..length).map(|index| AtomicU8::new(index as u8))).leak(),
     }
 }
 
