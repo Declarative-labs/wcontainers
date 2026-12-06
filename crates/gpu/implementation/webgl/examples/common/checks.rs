@@ -6553,6 +6553,120 @@ pub fn each_target_of_a_pass_is_replaced_by_its_own_load_op() {
     assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
 }
 
+/// The host keeps track of which level of a signed normalised texture holds the smallest value,
+/// level by level. A 4 by 4 `rgba8snorm` texture of three levels holds -128 throughout levels 0 and
+/// 2; level 1 (2 by 2) is written whole, then a pass loads it (a draw would read -128 as -127).
+/// A: level 1 holds -128 only at texel (1, 1), then texel (1, 1) is written without it: level 1
+/// holds no -128, so after the pass it reads back exactly. B: level 1 holds -128 at texels (1, 0)
+/// and (1, 1), then texel (1, 1) is written without it: (1, 0) still holds -128, so after the pass
+/// its read is refused and the device is lost. C: level 1 holds -128 at (1, 1), the pass loads it,
+/// then level 1 is written whole without -128: it reads back exactly.
+pub fn each_level_keeps_its_own_smallest_value_mark() {
+    use crate::kit;
+    let usage = TextureUsage::RENDER
+        | TextureUsage::SAMPLE
+        | TextureUsage::COPY_SRC
+        | TextureUsage::COPY_DST;
+    let snorm = Format::Rgba8Snorm;
+    let lowest = [0x80u8; 4];
+    let kept = [0x10u8, 0x20, 0x30, 0x40];
+    let fresh = [0x11u8, 0x12, 0x13, 0x14];
+    fn at(
+        texture: &<host::Backend as Gpu>::Texture,
+        mip: u32,
+        x: u32,
+        y: u32,
+    ) -> TextureRegion<'_, host::Backend> {
+        TextureRegion {
+            texture,
+            mip,
+            layer: 0,
+            origin: Origin { x, y, z: 0 },
+            stencil: false,
+        }
+    }
+    let side = |n: u32| Extent {
+        width: n,
+        height: n,
+        depth_or_layers: 1,
+    };
+    // A texture as each case starts, level 1 holding -128 at the texels of `low` (indexes in row
+    // order).
+    let made = |b: &mut host::Backend, low: &[usize]| {
+        let t = kit::texture(b, TextureDimension::D2, snorm, [4, 4, 1], 3, usage, false);
+        for (mip, n) in [(0u32, 4u32), (2, 1)] {
+            b.write_texture(
+                &at(&t, mip, 0, 0),
+                side(n),
+                &lowest.repeat((n * n) as usize),
+                n * 4,
+                n,
+                WriteMode::Ordered,
+            );
+        }
+        let level: Vec<u8> = (0..4)
+            .flat_map(|i| if low.contains(&i) { lowest } else { kept })
+            .collect();
+        b.write_texture(&at(&t, 1, 0, 0), side(2), &level, 8, 2, WriteMode::Ordered);
+        t
+    };
+    let loaded = |b: &mut host::Backend, t| {
+        let v = kit::target(b, t, snorm, 1, 0);
+        let mut pass = kit::pass(&v, [0; 4], None);
+        if let Some(c) = pass.colors[0].as_mut() {
+            c.load = LoadOp::Load;
+        }
+        b.begin_pass(&pass);
+        b.end_pass();
+    };
+    let mut b = host::make();
+    if !b.caps().formats.uses[snorm as usize].contains(FormatUse::RENDER) {
+        return not_run_because(format!("{snorm:?} does not render here"));
+    }
+    // A.
+    let t = made(&mut b, &[3]);
+    b.write_texture(&at(&t, 1, 1, 1), side(1), &fresh, 4, 1, WriteMode::Ordered);
+    loaded(&mut b, &t);
+    let want: Vec<u8> = [kept, kept, kept, fresh].concat();
+    assert_eq!(
+        kit::read(&mut b, &t, 1, 0, [2, 2, 1], 4, false),
+        want,
+        "A: level 1's last -128 written over"
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
+    // B.
+    let mut b = host::make();
+    let t = made(&mut b, &[1, 3]);
+    b.write_texture(&at(&t, 1, 1, 1), side(1), &fresh, 4, 1, WriteMode::Ordered);
+    loaded(&mut b, &t);
+    let mut got = [0u8; 16];
+    let read = b.read_back_now(
+        &ReadSource::Texture {
+            region: at(&t, 1, 0, 0),
+            extent: side(2),
+        },
+        &mut got,
+    );
+    assert_eq!(
+        read,
+        Err(GpuError::DeviceLost),
+        "B: level 1 still holds -128"
+    );
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    // C.
+    let mut b = host::make();
+    let t = made(&mut b, &[3]);
+    loaded(&mut b, &t);
+    let whole: Vec<u8> = [fresh, kept, fresh, kept].concat();
+    b.write_texture(&at(&t, 1, 0, 0), side(2), &whole, 8, 2, WriteMode::Ordered);
+    assert_eq!(
+        kit::read(&mut b, &t, 1, 0, [2, 2, 1], 4, false),
+        whole,
+        "C: level 1 written whole after the pass"
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
+}
+
 /// A cleared slice replaces a level of a 3D texture only where the level has that one slice, judged
 /// by the level drawn into. The texture (`rgba8snorm`, 2x2x2, two levels: level 0 of two slices,
 /// level 1 of one) is written with -128 throughout. On one device a pass clears level 1's slice to

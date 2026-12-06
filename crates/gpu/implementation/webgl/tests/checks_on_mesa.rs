@@ -172,6 +172,11 @@ fn a_cleared_slice_replaces_only_a_level_of_one_slice() {
 }
 
 #[test]
+fn each_level_keeps_its_own_smallest_value_mark() {
+    reached(checks::each_level_keeps_its_own_smallest_value_mark);
+}
+
+#[test]
 fn mips_of_a_format_not_rendered_lose_the_device() {
     reached(checks::mips_of_a_format_not_rendered_lose_the_device);
 }
