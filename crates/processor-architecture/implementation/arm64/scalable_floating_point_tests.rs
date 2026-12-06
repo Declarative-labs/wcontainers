@@ -141,7 +141,7 @@ fn each_floating_point_instruction_gives_arms_state() {
         failures.len(),
         failures[..failures.len().min(12)].join("\n")
     );
-    assert_eq!((checked, undefined), (4619, 224));
+    assert_eq!((checked, undefined), (8651, 224));
     for instruction in LISTED_INSTRUCTIONS {
         if floating_point_form_table!(instruction).is_some() {
             assert!(
@@ -154,8 +154,9 @@ fn each_floating_point_instruction_gives_arms_state() {
 }
 
 /// Each instruction's operands as Arm's encoding and pseudocode give them, one line each: the instruction; its
-/// registers in the order of Arm's assembler syntax, each read, written or both; then its size field and immediate bit,
-/// if any, and how it reads FPCR. Worked out by the same transcription as the cases.
+/// registers in the order of Arm's assembler syntax, each read, written or both, and `fp` where a floating-point
+/// function takes its elements or `converted` where a conversion does; then its size field and immediate bit,
+/// if any, the element size its decode gives, and how it reads FPCR. Worked out by the same transcription as the cases.
 const OPERANDS: &str = include_str!("scalable_floating_point_operands.txt");
 
 /// An operand as `scalable_floating_point_operands.txt` writes it, in its part of the line: a register (0), the size,
@@ -171,25 +172,49 @@ fn to_text(operand: ScalableOperand) -> (usize, String) {
         ScalableOperand::FloatingPointControl { conversion: false } => (1, String::from("fpcr")),
         ScalableOperand::VectorDestination(field) => (0, format!("Z{}:written", at(field))),
         ScalableOperand::VectorSourceDestination(field) => (0, format!("Z{}:both", at(field))),
-        // Read, and written too where it is the destination's field, as the operand's description says.
+        // Floating-point elements, read, and written too where it is the destination's field, as the operand's
+        // description says.
         ScalableOperand::FloatingPointSource { number, .. } => (
             0,
             format!(
-                "Z{}:{}",
+                "Z{}:{}:fp",
                 at(number),
                 if number == ZD { "both" } else { "read" }
             ),
         ),
-        ScalableOperand::ConvertedSource(field) => (0, format!("Z{}:read", at(field))),
+        ScalableOperand::ConvertedSource(field) => (0, format!("Z{}:read:converted", at(field))),
+        ScalableOperand::VectorSource {
+            number,
+            registers: 1,
+        } => (0, format!("Z{}:read", at(number))),
         ScalableOperand::PredicateSource(field) => (0, format!("P{}:read", at(field))),
         ScalableOperand::PredicateDestination(field) => (0, format!("P{}:written", at(field))),
         other => panic!("no floating-point instruction has {other:?}"),
     }
 }
 
+/// The element size `to_element_bits` gives a form, as its line writes it: a conversion's fixed one, or eight bits
+/// shifted by every allocated value of the size field and none for a byte.
+fn to_element_size_text(form: FloatingPointForm) -> String {
+    if let FloatingPointForm::Convert(_) = form {
+        return format!(
+            "esize={}",
+            to_element_bits(form, 0).expect("a conversion's size")
+        );
+    }
+    let shifted = (1..=3)
+        .all(|size| to_element_bits(form, size << SIZE.lowest_bit) == Some(u8::BITS << size))
+        && to_element_bits(form, 0).is_none();
+    String::from(if shifted {
+        "esize=8<<size"
+    } else {
+        "esize unlike Arm's"
+    })
+}
+
 /// Each instruction's operands are Arm's: its registers' fields in syntax order, as the pseudocode reads them, writes
-/// them or both; its size field and immediate bit where it has them; and FPCR, read as a conversion between precisions
-/// reads it only by FCVT.
+/// them or both, with what their elements are; its size field and immediate bit where it has them; its element size;
+/// and FPCR, read as a conversion between precisions reads it only by FCVT, last as the list's description says.
 #[test]
 fn each_floating_point_instruction_has_arms_operands() {
     let mut checked = 0;
@@ -202,11 +227,20 @@ fn each_floating_point_instruction_has_arms_operands() {
             .find(|instruction| format!("{instruction:?}") == name)
             .expect("a listed instruction");
         let form = floating_point_form_table!(instruction).expect("a floating-point instruction");
+        assert!(
+            matches!(
+                list_floating_point_operands(form).last(),
+                Some(ScalableOperand::FloatingPointControl { .. })
+            ),
+            "{name}: FPCR is not last"
+        );
         let mut model: [Vec<String>; 2] = [Vec::new(), Vec::new()];
         for operand in list_floating_point_operands(form) {
             let (part, text) = to_text(*operand);
             model[part].push(text);
         }
+        let control = model[1].len() - 1;
+        model[1].insert(control, to_element_size_text(form));
         let arm: [Vec<String>; 2] = [registers, rest].map(|part| {
             part.split(',')
                 .filter(|operand| !operand.is_empty())
