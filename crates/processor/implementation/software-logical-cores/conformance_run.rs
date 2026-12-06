@@ -165,8 +165,13 @@ fn a_later_work_finds_what_an_earlier_one_joined_on_the_core() {
         panic!("the machine numbers no address space")
     };
     assert!(table.create(SPACE_LENGTH, space.make_capability()).is_ok());
-    let joined = processor.run_on_core(1, |core| core.set_memory_capabilities(&table, &mut [&mut space]));
+    let joined = processor.run_on_core(1, |core| {
+        core.set_memory_capabilities(&table, &mut [&mut space])
+    });
     assert!(joined.is_ok_and(|missing| missing.is_empty()));
     let later = processor.run_on_core(1, |core| core.set_memory_capabilities(&table, &mut []));
-    assert!(later.is_ok_and(|missing| missing.is_empty()), "the core forgot the address space it joined");
+    assert!(
+        later.is_ok_and(|missing| missing.is_empty()),
+        "the core forgot the address space it joined"
+    );
 }

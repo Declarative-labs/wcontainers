@@ -9,10 +9,16 @@ use wcontainers_volatile_bytes::VolatileBytes;
 const SHARDS_IN_SPACE: u64 = u8::BITS as u64;
 
 /// What the tests' shards allow: reading and writing data, running nothing.
-const READ_WRITE: MemoryPermissions = MemoryPermissions { data: DataPermission::ReadWrite, execute: false };
+const READ_WRITE: MemoryPermissions = MemoryPermissions {
+    data: DataPermission::ReadWrite,
+    execute: false,
+};
 
 /// What `set_permissions` changes a shard to: running only.
-const EXECUTE_ONLY: MemoryPermissions = MemoryPermissions { data: DataPermission::None, execute: true };
+const EXECUTE_ONLY: MemoryPermissions = MemoryPermissions {
+    data: DataPermission::None,
+    execute: true,
+};
 
 /// The address space the tests start from, with the length of the shards they place in it.
 fn empty_space<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>() -> (Space, u64) {
@@ -20,15 +26,28 @@ fn empty_space<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>() -> 
         panic!("an empty address space could not be made");
     };
     let shard_length = space.len() / SHARDS_IN_SPACE;
-    assert!(shard_length > u64::MIN, "the suite needs an address space of at least {SHARDS_IN_SPACE} addresses");
+    assert!(
+        shard_length > u64::MIN,
+        "the suite needs an address space of at least {SHARDS_IN_SPACE} addresses"
+    );
     (space, shard_length)
 }
 
 /// A shard of `length` bytes that may be read and written.
-fn shard<MemoryView: VolatileBytes>(make_view: &impl Fn(u64) -> MemoryView, length: u64) -> MemoryShard<MemoryView> {
+fn shard<MemoryView: VolatileBytes>(
+    make_view: &impl Fn(u64) -> MemoryView,
+    length: u64,
+) -> MemoryShard<MemoryView> {
     let backing = make_view(length);
-    assert_eq!(backing.len(), length, "the view maker gives views of the asked length");
-    MemoryShard { backing, permissions: READ_WRITE }
+    assert_eq!(
+        backing.len(),
+        length,
+        "the view maker gives views of the asked length"
+    );
+    MemoryShard {
+        backing,
+        permissions: READ_WRITE,
+    }
 }
 
 /// Whether two permissions are the same.
@@ -59,8 +78,14 @@ fn finds<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(
 }
 
 /// Checks that the lookup of an address finds no shard.
-fn finds_nothing<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(space: &Space, address: u64) {
-    assert!(space.lookup(address).is_none(), "a shard was found at {address:#x}, where none is held");
+fn finds_nothing<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(
+    space: &Space,
+    address: u64,
+) {
+    assert!(
+        space.lookup(address).is_none(),
+        "a shard was found at {address:#x}, where none is held"
+    );
 }
 
 /// Checks that a new address space holds no shard at its first and last address.
@@ -72,7 +97,10 @@ pub fn holds_nothing_when_new<MemoryView: VolatileBytes, Space: AddressSpace<Mem
 }
 
 /// Checks that a placed shard is found from its first to its last address and nowhere outside them.
-pub fn finds_a_placed_shard_at_each_of_its_addresses<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(
+pub fn finds_a_placed_shard_at_each_of_its_addresses<
+    MemoryView: VolatileBytes,
+    Space: AddressSpace<MemoryView>,
+>(
     make_view: impl Fn(u64) -> MemoryView,
 ) {
     let (mut space, length) = empty_space::<MemoryView, Space>();
@@ -91,19 +119,34 @@ pub fn finds_a_placed_shard_at_each_of_its_addresses<MemoryView: VolatileBytes, 
 }
 
 /// Checks that a shard is refused where one is held, and over any address of a held shard, and placed right beside it.
-pub fn refuses_a_shard_over_a_held_one<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(
+pub fn refuses_a_shard_over_a_held_one<
+    MemoryView: VolatileBytes,
+    Space: AddressSpace<MemoryView>,
+>(
     make_view: impl Fn(u64) -> MemoryView,
 ) {
     let (mut space, length) = empty_space::<MemoryView, Space>();
     let start = length * 2;
     assert!(space.create(start, shard(&make_view, length)).is_ok());
-    assert!(matches!(space.create(start, shard(&make_view, length)), Err(CreateError::IdentifierTaken)));
-    assert!(matches!(space.create(start - length + 1, shard(&make_view, length)), Err(CreateError::Failed(_))));
-    assert!(matches!(space.create(start + length - 1, shard(&make_view, length)), Err(CreateError::Failed(_))));
+    assert!(matches!(
+        space.create(start, shard(&make_view, length)),
+        Err(CreateError::IdentifierTaken)
+    ));
+    assert!(matches!(
+        space.create(start - length + 1, shard(&make_view, length)),
+        Err(CreateError::Failed(_))
+    ));
+    assert!(matches!(
+        space.create(start + length - 1, shard(&make_view, length)),
+        Err(CreateError::Failed(_))
+    ));
     finds_nothing(&space, start - 1);
     finds_nothing(&space, start + length);
     finds(&space, start, start, length, READ_WRITE);
-    if space.create(start + length, shard(&make_view, length)).is_ok() {
+    if space
+        .create(start + length, shard(&make_view, length))
+        .is_ok()
+    {
         finds(&space, start + length, start + length, length, READ_WRITE);
         finds(&space, start + length - 1, start, length, READ_WRITE);
     }
@@ -115,7 +158,10 @@ pub fn refuses_a_shard_past_the_end<MemoryView: VolatileBytes, Space: AddressSpa
 ) {
     let (mut space, length) = empty_space::<MemoryView, Space>();
     let start = space.len() - length + 1;
-    assert!(matches!(space.create(start, shard(&make_view, length)), Err(CreateError::Failed(_))));
+    assert!(matches!(
+        space.create(start, shard(&make_view, length)),
+        Err(CreateError::Failed(_))
+    ));
     finds_nothing(&space, start);
     let last = space.len() - length;
     if space.create(last, shard(&make_view, length)).is_ok() {
@@ -124,7 +170,9 @@ pub fn refuses_a_shard_past_the_end<MemoryView: VolatileBytes, Space: AddressSpa
 }
 
 /// Checks that a dropped shard is no longer found, that the others stay, and that dropping where nothing is held changes nothing.
-pub fn drops_a_shard<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(make_view: impl Fn(u64) -> MemoryView) {
+pub fn drops_a_shard<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(
+    make_view: impl Fn(u64) -> MemoryView,
+) {
     let (mut space, length) = empty_space::<MemoryView, Space>();
     let (first, second) = (length, length * 3);
     assert!(space.create(first, shard(&make_view, length)).is_ok());
@@ -140,15 +188,24 @@ pub fn drops_a_shard<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>
 }
 
 /// Checks that permissions are set on the shard held at an address only, and refused where no shard starts.
-pub fn sets_the_permissions_of_one_shard<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(
+pub fn sets_the_permissions_of_one_shard<
+    MemoryView: VolatileBytes,
+    Space: AddressSpace<MemoryView>,
+>(
     make_view: impl Fn(u64) -> MemoryView,
 ) {
     let (mut space, length) = empty_space::<MemoryView, Space>();
     let (first, second) = (length, length * 2);
     assert!(space.create(first, shard(&make_view, length)).is_ok());
     assert!(space.create(second, shard(&make_view, length)).is_ok());
-    assert!(matches!(space.set_permissions(&(first + 1), EXECUTE_ONLY), Err(SetPermissionsError::NothingHeld)));
-    assert!(matches!(space.set_permissions(&(length * 4), EXECUTE_ONLY), Err(SetPermissionsError::NothingHeld)));
+    assert!(matches!(
+        space.set_permissions(&(first + 1), EXECUTE_ONLY),
+        Err(SetPermissionsError::NothingHeld)
+    ));
+    assert!(matches!(
+        space.set_permissions(&(length * 4), EXECUTE_ONLY),
+        Err(SetPermissionsError::NothingHeld)
+    ));
     finds(&space, first, first, length, READ_WRITE);
     match space.set_permissions(&first, EXECUTE_ONLY) {
         Ok(()) => finds(&space, first + 1, first, length, EXECUTE_ONLY),
@@ -160,21 +217,44 @@ pub fn sets_the_permissions_of_one_shard<MemoryView: VolatileBytes, Space: Addre
 
 /// Checks that a split leaves two shards that meet at the offset with the shard's permissions, and that a split at no
 /// offset inside the shard, or where no shard starts, is refused.
-pub fn splits_a_shard_in_two<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(make_view: impl Fn(u64) -> MemoryView) {
+pub fn splits_a_shard_in_two<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(
+    make_view: impl Fn(u64) -> MemoryView,
+) {
     let (mut space, length) = empty_space::<MemoryView, Space>();
     let start = length;
     assert!(space.create(start, shard(&make_view, length)).is_ok());
-    assert!(matches!(space.split(&start, u64::MIN), Err(SplitError::OutsideShard | SplitError::Failed(_))));
-    assert!(matches!(space.split(&start, length), Err(SplitError::OutsideShard | SplitError::Failed(_))));
-    assert!(matches!(space.split(&(start + 1), 1), Err(SplitError::NothingHeld)));
+    assert!(matches!(
+        space.split(&start, u64::MIN),
+        Err(SplitError::OutsideShard | SplitError::Failed(_))
+    ));
+    assert!(matches!(
+        space.split(&start, length),
+        Err(SplitError::OutsideShard | SplitError::Failed(_))
+    ));
+    assert!(matches!(
+        space.split(&(start + 1), 1),
+        Err(SplitError::NothingHeld)
+    ));
     finds(&space, start + length - 1, start, length, READ_WRITE);
     let offset = length / 2 + 1;
     match space.split(&start, offset) {
         Ok(()) => {
             finds(&space, start, start, offset, READ_WRITE);
             finds(&space, start + offset - 1, start, offset, READ_WRITE);
-            finds(&space, start + offset, start + offset, length - offset, READ_WRITE);
-            finds(&space, start + length - 1, start + offset, length - offset, READ_WRITE);
+            finds(
+                &space,
+                start + offset,
+                start + offset,
+                length - offset,
+                READ_WRITE,
+            );
+            finds(
+                &space,
+                start + length - 1,
+                start + offset,
+                length - offset,
+                READ_WRITE,
+            );
             finds_nothing(&space, start + length);
         }
         Err(SplitError::Failed(_)) => finds(&space, start + offset, start, length, READ_WRITE),
@@ -184,17 +264,32 @@ pub fn splits_a_shard_in_two<MemoryView: VolatileBytes, Space: AddressSpace<Memo
 
 /// Checks that a shard is copied under a new start only where it overlaps no held shard, and refused for a start that
 /// holds nothing or a new start that is taken.
-pub fn duplicates_a_shard_only_where_it_fits<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(
+pub fn duplicates_a_shard_only_where_it_fits<
+    MemoryView: VolatileBytes,
+    Space: AddressSpace<MemoryView>,
+>(
     make_view: impl Fn(u64) -> MemoryView,
 ) {
     let (mut space, length) = empty_space::<MemoryView, Space>();
     let (start, other) = (length, length * 3);
     assert!(space.create(start, shard(&make_view, length)).is_ok());
     assert!(space.create(other, shard(&make_view, length)).is_ok());
-    assert!(matches!(space.duplicate_within(&(start + 1), length * 5), Err(DuplicateWithinError::NothingHeld)));
-    assert!(matches!(space.duplicate_within(&start, other), Err(DuplicateWithinError::IdentifierTaken)));
-    assert!(matches!(space.duplicate_within(&start, start + 1), Err(DuplicateWithinError::Failed(_))));
-    assert!(matches!(space.duplicate_within(&start, other - length + 1), Err(DuplicateWithinError::Failed(_))));
+    assert!(matches!(
+        space.duplicate_within(&(start + 1), length * 5),
+        Err(DuplicateWithinError::NothingHeld)
+    ));
+    assert!(matches!(
+        space.duplicate_within(&start, other),
+        Err(DuplicateWithinError::IdentifierTaken)
+    ));
+    assert!(matches!(
+        space.duplicate_within(&start, start + 1),
+        Err(DuplicateWithinError::Failed(_))
+    ));
+    assert!(matches!(
+        space.duplicate_within(&start, other - length + 1),
+        Err(DuplicateWithinError::Failed(_))
+    ));
     finds_nothing(&space, start + length);
     let free = length * 5;
     if space.duplicate_within(&start, free).is_ok() {
@@ -204,7 +299,10 @@ pub fn duplicates_a_shard_only_where_it_fits<MemoryView: VolatileBytes, Space: A
 }
 
 /// Checks that the length and the capability stay the same across changes.
-pub fn keeps_its_length_and_capability<MemoryView: VolatileBytes, Space: AddressSpace<MemoryView>>(
+pub fn keeps_its_length_and_capability<
+    MemoryView: VolatileBytes,
+    Space: AddressSpace<MemoryView>,
+>(
     make_view: impl Fn(u64) -> MemoryView,
 ) {
     let (mut space, length) = empty_space::<MemoryView, Space>();

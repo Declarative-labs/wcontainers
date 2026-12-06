@@ -15,3 +15,7 @@ wcontainers-volatile-bytes = { path = "../../volatile-bytes" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+wcontainers-machine-owned = { path = "../../machine-owned" }
+wcontainers-memory-shard = { path = "../../memory-shard" }

@@ -19,7 +19,10 @@ fn empty_table<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryVie
         panic!("an address space could not be made");
     };
     let length = space.len();
-    assert!(length > u64::MIN, "the suite needs address spaces that cover at least one address");
+    assert!(
+        length > u64::MIN,
+        "the suite needs address spaces that cover at least one address"
+    );
     (table, space.make_capability(), length)
 }
 
@@ -38,12 +41,21 @@ fn finds<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>(
 }
 
 /// Checks that the lookup of an address finds no address space.
-fn finds_nothing<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>(table: &Table, address: u64) {
-    assert!(table.lookup(address).is_none(), "an address space was found at {address:#x}, where none is placed");
+fn finds_nothing<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>(
+    table: &Table,
+    address: u64,
+) {
+    assert!(
+        table.lookup(address).is_none(),
+        "an address space was found at {address:#x}, where none is placed"
+    );
 }
 
 /// Checks that a new table places no address space anywhere.
-pub fn holds_nothing_when_new<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>() {
+pub fn holds_nothing_when_new<
+    MemoryView: VolatileBytes,
+    Table: MemoryCapabilityTable<MemoryView>,
+>() {
     let (table, _, length) = empty_table::<MemoryView, Table>();
     finds_nothing(&table, u64::MIN);
     finds_nothing(&table, length);
@@ -66,56 +78,104 @@ pub fn finds_a_placed_address_space_at_each_of_its_addresses<
     };
     finds(&table, start, start, placed);
     finds(&table, start + length - 1, start, placed);
+    assert!(
+        table.get(&(start + 1)).is_none(),
+        "a capability is held under an address inside one, not under its start"
+    );
     finds_nothing(&table, start - 1);
     finds_nothing(&table, start + length);
 }
 
 /// Checks that an address space is refused where it would overlap one placed, and where one starts.
-pub fn refuses_an_address_space_over_a_placed_one<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>() {
+pub fn refuses_an_address_space_over_a_placed_one<
+    MemoryView: VolatileBytes,
+    Table: MemoryCapabilityTable<MemoryView>,
+>() {
     let (mut table, capability, length) = empty_table::<MemoryView, Table>();
     let start = length * 2;
     assert!(table.create(start, capability).is_ok());
     let (_, again, _) = empty_table::<MemoryView, Table>();
-    assert!(matches!(table.create(start, again), Err(CreateError::IdentifierTaken)));
+    assert!(matches!(
+        table.create(start, again),
+        Err(CreateError::IdentifierTaken)
+    ));
     let (_, below, _) = empty_table::<MemoryView, Table>();
-    assert!(matches!(table.create(start - length + 1, below), Err(CreateError::Failed(_))));
+    assert!(matches!(
+        table.create(start - length + 1, below),
+        Err(CreateError::Failed(_))
+    ));
     let (_, inside, _) = empty_table::<MemoryView, Table>();
-    assert!(matches!(table.create(start + length - 1, inside), Err(CreateError::Failed(_))));
+    assert!(matches!(
+        table.create(start + length - 1, inside),
+        Err(CreateError::Failed(_))
+    ));
     finds_nothing(&table, start - 1);
     finds_nothing(&table, start + length);
     let (_, beside, _) = empty_table::<MemoryView, Table>();
     if table.create(start + length, beside).is_ok() {
-        assert_eq!(table.lookup(start + length).map(|(found, _)| found), Some(start + length));
-        assert_eq!(table.lookup(start + length - 1).map(|(found, _)| found), Some(start));
+        assert_eq!(
+            table.lookup(start + length).map(|(found, _)| found),
+            Some(start + length)
+        );
+        assert_eq!(
+            table.lookup(start + length - 1).map(|(found, _)| found),
+            Some(start)
+        );
     }
 }
 
 /// Checks that a dropped address space is no longer found and the others stay.
-pub fn drops_an_address_space<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>() {
+pub fn drops_an_address_space<
+    MemoryView: VolatileBytes,
+    Table: MemoryCapabilityTable<MemoryView>,
+>() {
     let (mut table, capability, length) = empty_table::<MemoryView, Table>();
     let (_, other, _) = empty_table::<MemoryView, Table>();
     let (first, second) = (length, length * 3);
     assert!(table.create(first, capability).is_ok());
     assert!(table.create(second, other).is_ok());
+    assert!(
+        table
+            .lookup(second)
+            .is_some_and(|(_, found)| Some(found) == table.get(&second)),
+        "the lookup gives another capability than the one placed at its start"
+    );
     table.drop(&first);
     finds_nothing(&table, first);
     assert!(table.get(&first).is_none());
     assert_eq!(table.lookup(second).map(|(found, _)| found), Some(second));
     table.drop(&(second + 1));
-    assert_eq!(table.lookup(second + length - 1).map(|(found, _)| found), Some(second));
+    assert_eq!(
+        table.lookup(second + length - 1).map(|(found, _)| found),
+        Some(second)
+    );
 }
 
 /// Checks that one address space placed at a second start is found at both, and refused where it would overlap.
-pub fn places_one_address_space_at_two_starts<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>() {
+pub fn places_one_address_space_at_two_starts<
+    MemoryView: VolatileBytes,
+    Table: MemoryCapabilityTable<MemoryView>,
+>() {
     let (mut table, capability, length) = empty_table::<MemoryView, Table>();
     let (first, second) = (length, length * 3);
     assert!(table.create(first, capability).is_ok());
-    assert!(matches!(table.duplicate_within(&(first + 1), second), Err(DuplicateWithinError::NothingHeld)));
-    assert!(matches!(table.duplicate_within(&first, first + 1), Err(DuplicateWithinError::Failed(_))));
-    assert!(matches!(table.duplicate_within(&first, first), Err(DuplicateWithinError::IdentifierTaken)));
+    assert!(matches!(
+        table.duplicate_within(&(first + 1), second),
+        Err(DuplicateWithinError::NothingHeld)
+    ));
+    assert!(matches!(
+        table.duplicate_within(&first, first + 1),
+        Err(DuplicateWithinError::Failed(_))
+    ));
+    assert!(matches!(
+        table.duplicate_within(&first, first),
+        Err(DuplicateWithinError::IdentifierTaken)
+    ));
     finds_nothing(&table, first + length);
     if table.duplicate_within(&first, second).is_ok() {
-        let (Some((_, at_first)), Some((_, at_second))) = (table.lookup(first), table.lookup(second + length - 1)) else {
+        let (Some((_, at_first)), Some((_, at_second))) =
+            (table.lookup(first), table.lookup(second + length - 1))
+        else {
             panic!("the address space is not found at both starts");
         };
         assert!(at_first == at_second);

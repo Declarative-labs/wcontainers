@@ -105,7 +105,12 @@ pub fn lends_each_listed_core_under_its_number<
         panic!("the cores could not be listed");
     };
     for (position, (number, _)) in listed.iter().enumerate() {
-        assert!(listed[..position].iter().all(|(earlier, _)| earlier != number), "{number} is listed twice");
+        assert!(
+            listed[..position]
+                .iter()
+                .all(|(earlier, _)| earlier != number),
+            "{number} is listed twice"
+        );
         let Ok(lent) = cores.run_on_core(*number, |core| core.core_index()) else {
             panic!("the work could not be run on core {number}");
         };
