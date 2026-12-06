@@ -146,6 +146,13 @@ pub fn host_memory_shows_its_file<W: Wasmtime>(wasmtime: W) {
             "bytes were lent for offsets {start:#x} to one byte before it"
         );
     }
+    // Each start lies past the length and ends exactly at it, so the end alone would be taken.
+    for start in [end + MISALIGNMENT, end + page() as u64, u64::MAX] {
+        assert!(
+            wasmtime.host_memory_bytes(&memory, start..end).is_none(),
+            "bytes were lent for offsets {start:#x} back to the length"
+        );
+    }
     let last = wasmtime
         .host_memory_bytes(&memory, end - MISALIGNMENT..end)
         .expect("the last byte");
@@ -236,7 +243,7 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
             "a file {short_by:#x} bytes shorter than the memory was mapped"
         );
     }
-    let file = sealed_file(length);
+    // Each file holds exactly the length asked, so that only the length or the guard can refuse it.
     for (taken, taken_guard) in [
         (length + misalignment, guard),
         (length - misalignment, guard),
@@ -244,14 +251,16 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
         (length, guard - misalignment),
         (length + misalignment, guard + misalignment),
     ] {
+        let exact = sealed_file(taken);
         assert!(
             matches!(
-                wasmtime.new_host_memory(file.as_fd(), taken, taken_guard),
+                wasmtime.new_host_memory(exact.as_fd(), taken, taken_guard),
                 Err(Errno::INVAL)
             ),
             "a length of {taken:#x} with a guard of {taken_guard:#x}, part of a page, was taken"
         );
     }
+    let file = sealed_file(length);
     let memory = wasmtime
         .new_host_memory(file.as_fd(), length, guard)
         .expect("a host memory");
@@ -289,6 +298,47 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
             "addresses {start:#x} to one byte before it mapped"
         );
     }
+    // Each file holds exactly the bytes asked from its offset, so that only the addresses can refuse them.
+    for (addresses, offset) in [
+        (u64::MIN..page + MISALIGNMENT, u64::MIN),
+        (u64::MIN..page - MISALIGNMENT, u64::MIN),
+        (page..2 * page + MISALIGNMENT, page),
+        (length..length + page, u64::MIN),
+        (length - page..length + page, u64::MIN),
+        (length + page..length + 2 * page, page),
+    ] {
+        let exact = sealed_file(
+            usize::try_from(offset + addresses.end - addresses.start).expect("a length fits"),
+        );
+        assert_eq!(
+            wasmtime.map_file(&memory, addresses.clone(), exact.as_fd(), offset),
+            Err(Errno::INVAL),
+            "{addresses:#x?} mapped from {offset:#x} of a file that holds exactly them"
+        );
+    }
+    // Addresses of no page that are not whole pages, and whole pages that start past the length and end at it.
+    for addresses in [
+        MISALIGNMENT..MISALIGNMENT,
+        page + MISALIGNMENT..page + MISALIGNMENT,
+        length + page..length,
+        top..length,
+    ] {
+        assert_eq!(
+            wasmtime.map_file(&memory, addresses.clone(), file.as_fd(), u64::MIN),
+            Err(Errno::INVAL),
+            "{addresses:#x?} mapped"
+        );
+    }
+    assert_eq!(
+        wasmtime.map_file(
+            &memory,
+            length - page..length,
+            unsealed.as_fd(),
+            length - page
+        ),
+        Err(Errno::INVAL),
+        "the last page of a file that may shrink mapped at the end of the memory"
+    );
     // The interface states no answer for addresses of no page, nor for whole pages that end before they start; a
     // mapping of no address changes nothing, and a refused one changes nothing either.
     write_word(&wasmtime, &memory, page, WORD);
@@ -320,6 +370,11 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
         wasmtime.map_file(&memory, u64::MIN..page, file.as_fd(), length - page),
         Ok(()),
         "the last page of the file"
+    );
+    assert_eq!(
+        wasmtime.map_file(&memory, length - page..length, file.as_fd(), length - page),
+        Ok(()),
+        "the last page of the file at the end of the memory"
     );
 }
 

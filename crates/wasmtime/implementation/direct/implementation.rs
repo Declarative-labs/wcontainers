@@ -641,7 +641,7 @@ mod tests {
         let creator = Arc::new(HostMemories::default());
         let page = wasm_page();
         let length = host_length();
-        // Each refused row passes one bound alone, its value told apart from the other arguments'.
+        // Each refused row before the last four passes one bound alone, its value told apart from the other arguments'.
         for (minimum, maximum, reserved, guard, fits) in [
             (page, length, length, page, true),
             (length, length, length, page, true),
@@ -651,6 +651,11 @@ mod tests {
             (page, page, length + page, page, false),
             (page, length, length, page + 1, false),
             (page, length, length, length, false),
+            // Each of these passes one bound while the other two are exactly at their own.
+            (page, length + 1, length, page, false),
+            (page, length + page, length, page, false),
+            (page, length, length + 1, page, false),
+            (page, length, length + page, page, false),
         ] {
             ask(&creator, &reservation, &one_page());
             let made =
