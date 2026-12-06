@@ -84,15 +84,51 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
         let fetched = fetch(memory, processor.program_counter);
         // Where the step relation states this instruction's step on the word, its own step is the simulation: it raised
         // or completed the instruction. A behavior of a chip without the instruction is the relation's step on a chip
-        // that lacks its encoding; every other behavior's, on one that lacks none.
+        // that lacks its encoding; a load or store's, on one that decides its open cases with the behavior's choices;
+        // every other behavior's, on one that lacks none and decides no load or store.
         if let Ok(word) = fetched {
             let stepped = match *self {
                 Self::Unimplemented(instruction) => instruction.to_record().is_some_and(|record| {
-                    apply_listed(&[record.fixed_bits], instruction, processor, word)
+                    apply_listed(
+                        &[record.fixed_bits],
+                        &[],
+                        instruction,
+                        processor,
+                        memory,
+                        word,
+                        mutation_hook,
+                    )
                 }),
+                Self::LoadStore {
+                    instruction,
+                    choices,
+                } => {
+                    let instruction = instruction.instruction();
+                    instruction.to_record().is_some_and(|record| {
+                        apply_listed(
+                            &[],
+                            &[(record.fixed_bits, choices)],
+                            instruction,
+                            processor,
+                            memory,
+                            word,
+                            mutation_hook,
+                        )
+                    })
+                }
                 _ => self
                     .to_implemented_instruction()
-                    .is_some_and(|instruction| apply_listed(&[], instruction, processor, word)),
+                    .is_some_and(|instruction| {
+                        apply_listed(
+                            &[],
+                            &[],
+                            instruction,
+                            processor,
+                            memory,
+                            word,
+                            mutation_hook,
+                        )
+                    }),
             };
             if stepped {
                 return None;
@@ -115,10 +151,11 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
                 Self::WithoutOptionalEncodings(documented) => documented
                     .simulate(processor, word)
                     .map(|target| branch_target = target),
-                Self::LoadStore {
-                    instruction,
-                    choices,
-                } => instruction.simulate(choices, processor, memory, word, mutation_hook),
+                Self::LoadStore { .. } => {
+                    unreachable!(
+                        "the step relation steps every load or store on a chip that decides it with its choices"
+                    )
+                }
                 Self::Brk => Err(Exception::Breakpoint {
                     comment: IMM16
                         .read(word)

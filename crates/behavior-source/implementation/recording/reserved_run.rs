@@ -206,7 +206,7 @@ const LACKED_CASES: usize = 420;
 #[test]
 fn every_reserved_word_steps_through_the_step_relation_as_the_chip_did() {
     let stepped =
-        step_relation::check_recording(&recording(), &step_relation::NEOVERSE_V2_FEATURES);
+        step_relation::check_recording(&recording(), &step_relation::NEOVERSE_V2_FEATURES, &[]);
     eprintln!("{stepped:?}");
     // The list marks every recorded word unallocated for its instruction, so the relation states its step: undefined.
     assert_eq!(stepped.cases, LISTED_PATTERNS);

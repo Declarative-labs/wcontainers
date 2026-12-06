@@ -1,12 +1,13 @@
 //! One guest instruction as a relation an executor can refine, the instruction fetch, the documented instructions whose
-//! simulation is proven, and a step proven to be one guest instruction, which the Simulator ends every instruction with.
+//! simulation is proven, the loads and stores with a chip's choices, and a step proven to be one guest instruction,
+//! which the Simulator ends every instruction with.
 
 use core::convert::Infallible;
 
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
-use wcontainers_processor_architecture::{Memory, memory_of};
-use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture};
+use wcontainers_processor_architecture::{Assignment, Memory, apply_all, memory_of, receives};
+use wcontainers_processor_architecture::{MemoryDelta, MemorySink, ProcessorArchitecture};
 
 #[cfg(verus_keep_ghost)]
 use crate::branch::{branch_effect, is_outside_lower};
@@ -26,6 +27,12 @@ use crate::integer::{effect_applied, integer_effect};
 use crate::listing::to_listed_encoding;
 #[cfg(verus_keep_ghost)]
 use crate::listing::{listed_operands, listed_preceding, listed_reserved};
+use crate::load_store::{LoadStoreChoices, simulate_load_store, to_load_store_operation};
+#[cfg(verus_keep_ghost)]
+use crate::load_store::{
+    RegisterView, decoded_load_store, lemma_load_store_fault_keeps_registers, lemma_receives_none,
+    load_store_outcome, only_registers_changed, register_view,
+};
 use crate::memory::{read_byte, read_permission};
 use crate::operand::RegisterThirtyOne;
 #[cfg(verus_keep_ghost)]
@@ -487,65 +494,155 @@ pub open spec fn is_hint_without_feature(instruction: Instruction<Infallible>, f
     instruction is Rprfm || (fixed.mask & HINT_SPACE.mask == HINT_SPACE.mask && fixed.value & HINT_SPACE.mask == HINT_SPACE.value)
 }
 
-/// Whether the processor goes from `before` to `after` by the listed instruction applied to the word, on a chip that
-/// lacks the encodings of `lacking`: where the chip lacks it, a hint that changes nothing or undefined; else undefined
-/// where the word holds an operand value the list marks unallocated, else its stated effect; false where none is stated.
-#[verifier::opaque]
-pub open spec fn is_applied<L>(
-    lacking: Seq<FixedBits>,
-    instruction: Instruction<Infallible>,
-    before: Processor<L>,
-    word: u32,
-    after: Processor<L>,
-) -> bool {
-    if lacks(lacking, fixed_bits(instruction)) {
-        if is_hint_without_feature(instruction, fixed_bits(instruction)) {
-            after == finished(before, None)
-        } else {
-            after == raised(before, Exception::UndefinedInstruction)
-        }
-    } else if matches_any(listed_reserved(instruction), word) {
-        after == raised(before, Exception::UndefinedInstruction)
+/// The choices of the first entry from the index on whose fixed bits are these: the choices a chip makes in the cases
+/// the manual leaves open of the load or store with these fixed bits; none where no entry names them.
+pub open spec fn decided_choices(decided: Seq<(FixedBits, LoadStoreChoices)>, fixed: FixedBits, index: int) -> Option<
+    LoadStoreChoices,
+>
+    decreases decided.len() - index,
+{
+    if index < 0 || index >= decided.len() {
+        None
+    } else if decided[index].0 == fixed {
+        Some(decided[index].1)
     } else {
-        match stated_effect(instruction, before, word) {
-            None => false,
-            Some(Err(exception)) => after == raised(before, exception),
-            Some(Ok(effect)) => stated_applied(completed(before, effect), effect, after),
-        }
+        decided_choices(decided, fixed, index + 1)
     }
 }
 
-/// ONE GUEST INSTRUCTION: the processor and memory go from `before` to `after` by fetching the word at the program
-/// counter and applying a listed instruction it decodes as, on a chip that lacks the encodings of `lacking`, or by
-/// raising the exception the fetch raises. Only stated instructions take a step, and none of them writes memory.
-pub open spec fn is_guest_step<L>(
-    lacking: Seq<FixedBits>,
+/// Whether the instruction is a load or store whose open cases the chip decides with the choices of `decided`.
+pub open spec fn is_decided_load_store(decided: Seq<(FixedBits, LoadStoreChoices)>, instruction: Instruction<Infallible>) -> bool {
+    &&& decoded_load_store(fixed_bits(instruction)) is Some
+    &&& decided_choices(decided, fixed_bits(instruction), 0) is Some
+}
+
+/// What the load or store does with the word from the processor and memory, with the chip's choices of `decided`: its
+/// outcome, the registers after it, and its changes to memory, as its Arm pseudocode gives them from its listed operands.
+pub open spec fn load_store_effect<L>(
+    decided: Seq<(FixedBits, LoadStoreChoices)>,
+    instruction: Instruction<Infallible>,
+    before: Processor<L>,
+    memory: Memory<PagePermission>,
+    word: u32,
+) -> (Result<(), Exception>, RegisterView, Seq<Assignment<PagePermission>>)
+    recommends
+        is_decided_load_store(decided, instruction),
+{
+    load_store_outcome(
+        before,
+        memory,
+        word,
+        listed_operands(instruction),
+        decoded_load_store(fixed_bits(instruction))->Some_0,
+        decided_choices(decided, fixed_bits(instruction), 0)->Some_0,
+    )
+}
+
+/// Whether the processor and memory go from `before` to `after` by the load or store's effect: the memory with its
+/// changes, which a store across a fault makes before its exception too; the exception raised, changing no register; or
+/// the registers of its effect, and the next instruction.
+pub open spec fn is_loaded_or_stored<L>(
+    effect: (Result<(), Exception>, RegisterView, Seq<Assignment<PagePermission>>),
     before: Processor<L>,
     memory: Memory<PagePermission>,
     after: Processor<L>,
     after_memory: Memory<PagePermission>,
 ) -> bool {
-    &&& after_memory == memory
-    &&& match fetched(memory, before.program_counter) {
+    &&& after_memory == apply_all(memory, effect.2)
+    &&& match effect.0 {
         Err(exception) => after == raised(before, exception),
-        Ok(word) => is_decoded_step(lacking, word, before, after),
+        Ok(()) => register_view(after) == effect.1 && only_registers_changed(finished(before, None), after),
     }
 }
 
-/// Whether the processor goes from `before` to `after` by a listed instruction the word decodes as, on a chip that
-/// lacks the encodings of `lacking`.
-pub open spec fn is_decoded_step<L>(lacking: Seq<FixedBits>, word: u32, before: Processor<L>, after: Processor<L>) -> bool {
-    exists|instruction: Instruction<Infallible>| #[trigger] decodes_as(word, instruction) && is_applied(lacking, instruction, before, word, after)
+/// Whether the processor and memory go from `before` to `after` by the listed instruction applied to the word, on a chip
+/// that lacks the encodings of `lacking` and decides the open cases of the loads and stores of `decided`: where the chip
+/// lacks it, a hint that changes nothing or undefined; else undefined where the word holds an operand value the list
+/// marks unallocated; else its stated effect, or a decided load or store's effect; false where none is stated. Only a
+/// load or store changes memory.
+#[verifier::opaque]
+pub open spec fn is_applied<L>(
+    lacking: Seq<FixedBits>,
+    decided: Seq<(FixedBits, LoadStoreChoices)>,
+    instruction: Instruction<Infallible>,
+    before: Processor<L>,
+    memory: Memory<PagePermission>,
+    word: u32,
+    after: Processor<L>,
+    after_memory: Memory<PagePermission>,
+) -> bool {
+    if lacks(lacking, fixed_bits(instruction)) {
+        &&& after_memory == memory
+        &&& if is_hint_without_feature(instruction, fixed_bits(instruction)) {
+            after == finished(before, None)
+        } else {
+            after == raised(before, Exception::UndefinedInstruction)
+        }
+    } else if matches_any(listed_reserved(instruction), word) {
+        after_memory == memory && after == raised(before, Exception::UndefinedInstruction)
+    } else {
+        match stated_effect(instruction, before, word) {
+            Some(Err(exception)) => after_memory == memory && after == raised(before, exception),
+            Some(Ok(effect)) => after_memory == memory && stated_applied(completed(before, effect), effect, after),
+            None => is_decided_load_store(decided, instruction) && is_loaded_or_stored(
+                load_store_effect(decided, instruction, before, memory, word),
+                before,
+                memory,
+                after,
+                after_memory,
+            ),
+        }
+    }
+}
+
+/// ONE GUEST INSTRUCTION: the processor and memory go from `before` to `after` by fetching the word at the program
+/// counter and applying a listed instruction it decodes as, on a chip that lacks the encodings of `lacking` and decides
+/// the open cases of the loads and stores of `decided`, or by raising the exception the fetch raises, changing no memory.
+/// Only stated instructions take a step.
+pub open spec fn is_guest_step<L>(
+    lacking: Seq<FixedBits>,
+    decided: Seq<(FixedBits, LoadStoreChoices)>,
+    before: Processor<L>,
+    memory: Memory<PagePermission>,
+    after: Processor<L>,
+    after_memory: Memory<PagePermission>,
+) -> bool {
+    match fetched(memory, before.program_counter) {
+        Err(exception) => after == raised(before, exception) && after_memory == memory,
+        Ok(word) => is_decoded_step(lacking, decided, word, before, memory, after, after_memory),
+    }
+}
+
+/// Whether the processor and memory go from `before` to `after` by a listed instruction the word decodes as, on a chip
+/// that lacks the encodings of `lacking` and decides the open cases of the loads and stores of `decided`.
+pub open spec fn is_decoded_step<L>(
+    lacking: Seq<FixedBits>,
+    decided: Seq<(FixedBits, LoadStoreChoices)>,
+    word: u32,
+    before: Processor<L>,
+    memory: Memory<PagePermission>,
+    after: Processor<L>,
+    after_memory: Memory<PagePermission>,
+) -> bool {
+    exists|instruction: Instruction<Infallible>| #[trigger] decodes_as(word, instruction)
+        && is_applied(lacking, decided, instruction, before, memory, word, after, after_memory)
 }
 
 /// Whether the relation states the listed instruction's step on the word, on a chip that lacks the encodings of
-/// `lacking`: where the chip lacks it, where the word holds an operand value the list marks unallocated, or where the
-/// instruction's effect is stated.
-pub open spec fn is_stated<L>(lacking: Seq<FixedBits>, instruction: Instruction<Infallible>, before: Processor<L>, word: u32) -> bool {
+/// `lacking` and decides the open cases of the loads and stores of `decided`: where the chip lacks it, where the word
+/// holds an operand value the list marks unallocated, where the instruction's effect is stated, or where it is a load or
+/// store the chip decides.
+pub open spec fn is_stated<L>(
+    lacking: Seq<FixedBits>,
+    decided: Seq<(FixedBits, LoadStoreChoices)>,
+    instruction: Instruction<Infallible>,
+    before: Processor<L>,
+    word: u32,
+) -> bool {
     &&& !(instruction is MrsCtrEl0)
     &&& !(instruction is LevelSpecific)
     &&& (lacks(lacking, fixed_bits(instruction)) || matches_any(listed_reserved(instruction), word)
-        || stated_effect(instruction, before, word) is Some)
+        || stated_effect(instruction, before, word) is Some || is_decided_load_store(decided, instruction))
 }
 
 /// The first instruction of the table from the index on that the word decodes as.
@@ -562,27 +659,18 @@ pub open spec fn first_decoded(table: Seq<Instruction<Infallible>>, word: u32, i
 }
 
 /// Whether the relation states the step of the first instruction of the table the word decodes as, on a chip that lacks
-/// the encodings of `lacking`.
-pub open spec fn is_stated_in<L>(lacking: Seq<FixedBits>, table: Seq<Instruction<Infallible>>, word: u32, before: Processor<L>) -> bool {
+/// the encodings of `lacking` and decides the open cases of the loads and stores of `decided`.
+pub open spec fn is_stated_in<L>(
+    lacking: Seq<FixedBits>,
+    decided: Seq<(FixedBits, LoadStoreChoices)>,
+    table: Seq<Instruction<Infallible>>,
+    word: u32,
+    before: Processor<L>,
+) -> bool {
     match first_decoded(table, word, 0) {
-        Some(instruction) => is_stated(lacking, instruction, before, word),
+        Some(instruction) => is_stated(lacking, decided, instruction, before, word),
         None => false,
     }
-}
-
-/// A guest step writes no memory: none of the stated instructions does.
-pub proof fn lemma_guest_step_keeps_memory<L>(
-    lacking: Seq<FixedBits>,
-    before: Processor<L>,
-    memory: Memory<PagePermission>,
-    after: Processor<L>,
-    after_memory: Memory<PagePermission>,
-)
-    requires
-        is_guest_step(lacking, before, memory, after, after_memory),
-    ensures
-        after_memory == memory,
-{
 }
 
 /// Whether the word holds an operand value one of the patterns marks unallocated.
@@ -658,22 +746,64 @@ pub fn complete<LevelSpecific>(processor: &mut Processor<LevelSpecific>, target:
     processor.exception = None;
 }
 
-/// Applies the listed instruction to the word on a chip that lacks the encodings of `lacking`: where the chip lacks it,
-/// a hint that changes nothing or undefined; else undefined where the word holds an operand value the list marks
-/// unallocated, else its stated effect; false, changing nothing, where the relation states no step. The step reference
-/// and the Simulator both take a listed instruction's step here, so the two have one meaning.
-pub fn apply_listed<LevelSpecific>(
+/// Gives the choices of the first entry whose fixed bits are these, as `decided_choices` states.
+pub fn to_decided_choices(decided: &[(FixedBits, LoadStoreChoices)], fixed: FixedBits) -> (choices: Option<LoadStoreChoices>)
+    ensures
+        choices == decided_choices(decided@, fixed, 0),
+{
+    let mut index: usize = 0;
+    while index < decided.len()
+        invariant
+            index <= decided@.len(),
+            decided_choices(decided@, fixed, 0) == decided_choices(decided@, fixed, index as int),
+        decreases decided@.len() - index,
+    {
+        let (entry, choices) = decided[index];
+        if entry.mask == fixed.mask && entry.value == fixed.value {
+            return Some(choices);
+        }
+        index += 1;
+    }
+    None
+}
+
+/// Applies the listed instruction to the word on a chip that lacks the encodings of `lacking` and decides the open cases
+/// of the loads and stores of `decided`: where the chip lacks it, a hint that changes nothing or undefined; else
+/// undefined where the word holds an operand value the list marks unallocated, else its stated effect or a decided load
+/// or store's, whose memory changes the hook receives; false, changing nothing, where the relation states no step. The
+/// step reference and the Simulator both take a listed instruction's step here, so the two have one meaning.
+pub fn apply_listed<LevelSpecific, Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
     lacking: &[FixedBits],
+    decided: &[(FixedBits, LoadStoreChoices)],
     instruction: Instruction<Infallible>,
     processor: &mut Processor<LevelSpecific>,
+    memory: &[MemoryDelta<'_, Architecture>],
     word: u32,
+    mutation_hook: &mut impl MemorySink<Architecture>,
 ) -> (stepped: bool)
     ensures
-        stepped == is_stated(lacking@, instruction, *old(processor), word),
-        stepped ==> is_applied(lacking@, instruction, *old(processor), word, *final(processor)),
-        !stepped ==> *final(processor) == *old(processor),
+        stepped == is_stated(lacking@, decided@, instruction, *old(processor), word),
+        stepped ==> exists|changes: Seq<Assignment<PagePermission>>|
+            #[trigger] receives(*old(mutation_hook), *final(mutation_hook), changes) && is_applied(
+                lacking@,
+                decided@,
+                instruction,
+                *old(processor),
+                memory_of(memory@),
+                word,
+                *final(processor),
+                apply_all(memory_of(memory@), changes),
+            ),
+        !stepped ==> *final(processor) == *old(processor) && *final(mutation_hook) == *old(mutation_hook),
 {
     reveal(is_applied);
+    let ghost before = *processor;
+    let ghost hook = *mutation_hook;
+    let ghost unchanged = Seq::<Assignment<PagePermission>>::empty();
+    proof {
+        lemma_receives_none(*mutation_hook);
+        assert(apply_all(memory_of(memory@), unchanged) == memory_of(memory@));
+    }
     let Some(encoding) = to_listed_encoding(instruction) else {
         return false;
     };
@@ -685,70 +815,136 @@ pub fn apply_listed<LevelSpecific>(
         } else {
             raise(processor, Exception::UndefinedInstruction);
         }
+        proof {
+            assert(receives(hook, *mutation_hook, unchanged));
+        }
         return true;
     }
     if matches_any_pattern(encoding.reserved, word) {
         raise(processor, Exception::UndefinedInstruction);
+        proof {
+            assert(receives(hook, *mutation_hook, unchanged));
+        }
         return true;
     }
     match simulate_stated(instruction, processor, word) {
-        None => false,
+        None => {},
         Some(Err(exception)) => {
             raise(processor, exception);
-            true
+            proof {
+                assert(receives(hook, *mutation_hook, unchanged));
+            }
+            return true;
         },
         Some(Ok(target)) => {
             complete(processor, target);
-            true
+            proof {
+                assert(receives(hook, *mutation_hook, unchanged));
+            }
+            return true;
         },
     }
+    let Some(operation) = to_load_store_operation(instruction) else {
+        return false;
+    };
+    let Some(choices) = to_decided_choices(decided, encoding.fixed_bits) else {
+        return false;
+    };
+    proof {
+        lemma_load_store_fault_keeps_registers(before, memory_of(memory@), word, encoding.operands@, operation, choices);
+    }
+    let ghost effect = load_store_effect(decided@, instruction, before, memory_of(memory@), word);
+    match simulate_load_store(processor, memory, word, encoding.operands, operation, choices, mutation_hook) {
+        Err(exception) => {
+            proof {
+                assert(processor.general_purpose_registers =~= before.general_purpose_registers);
+                assert(processor.vector_registers =~= before.vector_registers);
+            }
+            raise(processor, exception);
+        },
+        Ok(()) => complete(processor, None),
+    }
+    proof {
+        assert(receives(hook, *mutation_hook, effect.2));
+    }
+    true
 }
 
 /// Takes one guest instruction with the first instruction of the table the word decodes as, on a chip that lacks the
-/// encodings of `lacking`; false, changing nothing, where the word decodes as none of them or as one whose step is not
-/// stated.
+/// encodings of `lacking` and decides the open cases of the loads and stores of `decided`, giving the hook the memory
+/// changes; false, changing nothing, where the word decodes as none of them or as one whose step is not stated.
 pub fn step_reference<L, Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
     lacking: &[FixedBits],
+    decided: &[(FixedBits, LoadStoreChoices)],
     processor: &mut Processor<L>,
     memory: &[MemoryDelta<'_, Architecture>],
     table: &[Instruction<Infallible>],
+    mutation_hook: &mut impl MemorySink<Architecture>,
 ) -> (stepped: bool)
     ensures
         stepped == match fetched(memory_of(memory@), old(processor).program_counter) {
             Err(_) => true,
-            Ok(word) => is_stated_in(lacking@, table@, word, *old(processor)),
+            Ok(word) => is_stated_in(lacking@, decided@, table@, word, *old(processor)),
         },
-        stepped ==> is_guest_step(lacking@, *old(processor), memory_of(memory@), *final(processor), memory_of(memory@)),
-        !stepped ==> *final(processor) == *old(processor),
+        stepped ==> exists|changes: Seq<Assignment<PagePermission>>|
+            #[trigger] receives(*old(mutation_hook), *final(mutation_hook), changes) && is_guest_step(
+                lacking@,
+                decided@,
+                *old(processor),
+                memory_of(memory@),
+                *final(processor),
+                apply_all(memory_of(memory@), changes),
+            ),
+        !stepped ==> *final(processor) == *old(processor) && *final(mutation_hook) == *old(mutation_hook),
 {
     match fetch(memory, processor.program_counter) {
         Err(exception) => {
+            let ghost hook = *mutation_hook;
             raise(processor, exception);
+            proof {
+                lemma_receives_none(*mutation_hook);
+                assert(apply_all(memory_of(memory@), Seq::<Assignment<PagePermission>>::empty()) == memory_of(memory@));
+                assert(receives(hook, *mutation_hook, Seq::<Assignment<PagePermission>>::empty()));
+            }
             true
         },
-        Ok(word) => step_word(lacking, processor, word, table),
+        Ok(word) => step_word(lacking, decided, processor, memory, word, table, mutation_hook),
     }
 }
 
 /// Applies the first instruction of the table the fetched word decodes as, on a chip that lacks the encodings of
-/// `lacking`; false, changing nothing, where it decodes as none of them or as one whose step is not stated. An executor
-/// that fetches through its own memory takes the rest of a guest step here.
-pub fn step_word<L>(
+/// `lacking` and decides the open cases of the loads and stores of `decided`, giving the hook the memory changes; false,
+/// changing nothing, where it decodes as none of them or as one whose step is not stated. An executor that fetches
+/// through its own memory takes the rest of a guest step here.
+pub fn step_word<L, Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
     lacking: &[FixedBits],
+    decided: &[(FixedBits, LoadStoreChoices)],
     processor: &mut Processor<L>,
+    memory: &[MemoryDelta<'_, Architecture>],
     word: u32,
     table: &[Instruction<Infallible>],
+    mutation_hook: &mut impl MemorySink<Architecture>,
 ) -> (stepped: bool)
     ensures
-        stepped == is_stated_in(lacking@, table@, word, *old(processor)),
-        stepped ==> is_decoded_step(lacking@, word, *old(processor), *final(processor)),
-        !stepped ==> *final(processor) == *old(processor),
+        stepped == is_stated_in(lacking@, decided@, table@, word, *old(processor)),
+        stepped ==> exists|changes: Seq<Assignment<PagePermission>>|
+            #[trigger] receives(*old(mutation_hook), *final(mutation_hook), changes) && is_decoded_step(
+                lacking@,
+                decided@,
+                word,
+                *old(processor),
+                memory_of(memory@),
+                *final(processor),
+                apply_all(memory_of(memory@), changes),
+            ),
+        !stepped ==> *final(processor) == *old(processor) && *final(mutation_hook) == *old(mutation_hook),
 {
     let mut index: usize = 0;
     while index < table.len()
         invariant
             index <= table@.len(),
             *processor == *old(processor),
+            *mutation_hook == *old(mutation_hook),
             first_decoded(table@, word, 0) == first_decoded(table@, word, index as int),
         decreases table@.len() - index,
     {
@@ -762,10 +958,23 @@ pub fn step_word<L>(
             continue;
         }
         let ghost before = *processor;
-        let stepped = apply_listed(lacking, instruction, processor, word);
+        let ghost hook = *mutation_hook;
+        let stepped = apply_listed(lacking, decided, instruction, processor, memory, word, mutation_hook);
         proof {
             if stepped {
-                assert(decodes_as(word, instruction) && is_applied(lacking@, instruction, before, word, *processor));
+                let changes = choose|changes: Seq<Assignment<PagePermission>>|
+                    #[trigger] receives(hook, *mutation_hook, changes) && is_applied(
+                        lacking@,
+                        decided@,
+                        instruction,
+                        before,
+                        memory_of(memory@),
+                        word,
+                        *processor,
+                        apply_all(memory_of(memory@), changes),
+                    );
+                assert(decodes_as(word, instruction));
+                assert(is_decoded_step(lacking@, decided@, word, before, memory_of(memory@), *processor, apply_all(memory_of(memory@), changes)));
             }
         }
         return stepped;

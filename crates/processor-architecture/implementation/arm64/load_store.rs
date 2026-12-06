@@ -954,29 +954,6 @@ impl LoadStoreInstruction {
             },
         })
     }
-
-    /// Applies the instruction encoded in the word; changes no register when it returns an exception.
-    pub(crate) fn simulate<LevelSpecific, Architecture>(
-        self,
-        choices: LoadStoreChoices,
-        processor: &mut Processor<LevelSpecific>,
-        memory: &[MemoryDelta<'_, Architecture>],
-        word: u32,
-        mutation_hook: &mut impl MemorySink<Architecture>,
-    ) -> Result<(), Exception>
-    where
-        Architecture: ProcessorArchitecture<PagePermission = PagePermission>,
-    {
-        simulate_load_store(
-            processor,
-            memory,
-            word,
-            self.to_operands(),
-            self.to_operation(),
-            choices,
-            mutation_hook,
-        )
-    }
 }
 
 /// The bytes a load or store accesses, and what it adds to its base's value to find the first of them.
@@ -1599,7 +1576,7 @@ fn is_aligned(
 verus! {
 
 /// What a load or store does in a case the manual leaves open.
-enum Constrained {
+pub enum Constrained {
     /// Runs as in every other case, with the writeback or second register's value left out where given.
     Runs {
         writeback: bool,
@@ -1727,7 +1704,7 @@ pub open spec fn names_register(registers: Seq<(u32, RegisterWidth)>, from: int,
 /// status register that is also a data register or its base (Unpredictable_DATAOVERLAP, Unpredictable_BASEOVERLAP);
 /// and Unpredictable_LDPOVERLAP, a load pair into one register.
 #[verifier::opaque]
-spec fn constrained(
+pub open spec fn constrained(
     registers: Seq<(u32, RegisterWidth)>,
     vector: bool,
     base: Option<(u32, Indexing)>,
@@ -2283,7 +2260,7 @@ pub open spec fn accessed_outcome(
 
 /// What a load or store does: UNDEFINED where its operands are; then what the behavior's choices make of a case the
 /// manual leaves open; then its access.
-spec fn load_store_outcome<LevelSpecific>(
+pub open spec fn load_store_outcome<LevelSpecific>(
     processor: Processor<LevelSpecific>,
     memory: Memory<PagePermission>,
     word: u32,
@@ -2316,6 +2293,27 @@ spec fn load_store_outcome<LevelSpecific>(
             }
         },
     }
+}
+
+/// A load or store that raises an exception leaves every register as it was; only a store across a fault changes memory.
+pub proof fn lemma_load_store_fault_keeps_registers<LevelSpecific>(
+    processor: Processor<LevelSpecific>,
+    memory: Memory<PagePermission>,
+    word: u32,
+    operands: Seq<Operand>,
+    operation: LoadStoreOperation,
+    choices: LoadStoreChoices,
+)
+    ensures
+        load_store_outcome(processor, memory, word, operands, operation, choices).0 is Err
+            ==> load_store_outcome(processor, memory, word, operands, operation, choices).1 == register_view(processor),
+{
+    reveal(accessed_outcome);
+    reveal(transfer_outcome);
+    reveal(load_outcome);
+    reveal(store_exclusive_outcome);
+    reveal(atomic_outcome);
+    reveal(pair_outcome);
 }
 
 /// The registers the access names.
@@ -3776,7 +3774,7 @@ fn transfer<LevelSpecific, Architecture>(
 
 /// Applies the load or store the word encodes, as its Arm pseudocode does with the behavior's choices for the cases
 /// the manual leaves open.
-fn simulate_load_store<LevelSpecific, Architecture>(
+pub(crate) fn simulate_load_store<LevelSpecific, Architecture>(
     processor: &mut Processor<LevelSpecific>,
     memory: &[MemoryDelta<'_, Architecture>],
     word: u32,
@@ -4167,7 +4165,7 @@ proof fn lemma_receives_one<Architecture: ProcessorArchitecture, Sink: MemorySin
 }
 
 /// A sink that received nothing holds what it held.
-proof fn lemma_receives_none<Architecture: ProcessorArchitecture, Sink: MemorySink<Architecture>>(sink: Sink)
+pub(crate) proof fn lemma_receives_none<Architecture: ProcessorArchitecture, Sink: MemorySink<Architecture>>(sink: Sink)
     ensures
         receives(sink, sink, Seq::empty()),
 {

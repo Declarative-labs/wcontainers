@@ -21,6 +21,8 @@ const CODE: u64 = PAGE;
 const DATA: u64 = 2 * PAGE;
 const UPPER_DATA: u64 = 3 * PAGE;
 const SIGN_BIT: u64 = 1 << 63;
+/// The memory of a step that reads none: no change, so every byte zero and unmapped.
+const NO_MEMORY: &[MemoryDelta<'static, Arm64<User>>] = &[];
 
 /// No choice for any case the manual leaves open.
 const NO_CHOICES: LoadStoreChoices = LoadStoreChoices {
@@ -868,9 +870,11 @@ fn reference_steps_complete_an_add_at_the_next_word_and_return_from_svc_after_it
     for _ in 0..2 {
         assert!(crate::step::step_reference(
             &[],
+            &[],
             &mut state.processor,
             &state.memory_mutations,
-            &ADD_SVC_BR
+            &ADD_SVC_BR,
+            &mut Vec::new(),
         ));
     }
     assert_eq!(state.processor.general_purpose_registers[1], 1);
@@ -889,9 +893,11 @@ fn a_completed_instruction_holds_no_exception_after_one_that_raised() {
     for _ in 0..3 {
         assert!(crate::step::step_reference(
             &[],
+            &[],
             &mut state.processor,
             &state.memory_mutations,
-            &ADD_SVC_BR
+            &ADD_SVC_BR,
+            &mut Vec::new(),
         ));
     }
     assert_eq!(state.processor.program_counter, 1);
@@ -927,9 +933,11 @@ fn a_branch_to_a_misaligned_upper_address_raises_a_pc_alignment_fault_not_an_ins
     for _ in 0..2 {
         assert!(crate::step::step_reference(
             &[],
+            &[],
             &mut state.processor,
             &state.memory_mutations,
-            &ADD_SVC_BR
+            &ADD_SVC_BR,
+            &mut Vec::new(),
         ));
     }
     assert_eq!(state.processor.program_counter, UPPER_MISALIGNED);
@@ -1709,7 +1717,15 @@ fn a_chip_that_lacks_an_encoding_runs_a_hint_as_nop_and_any_other_as_undefined()
     let step = |lacking: &[FixedBits], instruction, fields: &[(Field, u32)]| {
         let mut processor = before.clone();
         let word = encode(instruction, fields);
-        let stepped = crate::step::step_word(lacking, &mut processor, word, &[instruction]);
+        let stepped = crate::step::step_word(
+            lacking,
+            &[],
+            &mut processor,
+            NO_MEMORY,
+            word,
+            &[instruction],
+            &mut Vec::new(),
+        );
         (stepped, processor)
     };
     let completed = Processor {
@@ -1788,9 +1804,11 @@ fn a_chip_that_lacks_an_encoding_runs_a_hint_as_nop_and_any_other_as_undefined()
     state.processor = before.clone();
     assert!(crate::step::step_reference(
         &[add_bits],
+        &[],
         &mut state.processor,
         &state.memory_mutations,
-        &[I::AddShiftedRegister64]
+        &[I::AddShiftedRegister64],
+        &mut Vec::new(),
     ));
     assert_eq!(state.processor, undefined);
     // A hint encoding's fixed bits must cover the whole hint space: a value inside it alone is no hint.
@@ -4001,7 +4019,15 @@ fn a_word_of_an_encoding_inside_another_steps_as_the_inner_one() {
     before.program_counter = CODE;
     let step = |word: u32, table: &[Instruction<Infallible>]| {
         let mut processor = before.clone();
-        let stepped = crate::step::step_word(&[], &mut processor, word, table);
+        let stepped = crate::step::step_word(
+            &[],
+            &[],
+            &mut processor,
+            NO_MEMORY,
+            word,
+            table,
+            &mut Vec::new(),
+        );
         (stepped, processor)
     };
     // Each listed encoding holds the fixed bits of exactly the rows that take precedence over it, in the list's order.

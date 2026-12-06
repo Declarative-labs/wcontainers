@@ -36,6 +36,10 @@ wcontainers-processor-architecture-arm64 = { path = "../../../processor-architec
 [dev-dependencies]
 wcontainers-behavior-source-conformance = { path = "../../conformance" }
 wcontainers-distinguishing-state-generator-arm64 = { path = "../../../distinguishing-state-generator/implementation/arm64" }
+# The chips of the first slice, whose behaviors give their choices for its loads and stores.
+wcontainers-precise-instruction-set = { path = "../../../precise-instruction-set" }
+wcontainers-precise-instruction-set-apple-m5 = { path = "../../../precise-instruction-set/implementation/apple-m5" }
+wcontainers-precise-instruction-set-neoverse-v2 = { path = "../../../precise-instruction-set/implementation/neoverse-v2" }
 
 # The chip the record tool runs.
 [target.'cfg(all(target_arch = "aarch64", target_os = "linux"))'.dev-dependencies]

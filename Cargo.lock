@@ -4336,6 +4336,9 @@ dependencies = [
  "wcontainers-behavior-source-kvm-single-step",
  "wcontainers-distinguishing-state-generator",
  "wcontainers-distinguishing-state-generator-arm64",
+ "wcontainers-precise-instruction-set",
+ "wcontainers-precise-instruction-set-apple-m5",
+ "wcontainers-precise-instruction-set-neoverse-v2",
  "wcontainers-processor-architecture",
  "wcontainers-processor-architecture-arm64",
 ]

@@ -8,9 +8,14 @@ use wcontainers_behavior_source_recording::{
     FETCH_PAGE, FETCHED_INSTRUCTION, FETCHED_WORD, HALF_WORD, ONE_BYTE, PAGE, Recording,
     UNMAPPED_PAGE, UPPER_HALF, to_fetch_states,
 };
+use wcontainers_precise_instruction_set::PreciseInstructionSet;
+use wcontainers_precise_instruction_set_apple_m5::AppleM5;
+use wcontainers_precise_instruction_set_neoverse_v2::NeoverseV2;
 use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture, Simulator};
+use wcontainers_processor_architecture_arm64::encoding::FixedBits;
 use wcontainers_processor_architecture_arm64::{
-    Arm64, Exception, FaultStatus, INSTRUCTION_SIZE, InstructionClass, User, to_lacking_encodings,
+    Arm64, Exception, FaultStatus, INSTRUCTION_SIZE, InstructionClass, LoadStoreChoices,
+    LoadStoreInstruction, PreciseInstruction, User, to_lacking_encodings,
 };
 
 mod step_relation;
@@ -124,7 +129,8 @@ const FETCHED_STATES: usize = 2;
 fn every_fetch_state_steps_through_the_step_relation_as_the_chip_did() {
     let recording = read(&FOLDER);
     // The fetch states are a Neoverse V2's: this host's or the committed ones.
-    let stepped = step_relation::check_recording(&recording, &step_relation::NEOVERSE_V2_FEATURES);
+    let stepped =
+        step_relation::check_recording(&recording, &step_relation::NEOVERSE_V2_FEATURES, &[]);
     eprintln!("{stepped:?}");
     let states = to_fetch_states().len();
     // A fetch that faults is a step of its own; a fetched ADD is integer, which the relation states.
@@ -246,9 +252,9 @@ fn every_known_behavior_of_the_fetched_instruction_gives_what_the_chip_gave() {
     assert!(checked >= to_fetch_states().len());
 }
 
-/// The cases of each first slice recording the relation states the step of: those of ADD (shifted register), ADDS
-/// (shifted register) and CSEL, which are integer; LDR, STR, STP, BRK, RDVL and MRS of CTR_EL0 it leaves to the
-/// Simulator.
+/// The cases of each first slice recording the relation states the step of on a chip that decides no load or store:
+/// those of ADD (shifted register), ADDS (shifted register) and CSEL, which are integer; LDR, STR, STP, BRK, RDVL and MRS
+/// of CTR_EL0 it leaves to the Simulator.
 const FIRST_SLICE_STEPPED: [usize; 2] = [17280, 17280];
 
 /// The listed encodings each chip of the first slice lacks, by the list's feature column: 1835 on the Neoverse V2 and
@@ -268,7 +274,7 @@ fn each_chip_lacks_the_encodings_its_features_leave_out() {
 #[test]
 #[should_panic(expected = "Rdvl at 0x1000, table [Rdvl]: the reference gives")]
 fn a_chip_without_the_recording_chips_features_disagrees_with_its_recording() {
-    step_relation::check_recording(&read(Path::new(FIRST_SLICE[0])), &[]);
+    step_relation::check_recording(&read(Path::new(FIRST_SLICE[0])), &[], &[]);
 }
 
 #[test]
@@ -277,6 +283,7 @@ fn every_state_of_the_first_slice_steps_through_the_step_relation_as_each_chip_d
         step_relation::check_recording(
             &read(Path::new(FIRST_SLICE[index])),
             FIRST_SLICE_FEATURES[index],
+            &[],
         )
     });
     eprintln!("{stepped:?}");
@@ -304,5 +311,70 @@ fn every_state_of_the_first_slice_steps_through_the_step_relation_as_each_chip_d
         assert_eq!(stepped.by_decode, expected, "{folder}");
         // Each chip has every instruction of the slice: RDVL through SVE on the one, SME on the other.
         assert_eq!(stepped.lacked, 0, "{folder}");
+    }
+}
+
+/// The choices a chip's behaviors make in the open cases of each load or store of its recording, by its fixed bits.
+fn to_decided(
+    recording: &Recording,
+    chip: &impl PreciseInstructionSet<Arm64<User>>,
+) -> Vec<(FixedBits, LoadStoreChoices)> {
+    let mut decided: Vec<(FixedBits, LoadStoreChoices)> = Vec::new();
+    for (instruction, _, _) in recording.cases() {
+        if let PreciseInstruction::LoadStore { choices, .. } = chip.to_precise(instruction)
+            && let Some(record) = instruction.to_record()
+            && !decided.iter().any(|(fixed, _)| *fixed == record.fixed_bits)
+        {
+            decided.push((record.fixed_bits, choices));
+        }
+    }
+    decided
+}
+
+/// With each chip's choices for its loads and stores, the relation also states the step of every LDR, STR and STP case
+/// of its first slice recording, and gives the state the chip gave, memory included.
+#[test]
+fn every_load_and_store_of_the_first_slice_steps_through_the_step_relation_with_its_chips_choices()
+{
+    let recordings = FIRST_SLICE.map(|folder| read(Path::new(folder)));
+    let decided = [
+        to_decided(&recordings[0], &NeoverseV2),
+        to_decided(&recordings[1], &AppleM5),
+    ];
+    for (index, recording) in recordings.iter().enumerate() {
+        let loads_and_stores = recording
+            .cases()
+            .filter(|(instruction, _, _)| LoadStoreInstruction::new(*instruction).is_some())
+            .count();
+        assert!(loads_and_stores > 0, "{}", FIRST_SLICE[index]);
+        let stepped =
+            step_relation::check_recording(recording, FIRST_SLICE_FEATURES[index], &decided[index]);
+        assert_eq!(
+            stepped.by_class.get(&InstructionClass::LoadsAndStores),
+            Some(&loads_and_stores),
+            "{}",
+            FIRST_SLICE[index]
+        );
+        assert_eq!(
+            stepped
+                .by_class
+                .get(&InstructionClass::DataProcessingRegister),
+            Some(&FIRST_SLICE_STEPPED[index]),
+            "{}",
+            FIRST_SLICE[index]
+        );
+        let expected = loads_and_stores + FIRST_SLICE_STEPPED[index];
+        assert_eq!(
+            (
+                stepped.stepped(),
+                stepped.by_list,
+                stepped.by_decode,
+                stepped.fetch_faults,
+                stepped.lacked
+            ),
+            (expected, expected, expected, 0, 0),
+            "{}",
+            FIRST_SLICE[index]
+        );
     }
 }

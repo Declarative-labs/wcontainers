@@ -1,18 +1,20 @@
 //! The step relation's own executable reference, `step_reference`, run on what a chip did. Wherever it states a step,
-//! the state it gives must be the state the chip gave: through the recorded instruction alone, through every other
-//! listed instruction whose fixed bits the word holds (the relation admits each it decodes as: one no other listed
-//! instruction holding the word takes precedence over), through the whole list, and through the one listed instruction
-//! Arm's decode gives the word; each on a chip that lacks the encodings the recording chip's features leave out.
+//! the state it gives must be the state the chip gave, memory included: through the recorded instruction alone, through
+//! every other listed instruction whose fixed bits the word holds (the relation admits each it decodes as: one no other
+//! listed instruction holding the word takes precedence over), through the whole list, and through the one listed
+//! instruction Arm's decode gives the word; each on a chip that lacks the encodings the recording chip's features leave
+//! out and decides the open cases of the loads and stores it is given choices for.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
 use wcontainers_behavior_source_recording::Recording;
-use wcontainers_processor_architecture::ExecutionState;
+use wcontainers_processor_architecture::{ExecutionState, MemoryDelta};
 use wcontainers_processor_architecture_arm64::encoding::{Field, FixedBits};
 use wcontainers_processor_architecture_arm64::step::{fetch, step_reference, step_word};
 use wcontainers_processor_architecture_arm64::{
-    Arm64, Instruction, InstructionClass, LISTED_INSTRUCTIONS, User, to_lacking_encodings,
+    Arm64, Instruction, InstructionClass, LISTED_INSTRUCTIONS, LoadStoreChoices, User,
+    to_lacking_encodings,
 };
 
 /// The Arm features of the Neoverse V2 r0p1 (an AWS Graviton4) the recordings were made on that the list's feature
@@ -85,20 +87,26 @@ impl Stepped {
     }
 }
 
-/// The state the reference gives from the state before, where it states a step; a state it does not step is left as
-/// it was.
+/// The state the reference gives from the state before, its memory with the changes the reference made, where it
+/// states a step; a state it does not step is left as it was.
 fn to_reference_after(
     before: &ExecutionState<'static, Arm64<User>>,
     stepped: bool,
     processor: Processor,
+    changes: Vec<MemoryDelta<'static, Arm64<User>>>,
 ) -> Option<ExecutionState<'static, Arm64<User>>> {
     if !stepped {
-        assert!(processor == before.processor, "a state not stepped changed");
+        assert!(
+            processor == before.processor && changes.is_empty(),
+            "a state not stepped changed"
+        );
         return None;
     }
+    let mut memory_mutations = before.memory_mutations.clone();
+    memory_mutations.extend(changes);
     Some(ExecutionState {
         processor,
-        memory_mutations: before.memory_mutations.clone(),
+        memory_mutations,
     })
 }
 
@@ -138,9 +146,14 @@ fn to_decoded(word: u32) -> Instruction<Infallible> {
     }
 }
 
-/// Checks that wherever the reference states a step of a recorded state on a chip with these features, it gives the
-/// state the chip gave, memory unchanged included; returns what it stepped.
-pub fn check_recording(recording: &Recording, features: &[&str]) -> Stepped {
+/// Checks that wherever the reference states a step of a recorded state on a chip with these features, deciding the open
+/// cases of the loads and stores of `decided` with their choices, it gives the state the chip gave, memory included;
+/// returns what it stepped.
+pub fn check_recording(
+    recording: &Recording,
+    features: &[&str],
+    decided: &[(FixedBits, LoadStoreChoices)],
+) -> Stepped {
     let lacking = to_lacking_encodings(features);
     let mut stepped = Stepped::default();
     for (instruction, before, after) in recording.cases() {
@@ -164,14 +177,36 @@ pub fn check_recording(recording: &Recording, features: &[&str]) -> Stepped {
         // which must then be the chip's.
         let from_memory = |table: &[Instruction<Infallible>]| {
             let mut processor = before.processor.clone();
-            let is_stepped =
-                step_reference(&lacking, &mut processor, &before.memory_mutations, table);
-            agrees(table, to_reference_after(before, is_stepped, processor))
+            let mut changes = Vec::new();
+            let is_stepped = step_reference(
+                &lacking,
+                decided,
+                &mut processor,
+                &before.memory_mutations,
+                table,
+                &mut changes,
+            );
+            agrees(
+                table,
+                to_reference_after(before, is_stepped, processor, changes),
+            )
         };
         let from_word = |table: &[Instruction<Infallible>], word| {
             let mut processor = before.processor.clone();
-            let is_stepped = step_word(&lacking, &mut processor, word, table);
-            agrees(table, to_reference_after(before, is_stepped, processor))
+            let mut changes = Vec::new();
+            let is_stepped = step_word(
+                &lacking,
+                decided,
+                &mut processor,
+                &before.memory_mutations,
+                word,
+                table,
+                &mut changes,
+            );
+            agrees(
+                table,
+                to_reference_after(before, is_stepped, processor, changes),
+            )
         };
         if from_memory(&[instruction]) {
             let Some(class) = instruction.to_record().map(|record| record.class) else {

@@ -126,7 +126,7 @@ const LACKED_CASES: usize = 1835;
 #[test]
 fn every_deciding_state_steps_through_the_step_relation_as_the_chip_did() {
     let stepped =
-        step_relation::check_recording(&recording(), &step_relation::NEOVERSE_V2_FEATURES);
+        step_relation::check_recording(&recording(), &step_relation::NEOVERSE_V2_FEATURES, &[]);
     eprintln!("{stepped:?}");
     assert_eq!(stepped.cases, recording().count_cases());
     assert_eq!(stepped.lacked, LACKED_CASES);

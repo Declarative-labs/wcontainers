@@ -739,11 +739,15 @@ fn each_planted_lacked_encoding_bug_does_what_it_says() {
             program_counter: CODE,
             ..ZERO_PROCESSOR
         };
+        let memory: &[MemoryDelta<'_, Arm64<User>>] = &[];
         let stepped = step_word(
             &[record.fixed_bits],
+            &[],
             &mut processor,
+            memory,
             record.fixed_bits.value,
             &[instruction],
+            &mut Vec::new(),
         );
         (stepped, processor)
     };
