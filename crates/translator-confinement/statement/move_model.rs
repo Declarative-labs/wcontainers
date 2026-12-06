@@ -47,6 +47,31 @@ pub open spec fn integer_step(p: Processor<Infallible>, m: Machine, word: u32, o
     }
 }
 
+/// THE MODEL'S STEP OF AN INTEGER WORD THAT WRITES A REGISTER BELOW 31 (Arm ARM: `X[d] = result`, then the next
+/// instruction): that register takes the value, the run goes on to the next word, and nothing is touched.
+pub proof fn lemma_integer_step_writes(
+    p: Processor<Infallible>,
+    m: Machine,
+    word: u32,
+    operands: Seq<Operand>,
+    operation: IntegerOperation,
+    d: u32,
+    value: u64,
+    thirty_one: RegisterThirtyOne,
+)
+    requires
+        integer_effect(p, word, operands, operation) is Ok,
+        integer_effect(p, word, operands, operation)->Ok_0.0 == Some((d, value, thirty_one)),
+        d < 31,
+    ensures
+        integer_step(p, m, word, operands, operation) == (Stepped {
+            after: Machine { x: m.x.update(d as int, value), pc: (m.pc + 4) as u64, ..m },
+            accesses: Seq::empty(),
+            system_call: false,
+        }),
+{
+}
+
 /// The model's step of a move word, from the processor at the machine.
 pub open spec fn model_move(m: Machine, w: u32) -> Stepped {
     integer_step(processor_at(m), m, w, move_operands(), decoded_integer(word_bits(w))->Some_0)
@@ -209,6 +234,12 @@ pub proof fn lemma_model_move(m: Machine, rd: u32, half: u64, k: u64, keep: bool
     } else {
         vstd::arithmetic::div_mod::lemma_small_mod((half << s) as nat, pow2(64));
     }
+    // The model writes x`rd` with the move's value; its step is then integer_step's.
+    let value = if keep { kept_half(x, half, k) } else { (half << s) as u64 };
+    let operation = decoded_integer(word_bits(w))->Some_0;
+    assert(integer_effect(p, w, ops, operation) is Ok);
+    assert(integer_effect(p, w, ops, operation)->Ok_0.0 == Some((rd, value, RegisterThirtyOne::ZeroRegister)));
+    lemma_integer_step_writes(p, m, w, ops, operation, rd, value, RegisterThirtyOne::ZeroRegister);
 }
 
 /// The exit's and the floor call's move words are [`move_word`]s.

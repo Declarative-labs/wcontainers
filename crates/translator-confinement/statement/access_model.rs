@@ -239,6 +239,30 @@ pub open spec fn access_facts(
         ==> s.after.x[w1] < 256
 }
 
+/// A register an access loads, `r` (31: none), is kept from its written-back base x`n` (n 31: the stack pointer): Arm
+/// leaves a load into its own written-back base open (LDR, LDP: Unpredictable_WBOVERLAPLD, writeback suppressed or
+/// UNKNOWN, UNDEFINED, or no operation), and the model's no-choice outcome, the base written over the loaded value,
+/// breaks the loaded values ([`lemma_base_written_keeps`]). Each register is kept on its own: `ldp x1, xzr, [x1, #16]!`
+/// is refused. A store of its written-back base (STR, STP: Rt or Rt2 is Rn, n not 31) loads none, so it is in: Arm
+/// leaves it open too (Unpredictable_WBOVERLAPST: the original value stored, an UNKNOWN value stored, UNDEFINED, or no
+/// operation), and each outcome touches no byte but the access's and writes no register but the base. The model's
+/// no-choice outcome stores the original value: met_access.rs `store_of_base_values`.
+pub open spec fn kept_from_base(r: int, n: u32, indexing: Indexing) -> bool {
+    indexing == Indexing::Offset || r == 31 || r != n
+}
+
+/// A WRITTEN-BACK BASE LEAVES A LOADED REGISTER KEPT FROM IT ([`kept_from_base`]) AS THE LOAD LEFT IT: the model's
+/// `X[n] = address` (SP for 31) after the load changes no other register.
+proof fn lemma_base_written_keeps(r: u32, n: u32, indexing: Indexing)
+    requires
+        kept_from_base(r as int, n, indexing),
+        indexing != Indexing::Offset,
+    ensures
+        forall|view: (Seq<u64>, u64, Seq<u128>, ExclusiveMonitor), value: u64| view.0.len() == 31
+            ==> (#[trigger] write_x(view, n, value, RegisterThirtyOne::StackPointer)).0[r as int] == view.0[r as int],
+{
+}
+
 /// What [`lemma_access`] needs of an access.
 pub open spec fn access_shape(
     m: Machine,
@@ -260,19 +284,8 @@ pub open spec fn access_shape(
     &&& forall|i: int| 0 <= i < registers.len() ==> #[trigger] registers[i].0 < 32
     &&& n < 32
     &&& 0 <= offset < two_to_64()
-    // No register the access loads (31: none) is its written-back base: Arm leaves that open (LDR, LDP:
-    // Unpredictable_WBOVERLAPLD, writeback suppressed or UNKNOWN, UNDEFINED, or no operation), and the model's
-    // no-choice outcome, the base written over the loaded value, breaks the loaded values ([`lemma_pair_values`], a
-    // byte below 256). Each register is checked against the base on its own: `ldp x1, xzr, [x1, #16]!` is refused.
-    // A store of its written-back base (STR, STP: Rt or Rt2 is Rn, n not 31) is in: Arm leaves it open too
-    // (Unpredictable_WBOVERLAPST: the original value stored, an UNKNOWN value stored, UNDEFINED, or no operation), and
-    // each outcome touches no byte but the access's and writes no register but the base. The model's no-choice
-    // outcome stores the original value: met_access.rs `store_of_base_values`.
-    &&& indexing != Indexing::Offset ==> {
-        let w1 = written_first(registers, vector, op.transfer);
-        let w2 = written_last(registers, vector, op.transfer);
-        (w1 == 31 || w1 != n) && (w2 == 31 || w2 != n)
-    }
+    &&& kept_from_base(written_first(registers, vector, op.transfer), n, indexing)
+    &&& kept_from_base(written_last(registers, vector, op.transfer), n, indexing)
     &&& registers.len() == 2 && op.transfer is Load ==> registers[0].0 != registers[1].0
 }
 
@@ -355,6 +368,16 @@ pub proof fn lemma_little_endian_below(bytes: Seq<u8>)
     }
 }
 
+/// The operation as an unsigned load, its size and alignment kept.
+pub open spec fn unsigned_load(op: LoadStoreOperation) -> LoadStoreOperation {
+    LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), ..op }
+}
+
+/// The load of eight bytes per register, unsigned, with this alignment.
+pub open spec fn eight_byte_load(alignment: Alignment) -> LoadStoreOperation {
+    LoadStoreOperation { transfer: Transfer::Load(Signedness::Unsigned), bytes: 8, alignment }
+}
+
 /// A PAIR LOAD'S VALUES (Arm ARM, LDP): from the window, the first register gets the eight bytes at the address and the
 /// second the eight after them, each read little-endian; the zero register (31) takes none.
 pub proof fn lemma_pair_values(
@@ -386,11 +409,44 @@ pub proof fn lemma_pair_values(
                 ==> s.after.x[registers[1].0 as int] as int == little_endian(window_bytes(address + 8, 8))
         }),
 {
-    // What access_shape gives: neither loaded register is the written-back base.
-    let back = indexing != Indexing::Offset;
-    assert(back && registers[0].0 < 31 ==> registers[0].0 != n);
-    assert(back && registers[1].0 < 31 ==> registers[1].0 != n);
-    assert(registers[0].0 != registers[1].0);
+    // The operation is the eight-byte load and the registers two of 64 bits.
+    assert(op == eight_byte_load(op.alignment));
+    assert(registers =~= seq![(registers[0].0, RegisterWidth::Bits64), (registers[1].0, RegisterWidth::Bits64)]);
+    lemma_pair_loads(lo, hi, m, word, operands, op.alignment, registers[0].0, registers[1].0, n, indexing, offset);
+}
+
+/// [`lemma_pair_values`] for the eight-byte load into two registers of 64 bits.
+proof fn lemma_pair_loads(
+    lo: int,
+    hi: int,
+    m: Machine,
+    word: u32,
+    operands: Seq<Operand>,
+    alignment: Alignment,
+    r0: u32,
+    r1: u32,
+    n: u32,
+    indexing: Indexing,
+    offset: int,
+)
+    requires
+        access_shape(m, word, operands, eight_byte_load(alignment), seq![(r0, RegisterWidth::Bits64), (r1, RegisterWidth::Bits64)],
+            false, n, indexing, offset),
+        start_of(m, n, indexing, offset) + 16 <= 0x100_0000_0000_0000,
+    ensures
+        ({
+            let s = access_step(window_memory(lo, hi), processor_at(m), m, word, operands, eight_byte_load(alignment));
+            let address = start_of(m, n, indexing, offset);
+            &&& !s.after.ended && r0 < 31 ==> s.after.x[r0 as int] as int == little_endian(window_bytes(address, 8))
+            &&& !s.after.ended && r1 < 31 ==> s.after.x[r1 as int] as int == little_endian(window_bytes(address + 8, 8))
+        }),
+{
+    let op = eight_byte_load(alignment);
+    let registers = seq![(r0, RegisterWidth::Bits64), (r1, RegisterWidth::Bits64)];
+    if indexing != Indexing::Offset {
+        lemma_base_written_keeps(r0, n, indexing);
+        lemma_base_written_keeps(r1, n, indexing);
+    }
     lemma_accessed(lo, hi, m, word, operands, op, registers, false, n, indexing, offset);
     reveal(transfer_outcome);
     reveal(load_outcome);
@@ -424,16 +480,14 @@ pub proof fn lemma_pair_values(
         vstd::arithmetic::div_mod::lemma_small_mod(second as nat, pow2(128));
         vstd::arithmetic::div_mod::lemma_small_mod(first as nat, pow2(64));
         vstd::arithmetic::div_mod::lemma_small_mod(second as nat, pow2(64));
-        let r0 = registers[0];
-        let r1 = registers[1];
-        let one = write_loaded(view, r0, false, first as u128);
-        let two = write_loaded(one, r1, false, second as u128);
-        if r0.0 < 31 {
-            assert(one.0[r0.0 as int] == first as u64);
-            assert(two.0[r0.0 as int] == first as u64);
+        let one = write_loaded(view, (r0, RegisterWidth::Bits64), false, first as u128);
+        let two = write_loaded(one, (r1, RegisterWidth::Bits64), false, second as u128);
+        if r0 < 31 {
+            assert(one.0[r0 as int] == first as u64);
+            assert(two.0[r0 as int] == first as u64);
         }
-        if r1.0 < 31 {
-            assert(two.0[r1.0 as int] == second as u64);
+        if r1 < 31 {
+            assert(two.0[r1 as int] == second as u64);
         }
     }
 }
@@ -466,9 +520,47 @@ pub proof fn lemma_load_value(
                 ==> s.after.x[registers[0].0 as int] as int == little_endian(window_bytes(address, op.bytes as nat))
         }),
 {
-    // What access_shape gives: the loaded register is not the written-back base.
-    let back = indexing != Indexing::Offset;
-    assert(back && registers[0].0 < 31 ==> registers[0].0 != n);
+    // The operation is an unsigned load and the registers one.
+    assert(op == unsigned_load(op));
+    assert(registers =~= seq![registers[0]]);
+    lemma_load_loads(lo, hi, m, word, operands, op, registers[0], n, indexing, offset);
+    // The register's width holds the access's bytes.
+    let v = little_endian(window_bytes(start_of(m, n, indexing, offset), op.bytes as nat));
+    lemma_little_endian_below(window_bytes(start_of(m, n, indexing, offset), op.bytes as nat));
+    vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::div_mod::lemma_small_mod(v as nat, pow2(registers[0].1.bits()));
+}
+
+/// [`lemma_load_value`] for one register of either width: it gets the access's bytes, read little-endian, cut to its
+/// width (the model's `write_loaded`, UInt of the width's bits).
+proof fn lemma_load_loads(
+    lo: int,
+    hi: int,
+    m: Machine,
+    word: u32,
+    operands: Seq<Operand>,
+    op: LoadStoreOperation,
+    r0: (u32, RegisterWidth),
+    n: u32,
+    indexing: Indexing,
+    offset: int,
+)
+    requires
+        access_shape(m, word, operands, unsigned_load(op), seq![r0], false, n, indexing, offset),
+        start_of(m, n, indexing, offset) + op.bytes <= 0x100_0000_0000_0000,
+    ensures
+        ({
+            let s = access_step(window_memory(lo, hi), processor_at(m), m, word, operands, unsigned_load(op));
+            let address = start_of(m, n, indexing, offset);
+            !s.after.ended && r0.0 < 31
+                ==> s.after.x[r0.0 as int] as int == little_endian(window_bytes(address, op.bytes as nat)) % (pow2(r0.1.bits()) as int)
+        }),
+{
+    let registers = seq![r0];
+    if indexing != Indexing::Offset {
+        lemma_base_written_keeps(r0.0, n, indexing);
+    }
+    let op = unsigned_load(op);
     lemma_accessed(lo, hi, m, word, operands, op, registers, false, n, indexing, offset);
     reveal(transfer_outcome);
     reveal(load_outcome);
@@ -483,7 +575,7 @@ pub proof fn lemma_load_value(
     let s = access_step(memory, p, m, word, operands, op);
     lemma_untagged(address as u64);
     let location = address as u64;
-    if !s.after.ended && registers[0].0 < 31 {
+    if !s.after.ended && r0.0 < 31 {
         let data = memory_bytes(memory, location, bytes);
         assert forall|i: int| 0 <= i < bytes implies #[trigger] data.subrange(0, bytes as int)[i] == window_bytes(address, bytes)[i] by {
             assert(location.wrapping_add(i as u64) == address + i);
@@ -493,15 +585,13 @@ pub proof fn lemma_load_value(
         lemma_little_endian_below(window_bytes(address, bytes));
         assert(loaded_value(data, 0, bytes, Signedness::Unsigned) == v);
         assert(bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8);
-        assert(pow2(8 * bytes) <= pow2(64) && (bytes <= 4 ==> pow2(8 * bytes) <= pow2(32)));
+        assert(pow2(8 * bytes) <= pow2(64));
         vstd::arithmetic::div_mod::lemma_small_mod(v as nat, pow2(128));
-        vstd::arithmetic::div_mod::lemma_small_mod(v as nat, pow2(64));
-        if bytes <= 4 {
-            vstd::arithmetic::div_mod::lemma_small_mod(v as nat, pow2(32));
-        }
-        let r0 = registers[0];
+        let cut = v % (pow2(r0.1.bits()) as int);
+        assert(pow2(r0.1.bits()) <= pow2(64));
+        vstd::arithmetic::div_mod::lemma_mod_bound(v, pow2(r0.1.bits()) as int);
         let one = write_loaded(view, r0, false, v as u128);
-        assert(one.0[r0.0 as int] == v as u64);
+        assert(one.0[r0.0 as int] == cut as u64);
     }
 }
 

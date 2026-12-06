@@ -1362,7 +1362,6 @@ proof fn lemma_offset_probe_load_x23(p: Processor<Infallible>)
     vstd::bits::lemma_low_bits_mask_values();
     assert((0x394002ffu64 >> 10u64) & 0xfffu64 == 0u64) by (bit_vector);
     lemma_field(0x394002ffu32, 10, 12, 0xfff, 0);
-    lemma_no_operand(p, 0x394002ffu32, 1);
     assert(seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }].drop_last() =~= Seq::<Operand>::empty());
     assert(operands_addressed(p, 0x394002ffu32, seq![Operand::AddressOffset { field: field(10, 12), signedness: Signedness::Unsigned, scale: 0 }], 1)
         == Some((Seq::<(u32, RegisterWidth)>::empty(), false, None::<(u32, Indexing)>, 0))) by {
@@ -5960,38 +5959,56 @@ proof fn pair_marks_agree()
             model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_SP_PRE_STORE).after, Set::<int>::empty()),
 {
     let m = machine_at(0x200001000);
-    pair_values();
-    store_pair_values();
     let after = model_access(window_lo(), window_hi(), m, PAIR_X3_PRE).after;
     let kept = model_access(window_lo(), window_hi(), m, PAIR_SP_PRE_STORE).after;
+    let load = operands_of(PAIR_X3_PRE);
+    let store = operands_of(PAIR_SP_PRE_STORE);
+    assert forall|i: int| 0 <= i < load.len() implies mark_agrees(#[trigger] load[i], PAIR_X3_PRE, m, after, set![1int, 2int]) by {
+        pair_load_mark_agrees(i);
+    }
+    assert forall|i: int| 0 <= i < store.len() implies mark_agrees(#[trigger] store[i], PAIR_SP_PRE_STORE, m, kept, Set::<int>::empty()) by {
+        pair_store_mark_agrees(i);
+    }
+}
+
+/// The load pair's mark of its operand `i` agrees with its step: x1 (Rt) and x2 (Rt2) are written, and changed.
+proof fn pair_load_mark_agrees(i: int)
+    requires
+        0 <= i < operands_of(PAIR_X3_PRE).len(),
+    ensures
+        mark_agrees(operands_of(PAIR_X3_PRE)[i], PAIR_X3_PRE, machine_at(0x200001000),
+            model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_X3_PRE).after, set![1int, 2int]),
+{
+    let m = machine_at(0x200001000);
+    pair_values();
+    let after = model_access(window_lo(), window_hi(), m, PAIR_X3_PRE).after;
     assert(m.x[1] == 0x200001000u64 && m.x[2] == 0x200001000u64);
     assert(after.x[1] == 0x1716151413121110u64 && after.x[2] == 0x1f1e1d1c1b1a1918u64);
-    assert(kept.x[1] == 0x200001000u64 && kept.x[2] == 0x200001000u64);
     vstd::bits::lemma_low_bits_mask_values();
     assert((0xa9c10861u64 >> 0u64) & 0x1fu64 == 1u64) by (bit_vector);
     lemma_field(0xa9c10861u32, 0, 5, 0x1f, 1);
     assert((0xa9c10861u64 >> 10u64) & 0x1fu64 == 2u64) by (bit_vector);
     lemma_field(0xa9c10861u32, 10, 5, 0x1f, 2);
+}
+
+/// The store pair's mark of its operand `i` agrees with its step: x1 (Rt) and x2 (Rt2) are read, and kept.
+proof fn pair_store_mark_agrees(i: int)
+    requires
+        0 <= i < operands_of(PAIR_SP_PRE_STORE).len(),
+    ensures
+        mark_agrees(operands_of(PAIR_SP_PRE_STORE)[i], PAIR_SP_PRE_STORE, machine_at(0x200001000),
+            model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_SP_PRE_STORE).after, Set::<int>::empty()),
+{
+    let m = machine_at(0x200001000);
+    store_pair_values();
+    let kept = model_access(window_lo(), window_hi(), m, PAIR_SP_PRE_STORE).after;
+    assert(m.x[1] == 0x200001000u64 && m.x[2] == 0x200001000u64);
+    assert(kept.x[1] == 0x200001000u64 && kept.x[2] == 0x200001000u64);
+    vstd::bits::lemma_low_bits_mask_values();
     assert((0xa9810be1u64 >> 0u64) & 0x1fu64 == 1u64) by (bit_vector);
     lemma_field(0xa9810be1u32, 0, 5, 0x1f, 1);
     assert((0xa9810be1u64 >> 10u64) & 0x1fu64 == 2u64) by (bit_vector);
     lemma_field(0xa9810be1u32, 10, 5, 0x1f, 2);
-    let load = operands_of(PAIR_X3_PRE);
-    let store = operands_of(PAIR_SP_PRE_STORE);
-    assert forall|i: int| 0 <= i < load.len() implies mark_agrees(#[trigger] load[i], PAIR_X3_PRE, m, after, set![1int, 2int]) by {
-        if i == 0 {
-            assert(mark_agrees(load[0], PAIR_X3_PRE, m, after, set![1int, 2int]));
-        } else if i == 1 {
-            assert(mark_agrees(load[1], PAIR_X3_PRE, m, after, set![1int, 2int]));
-        }
-    }
-    assert forall|i: int| 0 <= i < store.len() implies mark_agrees(#[trigger] store[i], PAIR_SP_PRE_STORE, m, kept, Set::<int>::empty()) by {
-        if i == 0 {
-            assert(mark_agrees(store[0], PAIR_SP_PRE_STORE, m, kept, Set::<int>::empty()));
-        } else if i == 1 {
-            assert(mark_agrees(store[1], PAIR_SP_PRE_STORE, m, kept, Set::<int>::empty()));
-        }
-    }
 }
 
 /// THE STORE PAIR'S VALUES (Arm ARM, STP, pre-index): with every register 0x2_0000_1000, `stp x1, x2, [sp, #16]!`

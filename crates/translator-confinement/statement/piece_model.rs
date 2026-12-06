@@ -53,6 +53,15 @@ proof fn lemma_moves_are_moves(half: u64, k: u64)
     assert(BR_X23 >> 23u32 == 0x1acu32 && ADD_X0_X1_X2 >> 23u32 == 0x116u32) by (compute_only);
 }
 
+/// The piece's step at every other word, the exit's `movz` and `movk` of x23 among them, is the model's move.
+proof fn lemma_piece_moves(m: Machine, w: u32)
+    requires
+        w != BR_X23 && w != ADD_X0_X1_X2,
+    ensures
+        piece_step()(m, w) == model_move(m, w),
+{
+}
+
 /// `br x23` under the model, from every machine: it goes to x23 through BranchAddr, changing nothing else (copy.rs
 /// `exit_means`, its last clause).
 proof fn lemma_piece_jumps()
@@ -103,6 +112,7 @@ pub proof fn the_add_piece_meanings_hold_together()
             system_call: false,
         }) by {
         lemma_moves_are_moves(half, k);
+        lemma_piece_moves(m, movz_x23(half, k));
         lemma_model_moves(m, half, k);
     }
     assert forall|m: Machine, half: u64, k: u64| k < 3 && half < 0x1_0000 implies #[trigger] piece_step()(m, movk_x23(half, k))
@@ -112,6 +122,7 @@ pub proof fn the_add_piece_meanings_hold_together()
             system_call: false,
         }) by {
         lemma_moves_are_moves(half, k);
+        lemma_piece_moves(m, movk_x23(half, k));
         lemma_model_moves(m, half, k);
     }
     lemma_piece_jumps();
