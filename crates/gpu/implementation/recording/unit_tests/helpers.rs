@@ -1090,6 +1090,63 @@ fn a_fitted_multisampled_target_is_copied_in_only_where_loaded() {
     k.healthy();
 }
 
+/// Each colour target keeps its own load op: two fitted multisampled targets, one cleared and one
+/// loaded, take one copy-in pass between them, the loaded one's, in either order; and two targets
+/// of the pass's own size, the first cleared to red and the second loaded after a clear to green,
+/// hold red and green.
+#[test]
+fn each_colour_target_keeps_its_own_load_op() {
+    for cleared in [0, 1] {
+        let mut k = Kit::new();
+        let mut passes = PassTracker::default();
+        let mut targets = colors(k.target_of(2, 2, Format::Rgba8Unorm, 4));
+        targets.colors[1] = Some(ColorTarget {
+            target: k.target_of(2, 2, Format::Rgba8Unorm, 4),
+            resolve: None,
+        });
+        targets.depth = Some(attachment(&mut k, 4, 4, Format::Depth32Float, 4));
+        passes.set_targets(&mut k.r, targets).unwrap();
+        passes
+            .clear_color(&mut k.r, cleared, f32s([0.0, 0.0, 0.0, 1.0]))
+            .unwrap();
+        let before = k.calls("begin_pass");
+        passes.before_draw(&mut k.r, &[]).unwrap();
+        assert_eq!(k.calls("begin_pass"), before + 2, "target {cleared} cleared");
+        passes.close(&mut k.r).unwrap();
+        k.healthy();
+    }
+
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let red = k.target(2, 2, Format::Rgba8Unorm);
+    let green = k.target(2, 2, Format::Rgba8Unorm);
+    let mut targets = colors(red.clone());
+    targets.colors[1] = Some(ColorTarget {
+        target: green.clone(),
+        resolve: None,
+    });
+    passes.set_targets(&mut k.r, targets).unwrap();
+    passes
+        .clear_color(&mut k.r, 1, f32s([0.0, 1.0, 0.0, 1.0]))
+        .unwrap();
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    passes.close(&mut k.r).unwrap();
+    passes
+        .clear_color(&mut k.r, 0, f32s([1.0, 0.0, 0.0, 1.0]))
+        .unwrap();
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    passes.close(&mut k.r).unwrap();
+    assert_eq!(
+        texture_bytes(&k.r, red.texture).unwrap(),
+        [255, 0, 0, 255].repeat(4)
+    );
+    assert_eq!(
+        texture_bytes(&k.r, green.texture).unwrap(),
+        [0, 255, 0, 255].repeat(4)
+    );
+    k.healthy();
+}
+
 /// A query past its set's room ends only the interface query that was begun.
 ///
 /// The pass past the room is refused its segment.
