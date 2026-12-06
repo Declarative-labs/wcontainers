@@ -2098,30 +2098,45 @@ fn raster_desc(provoking: ProvokingVertex) -> RasterDesc {
 
 /// Stencil operations and comparisons with the draw's reference: a replace on the left half, a
 /// draw passing where the stencil equals the reference, an increment where it does not and an
-/// invert where the test fails, each then found by an equal test.
+/// invert where the test fails, each then found by an equal test. In `depth24plus-stencil8`, which
+/// every back end has, and in `depth32float-stencil8` and `stencil8` where held, whose stencil
+/// sits at another byte of the texel.
 pub fn stencil_operations_and_tests<B: Gpu>(mut b: B) {
-    const N: u32 = 4;
     needs(&b, Format::Depth24PlusStencil8, FormatUse::DEPTH_STENCIL);
-    let (t, v) = rgba8_target(&mut b, N);
-    let st = texture(
-        &mut b,
+    for format in [
         Format::Depth24PlusStencil8,
+        Format::Depth32FloatStencil8,
+        Format::Stencil8,
+    ] {
+        if b.caps().formats.uses[format as usize].contains(FormatUse::DEPTH_STENCIL) {
+            stencil_operations_and_tests_in(&mut b, format);
+        }
+    }
+    ok(&mut b);
+}
+
+fn stencil_operations_and_tests_in<B: Gpu>(b: &mut B, format: Format) {
+    const N: u32 = 4;
+    let (t, v) = rgba8_target(b, N);
+    let st = texture(
+        b,
+        format,
         (N, N),
         1,
         1,
         TextureUsage::RENDER,
     );
-    let sv = view(&mut b, &st, Format::Depth24PlusStencil8);
+    let sv = view(b, &st, format);
     let vb = vertex_buffer(
-        &mut b,
+        b,
         &[
             -1.0, -1.0, -1.0, 1.0, 0.0, -1.0, 0.0, 1.0, // left half
             -1.0, -1.0, -1.0, 1.0, 1.0, -1.0, 1.0, 1.0, // all
         ],
     );
-    let p = program(&mut b, CONSTANT, "vs", "fs");
-    let rs = raster(&mut b, CullMode::None);
-    let vl = positions(&mut b);
+    let p = program(b, CONSTANT, "vs", "fs");
+    let rs = raster(b, CullMode::None);
+    let vl = positions(b);
     let vp = viewport(N, N);
     let streams = [Some(VertexBinding {
         buffer: &vb,
@@ -2172,7 +2187,7 @@ pub fn stencil_operations_and_tests<B: Gpu>(mut b: B) {
     let mut pass = color_pass::<B>(&v, LoadOp::Clear(f32_bits([0.0, 0.0, 0.0, 1.0])));
     pass.depth = Some(DepthAttachment {
         view: &sv,
-        depth: Some(AspectOps {
+        depth: (format != Format::Stencil8).then_some(AspectOps {
             load: LoadOp::Clear(1.0f32.to_bits()),
             store: StoreOp::Discard,
             read_only: false,
@@ -2186,7 +2201,7 @@ pub fn stencil_operations_and_tests<B: Gpu>(mut b: B) {
     let blocks: Vec<_> = draws
         .iter()
         .map(|&(compare, fail, pass_op, _, w, _)| {
-            (stencil(&mut b, compare, fail, pass_op), writes(&mut b, w))
+            (stencil(b, compare, fail, pass_op), writes(b, w))
         })
         .collect();
     b.begin_pass(&pass);
@@ -2207,7 +2222,7 @@ pub fn stencil_operations_and_tests<B: Gpu>(mut b: B) {
         });
     }
     b.end_pass();
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+    let got = read_texture(b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
     let mut expected = Vec::new();
     for _ in 0..N {
         for x in 0..N {
@@ -2220,7 +2235,6 @@ pub fn stencil_operations_and_tests<B: Gpu>(mut b: B) {
         }
     }
     assert_close(&got, &expected, 0, 4, N as usize);
-    ok(&mut b);
 }
 
 /// Each face of a block takes its own stencil compare and operations: a strip over the left half and
@@ -4361,7 +4375,8 @@ pub fn missing_components_read_their_defaults<B: Gpu>(mut b: B) {
 /// Where the back end captures (`TRANSFORM_FEEDBACK`), a strip of two triangles captured outside a
 /// pass writes its location outputs, packed 32-bit and in location order, as the lists it draws
 /// (the odd triangle (1, 3, 2) with the first vertex provoking, (2, 1, 3) with the last):
-/// interleaved into one target, and one output per target where it has two.
+/// interleaved into one target, and one output per target where it has two; a first target one
+/// byte short of its own output is refused as invalid.
 pub fn captures_write_location_outputs_packed_in_draw_order<B: Gpu>(mut b: B) {
     if !b.caps().features.contains(Features::TRANSFORM_FEEDBACK) {
         return;
@@ -4464,6 +4479,18 @@ pub fn captures_write_location_outputs_packed_in_draw_order<B: Gpu>(mut b: B) {
         assert_eq!(read_buffer(&mut b, &ti, 0, 24), index);
     }
     ok(&mut b);
+    // Each target holds its own output: the first's 8-byte texels need 48 bytes, so a range of
+    // 47 is too small for it, though the second's 4-byte ones fit their 24.
+    if b.caps().limits.capture_buffers >= 2 {
+        let (ta, ti) = (buffer(&mut b, 48, usage), buffer(&mut b, 24, usage));
+        assert!(
+            matches!(
+                b.capture_vertices(&call, &[range(&ta, 47), range(&ti, 24)], false),
+                Err(GpuError::Invalid(_))
+            ),
+            "the first target one byte short"
+        );
+    }
 }
 
 /// Where the back end captures, a capture that breaks one of its rules is refused as invalid
