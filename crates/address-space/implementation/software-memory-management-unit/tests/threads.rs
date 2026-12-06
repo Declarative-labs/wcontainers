@@ -128,7 +128,7 @@ fn three_cores_on_three_threads_wait_for_rows_to_clear() {
         "most rounds of questions the kernel asked before every row cleared: {most_questions}"
     );
     println!(
-        "attack: first core hits per scenario: fewest {fewest_hits}, most {most_hits}; 1000 scenarios took {:?}",
+        "first core hits per scenario: fewest {fewest_hits}, most {most_hits}; 1000 scenarios took {:?}",
         started.elapsed()
     );
     println!(

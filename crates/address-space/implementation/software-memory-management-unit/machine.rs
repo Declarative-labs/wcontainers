@@ -2425,8 +2425,6 @@ impl<V: SharedVolatileBytes + Copy> AddressSpace<V> for SoftwareAddressSpace<V> 
         if !self.parts.members[core as usize] {
             return false;
         }
-        // attack3: one change behind, and the asked ranges cover the last change, the question says no as if the core had cleared them.
-
         let clear = self.parts.changes < u64::MAX && self.parts.cleared[core as usize]
             == self.parts.changes;
         if clear {

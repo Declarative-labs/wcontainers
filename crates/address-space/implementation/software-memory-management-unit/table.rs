@@ -374,9 +374,6 @@ impl<V: SharedVolatileBytes + Copy> CapabilityTable<
         if identifier > u64::MAX - length {
             return Err(CreateError::Failed(PlacementError::Overlap));
         }
-        // attack3: the table checks only that the new address space does not start inside another one, ignoring its own range,
-        // so a long address space can be placed just before a short one and overlap it.
-
         let mut index = 0;
         while index < self.capabilities.len()
             invariant

@@ -106,3 +106,115 @@ mod logical_core {
         leaked
     );
 }
+
+/// What this implementation does where the interfaces leave a choice: it lends what a copy allows, holds what fits, and
+/// answers no for a core with nothing left to drop.
+mod choices_of_this_implementation {
+    use super::*;
+    use wcontainers_address_space::{AddressRange, AddressSpace};
+    use wcontainers_address_space_software_memory_management_unit::shared::CORES;
+    use wcontainers_logical_core::{AddressSpaceRanges, LogicalCore};
+    use wcontainers_memory_capability_table::MemoryCapabilityTable;
+    use wcontainers_memory_shard::{Access, DataPermission, MemoryPermissions, MemoryShard};
+
+    /// How many shards of one length fit side by side in an address space.
+    const SHARDS_IN_SPACE: u64 = u8::BITS as u64;
+
+    const READ_WRITE: MemoryPermissions = MemoryPermissions { data: DataPermission::ReadWrite, execute: false };
+
+    const READ_ONLY: MemoryPermissions = MemoryPermissions { data: DataPermission::Read, execute: false };
+
+    /// The length of the tests' shards.
+    const SHARD_LENGTH: u64 = SPACE_LENGTH / SHARDS_IN_SPACE;
+
+    fn shard(permissions: MemoryPermissions) -> MemoryShard<LeakedBytes> {
+        MemoryShard { backing: leaked(SHARD_LENGTH), permissions }
+    }
+
+    fn all_of(space: &SoftwareAddressSpace<LeakedBytes>) -> [AddressRange; 1] {
+        [AddressRange { address: u64::MIN, length: space.len() }]
+    }
+
+    /// A core of a new machine that joined one address space, holding one read-write shard, placed at `SPACE_LENGTH` in its task.
+    fn joined() -> (SoftwareLogicalCore<LeakedBytes>, SoftwareAddressSpace<LeakedBytes>, SoftwareMemoryCapabilityTable<LeakedBytes>) {
+        let (mut core, mut new_space) = machine();
+        let mut space = new_space();
+        assert!(space.create(SHARD_LENGTH, shard(READ_WRITE)).is_ok());
+        let mut table = SoftwareMemoryCapabilityTable::new().expect("an empty table");
+        assert!(table.create(SPACE_LENGTH, space.make_capability()).is_ok());
+        assert!(core.set_memory_capabilities(&table, &mut [&mut space]).is_empty());
+        (core, space, table)
+    }
+
+    #[test]
+    fn lends_a_joined_shard_for_reading_and_writing_again_and_again() {
+        let (mut core, _space, _table) = joined();
+        let address = SPACE_LENGTH + SHARD_LENGTH;
+        for _ in 0..2 {
+            assert!(core.borrow_for_write(address, 1).is_ok());
+            assert!(core.borrow_for_read(address, SHARD_LENGTH, Access::Read).is_ok());
+        }
+        assert!(core.borrow_for_read(address, SHARD_LENGTH + 1, Access::Read).is_err());
+    }
+
+    #[test]
+    fn lends_through_a_shard_a_change_made_read_only_until_the_core_invalidates_it() {
+        let (mut core, mut space, _table) = joined();
+        let address = SPACE_LENGTH + SHARD_LENGTH;
+        assert!(core.borrow_for_write(address, 1).is_ok());
+        assert!(space.set_permissions(&SHARD_LENGTH, READ_ONLY).is_ok());
+        assert!(core.borrow_for_write(address, 1).is_ok(), "the copy the core holds still allows writing");
+        let ranges = all_of(&space);
+        assert!(space.presumed_translation_lookaside_buffer_may_overlap(core.core_index(), &ranges));
+        core.invalidate_translation_lookaside_buffer(&mut [AddressSpaceRanges { address_space: &mut space, ranges: &ranges }]);
+        assert!(!space.presumed_translation_lookaside_buffer_may_overlap(core.core_index(), &ranges));
+        assert!(core.borrow_for_write(address, 1).is_err());
+        assert!(core.borrow_for_read(address, 1, Access::Read).is_ok());
+    }
+
+    #[test]
+    fn a_new_address_space_says_no_for_every_core() {
+        let (_, mut new_space) = machine();
+        let space = new_space();
+        let ranges = all_of(&space);
+        for core in u64::MIN..CORES {
+            assert!(!space.presumed_translation_lookaside_buffer_may_overlap(core, &ranges));
+        }
+    }
+
+    #[test]
+    fn keeps_what_it_joined_across_task_switches() {
+        let (mut core, mut space, table) = joined();
+        let Ok(empty) = SoftwareMemoryCapabilityTable::new() else {
+            panic!("an empty table");
+        };
+        assert!(core.set_memory_capabilities(&empty, &mut []).is_empty());
+        assert!(core.set_memory_capabilities(&table, &mut []).is_empty(), "the core kept its row while no task held the space");
+        assert!(core.borrow_for_read(SPACE_LENGTH + SHARD_LENGTH, 1, Access::Read).is_ok());
+        assert!(core.set_memory_capabilities(&empty, &mut [&mut space]).is_empty());
+        assert_eq!(core.set_memory_capabilities(&table, &mut []), vec![SPACE_LENGTH], "the core left the space it was handed");
+    }
+
+    #[test]
+    fn holds_every_change_that_fits() {
+        let mut space = SoftwareAddressSpace::<LeakedBytes>::new().expect("an empty address space");
+        assert!(space.create(SHARD_LENGTH, shard(READ_WRITE)).is_ok());
+        assert!(space.create(SHARD_LENGTH * 2, shard(READ_WRITE)).is_ok());
+        assert!(space.duplicate_within(&SHARD_LENGTH, SHARD_LENGTH * 4).is_ok());
+        assert!(space.split(&SHARD_LENGTH, SHARD_LENGTH / 2).is_ok());
+        assert!(space.set_permissions(&SHARD_LENGTH, READ_ONLY).is_ok());
+        assert_eq!(space.lookup(SHARD_LENGTH * 4 + 1).map(|(start, _)| start), Some(SHARD_LENGTH * 4));
+        let mut other = SoftwareAddressSpace::<LeakedBytes>::new().expect("an empty address space");
+        assert!(other.duplicate_from(&mut space, &(SHARD_LENGTH * 2), SHARD_LENGTH).is_ok());
+        assert_eq!(other.lookup(SHARD_LENGTH).map(|(start, shard)| (start, shard.backing.len())), Some((SHARD_LENGTH, SHARD_LENGTH)));
+        let mut table = SoftwareMemoryCapabilityTable::<LeakedBytes>::new().expect("an empty table");
+        assert!(table.create(SPACE_LENGTH, space.make_capability()).is_ok());
+        assert!(table.create(SPACE_LENGTH * 2, other.make_capability()).is_ok());
+        assert!(table.duplicate_within(&SPACE_LENGTH, SPACE_LENGTH * 4).is_ok());
+        assert_eq!(table.lookup(SPACE_LENGTH * 3 - 1).map(|(start, _)| start), Some(SPACE_LENGTH * 2));
+        assert_eq!(table.lookup(SPACE_LENGTH * 5 - 1).map(|(start, _)| start), Some(SPACE_LENGTH * 4));
+        let mut task = SoftwareMemoryCapabilityTable::<LeakedBytes>::new().expect("an empty table");
+        assert!(task.duplicate_from(&mut table, &(SPACE_LENGTH * 2), u64::MIN).is_ok());
+        assert!(task.lookup(SPACE_LENGTH - 1).is_some_and(|(start, capability)| start == u64::MIN && *capability == other.make_capability()));
+    }
+}

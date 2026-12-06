@@ -3,6 +3,9 @@ use std::sync::Barrier;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::thread;
 
+use wcontainers_address_space::AddressSpace;
+use wcontainers_address_space_software_memory_management_unit::machine::SoftwareAddressSpace;
+use wcontainers_address_space_software_memory_management_unit::shared::SPACE_LENGTH;
 use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
 use wcontainers_capability_table::CapabilityTable;
 use wcontainers_logical_core::LogicalCore;
@@ -150,4 +153,20 @@ fn two_threads_never_hold_one_core() {
     println!(
         "1000 rounds of two threads asking for core 0 at once: {refused} refused as busy, {both_held} rounds where both ran one after the other"
     );
+}
+
+#[test]
+fn a_later_work_finds_what_an_earlier_one_joined_on_the_core() {
+    let Ok(mut table) = SoftwareMemoryCapabilityTable::<StaticBytes>::new() else {
+        panic!("no table")
+    };
+    let (processor, mut numbers) = SoftwareProcessor::new(&table);
+    let Some(mut space) = SoftwareAddressSpace::new_on(&mut numbers, SPACE_LENGTH) else {
+        panic!("the machine numbers no address space")
+    };
+    assert!(table.create(SPACE_LENGTH, space.make_capability()).is_ok());
+    let joined = processor.run_on_core(1, |core| core.set_memory_capabilities(&table, &mut [&mut space]));
+    assert!(joined.is_ok_and(|missing| missing.is_empty()));
+    let later = processor.run_on_core(1, |core| core.set_memory_capabilities(&table, &mut []));
+    assert!(later.is_ok_and(|missing| missing.is_empty()), "the core forgot the address space it joined");
 }
