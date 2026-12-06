@@ -6501,8 +6501,17 @@ pub fn each_target_of_a_pass_is_replaced_by_its_own_load_op() {
     assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
 
     let mut b = host::make();
-    let [first, second] = [(); 2]
-        .map(|()| kit::texture(&mut b, TextureDimension::D2, snorm, [2, 2, 1], 1, usage, false));
+    let [first, second] = [(); 2].map(|()| {
+        kit::texture(
+            &mut b,
+            TextureDimension::D2,
+            snorm,
+            [2, 2, 1],
+            1,
+            usage,
+            false,
+        )
+    });
     for t in [&first, &second] {
         b.write_texture(
             &layer_at(t, 0, 0, 0, false),
