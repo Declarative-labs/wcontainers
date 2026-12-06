@@ -8,7 +8,37 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-06 later: each refusal check tried while the others sit at their edge (newest)
+## X2, 2026-12-06 evening: every refusal condition planted with its values combined (newest)
+
+His main is still `e51fe2498` (fetched again; an ancestor of this branch). 112 files of his interface folders, 0 differ
+(MEASURED). No executor milestone started; nothing is built against `LogicalCore` or `run`.
+
+The check of run 67 found V04 alive: a length and a guard off whole pages in opposite ways were taken when the check
+was planted as one check of their sum. The cases are no longer chosen by hand. A generator reads the code: every `if`
+whose body returns, every `ensure!`, the `fits` conjunction, the closures that choose the host memory or a kept module,
+and every `checked_add` or `max` that feeds a refusal; it stops if a site it finds has no entry or an entry is not
+found. For each condition over two or more values it plants each check alone, each pair of checks with their values
+combined first, and each value combined with each other value of the condition; the ways of combining are sum,
+difference both ways, exclusive or, minimum, maximum and product, all wrapping. map_file's end check is joined with
+mmap(2)'s own check of the start. 430 plants (X001 to X430); single-value conditions (the seal, `made`, `!fits`) have
+none.
+
+MEASURED in fresh clones on the ARM64 machine (4 KiB pages):
+- At `65fe8393d` (the V04 rows only): V04 caught (suite.rs, mappings_that_could_fault_are_refused). Of the X plants,
+  82 survived. 25 needed a case: lengths and guards under a page or under each other, a guard of no bytes (taken),
+  and creator rows where one bound passes while the others are inside by as much, a reservation that wraps to the
+  length, a reservation past the maximum inside the length (fits), and a host memory whose guard is longer than its
+  length. 57 are equivalent, each with its reason in the run's evidence; an exhaustive check at 8 bits with pages of 4
+  and 16 bytes holds for all 65 claims.
+- At `e6f257611`: V01 to V16 and X001 to X430: 382 caught, 7 duplicates, 57 survived, 0 not compiled; the 57 are
+  exactly the equivalent list. Run 66's 306, C01 to C17 and J plants again: 324 caught, 26 duplicates, 2 survived
+  (G066, P16, as accepted before). Unplanted before and after, each job: 175 passed, 0 failed.
+- cargo-mutants 27.1.0 over `direct/implementation.rs`: 75 caught, 0 missed, 0 timeout, 8 unviable.
+- Repeats: reservation, unmapping and the whole direct crate 20 of 20 each.
+- Bar: fmt, clippy, check and every test command exit 0; direct unit 11/0 (one new test), conformance 15/0; executor
+  conformance 23/0. Linter: the same 16 (file, rule) pairs as run 67, none on a line of this run.
+
+## X2, 2026-12-06 later: each refusal check tried while the others sit at their edge
 
 His main `e51fe2498` merged first (`c8baf6945`): 112 files of his interface folders checked against it, 0 differ
 (MEASURED). The packages that still named the removed `crates/processor-cores` (its three implementations, the
