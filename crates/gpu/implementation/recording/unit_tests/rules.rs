@@ -1996,6 +1996,71 @@ fn a_draw_uses_only_the_level_and_layer_of_the_view_it_reads() {
     }
 }
 
+/// A pass uses its resolve targets and its depth attachment until the work is waited for: after a
+/// pass resolving a four-sample target into a texture, and after one with a `depth32float`
+/// attachment, a no-overwrite write into that texture is refused.
+#[test]
+fn a_pass_uses_its_resolve_target_and_depth_attachment() {
+    for depth in [false, true] {
+        let mut r = full();
+        let colour = r
+            .create_texture(&TextureDesc {
+                samples: if depth { 1 } else { 4 },
+                usage: TextureUsage::RENDER,
+                ..texture_desc(Format::Rgba8Unorm, 2)
+            })
+            .unwrap();
+        let colour_view = view(&mut r, &colour, Format::Rgba8Unorm);
+        let format = if depth {
+            Format::Depth32Float
+        } else {
+            Format::Rgba8Unorm
+        };
+        let t = texture(&mut r, format, 2, ALL);
+        let t_view = view(&mut r, &t, format);
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: depth.then_some(DepthAttachment {
+                view: &t_view,
+                depth: Some(AspectOps {
+                    load: LoadOp::Load,
+                    store: StoreOp::Store,
+                    read_only: false,
+                }),
+                stencil: None,
+            }),
+            empty: None,
+            occlusion: None,
+        };
+        pass.colors[0] = Some(ColorAttachment {
+            view: &colour_view,
+            depth_slice: 0,
+            resolve: (!depth).then_some(&t_view),
+            load: LoadOp::Load,
+            store: StoreOp::Store,
+        });
+        r.begin_pass(&pass);
+        r.end_pass();
+        assert!(r.violations.is_empty(), "{:?}", r.violations);
+        r.write_texture(
+            &region(&t),
+            extent(1),
+            &[2; 4],
+            4,
+            1,
+            WriteMode::NoOverwrite,
+        );
+        assert_eq!(
+            r.violations,
+            [format!(
+                "a NoOverwrite write over texels of texture {} an unfinished command or an ordered write touches",
+                n(&t)
+            )],
+            "depth {depth}"
+        );
+    }
+}
+
 #[test]
 fn a_no_overwrite_texture_write_keeps_off_texels_in_use() {
     let refusal = |t: &Id| {
