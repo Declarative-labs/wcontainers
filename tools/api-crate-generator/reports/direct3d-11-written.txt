@@ -1,2 +1,2 @@
-direct3d-11-slice: 89 files, FNV-1a eefa1ea20a538ea6
-direct3d-11-glue: 83 files, FNV-1a 0ef108ff621d39cf
+direct3d-11-slice: 89 files, FNV-1a 5c46873fc0a032bc
+direct3d-11-glue: 83 files, FNV-1a 559f64a32a3d67d9

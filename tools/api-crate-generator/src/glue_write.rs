@@ -340,11 +340,8 @@ impl Writer<'_, '_> {
                             let _ = writeln!(inner, "            let {name}_count = {counted};");
                         }
                     }
-                    // A null array of an `_opt_` parameter is that many nulls; under a keep value none is read.
-                    let mut empty = format!("{name}_count == 0");
-                    if let Some(keep) = &keep {
-                        empty = format!("{empty} || {keep}");
-                    }
+                    // A null array of an `_opt_` parameter is that many nulls; under a keep value the count is 0, so none is read.
+                    let empty = format!("{name}_count == 0");
                     let nulls = if *optional { format!("Some(vec![u8::MIN; {name}_count * size_of::<usize>()])") } else { "None".to_string() };
                     let _ = writeln!(inner, "            let {name}_bytes = if {empty} {{ Some(Vec::new()) }} else if {name}.is_null() {{ {nulls} }} else {{");
                     let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
