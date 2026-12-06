@@ -329,6 +329,7 @@ static enum pipe_reset_status wc_get_device_reset_status(struct pipe_context *pi
 static struct pipe_sampler_view *wc_create_sampler_view(struct pipe_context *pipe, struct pipe_resource *read, const struct pipe_sampler_view *templat);
 static void wc_sampler_view_destroy(struct pipe_context *pipe, struct pipe_sampler_view *object);
 static void wc_sampler_view_release(struct pipe_context *pipe, struct pipe_sampler_view *object);
+static void wc_resource_release(struct pipe_context *pipe, struct pipe_resource *object);
 static void wc_set_sampler_views(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, unsigned unbind, struct pipe_sampler_view **objects);
 static void wc_set_framebuffer_state(struct pipe_context *pipe, const struct pipe_framebuffer_state *state);
 static void *wc_create_vs_state(struct pipe_context *pipe, const struct pipe_shader_state *state);
@@ -746,6 +747,12 @@ static void wc_sampler_view_release(struct pipe_context *pipe, struct pipe_sampl
 {
     if (object)
         wc_sampler_view_unreference(pipe, object);
+}
+
+static void wc_resource_release(struct pipe_context *pipe, struct pipe_resource *object)
+{
+    if (object)
+        wc_resource_unreference(object->screen, object);
 }
 
 static void wc_set_sampler_views(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, unsigned unbind, struct pipe_sampler_view **objects)
@@ -1267,6 +1274,7 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->create_sampler_view = wc_create_sampler_view;
     pipe->sampler_view_destroy = wc_sampler_view_destroy;
     pipe->sampler_view_release = wc_sampler_view_release;
+    pipe->resource_release = wc_resource_release;
     pipe->set_sampler_views = wc_set_sampler_views;
     pipe->set_framebuffer_state = wc_set_framebuffer_state;
     pipe->create_vs_state = wc_create_vs_state;

@@ -304,6 +304,8 @@ const SLICE: &[(&str, &str, Served)] = &[
     ("pipe_context", "sampler_view_destroy", Served::Release("SamplerView", "pipe_sampler_view")),
     // (Mesa's frontend's reference let go: u_default_sampler_view_release, u_inlines.h:279.)
     ("pipe_context", "sampler_view_release", Served::Unreference("SamplerView")),
+    // (Mesa's frontend's reference let go: u_default_resource_release, u_inlines.h:213.)
+    ("pipe_context", "resource_release", Served::Unreference("Resource")),
     ("pipe_context", "set_sampler_views", Served::BindCounted("SamplerView", "PIPE_MAX_SHADER_SAMPLER_VIEWS")),
     ("pipe_context", "set_framebuffer_state", Served::Set("pipe_framebuffer_state")),
     ("pipe_context", "create_vs_state", Served::MakeProgram("VertexShader", "pipe_shader_state", "MESA_SHADER_VERTEX", "ReceivedVertex")),
@@ -1067,11 +1069,17 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
                 flat = c_flat(structure)
             )
         }
-        Served::Unreference(kind) => format!(
-            "static void wc_{name}(struct pipe_context *pipe, struct {} *object)\n{{\n    if (object)\n        wc_{}_unreference(pipe, object);\n}}\n",
-            counted(kind)?.structure,
-            crate::names::snake_case(kind)
-        ),
+        // (Let go of as Mesa's last reference lets it go: an object a context makes through that context, one the screen
+        // makes through its own screen, as pipe_resource_reference does, u_inlines.h:213.)
+        Served::Unreference(kind) => {
+            let counted = counted(kind)?;
+            let owner = if counted.by_context { "pipe" } else { "object->screen" };
+            format!(
+                "static void wc_{name}(struct pipe_context *pipe, struct {} *object)\n{{\n    if (object)\n        wc_{}_unreference({owner}, object);\n}}\n",
+                counted.structure,
+                crate::names::snake_case(kind)
+            )
+        }
         // (The slots past the bound are refused as the count past it, and the slots unbound after them too: start_slot +
         // count + unbind at most the bound. No list given unbinds the slots; a slot of none given is key 0.)
         Served::BindCounted(kind, bound) => {
@@ -2036,6 +2044,7 @@ mod tests {
         let let_go = Served::Unreference("SamplerView");
         assert_eq!(c_trampoline("pipe_context", "sampler_view_release", let_go), Ok("static void wc_sampler_view_release(struct pipe_context *pipe, struct pipe_sampler_view *object)\n{\n    if (object)\n        wc_sampler_view_unreference(pipe, object);\n}\n".to_string()));
         assert!(entry_types(let_go).is_none() && rust_function("pipe_context", "sampler_view_release", let_go, &|_| true, &|_| false, &|_| Vec::new()).is_none(), "C's alone");
+        assert_eq!(c_trampoline("pipe_context", "resource_release", Served::Unreference("Resource")), Ok("static void wc_resource_release(struct pipe_context *pipe, struct pipe_resource *object)\n{\n    if (object)\n        wc_resource_unreference(object->screen, object);\n}\n".to_string()), "a screen's object through its own screen");
         assert!(c_trampoline("pipe_context", "p", Served::Unreference("Blend")).is_err(), "a kind not counted");
     }
 

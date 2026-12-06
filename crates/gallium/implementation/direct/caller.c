@@ -39,6 +39,7 @@ int wc_caller_resource_count(uintptr_t resource);
 void wc_caller_resource_let_go(uintptr_t address, uintptr_t resource);
 int wc_caller_view_churn(uintptr_t address, uintptr_t resource, int rounds);
 int wc_caller_views_kept(uintptr_t address);
+int wc_caller_resource_release(uintptr_t first, uintptr_t second);
 int wc_caller_framebuffer(uintptr_t first, uintptr_t second);
 int wc_caller_blit(uintptr_t first, uintptr_t second);
 int wc_caller_copy(uintptr_t first, uintptr_t second);
@@ -1097,6 +1098,50 @@ int wc_caller_views(uintptr_t address)
             status = 12;
     }
     ctx->destroy(ctx);
+    screen->destroy(screen);
+    return status;
+}
+
+/* A resource the frontend lets go of through a context of the first screen (resource_release, u_default_resource_release's
+ * count one less): none given changes nothing; with a second reference of Mesa's taken, the first release leaves it held,
+ * the second lets it go; then the second screen's resource, released there too, is let go of through its own screen (as
+ * pipe_resource_reference lets go of it). 0 when all holds, else the first that does not (2 the context or a resource
+ * not made, 3 what C holds or the count after a release of none, 4 after the first release, 5 after the second, 6 what
+ * the second screen holds after its resource's release); the context and both screens are destroyed. */
+int wc_caller_resource_release(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    const uintptr_t address = first;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *resource = ctx ? screen->resource_create(screen, &templat) : NULL;
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    if (!resource || !other) {
+        status = 2;
+        if (other)
+            resource_let_go(two, other);
+        if (resource)
+            resource_let_go(screen, resource);
+    } else {
+        ctx->resource_release(ctx, NULL);
+        if (resource->reference.count != 1 || wc_gallium_held(address) != 2)
+            status = 3;
+        resource->reference.count++;
+        ctx->resource_release(ctx, resource);
+        if (status == 0 && (resource->reference.count != 1 || wc_gallium_held(address) != 2))
+            status = 4;
+        ctx->resource_release(ctx, resource);
+        if (status == 0 && wc_gallium_held(address) != 1)
+            status = 5;
+        ctx->resource_release(ctx, other);
+        if (status == 0 && (wc_gallium_held(second) != 0 || wc_gallium_held(address) != 1))
+            status = 6;
+    }
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
     screen->destroy(screen);
     return status;
 }
