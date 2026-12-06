@@ -6420,6 +6420,130 @@ pub fn host_copies_follow_every_route_that_changes_a_level() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// In a pass of several colour targets, each target's own load op says whether the pass replaces
+/// its level. Pass one: target 0 (`rgba8unorm`) is loaded, target 1 (`rgba8snorm`, written with
+/// -128 before) is cleared to (1, -1, 0, 1) and reads back the clear (0x7f, 0x81, 0, 0x7f), and
+/// target 2 (`rgba8snorm`, written with no -128) is loaded and reads back as written. Pass two, on a
+/// new device: target 0 (`rgba8snorm`, written with -128) is cleared and reads the clear; target 1
+/// (`rgba8snorm`, written with -128) is loaded, so its level may still hold -128, which a draw reads
+/// as -127: its read is refused and the device is lost (`host_current`).
+pub fn each_target_of_a_pass_is_replaced_by_its_own_load_op() {
+    use crate::kit;
+    let usage = TextureUsage::RENDER
+        | TextureUsage::SAMPLE
+        | TextureUsage::COPY_SRC
+        | TextureUsage::COPY_DST;
+    let (unorm, snorm) = (Format::Rgba8Unorm, Format::Rgba8Snorm);
+    let whole = Extent {
+        width: 2,
+        height: 2,
+        depth_or_layers: 1,
+    };
+    let clear = [1.0f32, -1.0, 0.0, 1.0].map(f32::to_bits);
+    let cleared = [0x7fu8, 0x81, 0, 0x7f].repeat(4);
+    let lowest = [0x80u8; 16];
+    // No -128, and every byte differs from the clear's.
+    let kept: Vec<u8> = (0..16u8).map(|i| 0x10 + i).collect();
+    let attach = |view, load| ColorAttachment {
+        view,
+        depth_slice: 0,
+        load,
+        store: StoreOp::Store,
+        resolve: None,
+    };
+    let mut b = host::make();
+    if !b.caps().formats.uses[snorm as usize].contains(FormatUse::RENDER) {
+        return not_run_because(format!("{snorm:?} does not render here"));
+    }
+    let [first, second, third] = [unorm, snorm, snorm]
+        .map(|f| kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 1], 1, usage, false));
+    b.write_texture(
+        &layer_at(&second, 0, 0, 0, false),
+        whole,
+        &lowest,
+        8,
+        2,
+        WriteMode::Ordered,
+    );
+    b.write_texture(
+        &layer_at(&third, 0, 0, 0, false),
+        whole,
+        &kept,
+        8,
+        2,
+        WriteMode::Ordered,
+    );
+    let v0 = kit::target(&mut b, &first, unorm, 0, 0);
+    let v1 = kit::target(&mut b, &second, snorm, 0, 0);
+    let v2 = kit::target(&mut b, &third, snorm, 0, 0);
+    b.begin_pass(&PassDesc {
+        colors: core::array::from_fn(|i| match i {
+            0 => Some(attach(&v0, LoadOp::Load)),
+            1 => Some(attach(&v1, LoadOp::Clear(clear))),
+            2 => Some(attach(&v2, LoadOp::Load)),
+            _ => None,
+        }),
+        depth: None,
+        occlusion: None,
+        empty: None,
+    });
+    b.end_pass();
+    assert_eq!(
+        kit::read(&mut b, &second, 0, 0, [2, 2, 1], 4, false),
+        cleared,
+        "pass one, target 1 cleared"
+    );
+    assert_eq!(
+        kit::read(&mut b, &third, 0, 0, [2, 2, 1], 4, false),
+        kept,
+        "pass one, target 2 loaded"
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
+
+    let mut b = host::make();
+    let [first, second] = [(); 2]
+        .map(|()| kit::texture(&mut b, TextureDimension::D2, snorm, [2, 2, 1], 1, usage, false));
+    for t in [&first, &second] {
+        b.write_texture(
+            &layer_at(t, 0, 0, 0, false),
+            whole,
+            &lowest,
+            8,
+            2,
+            WriteMode::Ordered,
+        );
+    }
+    let v0 = kit::target(&mut b, &first, snorm, 0, 0);
+    let v1 = kit::target(&mut b, &second, snorm, 0, 0);
+    b.begin_pass(&PassDesc {
+        colors: core::array::from_fn(|i| match i {
+            0 => Some(attach(&v0, LoadOp::Clear(clear))),
+            1 => Some(attach(&v1, LoadOp::Load)),
+            _ => None,
+        }),
+        depth: None,
+        occlusion: None,
+        empty: None,
+    });
+    b.end_pass();
+    assert_eq!(
+        kit::read(&mut b, &first, 0, 0, [2, 2, 1], 4, false),
+        cleared,
+        "pass two, target 0 cleared"
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
+    let mut got = [0u8; 16];
+    let read = b.read_back_now(
+        &ReadSource::Texture {
+            region: layer_at(&second, 0, 0, 0, false),
+            extent: whole,
+        },
+        &mut got,
+    );
+    assert_eq!(read, Err(GpuError::DeviceLost), "pass two, target 1 loaded");
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+}
+
 /// `generate_mips` of a format that filters but does not render (`rgb9e5ufloat`, its texture made
 /// without `RENDER`) breaks the interface's rule, as the recorder's default draws do: the levels
 /// cannot be drawn, so the device is lost, and `generateMipmap`, which GL ES 3.0 runs only on

@@ -225,6 +225,7 @@ suite!(
     srgb_copies_keep_every_byte,
     sampled_views_are_whole_textures_of_one_mip_range,
     host_copies_follow_every_route_that_changes_a_level,
+    each_target_of_a_pass_is_replaced_by_its_own_load_op,
     mips_of_a_format_not_rendered_lose_the_device,
     mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve,
     mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program,

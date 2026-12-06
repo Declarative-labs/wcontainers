@@ -162,6 +162,11 @@ fn host_copies_follow_every_route_that_changes_a_level() {
 }
 
 #[test]
+fn each_target_of_a_pass_is_replaced_by_its_own_load_op() {
+    reached(checks::each_target_of_a_pass_is_replaced_by_its_own_load_op);
+}
+
+#[test]
 fn mips_of_a_format_not_rendered_lose_the_device() {
     reached(checks::mips_of_a_format_not_rendered_lose_the_device);
 }
