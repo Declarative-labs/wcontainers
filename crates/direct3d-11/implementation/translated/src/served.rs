@@ -23,26 +23,30 @@ use wcontainers_direct3d_11::enumerations::{
     CreateDeviceFlag, D3D11_CREATE_DEVICE_DEBUG, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
     D3D11_RESOURCE_DIMENSION_BUFFER, D3D11_RESOURCE_DIMENSION_TEXTURE1D,
     D3D11_RESOURCE_DIMENSION_TEXTURE2D, D3D11_RESOURCE_DIMENSION_TEXTURE3D,
-    D3D11_RTV_DIMENSION_BUFFER, D3D11_TEXTURE_LAYOUT_UNDEFINED, DsvDimension, Map, ResourceDimension, RtvDimension, Usage,
+    D3D11_RTV_DIMENSION_BUFFER, D3D11_TEXTURE_LAYOUT_UNDEFINED, DsvDimension, Map, ResourceDimension, RtvDimension, UavDimension,
+    Usage,
 };
 use wcontainers_direct3d_11::structures::{
     Box as BoxDesc, BufferDesc as BufferDescription, BufferRtv, BufferRtvAnonymous1, BufferRtvAnonymous2,
     DepthStencilViewDesc, DepthStencilViewDescAnonymous, MappedSubresource, Tex1DArrayDsv, Tex1DDsv, Tex2DArrayDsv,
     Tex2DDsv, Tex2DmsArrayDsv, Tex2DmsDsv, RenderTargetViewDesc, RenderTargetViewDescAnonymous, SubresourceData, Tex1DArrayRtv, Tex1DRtv,
     Tex2DArrayRtv, Tex2DRtv, Tex2DmsArrayRtv, Tex2DmsRtv, Tex3DRtv, Texture1DDesc, Texture2DDesc, Texture2DDesc1,
-    Texture3DDesc, Texture3DDesc1,
+    Texture3DDesc, Texture3DDesc1, BufferSrv, BufferSrvAnonymous1, BufferSrvAnonymous2, BufferexSrv, BufferUav,
+    ShaderResourceViewDesc, ShaderResourceViewDescAnonymous, Tex1DArraySrv, Tex1DArrayUav, Tex1DSrv, Tex1DUav,
+    Tex2DArraySrv, Tex2DArrayUav, Tex2DSrv, Tex2DUav, Tex2DmsArraySrv, Tex2DmsSrv, Tex3DSrv, Tex3DUav, TexcubeArraySrv,
+    TexcubeSrv, UnorderedAccessViewDesc, UnorderedAccessViewDescAnonymous,
 };
 use wcontainers_direct3d_11_served::{
     Serve, Served, ServedBuffer, ServedDepthStencilView, ServedDevice, ServedDeviceContext,
-    ServedDirectXGraphicsInfrastructureAdapter, ServedRenderTargetView, ServedTexture1D, ServedTexture2D,
-    ServedTexture3D,
+    ServedDirectXGraphicsInfrastructureAdapter, ServedRenderTargetView, ServedShaderResourceView, ServedTexture1D,
+    ServedTexture2D, ServedTexture3D, ServedUnorderedAccessView,
 };
 use wcontainers_direct3d_common::enumerations::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_SOFTWARE, D3D_DRIVER_TYPE_UNKNOWN,
     D3D_FEATURE_LEVEL_1_0_CORE, D3D_FEATURE_LEVEL_9_1, D3D_FEATURE_LEVEL_9_2,
     D3D_FEATURE_LEVEL_9_3, D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_10_1,
     D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_12_0,
-    D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_2, DriverType, FeatureLevel,
+    D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_2, DriverType, FeatureLevel, SrvDimension,
 };
 use wcontainers_directx_graphics_infrastructure_interface::enumerations::Format;
 use wcontainers_directx_graphics_infrastructure_interface::structures::SampleDesc;
@@ -56,8 +60,11 @@ use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use crate::context::Mapped as FrontMapped;
 use crate::desc::{Box3, BufferDesc, SubresourceData as FrontData, TexDim, TextureDesc, ViewDesc};
 use crate::error::{Error, WARNING_PREFIX, warn_once};
-use crate::object::{Resource, View};
-use crate::views::{StencilWords, Target, TargetWords, depth_stencil, depth_stencil_back, render_target, render_target_back};
+use crate::object::{Resource, ShaderView, View};
+use crate::views::{
+    AccessWords, Shader, ShaderWords, StencilWords, Target, TargetWords, depth_stencil, depth_stencil_back, render_target,
+    render_target_back, shader_resource, shader_resource_back, unordered_access, unordered_access_back,
+};
 use crate::{Color, Device};
 
 /// The feature levels Direct3D 11 knows, which a program's list may name.
@@ -339,6 +346,58 @@ fn stencil_desc(format: u32, dimension: DsvDimension, flags: u32, [first, second
     }
 }
 
+/// The words of a shader resource view description's union (`crate::views`), read from its member of four words.
+fn shader_words(desc: &ShaderResourceViewDesc) -> ShaderWords {
+    let words = desc.anonymous.texture_2d_array;
+    [words.most_detailed_mip, words.mip_levels, words.first_array_slice, words.array_size]
+}
+
+/// A shader resource view's description of `format`, `dimension` and union `words`, each member from the same words.
+fn shader_desc(format: u32, dimension: SrvDimension, [first, second, third, fourth]: ShaderWords) -> ShaderResourceViewDesc {
+    ShaderResourceViewDesc {
+        format: Format(format.cast_signed()),
+        view_dimension: dimension,
+        anonymous: ShaderResourceViewDescAnonymous {
+            buffer: BufferSrv {
+                anonymous1: BufferSrvAnonymous1 { first_element: first, element_offset: first },
+                anonymous2: BufferSrvAnonymous2 { num_elements: second, element_width: second },
+            },
+            texture_1d: Tex1DSrv { most_detailed_mip: first, mip_levels: second },
+            texture_1d_array: Tex1DArraySrv { most_detailed_mip: first, mip_levels: second, first_array_slice: third, array_size: fourth },
+            texture_2d: Tex2DSrv { most_detailed_mip: first, mip_levels: second },
+            texture_2d_array: Tex2DArraySrv { most_detailed_mip: first, mip_levels: second, first_array_slice: third, array_size: fourth },
+            texture_2dms: Tex2DmsSrv { unused_field_nothing_to_define: first },
+            texture_2dms_array: Tex2DmsArraySrv { first_array_slice: first, array_size: second },
+            texture_3d: Tex3DSrv { most_detailed_mip: first, mip_levels: second },
+            texture_cube: TexcubeSrv { most_detailed_mip: first, mip_levels: second },
+            texture_cube_array: TexcubeArraySrv { most_detailed_mip: first, mip_levels: second, first_2d_array_face: third, num_cubes: fourth },
+            buffer_ex: BufferexSrv { first_element: first, num_elements: second, flags: third },
+        },
+    }
+}
+
+/// The words of an unordered access view description's union (`crate::views`), read from its member of three words.
+fn access_words(desc: &UnorderedAccessViewDesc) -> AccessWords {
+    let words = desc.anonymous.texture_2d_array;
+    [words.mip_slice, words.first_array_slice, words.array_size]
+}
+
+/// An unordered access view's description of `format`, `dimension` and union `words`, each member from the same words.
+fn access_desc(format: u32, dimension: UavDimension, [first, second, third]: AccessWords) -> UnorderedAccessViewDesc {
+    UnorderedAccessViewDesc {
+        format: Format(format.cast_signed()),
+        view_dimension: dimension,
+        anonymous: UnorderedAccessViewDescAnonymous {
+            buffer: BufferUav { first_element: first, num_elements: second, flags: third },
+            texture_1d: Tex1DUav { mip_slice: first },
+            texture_1d_array: Tex1DArrayUav { mip_slice: first, first_array_slice: second, array_size: third },
+            texture_2d: Tex2DUav { mip_slice: first },
+            texture_2d_array: Tex2DArrayUav { mip_slice: first, first_array_slice: second, array_size: third },
+            texture_3d: Tex3DUav { mip_slice: first, first_w_slice: second, w_size: third },
+        },
+    }
+}
+
 /// Memory a Map lends until its Unmap: a copy of the front's bytes of the mapping, taken at Map and given back at
 /// Unmap. Shared by every clone.
 #[derive(Clone, Debug, Default)]
@@ -426,8 +485,10 @@ struct Confined<B: Gpu> {
     /// Each mapping until its Unmap, by the buffer's number and the subresource: the front's memory for it, and the
     /// bytes lent for it.
     mappings: HashMap<(u64, u32), (FrontMapped, MappedBytes)>,
-    /// Every view alive, of every kind, by its number.
+    /// Every render target and depth stencil view alive, by its number.
     views: HashMap<u64, Rc<View<B>>>,
+    /// Every shader resource and unordered access view alive, by its number.
+    shader_views: HashMap<u64, Rc<ShaderView<B>>>,
 }
 
 /// A job the front's thread runs.
@@ -517,6 +578,43 @@ impl<B: Gpu> Confined<B> {
     fn clear_depth_stencil_view(&mut self, view: u64, flags: u32, depth: f32, stencil: u8) {
         if let Some(view) = self.views.get(&view).cloned() {
             self.front.clear_depth_stencil_view(&view, flags, depth, stencil);
+        }
+    }
+
+    /// A shader resource view of the resource of number `resource`, as `given` names it: its number, and for a view of a
+    /// texture the view the front made, the defaults resolved.
+    fn create_shader_resource_view(&mut self, resource: u64, given: Option<Shader>) -> Result<(u64, Option<ViewDesc>), HResult> {
+        let resource = self.resource(resource)?;
+        let view = self.front.create_shader_resource_view(&resource, given).map_err(Error::hresult)?;
+        Ok(self.hold_shader_view(view))
+    }
+
+    /// An unordered access view of the resource of number `resource`, as `given` names it: its number, and for a view of
+    /// a texture the view the front made, the defaults resolved.
+    fn create_unordered_access_view(&mut self, resource: u64, given: Option<Shader>) -> Result<(u64, Option<ViewDesc>), HResult> {
+        let resource = self.resource(resource)?;
+        let view = self.front.create_unordered_access_view(&resource, given).map_err(Error::hresult)?;
+        Ok(self.hold_shader_view(view))
+    }
+
+    /// Holds the shader view `made` under a number of its own: the number, and a texture view's description.
+    fn hold_shader_view(&mut self, made: Rc<ShaderView<B>>) -> (u64, Option<ViewDesc>) {
+        let number = NEXT_RESOURCE.fetch_add(1, Ordering::Relaxed);
+        let desc = match &*made {
+            ShaderView::Texture(view) => Some(view.desc),
+            ShaderView::Buffer(_) => None,
+        };
+        self.shader_views.insert(number, made);
+        (number, desc)
+    }
+
+    /// `ClearUnorderedAccessViewUint` (`float` false) or `ClearUnorderedAccessViewFloat` (true, `values` their bits) of the
+    /// view of number `view`, if this device made it and it is alive.
+    fn clear_unordered_access_view(&mut self, view: u64, values: [u32; 4], float: bool) {
+        if let Some(view) = self.shader_views.get(&view).cloned() {
+            let answered = self.front.clear_uav(&view, values, float);
+            let call = if float { "ClearUnorderedAccessViewFloat" } else { "ClearUnorderedAccessViewUint" };
+            self.front.end_call(call, answered);
         }
     }
 
@@ -727,6 +825,12 @@ pub type TranslatedRenderTargetView<B> = TranslatedView<B, RenderTargetViewDesc>
 /// A depth stencil view.
 pub type TranslatedDepthStencilView<B> = TranslatedView<B, DepthStencilViewDesc>;
 
+/// A shader resource view.
+pub type TranslatedShaderResourceView<B> = TranslatedView<B, ShaderResourceViewDesc>;
+
+/// An unordered access view.
+pub type TranslatedUnorderedAccessView<B> = TranslatedView<B, UnorderedAccessViewDesc>;
+
 struct ViewShared<B: Gpu + 'static, D> {
     device: TranslatedDevice<B>,
     number: u64,
@@ -740,6 +844,7 @@ impl<B: Gpu + 'static, D> Drop for ViewShared<B, D> {
         let number = self.number;
         let job: Job<B> = Box::new(move |confined| {
             confined.views.remove(&number);
+            confined.shader_views.remove(&number);
         });
         let _ = self.device.shared.jobs.send(job);
     }
@@ -824,7 +929,7 @@ impl<B: Gpu + 'static> Translated<B> {
                     return;
                 }
             };
-            let mut confined = Confined { front, resources: HashMap::new(), mappings: HashMap::new(), views: HashMap::new() };
+            let mut confined = Confined { front, resources: HashMap::new(), mappings: HashMap::new(), views: HashMap::new(), shader_views: HashMap::new() };
             // Until every object of the device is gone.
             while let Ok(job) = received.recv() {
                 job(&mut confined);
@@ -877,7 +982,7 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
     type RefTrackingOptions = Infallible;
     type RenderTargetView = TranslatedRenderTargetView<B>;
     type SamplerState = Infallible;
-    type ShaderResourceView = Infallible;
+    type ShaderResourceView = TranslatedShaderResourceView<B>;
     type ShaderTrace = Infallible;
     type ShaderTraceFactory = Infallible;
     type SwitchToRef = Infallible;
@@ -885,7 +990,7 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
     type Texture2D = TranslatedTexture<B>;
     type Texture3D = TranslatedTexture<B>;
     type TracingDevice = Infallible;
-    type UnorderedAccessView = Infallible;
+    type UnorderedAccessView = TranslatedUnorderedAccessView<B>;
     type VertexShader = Infallible;
     type VideoContext = Infallible;
     type VideoDecoder = Infallible;
@@ -1019,6 +1124,104 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
     ) {
         let view = depth_stencil_view.0.shared.number;
         let _ = object.device.run(move |confined| confined.clear_depth_stencil_view(view, clear_flags, depth, stencil));
+    }
+
+    fn device_device_create_shader_resource_view(
+        object: &TranslatedDevice<B>,
+        resource: ResourceRef<'_, Served<Self>>,
+        desc: Option<&ShaderResourceViewDesc>,
+    ) -> Result<ServedShaderResourceView<Self>, HResult> {
+        let given = desc
+            .map(|desc| shader_resource(desc.format.0.cast_unsigned(), desc.view_dimension, shader_words(desc)))
+            .transpose()
+            .map_err(Error::hresult)?;
+        let number = number_of(&resource);
+        let (view, made) = object
+            .run(move |confined| confined.create_shader_resource_view(number, given))
+            .ok_or(DXGI_ERROR_DEVICE_REMOVED)??;
+        // A texture's view answers the view made, a buffer's its description as given (the front makes no view of a
+        // buffer with no description).
+        let asked = desc.map(|desc| shader_desc(desc.format.0.cast_unsigned(), desc.view_dimension, shader_words(desc)));
+        let answered = made
+            .map(|made| {
+                let (dimension, words) = shader_resource_back(&made);
+                shader_desc(made.format, dimension, words)
+            })
+            .or(asked)
+            .ok_or(E_INVALIDARG)?;
+        Ok(ServedShaderResourceView(object.view(view, &resource, answered)))
+    }
+
+    fn shader_resource_view_shader_resource_view_get_desc(object: &TranslatedShaderResourceView<B>) -> ShaderResourceViewDesc {
+        object.shared.desc
+    }
+
+    fn shader_resource_view_view_get_resource(
+        object: &TranslatedShaderResourceView<B>,
+    ) -> Option<ResourceObject<Served<Self>>> {
+        Some(object_again(&object.shared.resource))
+    }
+
+    fn shader_resource_view_device_child_get_device(object: &TranslatedShaderResourceView<B>) -> Option<ServedDevice<Self>> {
+        Some(ServedDevice(object.shared.device.clone()))
+    }
+
+    fn device_device_create_unordered_access_view(
+        object: &TranslatedDevice<B>,
+        resource: ResourceRef<'_, Served<Self>>,
+        desc: Option<&UnorderedAccessViewDesc>,
+    ) -> Result<ServedUnorderedAccessView<Self>, HResult> {
+        let given = desc
+            .map(|desc| unordered_access(desc.format.0.cast_unsigned(), desc.view_dimension, access_words(desc)))
+            .transpose()
+            .map_err(Error::hresult)?;
+        let number = number_of(&resource);
+        let (view, made) = object
+            .run(move |confined| confined.create_unordered_access_view(number, given))
+            .ok_or(DXGI_ERROR_DEVICE_REMOVED)??;
+        // A texture's view answers the view made, a buffer's its description as given (the front makes no view of a
+        // buffer with no description).
+        let asked = desc.map(|desc| access_desc(desc.format.0.cast_unsigned(), desc.view_dimension, access_words(desc)));
+        let answered = made
+            .map(|made| {
+                let (dimension, words) = unordered_access_back(&made);
+                access_desc(made.format, dimension, words)
+            })
+            .or(asked)
+            .ok_or(E_INVALIDARG)?;
+        Ok(ServedUnorderedAccessView(object.view(view, &resource, answered)))
+    }
+
+    fn unordered_access_view_unordered_access_view_get_desc(object: &TranslatedUnorderedAccessView<B>) -> UnorderedAccessViewDesc {
+        object.shared.desc
+    }
+
+    fn unordered_access_view_view_get_resource(
+        object: &TranslatedUnorderedAccessView<B>,
+    ) -> Option<ResourceObject<Served<Self>>> {
+        Some(object_again(&object.shared.resource))
+    }
+
+    fn unordered_access_view_device_child_get_device(object: &TranslatedUnorderedAccessView<B>) -> Option<ServedDevice<Self>> {
+        Some(ServedDevice(object.shared.device.clone()))
+    }
+
+    fn device_context_device_context_clear_unordered_access_view_uint(
+        object: &TranslatedContext<B>,
+        unordered_access_view: &ServedUnorderedAccessView<Self>,
+        values: &[u32; wcontainers_direct3d_11::constants::DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_UINT_VALUES_LENGTH],
+    ) {
+        let (view, values) = (unordered_access_view.0.shared.number, *values);
+        let _ = object.device.run(move |confined| confined.clear_unordered_access_view(view, values, false));
+    }
+
+    fn device_context_device_context_clear_unordered_access_view_float(
+        object: &TranslatedContext<B>,
+        unordered_access_view: &ServedUnorderedAccessView<Self>,
+        values: &[f32; wcontainers_direct3d_11::constants::DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_FLOAT_VALUES_LENGTH],
+    ) {
+        let (view, bits) = (unordered_access_view.0.shared.number, values.map(f32::to_bits));
+        let _ = object.device.run(move |confined| confined.clear_unordered_access_view(view, bits, true));
     }
 
     fn render_target_view_render_target_view_get_desc(object: &TranslatedRenderTargetView<B>) -> RenderTargetViewDesc {

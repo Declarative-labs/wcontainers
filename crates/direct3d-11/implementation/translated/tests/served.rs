@@ -258,8 +258,14 @@ fn mapped_bytes_read_and_write_only_inside_their_length() {
 }
 
 /// The methods this front serves; every other answers as a method left out of the served form answers.
-const SERVED: [&str; 28] = [
+const SERVED: [&str; 34] = [
     "D3D11CreateDevice",
+    "ID3D11Device::CreateShaderResourceView",
+    "ID3D11ShaderResourceView::GetDesc",
+    "ID3D11Device::CreateUnorderedAccessView",
+    "ID3D11UnorderedAccessView::GetDesc",
+    "ID3D11DeviceContext::ClearUnorderedAccessViewUint",
+    "ID3D11DeviceContext::ClearUnorderedAccessViewFloat",
     "ID3D11Device::CreateDepthStencilView",
     "ID3D11DepthStencilView::GetDesc",
     "ID3D11DeviceContext::ClearDepthStencilView",
@@ -293,8 +299,8 @@ const SERVED: [&str; 28] = [
 ///
 /// Each takes an object of a kind this front does not make yet (the metadata's signatures): a fence (Signal, Wait), a
 /// context state (SwapDeviceContextState), a query, predicate or counter (Begin, End, GetData), a view other than a
-/// render target or depth stencil view (two clears, CopyStructureCount, GenerateMips) or a command list
-/// (ExecuteCommandList).
+/// render target or depth stencil view (two clears, CopyStructureCount, GenerateMips: the suite's own descriptions of
+/// shader resource and unordered access views name no view this front makes) or a command list (ExecuteCommandList).
 const UNCALLABLE: [&str; 11] = [
     "ID3D11DeviceContext1::SwapDeviceContextState on DeviceContext",
     "ID3D11DeviceContext4::Signal on DeviceContext",
@@ -2385,4 +2391,359 @@ fn a_map_that_may_not_wait_is_told_the_copy_is_still_drawing_and_one_that_waits_
     let waited = device.create_buffer(&staging(16), None).expect("a staging buffer");
     context.copy_resource(ResourceRef::Buffer(&waited), ResourceRef::Buffer(&source));
     assert_eq!(read(&context, &waited), counting(16));
+}
+
+/// Every member is read from the same words, as D3D11_SHADER_RESOURCE_VIEW_DESC's union holds them (each member's fields
+/// in order from word 0).
+fn shader_view(format: wcontainers_directx_graphics_infrastructure_interface::enumerations::Format, dimension: wcontainers_direct3d_common::enumerations::SrvDimension, [first, second, third, fourth]: [u32; 4]) -> wcontainers_direct3d_11::structures::ShaderResourceViewDesc {
+    use wcontainers_direct3d_11::structures::*;
+    ShaderResourceViewDesc {
+        format,
+        view_dimension: dimension,
+        anonymous: ShaderResourceViewDescAnonymous {
+            buffer: BufferSrv { anonymous1: BufferSrvAnonymous1 { first_element: first, element_offset: first }, anonymous2: BufferSrvAnonymous2 { num_elements: second, element_width: second } },
+            texture_1d: Tex1DSrv { most_detailed_mip: first, mip_levels: second },
+            texture_1d_array: Tex1DArraySrv { most_detailed_mip: first, mip_levels: second, first_array_slice: third, array_size: fourth },
+            texture_2d: Tex2DSrv { most_detailed_mip: first, mip_levels: second },
+            texture_2d_array: Tex2DArraySrv { most_detailed_mip: first, mip_levels: second, first_array_slice: third, array_size: fourth },
+            texture_2dms: Tex2DmsSrv { unused_field_nothing_to_define: first },
+            texture_2dms_array: Tex2DmsArraySrv { first_array_slice: first, array_size: second },
+            texture_3d: Tex3DSrv { most_detailed_mip: first, mip_levels: second },
+            texture_cube: TexcubeSrv { most_detailed_mip: first, mip_levels: second },
+            texture_cube_array: TexcubeArraySrv { most_detailed_mip: first, mip_levels: second, first_2d_array_face: third, num_cubes: fourth },
+            buffer_ex: BufferexSrv { first_element: first, num_elements: second, flags: third },
+        },
+    }
+}
+
+/// Every member is read from the same words, as D3D11_UNORDERED_ACCESS_VIEW_DESC's union holds them (each member's
+/// fields in order from word 0).
+fn access_view(format: wcontainers_directx_graphics_infrastructure_interface::enumerations::Format, dimension: wcontainers_direct3d_11::enumerations::UavDimension, [first, second, third]: [u32; 3]) -> wcontainers_direct3d_11::structures::UnorderedAccessViewDesc {
+    use wcontainers_direct3d_11::structures::*;
+    UnorderedAccessViewDesc {
+        format,
+        view_dimension: dimension,
+        anonymous: UnorderedAccessViewDescAnonymous {
+            buffer: BufferUav { first_element: first, num_elements: second, flags: third },
+            texture_1d: Tex1DUav { mip_slice: first },
+            texture_1d_array: Tex1DArrayUav { mip_slice: first, first_array_slice: second, array_size: third },
+            texture_2d: Tex2DUav { mip_slice: first },
+            texture_2d_array: Tex2DArrayUav { mip_slice: first, first_array_slice: second, array_size: third },
+            texture_3d: Tex3DUav { mip_slice: first, first_w_slice: second, w_size: third },
+        },
+    }
+}
+
+/// A texture of R8G8B8A8_UNORM shaders read, `bind` added: 8 x 8 texels, three levels, twelve layers, two cubes where
+/// `misc` says it is one.
+fn shaded_8x8(bind: u32, misc: u32) -> Texture2DDesc {
+    use wcontainers_direct3d_11::enumerations::D3D11_BIND_SHADER_RESOURCE;
+    Texture2DDesc {
+        mip_levels: 3,
+        usage: D3D11_USAGE_DEFAULT,
+        bind_flags: D3D11_BIND_SHADER_RESOURCE.0.cast_unsigned() | bind,
+        cpu_access_flags: 0,
+        misc_flags: misc,
+        ..staging_2d(8, 8, 12)
+    }
+}
+
+/// A buffer of 16 bytes bound as `bind`, of `misc` and `stride`.
+fn bound_16(bind: u32, misc: u32, stride: u32) -> BufferDesc {
+    BufferDesc { bind_flags: bind, misc_flags: misc, structure_byte_stride: stride, ..desc(16, D3D11_USAGE_DEFAULT, 0) }
+}
+
+#[test]
+fn each_shader_resource_view_dimension_reads_its_member_and_answers_it_either_way() {
+    // D3D11_SHADER_RESOURCE_VIEW_DESC's page: each dimension reads its own member of the union, D3D11_TEX2D_SRV
+    // (MostDetailedMip, MipLevels), D3D11_TEX2D_ARRAY_SRV (with FirstArraySlice, ArraySize), D3D11_TEXCUBE_SRV,
+    // D3D11_TEXCUBE_ARRAY_SRV (with First2DArrayFace, NumCubes: six faces each), D3D11_TEX1D(_ARRAY)_SRV, D3D11_TEX3D_SRV,
+    // D3D11_TEX2DMS(_ARRAY)_SRV, D3D11_BUFFER_SRV (FirstElement, NumElements) and D3D11_BUFFEREX_SRV (with Flags). GetDesc
+    // answers the description, GetResource the resource viewed, GetDevice the device. Every number its own.
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_direct3d_11::{ResourceObject, ShaderResourceView as _, View as _};
+    use wcontainers_direct3d_11_translated::desc::{ViewDesc, ViewDim};
+    use wcontainers_direct3d_11_translated::views::{Shader, shader_resource, shader_resource_back};
+    use wcontainers_direct3d_common::enumerations::*;
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::{DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_UNKNOWN};
+    let rgba = DXGI_FORMAT_R8G8B8A8_UNORM;
+    let format = rgba.0.cast_unsigned();
+    let cube = D3D11_RESOURCE_MISC_TEXTURECUBE.0.cast_unsigned();
+    let (device, _, _) = at_11_0();
+    let mut front = front();
+    // (texture, dimension, words, the view the front makes of it: dimension, first level, levels, first layer, layers)
+    let flat = shaded_8x8(0, 0);
+    let cubes = shaded_8x8(0, cube);
+    let line = wcontainers_direct3d_11::structures::Texture1DDesc { width: 8, mip_levels: 3, array_size: 4, format: rgba, usage: D3D11_USAGE_DEFAULT, bind_flags: D3D11_BIND_SHADER_RESOURCE.0.cast_unsigned(), cpu_access_flags: 0, misc_flags: 0 };
+    let volume = wcontainers_direct3d_11::structures::Texture3DDesc { mip_levels: 2, bind_flags: D3D11_BIND_SHADER_RESOURCE.0.cast_unsigned(), ..volume_4x2x3(D3D11_USAGE_DEFAULT, 0) };
+    // A multisampled texture of this front is one level and one layer, drawn into.
+    let sampled = Texture2DDesc { mip_levels: 1, array_size: 1, sample_desc: SampleDesc { count: 4, quality: 0 }, ..shaded_8x8(D3D11_BIND_RENDER_TARGET.0.cast_unsigned(), 0) };
+    let texture_2d = device.create_texture_2d(&flat, &[]).expect("a texture");
+    let texture_cube = device.create_texture_2d(&cubes, &[]).expect("a cube texture");
+    let texture_1d = device.create_texture_1d(&line, &[]).expect("a 1D texture");
+    let texture_3d = device.create_texture_3d(&volume, &[]).expect("a 3D texture");
+    let texture_ms = device.create_texture_2d(&sampled, &[]).expect("a multisampled texture");
+    let front_1d = wcontainers_direct3d_11_translated::desc::TextureDesc { dimension: wcontainers_direct3d_11_translated::desc::TexDim::D1, height: 1, array_size: 4, ..front_2d(&flat) };
+    let front_3d = wcontainers_direct3d_11_translated::desc::TextureDesc { dimension: wcontainers_direct3d_11_translated::desc::TexDim::D3, width: 4, height: 2, depth: 3, mip_levels: 2, array_size: 1, ..front_2d(&flat) };
+    let made = [
+        Resource::Texture(front.create_texture(&front_2d(&flat), &[]).expect("a texture")),
+        Resource::Texture(front.create_texture(&front_2d(&cubes), &[]).expect("a cube texture")),
+        Resource::Texture(front.create_texture(&front_1d, &[]).expect("a 1D texture")),
+        Resource::Texture(front.create_texture(&front_3d, &[]).expect("a 3D texture")),
+        Resource::Texture(front.create_texture(&front_2d(&sampled), &[]).expect("a multisampled texture")),
+    ];
+    let rows = [
+        (0, D3D_SRV_DIMENSION_TEXTURE2D, [1, 2, 0, 0], (ViewDim::Texture2D, 1, 2, 0, 1)),
+        (0, D3D_SRV_DIMENSION_TEXTURE2DARRAY, [0, 3, 2, 5], (ViewDim::Texture2DArray, 0, 3, 2, 5)),
+        (1, D3D_SRV_DIMENSION_TEXTURECUBE, [1, 1, 0, 0], (ViewDim::TextureCube, 1, 1, 0, 6)),
+        (1, D3D_SRV_DIMENSION_TEXTURECUBEARRAY, [0, 2, 6, 1], (ViewDim::TextureCubeArray, 0, 2, 6, 6)),
+        (2, D3D_SRV_DIMENSION_TEXTURE1D, [2, 1, 0, 0], (ViewDim::Texture1D, 2, 1, 0, 1)),
+        (2, D3D_SRV_DIMENSION_TEXTURE1DARRAY, [1, 2, 1, 3], (ViewDim::Texture1DArray, 1, 2, 1, 3)),
+        (3, D3D_SRV_DIMENSION_TEXTURE3D, [1, 1, 0, 0], (ViewDim::Texture3D, 1, 1, 0, 1)),
+        (4, D3D_SRV_DIMENSION_TEXTURE2DMS, [0, 0, 0, 0], (ViewDim::Texture2DMS, 0, 1, 0, 1)),
+        (4, D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, [0, 1, 0, 0], (ViewDim::Texture2DMSArray, 0, 1, 0, 1)),
+    ];
+    for (texture, dimension, words, (view_dimension, first_mip, mip_count, first_layer, layer_count)) in rows {
+        let wanted = ViewDesc { format, dimension: view_dimension, first_mip, mip_count, first_layer, layer_count, read_only: 0 };
+        let named = shader_resource(format, dimension, words).expect("a texture's description");
+        assert_eq!(named, Shader::Texture(wanted), "{dimension:?}");
+        let made_view = front.create_shader_resource_view(&made[texture], Some(named)).expect("a shader resource view");
+        let seen = match &*made_view {
+            wcontainers_direct3d_11_translated::object::ShaderView::Texture(view) => view.desc,
+            wcontainers_direct3d_11_translated::object::ShaderView::Buffer(_) => panic!("{dimension:?}: a texture's view"),
+        };
+        // (Level 1 of the 3D texture is one slice deep.)
+        assert_eq!(seen, wanted, "{dimension:?}");
+        assert_eq!(shader_resource_back(&seen), (dimension, words), "{dimension:?}");
+        let asked = shader_view(rgba, dimension, words);
+        let resource = match texture {
+            0 => ResourceRef::Texture2D(&texture_2d),
+            1 => ResourceRef::Texture2D(&texture_cube),
+            2 => ResourceRef::Texture1D(&texture_1d),
+            3 => ResourceRef::Texture3D(&texture_3d),
+            _ => ResourceRef::Texture2D(&texture_ms),
+        };
+        let view = device.create_shader_resource_view(resource, Some(&asked)).expect("a shader resource view");
+        assert_eq!(view.get_desc(), asked, "{dimension:?}");
+        assert!(view.get_device() == Some(device.clone()));
+    }
+    let view = device.create_shader_resource_view(ResourceRef::Texture2D(&texture_2d), None).expect("a view of the whole");
+    // With no description: every level and every layer, as a 2D array (CreateShaderResourceView's page: NULL views the
+    // entire resource).
+    assert_eq!(view.get_desc(), shader_view(rgba, D3D_SRV_DIMENSION_TEXTURE2DARRAY, [0, 3, 0, 12]));
+    assert!(matches!(view.get_resource(), Some(ResourceObject::Texture2D(viewed)) if viewed == texture_2d));
+    // Buffers: a raw view's words 0 to 2 and a structured view's elements 0 to 3 of 4 bytes, each answered as given (a
+    // typed buffer view is served only where the back end claims typed buffers).
+    let shader = D3D11_BIND_SHADER_RESOURCE.0.cast_unsigned();
+    let raw_flag = D3D11_BUFFEREX_SRV_FLAG_RAW.0.cast_unsigned();
+    let cases = [
+        (bound_16(shader, D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS.0.cast_unsigned(), 0), shader_view(DXGI_FORMAT_R32_TYPELESS, D3D_SRV_DIMENSION_BUFFEREX, [0, 3, raw_flag, 0]), (39, 0, 3, raw_flag)),
+        (bound_16(shader, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED.0.cast_unsigned(), 4), shader_view(DXGI_FORMAT_UNKNOWN, D3D_SRV_DIMENSION_BUFFEREX, [0, 4, 0, 0]), (0, 0, 4, 0)),
+    ];
+    for (buffer_desc, asked, (format, first, count, flags)) in cases {
+        let buffer = device.create_buffer(&buffer_desc, None).expect("a buffer");
+        let view = device.create_shader_resource_view(ResourceRef::Buffer(&buffer), Some(&asked)).expect("a view of elements");
+        assert_eq!(view.get_desc(), asked);
+        assert!(matches!(view.get_resource(), Some(ResourceObject::Buffer(viewed)) if viewed == buffer));
+        let named = shader_resource(asked.format.0.cast_unsigned(), asked.view_dimension, [asked.anonymous.buffer_ex.first_element, asked.anonymous.buffer_ex.num_elements, asked.anonymous.buffer_ex.flags, 0]).expect("a buffer's description");
+        assert_eq!(named, Shader::Buffer { format, first, count, flags });
+        let held = Resource::Buffer(front.create_buffer(&front_desc(&buffer_desc), None).expect("a buffer"));
+        assert!(front.create_shader_resource_view(&held, Some(named)).is_ok(), "{asked:?}");
+    }
+    // A BUFFER view (D3D11_BUFFER_SRV) has no flags: its third word belongs to no member it reads.
+    let float = DXGI_FORMAT_R32_FLOAT.0.cast_unsigned();
+    assert_eq!(shader_resource(float, D3D_SRV_DIMENSION_BUFFER, [1, 2, raw_flag, 0]), Ok(Shader::Buffer { format: float, first: 1, count: 2, flags: 0 }));
+}
+
+#[test]
+fn a_shader_resource_view_direct3d_refuses_is_invalid_either_way() {
+    // CreateShaderResourceView is E_INVALIDARG for a resource not made with D3D11_BIND_SHADER_RESOURCE, a dimension
+    // D3D_SRV_DIMENSION does not name (UNKNOWN or past BUFFEREX), a dimension of another kind of resource, levels past the
+    // texture's, and a buffer with no description (a buffer has no format to view it as). Nothing is made.
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_direct3d_11_translated::views::shader_resource;
+    use wcontainers_direct3d_common::enumerations::*;
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::DXGI_FORMAT_R32_FLOAT;
+    let rgba = DXGI_FORMAT_R8G8B8A8_UNORM;
+    let (device, _, _) = at_11_0();
+    let texture = device.create_texture_2d(&shaded_8x8(0, 0), &[]).expect("a texture");
+    let unbound = device.create_texture_2d(&Texture2DDesc { bind_flags: D3D11_BIND_RENDER_TARGET.0.cast_unsigned(), ..shaded_8x8(0, 0) }, &[]).expect("a render target");
+    let buffer = device.create_buffer(&bound_16(D3D11_BIND_SHADER_RESOURCE.0.cast_unsigned(), 0, 0), None).expect("a buffer");
+    let refusals = [
+        (ResourceRef::Texture2D(&unbound), Some(shader_view(rgba, D3D_SRV_DIMENSION_TEXTURE2D, [0, 1, 0, 0]))),
+        (ResourceRef::Texture2D(&texture), Some(shader_view(rgba, D3D_SRV_DIMENSION_UNKNOWN, [0, 1, 0, 0]))),
+        (ResourceRef::Texture2D(&texture), Some(shader_view(rgba, SrvDimension(D3D_SRV_DIMENSION_BUFFEREX.0 + 1), [0, 1, 0, 0]))),
+        (ResourceRef::Texture2D(&texture), Some(shader_view(DXGI_FORMAT_R32_FLOAT, D3D_SRV_DIMENSION_BUFFER, [0, 1, 0, 0]))),
+        (ResourceRef::Buffer(&buffer), Some(shader_view(DXGI_FORMAT_R32_FLOAT, D3D_SRV_DIMENSION_TEXTURE2D, [0, 1, 0, 0]))),
+        (ResourceRef::Texture2D(&texture), Some(shader_view(rgba, D3D_SRV_DIMENSION_TEXTURE2D, [2, 2, 0, 0]))),
+        (ResourceRef::Buffer(&buffer), None),
+    ];
+    for (resource, asked) in refusals {
+        assert_eq!(device.create_shader_resource_view(resource, asked.as_ref()).err(), Some(E_INVALIDARG), "{asked:?}");
+    }
+    // The front's way in: the dimension no description names, and a buffer with no description.
+    assert!(invalid(shader_resource(rgba.0.cast_unsigned(), D3D_SRV_DIMENSION_UNKNOWN, [0, 1, 0, 0])));
+    assert!(invalid(shader_resource(rgba.0.cast_unsigned(), SrvDimension(D3D_SRV_DIMENSION_BUFFEREX.0 + 1), [0, 1, 0, 0])));
+    let mut front = front();
+    let held = Resource::Buffer(front.create_buffer(&front_desc(&bound_16(D3D11_BIND_SHADER_RESOURCE.0.cast_unsigned(), 0, 0)), None).expect("a buffer"));
+    assert!(invalid(front.create_shader_resource_view(&held, None)));
+}
+
+#[test]
+fn each_unordered_access_view_dimension_reads_its_member_and_answers_it_either_way() {
+    // D3D11_UNORDERED_ACCESS_VIEW_DESC's page: each dimension reads its own member, D3D11_TEX2D_UAV (MipSlice),
+    // D3D11_TEX2D_ARRAY_UAV (MipSlice, FirstArraySlice, ArraySize), D3D11_TEX1D(_ARRAY)_UAV, D3D11_TEX3D_UAV (MipSlice,
+    // FirstWSlice, WSize) and D3D11_BUFFER_UAV (FirstElement, NumElements, Flags). An unordered access view sees one level.
+    // GetDesc answers the description, GetResource the resource viewed, GetDevice the device.
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_direct3d_11::{ResourceObject, UnorderedAccessView as _, View as _};
+    use wcontainers_direct3d_11_translated::desc::{ViewDesc, ViewDim};
+    use wcontainers_direct3d_11_translated::views::{Shader, unordered_access, unordered_access_back};
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::{DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R32_TYPELESS};
+    let uint = DXGI_FORMAT_R32_UINT;
+    let format = uint.0.cast_unsigned();
+    let access = D3D11_BIND_UNORDERED_ACCESS.0.cast_unsigned();
+    let flat = Texture2DDesc { format: uint, bind_flags: access, array_size: 5, ..shaded_8x8(0, 0) };
+    let line = wcontainers_direct3d_11::structures::Texture1DDesc { width: 8, mip_levels: 3, array_size: 4, format: uint, usage: D3D11_USAGE_DEFAULT, bind_flags: access, cpu_access_flags: 0, misc_flags: 0 };
+    let volume = wcontainers_direct3d_11::structures::Texture3DDesc { format: uint, depth: 4, bind_flags: access, ..volume_4x2x3(D3D11_USAGE_DEFAULT, 0) };
+    let (device, _, _) = at_11_0();
+    let texture_2d = device.create_texture_2d(&flat, &[]).expect("a texture");
+    let texture_1d = device.create_texture_1d(&line, &[]).expect("a 1D texture");
+    let texture_3d = device.create_texture_3d(&volume, &[]).expect("a 3D texture");
+    let mut front = front();
+    let front_1d = wcontainers_direct3d_11_translated::desc::TextureDesc { dimension: wcontainers_direct3d_11_translated::desc::TexDim::D1, height: 1, array_size: 4, ..front_2d(&flat) };
+    let front_3d = wcontainers_direct3d_11_translated::desc::TextureDesc { dimension: wcontainers_direct3d_11_translated::desc::TexDim::D3, width: 4, height: 2, depth: 4, mip_levels: 1, array_size: 1, ..front_2d(&flat) };
+    let made = [
+        Resource::Texture(front.create_texture(&front_2d(&flat), &[]).expect("a texture")),
+        Resource::Texture(front.create_texture(&front_1d, &[]).expect("a 1D texture")),
+        Resource::Texture(front.create_texture(&front_3d, &[]).expect("a 3D texture")),
+    ];
+    let rows = [
+        (0, D3D11_UAV_DIMENSION_TEXTURE2D, [1, 0, 0], (ViewDim::Texture2D, 1, 0, 1)),
+        (0, D3D11_UAV_DIMENSION_TEXTURE2DARRAY, [2, 1, 3], (ViewDim::Texture2DArray, 2, 1, 3)),
+        (1, D3D11_UAV_DIMENSION_TEXTURE1D, [2, 0, 0], (ViewDim::Texture1D, 2, 0, 1)),
+        (1, D3D11_UAV_DIMENSION_TEXTURE1DARRAY, [1, 1, 2], (ViewDim::Texture1DArray, 1, 1, 2)),
+        (2, D3D11_UAV_DIMENSION_TEXTURE3D, [0, 1, 2], (ViewDim::Texture3D, 0, 1, 2)),
+    ];
+    for (texture, dimension, words, (view_dimension, first_mip, first_layer, layer_count)) in rows {
+        let wanted = ViewDesc { format, dimension: view_dimension, first_mip, mip_count: 1, first_layer, layer_count, read_only: 0 };
+        let named = unordered_access(format, dimension, words).expect("a texture's description");
+        assert_eq!(named, Shader::Texture(wanted), "{dimension:?}");
+        let made_view = front.create_unordered_access_view(&made[texture], Some(named)).expect("an unordered access view");
+        let seen = match &*made_view {
+            wcontainers_direct3d_11_translated::object::ShaderView::Texture(view) => view.desc,
+            wcontainers_direct3d_11_translated::object::ShaderView::Buffer(_) => panic!("{dimension:?}: a texture's view"),
+        };
+        assert_eq!(seen, wanted, "{dimension:?}");
+        assert_eq!(unordered_access_back(&seen), (dimension, words), "{dimension:?}");
+        let asked = access_view(uint, dimension, words);
+        let resource = match texture {
+            0 => ResourceRef::Texture2D(&texture_2d),
+            1 => ResourceRef::Texture1D(&texture_1d),
+            _ => ResourceRef::Texture3D(&texture_3d),
+        };
+        let view = device.create_unordered_access_view(resource, Some(&asked)).expect("an unordered access view");
+        assert_eq!(view.get_desc(), asked, "{dimension:?}");
+        assert!(view.get_device() == Some(device.clone()));
+    }
+    // With no description: the first level and every layer, as a 2D array.
+    let whole = device.create_unordered_access_view(ResourceRef::Texture2D(&texture_2d), None).expect("a view of the whole");
+    assert_eq!(whole.get_desc(), access_view(uint, D3D11_UAV_DIMENSION_TEXTURE2DARRAY, [0, 0, 5]));
+    assert!(matches!(whole.get_resource(), Some(ResourceObject::Texture2D(viewed)) if viewed == texture_2d));
+    // Buffers: typed elements 1 and 2 of R32_UINT, and a raw view's words 0 to 3, each answered as given.
+    let raw = D3D11_BUFFER_UAV_FLAG_RAW.0.cast_unsigned();
+    let cases = [
+        (bound_16(access, 0, 0), access_view(uint, D3D11_UAV_DIMENSION_BUFFER, [1, 2, 0])),
+        (bound_16(access, D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS.0.cast_unsigned(), 0), access_view(DXGI_FORMAT_R32_TYPELESS, D3D11_UAV_DIMENSION_BUFFER, [0, 4, raw])),
+    ];
+    for (buffer_desc, asked) in cases {
+        let buffer = device.create_buffer(&buffer_desc, None).expect("a buffer");
+        let view = device.create_unordered_access_view(ResourceRef::Buffer(&buffer), Some(&asked)).expect("a view of elements");
+        assert_eq!(view.get_desc(), asked);
+        assert!(matches!(view.get_resource(), Some(ResourceObject::Buffer(viewed)) if viewed == buffer));
+        let words = [asked.anonymous.buffer.first_element, asked.anonymous.buffer.num_elements, asked.anonymous.buffer.flags];
+        let named = unordered_access(asked.format.0.cast_unsigned(), D3D11_UAV_DIMENSION_BUFFER, words).expect("a buffer's description");
+        assert_eq!(named, Shader::Buffer { format: asked.format.0.cast_unsigned(), first: words[0], count: words[1], flags: words[2] });
+        let held = Resource::Buffer(front.create_buffer(&front_desc(&buffer_desc), None).expect("a buffer"));
+        assert!(front.create_unordered_access_view(&held, Some(named)).is_ok(), "{asked:?}");
+    }
+}
+
+#[test]
+fn an_unordered_access_view_direct3d_refuses_is_invalid_either_way() {
+    // CreateUnorderedAccessView is E_INVALIDARG for a resource not made with D3D11_BIND_UNORDERED_ACCESS, a dimension
+    // D3D11_UAV_DIMENSION does not name (UNKNOWN, the multisampled 6 and 7 it leaves out, past TEXTURE3D), a dimension of
+    // another kind of resource, a level past the texture's, and a buffer with no description. Nothing is made.
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_direct3d_11_translated::views::unordered_access;
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::DXGI_FORMAT_R32_UINT;
+    let uint = DXGI_FORMAT_R32_UINT;
+    let access = D3D11_BIND_UNORDERED_ACCESS.0.cast_unsigned();
+    let (device, _, _) = at_11_0();
+    let texture = device.create_texture_2d(&Texture2DDesc { format: uint, bind_flags: access, ..shaded_8x8(0, 0) }, &[]).expect("a texture");
+    let unbound = device.create_texture_2d(&Texture2DDesc { format: uint, ..shaded_8x8(0, 0) }, &[]).expect("a texture shaders read");
+    let buffer = device.create_buffer(&bound_16(access, 0, 0), None).expect("a buffer");
+    let unnamed = [D3D11_UAV_DIMENSION_UNKNOWN, UavDimension(6), UavDimension(7), UavDimension(D3D11_UAV_DIMENSION_TEXTURE3D.0 + 1)];
+    let mut refusals: Vec<_> = unnamed.iter().map(|dimension| (ResourceRef::Texture2D(&texture), Some(access_view(uint, *dimension, [0, 0, 1])))).collect();
+    refusals.extend([
+        (ResourceRef::Texture2D(&unbound), Some(access_view(uint, D3D11_UAV_DIMENSION_TEXTURE2D, [0, 0, 0]))),
+        (ResourceRef::Texture2D(&texture), Some(access_view(uint, D3D11_UAV_DIMENSION_BUFFER, [0, 1, 0]))),
+        (ResourceRef::Buffer(&buffer), Some(access_view(uint, D3D11_UAV_DIMENSION_TEXTURE2D, [0, 0, 0]))),
+        (ResourceRef::Texture2D(&texture), Some(access_view(uint, D3D11_UAV_DIMENSION_TEXTURE2D, [3, 0, 0]))),
+        (ResourceRef::Buffer(&buffer), None),
+    ]);
+    for (resource, asked) in refusals {
+        assert_eq!(device.create_unordered_access_view(resource, asked.as_ref()).err(), Some(E_INVALIDARG), "{asked:?}");
+    }
+    for dimension in unnamed {
+        assert!(invalid(unordered_access(uint.0.cast_unsigned(), dimension, [0, 0, 1])), "{dimension:?}");
+    }
+    let mut front = front();
+    let held = Resource::Buffer(front.create_buffer(&front_desc(&bound_16(access, 0, 0)), None).expect("a buffer"));
+    assert!(invalid(front.create_unordered_access_view(&held, None)));
+}
+
+static UAV_CLEAR_LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn note_uav_clear_log(line: &str) {
+    UAV_CLEAR_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line.to_owned());
+}
+
+#[test]
+fn an_unordered_access_view_is_cleared_to_its_values_either_way() {
+    // ClearUnorderedAccessViewUint's page: each element the view sees takes the values' low bits, channel by channel (an
+    // R32_UINT element its first value); ClearUnorderedAccessViewFloat's: a view of floats takes the values as floats.
+    // Elements 1 and 2 of a 16-byte buffer of R32_UINT are bytes 4 to 11; a texture's view clears its own level and
+    // layers alone.
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::{DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_UINT};
+    let access = D3D11_BIND_UNORDERED_ACCESS.0.cast_unsigned();
+    let api: Api = Translated::new(|| Some(Recorder::new(Some(note_uav_clear_log))));
+    let (device, _, context) = create(&api, CreateDeviceFlag::default(), &[D3D_FEATURE_LEVEL_11_0]).expect("a device");
+    let buffer = device.create_buffer(&bound_16(access, 0, 0), None).expect("a buffer");
+    let elements = device.create_unordered_access_view(ResourceRef::Buffer(&buffer), Some(&access_view(DXGI_FORMAT_R32_UINT, D3D11_UAV_DIMENSION_BUFFER, [1, 2, 0]))).expect("a view of elements");
+    context.clear_unordered_access_view_uint(&elements, &[7, 8, 9, 10]);
+    let floats = Texture2DDesc { format: DXGI_FORMAT_R32_FLOAT, bind_flags: access | D3D11_BIND_RENDER_TARGET.0.cast_unsigned(), ..shaded_8x8(0, 0) };
+    let texture = device.create_texture_2d(&floats, &[]).expect("a texture");
+    let layers = device.create_unordered_access_view(ResourceRef::Texture2D(&texture), Some(&access_view(DXGI_FORMAT_R32_FLOAT, D3D11_UAV_DIMENSION_TEXTURE2DARRAY, [1, 2, 3]))).expect("a view of layers");
+    context.clear_unordered_access_view_float(&layers, &[0.5, 0.25, 0.125, 1.0]);
+    let copy = device.create_texture_2d(&floats, &[]).expect("a texture");
+    context.copy_resource(ResourceRef::Texture2D(&copy), ResourceRef::Texture2D(&texture));
+    let log = UAV_CLEAR_LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let seven = 7_u32.to_le_bytes();
+    let buffer_clears: Vec<&String> = log.iter().filter(|line| line.starts_with("clear_buffer ")).collect();
+    assert_eq!(buffer_clears.len(), 1, "{log:#?}");
+    assert!(buffer_clears[0].ends_with(&format!(" at 4 8 bytes pattern {seven:?}")), "{log:#?}");
+    // One pass for each layer the view sees, each clearing level 1 of that layer to the values' bits.
+    let bits = [0.5_f32, 0.25, 0.125, 1.0].map(f32::to_bits);
+    let cleared: Vec<String> = log
+        .iter()
+        .filter(|line| line.starts_with("begin_pass") && line.contains(&format!("Clear({bits:?})")))
+        .map(|pass| {
+            let view = pass.split(" view ").nth(1).and_then(|rest| rest.split(' ').next()).expect("a pass's view");
+            let made = log.iter().find(|line| line.starts_with(&format!("create_view {view} of "))).expect("the view made");
+            made.split(" mips ").nth(1).expect("the view's levels and layers").to_owned()
+        })
+        .collect();
+    assert_eq!(cleared, ["1+1 layers 2+1", "1+1 layers 3+1", "1+1 layers 4+1"], "{log:#?}");
 }
