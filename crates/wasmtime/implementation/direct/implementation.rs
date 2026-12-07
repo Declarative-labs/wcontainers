@@ -654,6 +654,7 @@ mod tests {
     #[test]
     fn host_memory_takes_each_bound_from_its_own_argument() {
         let page = wasm_page();
+        let host_page = rustix::param::page_size();
         let length = host_length();
         assert_bounds(
             &host_reservation(),
@@ -662,6 +663,10 @@ mod tests {
                 (length, length, length, page, true),
                 // A reservation past the maximum fits while it is inside the length.
                 (page, page, length, page, true),
+                // Bounds that differ from each other and from the host memory's, odd and not powers of two, fit too.
+                (host_page - 1, host_page + 1, length - 1, page - 1, true),
+                (host_page, length - host_page, host_page, page - host_page, true),
+                (host_page, host_page, length - host_page, usize::MIN, true),
                 // Each of the next six passes one bound alone, its value told apart from the other arguments'.
                 (page, length + 1, page, page, false),
                 (page, length + page, page, page, false),

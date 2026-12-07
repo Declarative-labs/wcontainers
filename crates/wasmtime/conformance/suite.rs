@@ -392,6 +392,80 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
     );
 }
 
+/// Returns a memory file of the host pages that cannot shrink, each page starting with [`WORD`] changed by its index.
+fn numbered_file(pages: usize) -> OwnedFd {
+    let file = sealed_file(pages * page());
+    for index in 0..pages {
+        let at = (index * page()) as u64;
+        rustix::io::pwrite(&file, &(WORD ^ index as u64).to_le_bytes(), at)
+            .expect("a write to the file");
+    }
+    file
+}
+
+/// Checks that host memories and mappings of any whole host pages are taken, not only of even or matching counts.
+///
+/// Counts are odd and not powers of two, a guard is longer, shorter, equal or none, and a file may be longer than
+/// asked; each memory shows its file's pages in order and lends nothing past its own length.
+pub fn whole_host_pages_of_any_count_are_taken<W: Wasmtime>(wasmtime: W) {
+    // Each row: the length, the guard and the file, in host pages.
+    for (pages, guard_pages, file_pages) in [
+        (1, usize::MIN, 1),
+        (1, 1, 1),
+        (PAGES - 1, 1, PAGES - 1),
+        (1, PAGES - 1, PAGES),
+        (PAGES - 1, PAGES + 1, PAGES + 1),
+        (PAGES + 1, PAGES - 1, PAGES + 1),
+    ] {
+        let (length, guard) = (pages * page(), guard_pages * page());
+        let file = numbered_file(file_pages);
+        let memory = wasmtime
+            .new_host_memory(file.as_fd(), length, guard)
+            .unwrap_or_else(|error| {
+                panic!("a length of {length:#x} with a guard of {guard:#x} was refused: {error}")
+            });
+        for index in 0..pages {
+            assert_eq!(
+                read_word(&wasmtime, &memory, (index * page()) as u64),
+                WORD ^ index as u64,
+                "page {index} of a host memory of {length:#x} with a guard of {guard:#x}"
+            );
+        }
+        let end = length as u64;
+        assert!(
+            wasmtime.host_memory_bytes(&memory, end..end + 1).is_none(),
+            "a byte past a length of {length:#x}, inside a file of {file_pages} pages, was lent"
+        );
+    }
+    let pages = PAGES + 1;
+    let file = sealed_file(pages * page());
+    let memory = wasmtime
+        .new_host_memory(file.as_fd(), pages * page(), GUARD_PAGES * page())
+        .expect("a host memory");
+    // Each row: the first and the end page of the addresses, the offset page and the file's pages.
+    for (start, end, offset, file_pages) in [
+        (1, PAGES, usize::MIN, PAGES - 1),
+        (usize::MIN, PAGES + 1, usize::MIN, PAGES + 1),
+        (PAGES - 1, PAGES, PAGES - 1, PAGES + 1),
+        (usize::MIN, PAGES - 1, 1, PAGES + 1),
+    ] {
+        let mapped = numbered_file(file_pages);
+        let addresses = (start * page()) as u64..(end * page()) as u64;
+        assert_eq!(
+            wasmtime.map_file(&memory, addresses.clone(), mapped.as_fd(), (offset * page()) as u64),
+            Ok(()),
+            "{addresses:#x?} from page {offset} of a file of {file_pages} pages"
+        );
+        for index in start..end {
+            assert_eq!(
+                read_word(&wasmtime, &memory, (index * page()) as u64),
+                WORD ^ (offset + index - start) as u64,
+                "page {index} after {addresses:#x?} was mapped from page {offset}"
+            );
+        }
+    }
+}
+
 /// Returns the documented answer to a mapping of a file that holds the seals; none for a file sealed against writing.
 ///
 /// `EINVAL` for a file that may shrink, else success; the interface states nothing of a file sealed against writing.
@@ -677,6 +751,9 @@ pub fn store_memory_past_its_host_memory_is_refused<W: Wasmtime>(wasmtime: W) {
     let host_page = page() as u64;
     for (reservation, guard, fits) in [
         (length_bytes, BOUNDED_GUARD_BYTES, true),
+        // A guard shorter than the host memory's, of one host page or of none, fits too.
+        (length_bytes, host_page, true),
+        (length_bytes, u64::MIN, true),
         (length_bytes + MISALIGNMENT, BOUNDED_GUARD_BYTES, false),
         (length_bytes + host_page, BOUNDED_GUARD_BYTES, false),
         (length_bytes + WASM_PAGE_BYTES, BOUNDED_GUARD_BYTES, false),
@@ -1026,6 +1103,11 @@ macro_rules! tests {
         #[test]
         fn mappings_that_could_fault_are_refused() {
             $crate::mappings_that_could_fault_are_refused($wasmtime);
+        }
+
+        #[test]
+        fn whole_host_pages_of_any_count_are_taken() {
+            $crate::whole_host_pages_of_any_count_are_taken($wasmtime);
         }
 
         #[test]
