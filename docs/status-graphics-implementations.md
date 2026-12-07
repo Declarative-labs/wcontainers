@@ -3661,3 +3661,40 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   rest 0; BLOCK 0); the run's .rs diff adds no line naming `unsafe`; no marked exception written; no new
   dependency of the track (the lock changed only by his main's merges). Tools on the machine only (cargo-mutants
   27.1.0, the condition and index tools), deleted at the end. No hostile-guest suite exists, none was run.
+
+## The forty-fourth run (2026-12-06): webgl's 63 index survivors, the check's Q5
+
+- His main e51fe2498 is an ancestor of the tip; his 38 interface files are byte-identical (MEASURED). Nothing on
+  the branch names crates/processor-cores.
+- Q5 (`open_pass` fitting ignoring a resolve target's size): new test
+  `a_resolve_target_alone_smaller_than_the_pass_holds_the_resolved_clear` (4x4 target, 4 samples, 2x2 resolve
+  target, cleared red: 4 red texels, fitting counted once). Siblings S1, S3, S4, S5 planted: 5 of 5 CAUGHT. S2
+  (the depth target chained into the common area a second time) is removed: the pass's size already starts from
+  the depth target's (new test `a_smaller_depth_target_bounds_the_pass_and_the_colour_copies`).
+- webgl's 63 open index plants, on a fresh clone of 0e0ccbd05 (MEASURED): 13 gone with their code, 43 CAUGHT,
+  7 survive, all equivalent.
+  - Removed as reached by nothing: the host copy's clamp of a region to its level (host.rs 148, 192), because
+    every texture region is now checked against its level when the call names it (`fits`, `placed`: a level
+    the texture has, a corner on the block grid, blocks, rows and layers inside the level; else the device is
+    lost with the rule); `bind_source`'s cached level range (2398-2401), now set at each fetch and recorded for
+    the draws after it; the stencil write's source level and layer (2558), its source being the scratch texture
+    itself; the minimum mark's reset on a whole-level write (5985, 5988), which the host copy's own check after
+    the write already makes; `own_framebuffer`'s view (the check's Z1), `framebuffer` taking textures.
+  - Equivalent (each A-next twin at the same place CAUGHT): `fill_stencil_copy`'s level size (1592 x2),
+    `copy_whole`'s level extent (1652, 1653) and `stencil_bits`' counted texture size (2650, 2651), each planted
+    as level 0's size: a larger size only widens a draw GL clips to the level's framebuffer, or an upload
+    `upload_blocks` cuts to the level. depth.rs:297 (the probe's uniform location as 0): the probe program's only
+    uniform `z` is at location 0 on Mesa (measured: `uniform z at Some(0)` on every device made).
+- New code's plants: 14 index plants of the changed lines (`fits`, `placed`, `bind_source`), 13 CAUGHT; the
+  record plants of `bind_source` 2 of 4 CAUGHT. Equivalent: the fetch's maximum level as `mip + 1` (the record
+  and GL then agree, and a fetch reads the base level); the record as `(mip + 1, mip)` or `(mip, 0)`, which no
+  view's range equals unless it is the truth.
+- cargo-mutants 27.1.0 over the run's code diff (webgl implementation.rs and host.rs, passes_methods.rs): 58
+  caught, 0 missed, 11 unviable; the one missed at c3288ca1c (a block row's count divided, 4773) is caught at
+  0e0ccbd05 by the new `block rows past the level` case.
+- Tests changed: a draw after a fetch reads its view's levels (three levels, level 1 fetched twice); signed
+  normalised levels drawn at layer or slice 1 of both levels; the region rule named in the log of every refused
+  region; the stencil, 24-bit depth, BC and snorm checks of the level and layer.
+- Suite at 0e0ccbd05, fresh clone (MEASURED, ARM64): webgl on Mesa 252, OpenGL ES direct 18, recording, gpu and
+  trace 669, webgpu on lavapipe 447 passed with the known 3 failed and 4 ignored, shaders 158 and 5 ignored;
+  clippy, fmt and the wasm32 builds exit 0; Cargo.lock unchanged.
