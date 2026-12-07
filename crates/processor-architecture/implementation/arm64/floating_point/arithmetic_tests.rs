@@ -288,6 +288,14 @@ fn special_operands_give_what_arm_gives() {
             signaling | (1 << 51),
             INVALID_OPERATION,
         ),
+        // Two signaling NaNs: the first, made quiet.
+        (
+            signaling,
+            0x7FF0_0000_0000_0005,
+            0,
+            signaling | (1 << 51),
+            INVALID_OPERATION,
+        ),
         (other_quiet, quiet, 0, other_quiet, 0),
         (one, other_quiet, 0, other_quiet, 0),
         (one, signaling, DEFAULT_NAN, default, INVALID_OPERATION),
@@ -612,4 +620,19 @@ fn half_precision_from_integers() {
         run_half(I::ScvtfIntegerImmediate32ToHalf, 0xFFFF_FFFE, None, 0),
         (0xC000, 0)
     );
+}
+
+/// A product just below a power of two that rounds up to it carries into the exponent: (2^27 - 1)(2^27 + 1) = 2^54 - 1
+/// is 2^54 to nearest and 2^54 - 2 toward zero as doubles; (2^13 - 1)(2^13 + 1) = 2^26 - 1 is 2^26 to nearest and
+/// 2^26 - 4 toward zero as singles.
+#[test]
+fn a_product_rounding_up_to_a_power_of_two_carries_into_the_exponent() {
+    let toward_zero = 3 << ROUNDING_MODE_SHIFT;
+    let (below, above) = (((1_u64 << 27) - 1) as f64, ((1_u64 << 27) + 1) as f64);
+    let (below, above) = (below.to_bits(), above.to_bits());
+    assert_eq!(run(Instruction::FmulDouble, below, above, 0), (0x4350_0000_0000_0000, KEPT | INEXACT));
+    assert_eq!(run(Instruction::FmulDouble, below, above, toward_zero), (0x434F_FFFF_FFFF_FFFF, KEPT | INEXACT));
+    let (below, above) = (u64::from(8191.0_f32.to_bits()), u64::from(8193.0_f32.to_bits()));
+    assert_eq!(run(Instruction::FmulSingle, below, above, 0), (0x4C80_0000, KEPT | INEXACT));
+    assert_eq!(run(Instruction::FmulSingle, below, above, toward_zero), (0x4C7F_FFFF, KEPT | INEXACT));
 }
