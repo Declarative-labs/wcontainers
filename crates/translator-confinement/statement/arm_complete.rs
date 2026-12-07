@@ -53,21 +53,22 @@ pub open spec fn outside_rows(w: u32) -> bool {
 /// by case in their order (op0<28:25>; add/subtract (immediate); logical (immediate); move wide; bitfield; extract;
 /// logical (shifted register); add/subtract (shifted and extended register); 2 source; 1 source; with carry, RMIF and
 /// SETF; conditional compare; conditional select; 3 source; the PSTATE flag writes), true where it gives an operation.
+/// A case's negation guards what follows it only where the case tests less than its guard (`A || (!A && B)` is
+/// `A || B`).
 pub open spec fn class_bits(w: u32) -> bool {
                 ((w >> 26u32) & 7u32 == 4u32 || (w >> 25u32) & 7u32 == 5u32 || (w >> 26u32) & 7u32 == 5u32) && (
-                (w >> 23u32) & 63u32 == 0x22u32 || (!((w >> 23u32) & 63u32 == 0x22u32) && (
-                (w >> 23u32) & 63u32 == 0x24u32 || (!((w >> 23u32) & 63u32 == 0x24u32) && (
+                (w >> 23u32) & 63u32 == 0x22u32 || ((
+                (w >> 23u32) & 63u32 == 0x24u32 || ((
                 ((w >> 23u32) & 63u32 == 0x25u32 && ((w >> 29u32) & 3u32 == 0u32 || (w >> 29u32) & 3u32 == 2u32
                     || (w >> 29u32) & 3u32 == 3u32)) || (!((w >> 23u32) & 63u32 == 0x25u32) && (
                 ((w >> 23u32) & 63u32 == 0x26u32 && ((w >> 29u32) & 3u32 == 0u32 || (w >> 29u32) & 3u32 == 1u32
                     || (w >> 29u32) & 3u32 == 2u32)) || (!((w >> 23u32) & 63u32 == 0x26u32) && (
                 ((w >> 23u32) & 63u32 == 0x27u32 && (w >> 29u32) & 3u32 == 0u32 && (w >> 21u32) & 1u32 == 0u32)
-                || (!((w >> 23u32) & 63u32 == 0x27u32 && (w >> 29u32) & 3u32 == 0u32 && (w >> 21u32) & 1u32 == 0u32) && (
-                (w >> 24u32) & 31u32 == 0x0au32 || (!((w >> 24u32) & 31u32 == 0x0au32) && (
+                || ((
+                (w >> 24u32) & 31u32 == 0x0au32 || ((
                 ((w >> 24u32) & 31u32 == 0x0bu32 && ((w >> 21u32) & 1u32 == 0u32 || ((w >> 21u32) & 1u32 == 1u32
                     && (w >> 22u32) & 3u32 == 0u32)))
-                || (!((w >> 24u32) & 31u32 == 0x0bu32 && ((w >> 21u32) & 1u32 == 0u32 || ((w >> 21u32) & 1u32 == 1u32
-                    && (w >> 22u32) & 3u32 == 0u32))) && (
+                || ((
                 ((w >> 21u32) & 255u32 == 0xd6u32 && (w >> 30u32) & 1u32 == 0u32 && (w >> 29u32) & 1u32 == 0u32
                     && ((w >> 10u32) & 63u32 == 2u32 || (w >> 10u32) & 63u32 == 3u32
                         || (8u32 <= (w >> 10u32) & 63u32 && (w >> 10u32) & 63u32 <= 11u32)
@@ -88,8 +89,7 @@ pub open spec fn class_bits(w: u32) -> bool {
                 || (!((w >> 21u32) & 255u32 == 0xd0u32) && (
                 ((w >> 21u32) & 255u32 == 0xd2u32 && (w >> 29u32) & 1u32 == 1u32 && (w >> 10u32) & 1u32 == 0u32
                     && (w >> 4u32) & 1u32 == 0u32)
-                || (!((w >> 21u32) & 255u32 == 0xd2u32 && (w >> 29u32) & 1u32 == 1u32 && (w >> 10u32) & 1u32 == 0u32
-                    && (w >> 4u32) & 1u32 == 0u32) && (
+                || ((
                 ((w >> 21u32) & 255u32 == 0xd4u32 && (w >> 29u32) & 1u32 == 0u32 && (w >> 10u32) & 3u32 <= 1u32)
                 || (!((w >> 21u32) & 255u32 == 0xd4u32 && (w >> 29u32) & 1u32 == 0u32) && (
                 ((w >> 24u32) & 31u32 == 0x1bu32 && (w >> 29u32) & 3u32 == 0u32 && (

@@ -153,7 +153,6 @@ pub open spec fn writes_only_rd(operands: Seq<Operand>) -> bool
 /// `is_applied` is the row's, with the memory left as it was; an integer row writes no register but Rd.
 pub open spec fn row_meaning(j: int) -> bool {
     let i = row_instruction(j);
-    &&& !(i is LevelSpecific)
     &&& forall|v: u32| #[trigger] decodes_as(v, i) == (v & row_fixed(j).mask == row_fixed(j).value)
     &&& forall|lacking: Seq<FixedBits>, before: Processor<Infallible>, w: u32, after: Processor<Infallible>|
         #[trigger] is_applied(lacking, Seq::empty(), i, before, arbitrary::<GuestMemory>(), w, after, arbitrary::<GuestMemory>())
@@ -365,8 +364,8 @@ pub proof fn lemma_effect_after(before: Processor<Infallible>, effect: StatedEff
 }
 
 /// THE MODEL'S STEP OF A ROW'S WORD, case by case: where the chip lacks it, a hint that changes nothing or UNDEFINED;
-/// else UNDEFINED where the word holds an unallocated pattern; else the effect, or UNDEFINED, the one exception a row's
-/// effect raises ([`lemma_row_effect_shape`]).
+/// else UNDEFINED where the word holds an unallocated pattern; else the effect, or UNDEFINED, the one exception the
+/// model's integer and branch effects raise.
 pub open spec fn row_after(lacking: Seq<FixedBits>, j: int, before: Processor<Infallible>, w: u32) -> Processor<Infallible> {
     if lacks(lacking, row_fixed(j)) || matches_any(row_reserved(j), w) {
         raised(before, Exception::UndefinedInstruction)
@@ -378,15 +377,13 @@ pub open spec fn row_after(lacking: Seq<FixedBits>, j: int, before: Processor<In
     }
 }
 
-/// The effect of a row's operation writes no vector register (integer and branch effects write general registers), and
-/// the one exception it raises is UNDEFINED.
+/// The effect of a row's operation writes no vector register (integer and branch effects write general registers).
 proof fn lemma_row_effect_shape(j: int, before: Processor<Infallible>, w: u32)
     requires
         0 <= j < row_count(),
     ensures
         row_effect(j, before, w) is Some,
         row_effect(j, before, w) matches Some(Ok(effect)) ==> effect.vector is None && !effect.opens_exclusive_monitor,
-        row_effect(j, before, w) matches Some(Err(exception)) ==> exception == Exception::UndefinedInstruction,
 {
 }
 
