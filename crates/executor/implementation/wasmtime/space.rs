@@ -1299,9 +1299,7 @@ impl PageTable for WasmtimePageTable {
     }
 }
 
-/// Returns where the `wanted` bytes from the offset start inside `length` bytes and how many of them lie inside.
-///
-/// An offset past the end becomes the end, where none lie; nothing wraps.
+/// Returns where the `wanted` bytes from the offset start inside `length` bytes, and how many lie inside.
 fn inside(length: u64, offset: u64, wanted: usize) -> (u64, usize) {
     let at = offset.min(length);
     let left = usize::try_from(length - at).unwrap_or(usize::MAX);
@@ -1315,22 +1313,19 @@ impl WasmtimeBytes<'_> {
     }
 }
 
-/// Moves only the bytes that lie inside the parts, so that a caller Verus does not check never reaches past them: the
-/// parts' copies check no bounds in a release build.
+/// Moves only the bytes inside the parts, each call into a part cut to the part.
 impl VolatileBytes for WasmtimeBytes<'_> {
     fn len(&self) -> u64 {
         self.parts.iter().map(DirectBytes::len).sum()
     }
 
-    /// Bytes past the end are left zero.
     fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
         self.read_at(offset, &mut bytes);
         bytes
     }
 
-    /// Reads each part from where the offset falls in it, as many of its bytes as lie inside it and the buffer still
-    /// wants; the part of the buffer for bytes past the end is left as it was.
+    /// Reads each part from where the offset falls in it, as many bytes as lie inside it and the buffer still wants.
     fn read_at(&self, offset: u64, into: &mut [u8]) {
         let mut done = usize::MIN;
         let mut skip = offset;
@@ -1343,7 +1338,7 @@ impl VolatileBytes for WasmtimeBytes<'_> {
     }
 }
 
-/// Moves only the bytes that lie inside the parts; see the reads.
+/// Moves only the bytes inside the parts, each call into a part cut to the part.
 impl VolatileBytesMut for WasmtimeBytes<'_> {
     fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         self.write_at(offset, &bytes);
@@ -1362,8 +1357,7 @@ impl VolatileBytesMut for WasmtimeBytes<'_> {
         self.written();
     }
 
-    /// Reads the source's bytes into a buffer before writing any, so two views that overlap copy as the interface states,
-    /// for as many bytes as lie inside both.
+    /// Reads the source's bytes inside both views into a buffer before writing any, as overlapping views need.
     fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
         let (at, count) = inside(self.len(), offset, length);
         let (source_at, count) = inside(source.len(), source_offset, count);

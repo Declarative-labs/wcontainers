@@ -61,7 +61,7 @@ struct Reservation {
     base: AtomicPtr<u8>,
     length: usize,
     guard: usize,
-    /// The bytes mapped: the length and the guard, and at least one host page, which mmap(2) needs.
+    /// The bytes mapped: the length and the guard, one host page at least, as mmap(2) refuses no bytes.
     reserved: usize,
 }
 
@@ -283,9 +283,6 @@ fn check_file(file: BorrowedFd<'_>, offset: u64, length: usize) -> Result<(), Er
 
 impl Reservation {
     /// Reserves `length` and `guard` bytes anywhere, all inaccessible; `EINVAL` when together they pass the address space.
-    ///
-    /// It reserves at least one host page, as mmap(2) refuses no bytes with `EINVAL`, so that a memory of no bytes and
-    /// no guard is made too; the bytes past `length` allow nothing.
     fn new(length: usize, guard: usize) -> Result<Reservation, Errno> {
         let asked = length.checked_add(guard).ok_or(Errno::INVAL)?;
         let reserved = asked.max(rustix::param::page_size());
@@ -506,37 +503,32 @@ unsafe impl MemoryCreator for HostMemories {
     }
 }
 
-/// Returns where the `wanted` bytes from the offset start inside `length` bytes and how many of them lie inside.
-///
-/// An offset past the end becomes the end, where none lie; nothing wraps.
+/// Returns where the `wanted` bytes from the offset start inside `length` bytes, and how many lie inside.
 fn inside(length: u64, offset: u64, wanted: usize) -> (u64, usize) {
     let at = offset.min(length);
     let left = usize::try_from(length - at).unwrap_or(usize::MAX);
     (at, wanted.min(left))
 }
 
-/// Moves only the bytes that lie inside the view, so that a caller Verus does not check never reaches past it: the
-/// pointer's copies check no bounds in a release build.
+/// Moves only the bytes inside the view: the pointer's copies make no bounds check in a release build.
 impl VolatileBytes for DirectBytes {
     fn len(&self) -> u64 {
         self.bytes.len()
     }
 
-    /// Bytes past the end are left zero.
     fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
         self.read_at(offset, &mut bytes);
         bytes
     }
 
-    /// The part of the buffer for bytes past the end is left as it was.
     fn read_at(&self, offset: u64, into: &mut [u8]) {
         let (at, count) = inside(self.len(), offset, into.len());
         self.bytes.read_at(at, &mut into[..count]);
     }
 }
 
-/// Moves only the bytes that lie inside the view; see the reads.
+/// Moves only the bytes inside the view.
 impl VolatileBytesMut for DirectBytes {
     fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         self.write_at(offset, &bytes);
@@ -547,8 +539,7 @@ impl VolatileBytesMut for DirectBytes {
         self.bytes.write_at(at, &bytes[..count]);
     }
 
-    /// Forwards to the pointer's copy, whose source and destination may be overlapping bytes of one host memory, for as
-    /// many bytes as lie inside both.
+    /// Forwards to the pointer's copy, which takes overlapping views, for the bytes inside both.
     fn copy_from(&mut self, offset: u64, source: &DirectBytes, source_offset: u64, length: usize) {
         let (at, count) = inside(self.len(), offset, length);
         let (source_at, count) = inside(source.len(), source_offset, count);
@@ -1020,8 +1011,7 @@ mod tests {
         }
     }
 
-    /// An engine that reserves and guards no bytes asks for a memory of no bytes and no guard for a module memory of no
-    /// pages, which an instance of the module then holds.
+    /// An engine of no reservation and no guard asks for, and an instance holds, a memory of no bytes and no guard.
     #[test]
     fn engine_of_no_reservation_and_no_guard_makes_a_memory_of_no_pages() {
         let wasmtime = DirectWasmtime::default();

@@ -420,10 +420,8 @@ fn numbered_file(pages: usize) -> OwnedFd {
 
 /// Checks that host memories and mappings of any whole host pages are taken, not only of even or matching counts.
 ///
-/// Counts are odd and not powers of two, a guard is longer, shorter, equal or none, and a file may be longer than
-/// asked, than the length and the guard together, or than the memory a mapping is made over; a mapping's file offset may
-/// lie at or past the memory's length, as it is a place in the file, not an address. Each memory shows its file's pages
-/// in order and lends nothing past its own length.
+/// Counts, guards, files and offsets differ in every relation to each other; each memory shows its file's pages in
+/// order and lends nothing past its own length.
 pub fn whole_host_pages_of_any_count_are_taken<W: Wasmtime>(wasmtime: W) {
     // Each row: the length, the guard and the file, in host pages.
     for (pages, guard_pages, file_pages) in [
@@ -484,14 +482,15 @@ pub fn whole_host_pages_of_any_count_are_taken<W: Wasmtime>(wasmtime: W) {
     }
 }
 
-/// The rows of mappings into a memory of one page more than [`PAGES`] and a guard of [`GUARD_PAGES`]: the first and the
-/// end page of the addresses, the offset page and the file's pages.
+/// Mappings into a memory one page longer than [`PAGES`] with a guard of [`GUARD_PAGES`].
+///
+/// Each row: the first and the end page of the addresses, the offset page and the file's pages.
 const LONGER_THAN_ITS_GUARD: [(usize, usize, usize, usize); 10] = [
     (ONE_PAGE, PAGES, usize::MIN, PAGES - 1),
     (usize::MIN, PAGES + 1, usize::MIN, PAGES + 1),
     (PAGES - 1, PAGES, PAGES - 1, PAGES + 1),
     (usize::MIN, PAGES - 1, ONE_PAGE, PAGES + 1),
-    // A file offset past the memory's length, from a file longer than the memory.
+    // A file offset past the memory's length (a place in the file, not an address), from a file longer than the memory.
     (usize::MIN, ONE_PAGE, PAGES + 2, PAGES + 3),
     // A file offset inside the memory's length whose end lies past it.
     (usize::MIN, PAGES - 1, PAGES - 1, 2 * PAGES - 2),

@@ -18,17 +18,21 @@ const VIEW_LENGTH: usize = 64;
 const SHIFT: usize = 16;
 /// Where a view that overlaps no other starts.
 const DISJOINT: usize = 2 * VIEW_LENGTH;
-/// The byte the tests write, and the one a read leaves where no byte of the view lies: no file offset within a view's
-/// length past [`DISJOINT`]'s view has it as its low byte.
+/// The byte the tests write and a read leaves past the end, the low byte of no file offset near the views.
 const UNTOUCHED: u8 = 0x5a;
-/// Each row: an offset into the view at [`DISJOINT`], how many bytes are asked from it, and how many of them lie inside
-/// the view, which are the ones moved; offsets and counts below, at and past the end, apart from each other.
+/// Rows of an offset into the view at [`DISJOINT`], the bytes asked from it and how many of them lie inside it.
+///
+/// Only those inside move; the offsets and counts lie below, at and past the end, apart from each other.
 const PAST_THE_END: [(u64, usize, usize); 9] = [
     (u64::MIN, VIEW_LENGTH + SHIFT, VIEW_LENGTH),
     (SHIFT as u64, VIEW_LENGTH, VIEW_LENGTH - SHIFT),
     ((SHIFT + ODD) as u64, ODD, ODD),
     ((VIEW_LENGTH - ODD) as u64, SHIFT, ODD),
-    ((VIEW_LENGTH - BYTE) as u64, SHIFT, BYTE),
+    (
+        (VIEW_LENGTH - size_of::<u8>()) as u64,
+        SHIFT,
+        size_of::<u8>(),
+    ),
     (VIEW_LENGTH as u64, SHIFT, usize::MIN),
     ((VIEW_LENGTH + ODD) as u64, SHIFT, usize::MIN),
     (u64::MAX, SHIFT, usize::MIN),
@@ -36,10 +40,6 @@ const PAST_THE_END: [(u64, usize, usize); 9] = [
 ];
 /// An odd count of bytes, apart from every other count and offset of the rows.
 const ODD: usize = 3;
-/// One byte.
-const BYTE: usize = size_of::<u8>();
-/// The bytes of a word, which the by-value reads and writes move.
-const WORD: usize = size_of::<u64>();
 
 /// A host memory of two pages over a sealed memory file whose every byte starts as `numbered` of its offset.
 struct NumberedMemory {
@@ -334,14 +334,14 @@ fn reads_and_writes_by_value_only_the_bytes_inside_a_view() {
     // Each row: an offset into the view and how many of the word's bytes from it lie inside.
     for (offset, inside) in [
         ((VIEW_LENGTH - ODD) as u64, ODD),
-        ((VIEW_LENGTH - WORD) as u64, WORD),
+        ((VIEW_LENGTH - size_of::<u64>()) as u64, size_of::<u64>()),
         (VIEW_LENGTH as u64, usize::MIN),
         (u64::MAX, usize::MIN),
     ] {
         let memory = NumberedMemory::new();
         let mut view = memory.view(DISJOINT..DISJOINT + VIEW_LENGTH);
-        let read: [u8; WORD] = view.read_array_at(offset);
-        let expected: Vec<u8> = (usize::MIN..WORD)
+        let read: [u8; size_of::<u64>()] = view.read_array_at(offset);
+        let expected: Vec<u8> = (usize::MIN..size_of::<u64>())
             .map(|index| {
                 if index < inside {
                     numbered(index_of(DISJOINT, offset) + index)
@@ -351,7 +351,7 @@ fn reads_and_writes_by_value_only_the_bytes_inside_a_view() {
             })
             .collect();
         assert_eq!(read.to_vec(), expected, "a word read at {offset}");
-        view.write_array_at(offset, [UNTOUCHED; WORD]);
+        view.write_array_at(offset, [UNTOUCHED; size_of::<u64>()]);
         let at = if inside == usize::MIN {
             DISJOINT
         } else {

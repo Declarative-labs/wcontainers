@@ -1,4 +1,4 @@
-//! Copies into, out of and between borrowed views of one guest memory near the end of window 0, each stating every byte.
+//! Copies into, out of and between views of one guest memory near the end of window 0, stating every byte.
 
 use std::ops::Range;
 
@@ -21,17 +21,13 @@ const NUMBERED: usize = DISJOINT + VIEW_LENGTH;
 const BASE: u64 = WINDOW - HALF as u64;
 /// The bytes of the first view in window 0, and in window 1.
 const HALF: usize = VIEW_LENGTH / 2;
-/// The byte the tests write, and the one a read leaves where no byte of the view lies: no index of the numbered bytes
-/// within two views' length of the first has it as its low byte.
+/// The byte the tests write and a read leaves past the end, the low byte of no index near the first view.
 const UNTOUCHED: u8 = 0xee;
 /// An odd count of bytes, apart from every other count and offset of the rows.
-const ODD: usize = 3;
-/// One byte.
-const BYTE: usize = size_of::<u8>();
-/// The bytes of a word, which the by-value reads and writes move.
-const WORD: usize = size_of::<u64>();
-/// Each row: an offset into the first view, how many bytes are asked from it, and how many of them lie inside the view,
-/// which are the ones moved; offsets and counts below, at and past the end and the end of window 0, apart from each other.
+const ODD: usize = 5;
+/// Rows of an offset into the first view, the bytes asked from it and how many of them lie inside it.
+///
+/// Only those inside move; offsets and counts lie before, at and past both ends, apart from each other.
 const PAST_THE_END: [(u64, usize, usize); 12] = [
     (u64::MIN, VIEW_LENGTH + SHIFT, VIEW_LENGTH),
     (SHIFT as u64, VIEW_LENGTH, VIEW_LENGTH - SHIFT),
@@ -40,7 +36,11 @@ const PAST_THE_END: [(u64, usize, usize); 12] = [
     ((HALF + ODD) as u64, SHIFT, SHIFT),
     ((HALF + ODD) as u64, VIEW_LENGTH, HALF - ODD),
     ((VIEW_LENGTH - ODD) as u64, SHIFT, ODD),
-    ((VIEW_LENGTH - BYTE) as u64, SHIFT, BYTE),
+    (
+        (VIEW_LENGTH - size_of::<u8>()) as u64,
+        SHIFT,
+        size_of::<u8>(),
+    ),
     (VIEW_LENGTH as u64, SHIFT, usize::MIN),
     ((VIEW_LENGTH + ODD) as u64, SHIFT, usize::MIN),
     (u64::MAX, SHIFT, usize::MIN),
@@ -185,9 +185,9 @@ fn writes_only_the_bytes_inside_a_view() {
 fn reads_and_writes_by_value_only_the_bytes_inside_a_view() {
     // Each row: an offset into the first view and how many of the word's bytes from it lie inside.
     for (offset, inside) in [
-        ((HALF - ODD) as u64, WORD),
+        ((HALF - ODD) as u64, size_of::<u64>()),
         ((VIEW_LENGTH - ODD) as u64, ODD),
-        ((VIEW_LENGTH - WORD) as u64, WORD),
+        ((VIEW_LENGTH - size_of::<u64>()) as u64, size_of::<u64>()),
         (VIEW_LENGTH as u64, usize::MIN),
         (u64::MAX, usize::MIN),
     ] {
@@ -195,13 +195,13 @@ fn reads_and_writes_by_value_only_the_bytes_inside_a_view() {
             let mut view = memory
                 .borrow(addresses(usize::MIN..VIEW_LENGTH))
                 .expect("the first view's addresses");
-            let read: [u8; WORD] = view.read_array_at(offset);
+            let read: [u8; size_of::<u64>()] = view.read_array_at(offset);
             assert_eq!(
                 read.to_vec(),
-                read_from_the_first_view(offset, WORD, inside, u8::MIN),
+                read_from_the_first_view(offset, size_of::<u64>(), inside, u8::MIN),
                 "a word read at {offset}"
             );
-            view.write_array_at(offset, [UNTOUCHED; WORD]);
+            view.write_array_at(offset, [UNTOUCHED; size_of::<u64>()]);
         });
         let at = if inside == usize::MIN {
             usize::MIN
