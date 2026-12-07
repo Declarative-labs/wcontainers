@@ -27,6 +27,7 @@ use crate::registers::{read_register, write_register};
 use crate::{Exception, Instruction, Processor};
 
 pub mod lanes;
+pub mod moves;
 
 /// [FPCR](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register)'s fields this module reads, as single bits or the rounding mode's lowest bit.
 pub const ALTERNATIVE_HALF: u64 = 1 << 26;
@@ -1421,10 +1422,6 @@ pub fn simulate_floating_point<LevelSpecific>(
     operands: &[Operand],
     operation: FloatingPointOperation,
 ) -> Result<(), Exception> {
-    if let FloatingPointOperation::MoveUpperDoubleword { to_vector } = operation {
-        move_upper_doubleword(processor, word, to_vector);
-        return Ok(());
-    }
     let mut sources = [Source::Immediate(0); MAXIMUM_SOURCES];
     let mut count = 0;
     let mut destination = None;
@@ -1501,7 +1498,7 @@ pub fn simulate_floating_point<LevelSpecific>(
     );
     match (result, destination) {
         (Outcome::Value(bits), Some(Destination::FloatingPoint { number, precision })) => {
-            let kept = if crate::planted::any(&[502, 503, 336, 339, 82]) {
+            let kept = if crate::planted::any(&[502, 336, 82]) {
                 processor.vector_registers[number as usize]
                     & !(u128::MAX >> (u128::BITS - precision.to_bits()))
             } else {
@@ -1582,11 +1579,6 @@ fn apply(
         | Source::Immediate(bits) => bits,
     };
     Outcome::Value(match operation {
-        O::Move if crate::planted::is(360) && is_nan_bits(bits_of(0), precision) => {
-            bits_of(0) | precision.to_quiet_bit()
-        }
-        O::Move => bits_of(0),
-        O::MoveImmediate => expand_immediate(bits_of(0), precision),
         O::Absolute
             if crate::planted::is(501)
                 && bits_of(0) & !precision.to_sign_bit() > precision.to_infinity(false) =>
@@ -1870,40 +1862,10 @@ fn apply(
         O::ConvertToBFloat16 => {
             to_bfloat16(unpack(bits_of(0), precision, context), rounding, context)
         }
-        O::MoveUpperDoubleword { .. } => {
-            unreachable!("`simulate_floating_point` moves the upper doubleword itself")
+        O::Move | O::MoveImmediate | O::MoveUpperDoubleword { .. } => {
+            unreachable!("`moves::simulate_stated_move` takes every move")
         }
     })
-}
-
-/// FMOV Xd, Vn.D[1] and FMOV Vd.D[1], Xn, on the registers RD and RN name.
-fn move_upper_doubleword<LevelSpecific>(
-    processor: &mut Processor<LevelSpecific>,
-    word: u32,
-    to_vector: bool,
-) {
-    let (destination, source) = (
-        crate::encoding::RD.read(word),
-        crate::encoding::RN.read(word),
-    );
-    if to_vector {
-        let value = read_register(processor, source, RegisterThirtyOne::ZeroRegister);
-        let register = &mut processor.vector_registers[destination as usize];
-        let kept = if crate::planted::is(708) {
-            0
-        } else {
-            *register & u128::from(u64::MAX)
-        };
-        *register = kept | (u128::from(value) << u64::BITS);
-    } else {
-        let value = (processor.vector_registers[source as usize] >> u64::BITS) as u64;
-        write_register(
-            processor,
-            destination,
-            value,
-            RegisterThirtyOne::ZeroRegister,
-        );
-    }
 }
 
 /// [FPToFixedJS](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#:~:text=FPToFixedJS): the low 32 bits of the

@@ -21,6 +21,10 @@ use crate::documented::{DocumentedOperation, to_documented_operation};
 #[cfg(verus_keep_ghost)]
 use crate::encoding::fixed_bits;
 use crate::encoding::{FixedBits, IMM16, RN};
+use crate::floating_point::FloatingPointOperation;
+#[cfg(verus_keep_ghost)]
+use crate::floating_point::moves::move_effect;
+use crate::floating_point::moves::simulate_stated_move;
 use crate::integer::simulate_integer;
 #[cfg(verus_keep_ghost)]
 use crate::integer::{effect_applied, integer_effect};
@@ -161,7 +165,8 @@ pub struct StatedEffect {
 
 /// What the documented instruction does with this word, where its family's simulation is proven: integer, branch,
 /// pointer authentication, the hints, barriers, SVC and what is undefined at EL0, the cryptography instructions
-/// ([`cryptography_value`]) and the Advanced SIMD instructions of `simd` ([`vector_effect`]); none for the others.
+/// ([`cryptography_value`]), the Advanced SIMD instructions of `simd` ([`vector_effect`]) and the floating-point moves
+/// ([`move_effect`]); none for the others.
 pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processor: Processor<L>, word: u32)
     -> Option<Result<StatedEffect, Exception>>
 {
@@ -227,6 +232,13 @@ pub open spec fn operation_effect<L>(
                 Err(exception) => Err(exception),
             },
         ),
+        Some(DocumentedOperation::FloatingPoint(operation)) => match move_effect(processor, word, operands, operation) {
+            None => None,
+            Some(Ok((write, vector))) => Some(
+                Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector }),
+            ),
+            Some(Err(exception)) => Some(Err(exception)),
+        },
         Some(DocumentedOperation::Undefined) => Some(Err(Exception::UndefinedInstruction)),
         Some(DocumentedOperation::SupervisorCall) => Some(Err(Exception::SupervisorCall { immediate: IMM16.value(word) as u16 })),
         _ => None,
@@ -316,6 +328,7 @@ fn simulate_operation<LevelSpecific>(
         Some(DocumentedOperation::SupervisorCall) => Some(simulate_supervisor_call(word)),
         Some(DocumentedOperation::Cryptography(operation)) => Some(simulate_cryptography_outcome(processor, word, operation)),
         Some(DocumentedOperation::Vector(operation)) => Some(simulate_vector_outcome(processor, word, operands, operation)),
+        Some(DocumentedOperation::FloatingPoint(operation)) => simulate_move_outcome(processor, word, operands, operation),
         _ => None,
     }
 }
@@ -408,6 +421,31 @@ fn simulate_vector_outcome<LevelSpecific>(
     match simulate_stated_vector(processor, word, operands, operation) {
         Ok(()) => Ok(None),
         Err(exception) => Err(exception),
+    }
+}
+
+/// A floating-point move: its register written, and no branch; none, changing nothing, for every other floating-point
+/// operation.
+fn simulate_move_outcome<LevelSpecific>(
+    processor: &mut Processor<LevelSpecific>,
+    word: u32,
+    operands: &[crate::operand::Operand],
+    operation: FloatingPointOperation,
+) -> (outcome: Option<Result<Option<u64>, Exception>>)
+    ensures
+        match move_effect(*old(processor), word, operands@, operation) {
+            None => outcome is None && *final(processor) == *old(processor),
+            Some(Err(exception)) => outcome == Some(Err::<Option<u64>, Exception>(exception)) && *final(processor) == *old(processor),
+            Some(Ok((write, vector))) => {
+                let effect = StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector };
+                outcome == Some(Ok::<Option<u64>, Exception>(None)) && stated_applied(*old(processor), effect, *final(processor))
+            },
+        },
+{
+    match simulate_stated_move(processor, word, operands, operation) {
+        None => None,
+        Some(Ok(())) => Some(Ok(None)),
+        Some(Err(exception)) => Some(Err(exception)),
     }
 }
 
