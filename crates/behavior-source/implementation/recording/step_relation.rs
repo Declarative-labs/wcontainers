@@ -108,6 +108,42 @@ fn to_reference_after(
 
 type Processor = wcontainers_processor_architecture_arm64::Processor<()>;
 
+/// A step's changes apply after the state's own, every one in order, as the relation's `apply_all` applies them: two
+/// overlapping writes leave the second one's bytes where they overlap, and no step leaves none.
+#[test]
+fn the_reference_state_takes_every_change_of_a_step_in_order() {
+    use std::borrow::Cow;
+    use wcontainers_processor_architecture_arm64::{
+        DataAccess, InstructionFetch, PagePermission, ZERO_PROCESSOR,
+    };
+    let page = MemoryDelta::PermissionAssignment {
+        addresses: 0x1000..0x2000,
+        permission: PagePermission::Mapped {
+            data_access: DataAccess::ReadWrite,
+            instruction_fetch: InstructionFetch::Forbidden,
+        },
+    };
+    let write = |start: u64, bytes: &[u8]| MemoryDelta::ValueAssignment {
+        start,
+        bytes: Cow::Owned(bytes.to_vec()),
+    };
+    let before = ExecutionState::<'static, Arm64<User>> {
+        processor: ZERO_PROCESSOR,
+        memory_mutations: vec![page.clone(), write(0x1000, &[7; 8])],
+    };
+    let after = Processor {
+        program_counter: 4,
+        ..ZERO_PROCESSOR
+    };
+    let changes = vec![write(0x1001, &[1, 2, 3, 4]), write(0x1003, &[9, 9])];
+    let expected = ExecutionState::<'static, Arm64<User>> {
+        processor: after.clone(),
+        memory_mutations: vec![page, write(0x1000, &[7, 1, 2, 9, 9, 7, 7, 7])],
+    };
+    assert!(to_reference_after(&before, true, after.clone(), changes.clone()) == Some(expected));
+    assert!(to_reference_after(&before, false, after, changes).is_none());
+}
+
 /// [immh](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding/Data-Processing----Scalar-Floating-Point-and-Advanced-SIMD?lang=en#asimdshf),
 /// never 0000 in an Advanced SIMD shift by immediate: those words are the modified immediate class's.
 const IMMH: Field = Field::new(19, 4);
