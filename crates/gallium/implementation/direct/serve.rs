@@ -1532,7 +1532,7 @@ extern "C" fn set_constant_buffer<G: Servable>(screen: usize, context: usize, sh
         buf.keys(&mut keys);
         let mut held = served.held(&keys);
         for &range in &keys.memory {
-            if range.0 == buf.user_buffer && range.2 == buf_user_buffer_length {
+            if range.2 == buf_user_buffer_length {
                 held.memory.push((range, buf_user_buffer_copy.to_vec()));
             }
         }

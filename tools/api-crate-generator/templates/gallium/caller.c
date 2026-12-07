@@ -2714,6 +2714,19 @@ static void wc_scribble_range(unsigned at, void *memory, size_t length)
     wc_scribbled[at].length = length;
 }
 
+/* After a case's call, while its client memory is still in scope: 0 when exactly one copy entry ran and every byte of
+ * the client's memory it named reads as changed, 5 or 6 when not; the ranges forgotten either way. */
+static int wc_copy_checked(void)
+{
+    int status = wc_stub_copies == 1 ? 0 : 5;
+    for (unsigned i = 0; !status && i < WC_SCRIBBLE_RANGES; i++)
+        for (size_t at = 0; wc_scribbled[i].at && at < wc_scribbled[i].length; at++)
+            if (((const uint8_t *)wc_scribbled[i].at)[at] != WC_SCRIBBLED)
+                status = 6;
+    memset(wc_scribbled, 0, sizeof wc_scribbled);
+    return status;
+}
+
 /* Case `which` (tests/served.rs COPIES, the same order) through a screen served by the stub table: the client's memory
  * filled, the call made, what the stub noted written to `seen` (at most `room`, their count to `seen_count`). 0 when the
  * one copy entry ran and every byte of the client's memory it named reads as changed after the call; 1 the screen, 2
@@ -2752,6 +2765,7 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
         const struct pipe_constant_buffer buf = {.buffer_size = sizeof constants, .user_buffer = constants};
         wc_scribble_range(0, constants, sizeof constants);
         ctx->set_constant_buffer(ctx, MESA_SHADER_FRAGMENT, 0, &buf);
+        status = wc_copy_checked();
         break;
     }
     case 1: {
@@ -2766,18 +2780,21 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
         wc_scribble_range(0, draws, sizeof draws);
         wc_scribble_range(1, indices, sizeof indices);
         ctx->draw_vbo(ctx, &info, 0, NULL, draws, 2);
+        status = wc_copy_checked();
         break;
     }
     case 2: {
         struct pipe_box boxes[2] = {{.x = 1, .width = 2, .y = 3, .height = 4, .z = 5, .depth = 6}, {.x = 11, .width = 12, .y = 13, .height = 14, .z = 15, .depth = 16}};
         wc_scribble_range(0, boxes, sizeof boxes);
         screen->flush_frontbuffer(screen, ctx, resource, 0, 0, NULL, 2, boxes);
+        status = wc_copy_checked();
         break;
     }
     case 3: {
         uint8_t data[8] = {21, 22, 23, 24, 25, 26, 27, 28};
         wc_scribble_range(0, data, sizeof data);
         ctx->buffer_subdata(ctx, resource, PIPE_MAP_WRITE, 0, sizeof data, data);
+        status = wc_copy_checked();
         break;
     }
     case 4: {
@@ -2786,30 +2803,35 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
         const struct pipe_box area = {.x = 0, .width = 4, .y = 0, .height = 2, .z = 0, .depth = 1};
         wc_scribble_range(0, data, sizeof data);
         ctx->texture_subdata(ctx, resource, 0, PIPE_MAP_WRITE, &area, data, 4, sizeof data);
+        status = wc_copy_checked();
         break;
     }
     case 5: {
         struct pipe_vertex_buffer buffers[2] = {{.is_user_buffer = false, .buffer_offset = 41, .buffer.resource = resource}, {.is_user_buffer = false, .buffer_offset = 42, .buffer.resource = NULL}};
         wc_scribble_range(0, buffers, sizeof buffers);
         ctx->set_vertex_buffers(ctx, 2, buffers);
+        status = wc_copy_checked();
         break;
     }
     case 6: {
         struct pipe_shader_buffer buffers[2] = {{.buffer = resource, .buffer_offset = 51, .buffer_size = 52}, {.buffer = NULL, .buffer_offset = 53, .buffer_size = 54}};
         wc_scribble_range(0, buffers, sizeof buffers);
         ctx->set_shader_buffers(ctx, MESA_SHADER_FRAGMENT, 0, 2, buffers, 0);
+        status = wc_copy_checked();
         break;
     }
     case 7: {
         struct pipe_scissor_state scissors[2] = {{.minx = 61, .miny = 62, .maxx = 63, .maxy = 64}, {.minx = 65, .miny = 66, .maxx = 67, .maxy = 68}};
         wc_scribble_range(0, scissors, sizeof scissors);
         ctx->set_scissor_states(ctx, 0, 2, scissors);
+        status = wc_copy_checked();
         break;
     }
     case 8: {
         struct pipe_viewport_state viewport = {.scale = {1, 2, 3}, .translate = {4, 5, 6}, .swizzle_x = 7, .swizzle_y = 6, .swizzle_z = 5, .swizzle_w = 4};
         wc_scribble_range(0, &viewport, sizeof viewport);
         ctx->set_viewport_states(ctx, 0, 1, &viewport);
+        status = wc_copy_checked();
         break;
     }
     case 9: {
@@ -2819,12 +2841,14 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
         };
         wc_scribble_range(0, elements, sizeof elements);
         ctx->create_vertex_elements_state(ctx, 2, elements);
+        status = wc_copy_checked();
         break;
     }
     case 10: {
         void *states[2] = {(void *)(uintptr_t)0x81, (void *)(uintptr_t)0x82};
         wc_scribble_range(0, states, sizeof states);
         ctx->bind_sampler_states(ctx, MESA_SHADER_FRAGMENT, 0, 2, states);
+        status = wc_copy_checked();
         break;
     }
     case 11: {
@@ -2833,27 +2857,22 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
         wc_scribble_range(0, targets, sizeof targets);
         wc_scribble_range(1, offsets, sizeof offsets);
         ctx->set_stream_output_targets(ctx, 2, targets, offsets, MESA_PRIM_POINTS);
+        status = wc_copy_checked();
         break;
     }
     case 12: {
         struct pipe_sampler_view *views[2] = {NULL, NULL};
         wc_scribble_range(0, views, sizeof views);
         ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 0, 2, 0, views);
+        status = wc_copy_checked();
         break;
     }
     default:
         status = 4;
     }
-    if (!status && wc_stub_copies != 1)
-        status = 5;
-    for (unsigned i = 0; !status && i < WC_SCRIBBLE_RANGES; i++)
-        for (size_t at = 0; wc_scribbled[i].at && at < wc_scribbled[i].length; at++)
-            if (((const uint8_t *)wc_scribbled[i].at)[at] != WC_SCRIBBLED)
-                status = 6;
     const size_t count = wc_seen_count < room ? wc_seen_count : room;
     memcpy(seen, wc_seen, count * sizeof *seen);
     *seen_count = count;
-    memset(wc_scribbled, 0, sizeof wc_scribbled);
     screen->destroy(screen);
     return status;
 }

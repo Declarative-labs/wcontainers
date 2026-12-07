@@ -1108,10 +1108,11 @@ fn reads_body(found: &str, callee: &str, pointer: &str, args: &[Arg], refusing: 
     }
     let structures: Vec<(&str, &str)> = args.iter().filter_map(|arg| if let Arg::Structure(name, structure, _) = arg { Some((*name, *structure)) } else { None }).collect();
     let given: Vec<(&str, &str)> = args.iter().filter_map(|arg| if let Arg::Given(name, structure) | Arg::GivenMemory(name, structure, _, _) = arg { Some((*name, *structure)) } else { None }).collect();
-    // (Memory C copied, held as the range its structure's keys list: only where C copied that range's whole length.)
+    // (Memory C copied, held as the range its structure's keys list (the keys of that structure alone): only where C
+    // copied that range's whole length.)
     let memory: Vec<String> = args
         .iter()
-        .filter_map(|arg| if let Arg::GivenMemory(name, _, field, _) = arg { Some(format!("    for &range in &keys.memory {{\n        if range.0 == {name}.{field} && range.2 == {name}_{field}_length {{\n            held.memory.push((range, {name}_{field}_copy.to_vec()));\n        }}\n    }}\n")) } else { None })
+        .filter_map(|arg| if let Arg::GivenMemory(name, _, field, _) = arg { Some(format!("    for &range in &keys.memory {{\n        if range.2 == {name}_{field}_length {{\n            held.memory.push((range, {name}_{field}_copy.to_vec()));\n        }}\n    }}\n")) } else { None })
         .collect();
     let lists: Vec<(&str, &str)> = args.iter().filter_map(|arg| if let Arg::Structures(_, name, structure, _) | Arg::GivenStructures(_, name, structure, _) = arg { Some((*name, *structure)) } else { None }).collect();
     if structures.iter().chain(&lists).chain(&given).any(|(_, structure)| naming(structure)) {
