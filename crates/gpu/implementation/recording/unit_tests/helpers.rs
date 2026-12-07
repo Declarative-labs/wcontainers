@@ -1309,6 +1309,41 @@ fn a_smaller_depth_target_bounds_the_pass_and_the_colour_copies() {
     assert_eq!(k.read(&color, 4), want);
 }
 
+/// A replaced attachment's temporary takes the front's store op, and one the front discards is not
+/// copied back (`PassTracker::begin`'s fitting): slot 0 a 4 by 4 target, slot 1 a 2 by 2 one
+/// fitted into a temporary of the pass's size, cleared and stored or discarded. The pass begins
+/// with slot 1's store op as the front gave it, and closing copies slot 1 back once when stored
+/// and not at all when discarded.
+#[test]
+fn a_replaced_attachment_takes_the_fronts_store_op_and_is_copied_back_only_when_stored() {
+    for (store, copies) in [(StoreOp::Store, 1), (StoreOp::Discard, 0)] {
+        let mut k = Kit::new();
+        let mut passes = PassTracker::default();
+        let mut targets = colors(k.target(4, 4, Format::Rgba8Unorm));
+        targets.colors[1] = Some(ColorTarget {
+            target: k.target(2, 2, Format::Rgba8Unorm),
+            resolve: None,
+        });
+        let mut ops = PassOps::LOAD_STORE;
+        ops.colors[1] = (LoadOp::Clear(f32s([0.0, 1.0, 0.0, 1.0])), store);
+        passes.begin(&mut k.r, targets, ops).unwrap();
+        let copied = k.calls("copy_texture");
+        passes.end(&mut k.r).unwrap();
+        k.healthy();
+        assert_eq!(k.calls("copy_texture") - copied, copies, "{store:?}");
+        let begun =
+            k.r.calls
+                .iter()
+                .rev()
+                .find_map(|c| match c {
+                    Call::BeginPass(p) => Some(p.colors[1].as_ref().map(|c| c.4)),
+                    _ => None,
+                })
+                .expect("a pass began");
+        assert_eq!(begun, Some(store), "slot 1's store op");
+    }
+}
+
 /// A query past its set's room ends only the interface query that was begun.
 ///
 /// The pass past the room is refused its segment.
