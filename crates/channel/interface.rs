@@ -5,11 +5,8 @@ mod foreign_implementation {
     mod byte;
 }
 
-use core::future::Future;
 use core::num::NonZeroU64;
 use core::task::{Context, Poll};
-#[cfg(verus_keep_ghost)]
-use vstd::future::FutureSpec;
 use vstd::prelude::*;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
@@ -46,17 +43,24 @@ pub trait Message: Sized {
 /// Bytes that `read` or `peek` lends.
 pub trait LentBytes {
     /// How many bytes there are.
-    spec fn len(&self) -> u64;
+    spec fn length(&self) -> u64;
 
     /// Whether the byte at the index held the value at some moment.
     spec fn ever_held(&self, index: int, value: u8) -> bool;
 
-    /// Copies bytes from the offset into the buffer, as many as the shorter of the two holds, and returns how many; none from past the end.
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> (count: usize)
+    fn len(&self) -> (length: u64)
         ensures
-            wcontainers_volatile_bytes::reads(self.len(), offset, old(into)@, final(into)@, count),
+            length == self.length(),
+    ;
+
+    /// Copies bytes from the offset into the whole buffer.
+    fn read_at(&self, offset: u64, into: &mut [u8])
+        requires
+            offset + old(into)@.len() <= self.length(),
+        ensures
+            final(into)@.len() == old(into)@.len(),
             forall|index: int|
-                0 <= index < count ==> self.ever_held(
+                0 <= index < final(into)@.len() ==> self.ever_held(
                     offset + index,
                     #[trigger] final(into)@[index],
                 ),
@@ -75,11 +79,8 @@ pub trait Channel<M: Message> {
 
     type PeekError;
 
-    /// The bytes that a write hands over, which the channel may lend to a reader while the write waits.
+    /// The bytes that a write hands over, which the channel may lend to a reader.
     type WriteBuffer: VolatileBytes;
-
-    /// What `write` returns, which completes when the write did.
-    type Write<'call>: Future<Output = Result<usize, Self::WriteError>> where Self: 'call;
 
     type Borrowed<'channel>: LentBytes where Self: 'channel;
 
@@ -115,10 +116,9 @@ pub trait Channel<M: Message> {
             self.readable(first).len() > 0 <==> self.readable(second).len() > 0,
     ;
 
-    /// Writes whole messages from the buffers in order, once, and completes with the number of bytes written.
-    fn write<'call>(&mut self, buffers: &'call [Self::WriteBuffer]) -> (writing: Self::Write<'call>)
+    /// Writes whole messages from the buffers in order, once, and returns the number of bytes written.
+    fn write(&mut self, buffers: &[Self::WriteBuffer]) -> (wrote: Result<usize, Self::WriteError>)
         ensures
-            writing.obeys_future_laws(),
             final(self).deliveries() == old(self).deliveries(),
             old(self).written_from().is_prefix_of(final(self).written_from()),
             forall|index: int|
@@ -127,7 +127,7 @@ pub trait Channel<M: Message> {
                     M::length(),
                     view_targets(buffers@),
                 ),
-            match writing@ {
+            match wrote {
                 Ok(count) => {
                     &&& count == 0 ==> are_empty(view_targets(buffers@))
                     &&& old(self).written().is_prefix_of(final(self).written())
@@ -174,6 +174,11 @@ pub trait Channel<M: Message> {
     /// Lends the next messages, at most `limit` of them, which stay undelivered.
     fn peek(&self, limit: NonZeroU64) -> (peeked: Result<Self::Peeked<'_>, Self::PeekError>)
         ensures
+            delivers(
+                Self::delivery_guarantee(),
+                self.written().len(),
+                self.deliveries() + self.readable(limit),
+            ),
             match peeked {
                 Ok(bytes) => {
                     &&& self.readable(limit).len() > 0
@@ -187,10 +192,19 @@ pub trait Channel<M: Message> {
     ;
 
     /// Reports Ready exactly when a `read` would lend messages.
+    // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
     fn poll_readable(&self, context: &mut Context<'_>) -> (polled: Poll<()>)
         ensures
             polled is Ready <==> exists|limit: NonZeroU64|
                 (#[trigger] self.readable(limit)).len() > 0,
+    ;
+
+    /// Reports Ready exactly when every message in `written()` has been delivered.
+    // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
+    fn poll_delivered(&self, context: &mut Context<'_>) -> (polled: Poll<()>)
+        ensures
+            polled is Ready <==> forall|position: nat|
+                position < self.written().len() ==> #[trigger] self.deliveries().contains(position),
     ;
 
     /// Copies the next messages, at most `limit` of them, into the buffer, and returns the number of bytes placed.
@@ -238,7 +252,8 @@ pub trait Channel<M: Message> {
             },
     {
         let borrowed = self.read(limit)?;
-        let length = buffer.len();
+        let ghost length = buffer.spec_view_target().length;
+        let lent = borrowed.len();
         let mut count = usize::MIN;
         let ghost target = old(buffer).spec_view_target();
         let ghost positions = old(self).readable(limit);
@@ -250,31 +265,26 @@ pub trait Channel<M: Message> {
                     messages <= most,
             ;
         }
-        while (count as u64) < length
+        while (count as u64) < lent
             invariant
-                count as u64 <= borrowed.len() <= length,
+                count as u64 <= lent == borrowed.length() <= length,
                 wcontainers_volatile_bytes::views_bytes_of(*buffer, *old(buffer), 0, length as int),
                 placed.len() == count,
-                wcontainers_volatile_bytes::ever_holds(target, 0, placed, count),
+                wcontainers_volatile_bytes::ever_holds(target, 0, placed),
                 forall|index: int|
                     0 <= index < count ==> wcontainers_volatile_bytes::ever_holds(
                         old(self).written_from()[positions[index / M::length() as int] as int],
                         (index % M::length() as int) as u64,
                         seq![#[trigger] placed[index]],
-                        1,
                     ),
-            decreases length - count as u64,
+            decreases lent - count as u64,
         {
             if count == usize::MAX {
                 return Ok(count);
             }
             let mut byte = [u8::MIN];
-            if borrowed.read_at(count as u64, &mut byte) == usize::MIN {
-                return Ok(count);
-            }
-            if !buffer.write_array_at(count as u64, byte) {
-                return Ok(count);
-            }
+            borrowed.read_at(count as u64, &mut byte);
+            buffer.write_array_at(count as u64, byte);
             proof {
                 placed = placed.push(byte[0]);
             }
@@ -298,10 +308,10 @@ pub open spec fn lends<M: Message, Bytes: LentBytes>(
     written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
     positions: Seq<nat>,
 ) -> bool {
-    &&& bytes.len() == M::length() * positions.len()
+    &&& bytes.length() == M::length() * positions.len()
     &&& exists|values: Seq<u8>|
         {
-            &&& values.len() == bytes.len()
+            &&& values.len() == bytes.length()
             &&& forall|index: int|
                 0 <= index < values.len() ==> bytes.ever_held(index, #[trigger] values[index])
             &&& M::deserialize(values) == Some(delivered_messages(written, positions))
@@ -311,7 +321,6 @@ pub open spec fn lends<M: Message, Bytes: LentBytes>(
             written_from[positions[index / M::length() as int] as int],
             (index % M::length() as int) as u64,
             seq![value],
-            1,
         )
 }
 
@@ -324,13 +333,13 @@ pub open spec fn ever_held_written_bytes<M: Message>(
 ) -> bool {
     exists|values: Seq<u8>|
         {
-            &&& #[trigger] wcontainers_volatile_bytes::ever_holds(target, 0, values, count)
+            &&& values.len() == count
+            &&& #[trigger] wcontainers_volatile_bytes::ever_holds(target, 0, values)
             &&& forall|index: int|
                 0 <= index < count ==> wcontainers_volatile_bytes::ever_holds(
                     written_from[positions[index / M::length() as int] as int],
                     (index % M::length() as int) as u64,
                     seq![#[trigger] values[index]],
-                    1,
                 )
         }
 }
@@ -377,12 +386,7 @@ pub open spec fn is_held_in_order(
     index: int,
 ) -> bool {
     &&& held[index].len() <= targets[index].length
-    &&& wcontainers_volatile_bytes::ever_holds(
-        targets[index],
-        0,
-        held[index],
-        held[index].len() as usize,
-    )
+    &&& wcontainers_volatile_bytes::ever_holds(targets[index], 0, held[index])
     &&& held[index].len() > 0 ==> forall|earlier: int|
         0 <= earlier < index ==> #[trigger] held[earlier].len() == targets[earlier].length
 }

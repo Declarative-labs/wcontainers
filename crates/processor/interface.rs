@@ -1,3 +1,8 @@
+#![no_std]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
 use vstd::prelude::*;
 use wcontainers_logical_core::LogicalCore;
 use wcontainers_machine_owned::MachineOwned;
@@ -41,6 +46,9 @@ pub trait Processor<
         work: impl FnOnce(&mut Self::Core, Input) -> Output,
     ) -> (ran: Result<Output, (Self::RunOnCoreError, Input)>)
         requires
+            exists|position: int|
+                0 <= position < self.cores().len() && (#[trigger] self.cores()[position]).0
+                    == core_index,
             forall|core: &mut Self::Core|
                 core.index() == core_index && core.machine() == self.machine()
                     ==> #[trigger] work.requires((core, input)),

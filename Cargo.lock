@@ -4911,6 +4911,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-address-space",
+ "wcontainers-machine",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
 ]

@@ -7,7 +7,7 @@ mod proofs;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering::Relaxed};
 
-use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, StandaloneVolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
 
 // TODO: the copies call the C library's memmove because Rust has no copy that tolerates a source another party changes. Check on https://github.com/rust-lang/rust/issues/158947 (volatile atomics), https://github.com/rust-lang/rfcs/pull/3301 (a per-byte atomic copy) and https://github.com/rust-lang/rfcs/pull/2728 (volatile atomics); replace the call with Rust's own copy when one is stable.
 
@@ -47,92 +47,72 @@ pub struct PointerBytes {
 }
 
 impl PointerBytes {
-    /// Returns the address of the byte at the offset and how many bytes from it a buffer of `buffer` bytes takes, if
-    /// the offset lies inside the view or at its end.
-    fn at(&self, offset: u64, buffer: usize) -> Option<(*mut u8, usize)> {
-        let pointer = self.pointer.load(Relaxed);
-        let (address, count) = range(pointer.addr(), self.length, offset, buffer)?;
-        Some((pointer.with_addr(address), count))
+    /// Returns the address of the offset, whose `count` bytes the caller keeps inside the view, checked in a debug build only.
+    fn at(&self, offset: u64, count: usize) -> *mut u8 {
+        debug_assert!(fits(self.length, offset, count), "{count} bytes at {offset} lie past the end of the view");
+        self.pointer.load(Relaxed).wrapping_add(offset as usize)
     }
 }
 
-impl StandaloneVolatileBytes for PointerBytes {
-    type Config = PointerAndLength;
-
-    fn new(config: PointerAndLength) -> PointerBytes {
+impl PointerBytes {
+    pub fn new(config: PointerAndLength) -> PointerBytes {
         PointerBytes { pointer: AtomicPtr::new(config.pointer), length: config.length }
     }
 }
 
-/// Reads from an offset in the view, as many bytes as the shorter of the buffer and the rest of the view.
+/// Reads exactly the bytes the caller asks for, which the caller's requirement keeps inside the view.
 impl VolatileBytes for PointerBytes {
     fn len(&self) -> u64 {
         self.length as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
-        self.at(offset, LENGTH).filter(|&(_, count)| count == LENGTH)?;
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
         self.read_at(offset, &mut bytes);
-        Some(bytes)
+        bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
-        let Some((from, count)) = self.at(offset, into.len()) else {
-            return usize::MIN;
-        };
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
+        let from = self.at(offset, into.len());
         #[expect(unsafe_code, reason = "the copy out of the bytes")]
-        // SAFETY: the `count` bytes from `from` lie inside the view and `count` is at most `into`'s length (both checked
-        // by `range`); the promise of `PointerAndLength::new` keeps the view readable with no reference over it, so
-        // `into`, a reference, is not over them.
+        // SAFETY: the requirement of `read_at`, which its caller keeps and a debug build checks in `at`, puts the
+        // `into.len()` bytes from `from` inside the view, and no check is made in a release build; the promise of
+        // `PointerAndLength::new` keeps the view readable with no reference over it, so `into`, a reference, is not over
+        // them.
         unsafe {
-            copy(into.as_mut_ptr(), from, count);
+            copy(into.as_mut_ptr(), from, into.len());
         }
-        count
     }
 }
 
-/// Writes to an offset in the view, as many bytes as the shorter of the buffer and the rest of the view.
+/// Writes exactly the bytes the caller gives, which the caller's requirement keeps inside the view.
 impl VolatileBytesMut for PointerBytes {
-    /// Checks the whole range first, so that a write that does not fit writes nothing.
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        if self.at(offset, LENGTH).is_none_or(|(_, count)| count < LENGTH) {
-            return false;
-        }
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         self.write_at(offset, &bytes);
-        true
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
-        let Some((to, count)) = self.at(offset, bytes.len()) else {
-            return usize::MIN;
-        };
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+        let to = self.at(offset, bytes.len());
         #[expect(unsafe_code, reason = "the copy into the bytes")]
-        // SAFETY: the `count` bytes from `to` lie inside the view and `count` is at most `bytes`'s length (both checked
-        // by `range`); the promise of `PointerAndLength::new` keeps the view writable with no reference over it, so
-        // `bytes`, a reference, is not over them.
+        // SAFETY: the requirement of `write_at`, which its caller keeps and a debug build checks in `at`, puts the
+        // `bytes.len()` bytes from `to` inside the view, and no check is made in a release build; the promise of
+        // `PointerAndLength::new` keeps the view writable with no reference over it, so `bytes`, a reference, is not
+        // over them.
         unsafe {
-            copy(to, bytes.as_ptr(), count);
+            copy(to, bytes.as_ptr(), bytes.len());
         }
-        count
     }
 
-    /// Takes the count from this view's range first and then cuts it to the source's, so one copy moves exactly it.
-    fn copy_from(&mut self, offset: u64, source: &PointerBytes, source_offset: u64, length: usize) -> usize {
-        let Some((to, room)) = self.at(offset, length) else {
-            return usize::MIN;
-        };
-        let Some((from, count)) = source.at(source_offset, room) else {
-            return usize::MIN;
-        };
+    fn copy_from(&mut self, offset: u64, source: &PointerBytes, source_offset: u64, length: usize) {
+        let (to, from) = (self.at(offset, length), source.at(source_offset, length));
         #[expect(unsafe_code, reason = "the copy from one view of the bytes to another")]
-        // SAFETY: the `count` bytes from `from` lie inside the source and the `count` bytes from `to` inside this view
-        // (`count` is at most `room`, both checked by `range`); the promise of `PointerAndLength::new` keeps both
-        // readable and writable with no reference over them. The two may overlap, which `copy` allows.
+        // SAFETY: the requirements of `copy_from`, which its caller keeps and a debug build checks in `at`, put the
+        // `length` bytes from `from` inside the source and the `length` bytes from `to` inside this view, and no check
+        // is made in a release build; the promise of `PointerAndLength::new` keeps both readable and writable with no
+        // reference over them. The two may overlap, which `copy` allows.
         unsafe {
-            copy(to, from, count);
+            copy(to, from, length);
         }
-        count
     }
 }
 
@@ -141,11 +121,25 @@ impl SharedVolatileBytesMut for PointerBytes {
     /// Cuts the part to what lies inside, which `narrow` never asks past; an offset past the end gives no bytes.
     fn narrow(&mut self, offset: u64, length: u64) -> PointerBytes {
         let wanted = usize::try_from(length).unwrap_or(usize::MAX);
-        let (pointer, length) = self.at(offset, wanted).unwrap_or((self.pointer.load(Relaxed), usize::MIN));
+        let (pointer, length) = self.inside(offset, wanted).unwrap_or((self.pointer.load(Relaxed), usize::MIN));
         PointerBytes { pointer: AtomicPtr::new(pointer), length }
     }
 
     fn combine(&mut self, _other: PointerBytes) {}
+}
+
+impl PointerBytes {
+    /// Returns the address of the offset and how many of the `wanted` bytes from it lie inside, if the offset is not past the end.
+    fn inside(&self, offset: u64, wanted: usize) -> Option<(*mut u8, usize)> {
+        let pointer = self.pointer.load(Relaxed);
+        let (address, count) = range(pointer.addr(), self.length, offset, wanted)?;
+        Some((pointer.with_addr(address), count))
+    }
+}
+
+/// Whether the `count` bytes from the offset lie inside `length` bytes, with no step that wraps.
+fn fits(length: usize, offset: u64, count: usize) -> bool {
+    usize::try_from(offset).ok().and_then(|at| at.checked_add(count)).is_some_and(|end| end <= length)
 }
 
 /// Returns the address of the byte at `offset` in the `length` bytes from `address`, and the count of bytes from it a
