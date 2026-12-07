@@ -2605,3 +2605,20 @@ Measured on ARM64 from fresh clones of pushed commits:
   hostile 64, lies 12 and effects 1 alone on each set, every conformance run 0; plants mine37-glue2c 4, lent 26,
   mine37-slice 17, mine37-glue 12, map 7, mine38-lent 14, mine38-glue 4, mine38-caller 2, rules 7, D01 to D09 9, E02 to
   E07 6, each caught.
+
+## Run 43 (2026-12-07): check 42's items, AC8 step 2 to 90 of 100 (logs in wcontainers-scratch/graphics-api-crates/r43/)
+
+- Check 42's blocking item (M05, with M10 and H05): serve.c now runs under a stub table of C's own in the direct crate's
+  hostile test (`every_copy_is_serve_c_s_own`). Each stub first writes 0xa5 over the client memory the call named, then
+  notes what serve.c passed. Every list and range serve.c passes on is covered (14 cases, 22 plants: the constants, the
+  draws and indices, the boxes, both subdata copies, vertex and shader buffers, scissors, viewports, vertex elements,
+  sampler states, stream output keys and offsets, sampler views, shader images). Rust's table moved to a generated
+  table.h, which serve.c and the stub table both include.
+- Check 42's K08: the constant entry now holds the range its keys list, only where C copied its whole length.
+- Check 42's K14: tests/linked.rs serves a screen in a build without the hostile feature. With the old gate back, that
+  build's suite fails to link (the plant runner reports this as DID NOT BUILD).
+- AC8 step 2: set_shader_images served (GALLIUM SERVED 90). Its union member is chosen as llvmpipe's lp_jit.c reads it:
+  `tex` for a texture, `tex2d_from_buf` for a buffer with PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER, else `buf`, and none
+  without a resource. A union rule may now name an object's field (`*resource->target`).
+- Left of AC8 step 2: the mapping group (buffer_map, buffer_unmap, the transfer vtable's three, texture_map,
+  texture_unmap, transfer_flush_region, the two SameAs). Then the Gallium fuzzer, G4 and G9.
