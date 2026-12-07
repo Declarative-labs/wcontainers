@@ -444,7 +444,8 @@ fn directed(format: &Format, sign: bool, m: u128, e: i64, nearest: u64, rmode: u
 fn conversions_from_integers_round_in_each_mode() {
     use Instruction as I;
     const SCALE: Field = Field::new(10, 6);
-    let integers: [u64; 12] = [
+    // Each width's most negative value and the values beside it, values that round and values that are exact.
+    let integers: [u64; 14] = [
         0,
         1,
         u64::MAX,
@@ -452,6 +453,8 @@ fn conversions_from_integers_round_in_each_mode() {
         0x7FFF_FFFF_FFFF_FFFF,
         (1 << 53) + 1,
         (1 << 24) + 1,
+        0x8000_0000,
+        0x7FFF_FFFF,
         0x8000_0001,
         0xFFFF_FFFF,
         0x1234_5678_9ABC_DEF1,
@@ -630,9 +633,24 @@ fn a_product_rounding_up_to_a_power_of_two_carries_into_the_exponent() {
     let toward_zero = 3 << ROUNDING_MODE_SHIFT;
     let (below, above) = (((1_u64 << 27) - 1) as f64, ((1_u64 << 27) + 1) as f64);
     let (below, above) = (below.to_bits(), above.to_bits());
-    assert_eq!(run(Instruction::FmulDouble, below, above, 0), (0x4350_0000_0000_0000, KEPT | INEXACT));
-    assert_eq!(run(Instruction::FmulDouble, below, above, toward_zero), (0x434F_FFFF_FFFF_FFFF, KEPT | INEXACT));
-    let (below, above) = (u64::from(8191.0_f32.to_bits()), u64::from(8193.0_f32.to_bits()));
-    assert_eq!(run(Instruction::FmulSingle, below, above, 0), (0x4C80_0000, KEPT | INEXACT));
-    assert_eq!(run(Instruction::FmulSingle, below, above, toward_zero), (0x4C7F_FFFF, KEPT | INEXACT));
+    assert_eq!(
+        run(Instruction::FmulDouble, below, above, 0),
+        (0x4350_0000_0000_0000, KEPT | INEXACT)
+    );
+    assert_eq!(
+        run(Instruction::FmulDouble, below, above, toward_zero),
+        (0x434F_FFFF_FFFF_FFFF, KEPT | INEXACT)
+    );
+    let (below, above) = (
+        u64::from(8191.0_f32.to_bits()),
+        u64::from(8193.0_f32.to_bits()),
+    );
+    assert_eq!(
+        run(Instruction::FmulSingle, below, above, 0),
+        (0x4C80_0000, KEPT | INEXACT)
+    );
+    assert_eq!(
+        run(Instruction::FmulSingle, below, above, toward_zero),
+        (0x4C7F_FFFF, KEPT | INEXACT)
+    );
 }
