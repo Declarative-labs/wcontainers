@@ -9,7 +9,7 @@ use wcontainers_direct3d_12_direct as direct3d_12_direct;
 use wcontainers_directx_graphics_infrastructure_direct as directx_graphics_infrastructure_direct;
 
 /// What one run counts, in the order the C writes them.
-pub const COUNTED: [&str; 29] = [
+pub const COUNTED: [&str; 31] = [
     "calls",
     "swept",
     "skipped",
@@ -39,6 +39,8 @@ pub const COUNTED: [&str; 29] = [
     "outs_compared",
     "outs_dropped",
     "addresses_passed",
+    "failed_outs",
+    "failed_out_wrong",
 ];
 
 /// How many exports the C takes.
@@ -1228,7 +1230,7 @@ pub const CHECKED_BIT: u32 = 32;
 /// saw answered.
 pub struct Counted {
     /// In the order of `COUNTED`.
-    pub counts: [u64; 29],
+    pub counts: [u64; 31],
     /// In the order of `CASES`, then `EXPORT_NAMES`.
     pub reached: Vec<u64>,
     /// In the same order: bit n (n below `CHECKED_BIT`) set when a call with out-pointer n null succeeded, and bit
@@ -1389,7 +1391,7 @@ pub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Cou
     if exports.len() != EXPORTS {
         return None;
     }
-    let mut counts = [0_u64; 29];
+    let mut counts = [0_u64; 31];
     let mut reached = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];
     let mut answered = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];
     #[expect(
@@ -1440,7 +1442,7 @@ pub fn self_test() -> Option<[u64; 13]> {
 #[derive(Clone)]
 pub struct Compared {
     /// In the order of `COUNTED`.
-    pub counts: [u64; 29],
+    pub counts: [u64; 31],
     /// In the order of `CASES`, then `EXPORT_NAMES`.
     pub compared: Vec<u64>,
     /// In the same order: bit n set when a call with out-pointer n null wrote another fixed out differently.
@@ -1453,7 +1455,7 @@ pub fn compare(seed: u64, calls: u64, exports: &[usize]) -> Option<Compared> {
     if exports.len() != EXPORTS {
         return None;
     }
-    let mut counts = [0_u64; 29];
+    let mut counts = [0_u64; 31];
     let mut compared = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];
     let mut dropped = vec![0_u64; compared.len()];
     #[expect(

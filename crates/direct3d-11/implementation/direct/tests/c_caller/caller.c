@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, ADDRESSES_PASSED, COUNTED };
+enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, ADDRESSES_PASSED, FAILED_OUTS, FAILED_OUT_WRONG, COUNTED };
 
 typedef struct GuidAbi { uint32_t data1; uint16_t data2, data3; uint8_t data4[8]; } GuidAbi;
 
@@ -890,6 +890,12 @@ static uint32_t *count_cell(State *s, uint64_t count) {
     return cell;
 }
 
+/* Whether all `size` bytes at `bytes` are zero. */
+static int all_zero(const uint8_t *bytes, uint64_t size) {
+    for (uint64_t i = 0; i < size; i++) if (bytes[i]) return 0;
+    return 1;
+}
+
 static uint8_t *out_bytes_fixed(State *s, uint64_t size) {
     /* (The comparing sweep's pair of calls writes every out but the one passed null, so that each is compared.) */
     if (!s->polite && !s->keep_mode && below(s, 16) == 0) { s->counted[NULL_POINTERS]++; return NULL; }
@@ -1150,6 +1156,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
@@ -1302,6 +1309,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 7);
         free((void *)a0);
         free((void *)a2);
@@ -1325,6 +1333,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 5 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a5) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a5, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a5) adopt(s, ok ? *a5 : NULL, 7);
         free((void *)a0);
         free((void *)a5);
@@ -1403,6 +1412,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
@@ -1516,6 +1526,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a0) adopt(s, ok ? *a0 : NULL, 133);
         free((void *)a0);
         break;
@@ -1606,6 +1617,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->zero_checked) { s->counted[CHECKED_CALLS]++; if (st != (int32_t)0x80070057u) s->counted[CHECKED_ACCEPTED]++; }
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 6);
         free((void *)a0);
         free((void *)a2);
@@ -1626,6 +1638,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->zero_checked) { s->counted[CHECKED_CALLS]++; if (st != (int32_t)0x80070057u) s->counted[CHECKED_ACCEPTED]++; }
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 53);
         free((void *)a0);
         free((void *)a2);
@@ -1646,6 +1659,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->zero_checked) { s->counted[CHECKED_CALLS]++; if (st != (int32_t)0x80070057u) s->counted[CHECKED_ACCEPTED]++; }
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 54);
         free((void *)a0);
         free((void *)a2);
@@ -1666,6 +1680,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->zero_checked) { s->counted[CHECKED_CALLS]++; if (st != (int32_t)0x80070057u) s->counted[CHECKED_ACCEPTED]++; }
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 56);
         free((void *)a0);
         free((void *)a2);
@@ -1685,6 +1700,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 48);
         free((void *)a1);
         free((void *)a2);
@@ -1704,6 +1720,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 59);
         free((void *)a1);
         free((void *)a2);
@@ -1723,6 +1740,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 44);
         free((void *)a1);
         free((void *)a2);
@@ -1742,6 +1760,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 15);
         free((void *)a1);
         free((void *)a2);
@@ -1766,6 +1785,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a4) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a4, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a4) adopt(s, ok ? *a4 : NULL, 33);
         free((void *)a0);
         free((void *)a2);
@@ -1788,6 +1808,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, 61);
         free((void *)a0);
         free((void *)a3);
@@ -1809,6 +1830,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, 30);
         free((void *)a0);
         free((void *)a3);
@@ -1838,6 +1860,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a8) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a8, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a8) adopt(s, ok ? *a8 : NULL, 30);
         free((void *)a0);
         free((void *)a2);
@@ -1861,6 +1884,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, 35);
         free((void *)a0);
         free((void *)a3);
@@ -1882,6 +1906,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, 31);
         free((void *)a0);
         free((void *)a3);
@@ -1903,6 +1928,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, 28);
         free((void *)a0);
         free((void *)a3);
@@ -1924,6 +1950,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, 10);
         free((void *)a0);
         free((void *)a3);
@@ -1942,6 +1969,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a0) adopt(s, ok ? *a0 : NULL, 8);
         free((void *)a0);
         break;
@@ -1959,6 +1987,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 4);
         free((void *)a0);
         free((void *)a1);
@@ -1977,6 +2006,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 14);
         free((void *)a0);
         free((void *)a1);
@@ -1995,6 +2025,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 39);
         free((void *)a0);
         free((void *)a1);
@@ -2013,6 +2044,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 47);
         free((void *)a0);
         free((void *)a1);
@@ -2031,6 +2063,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 37);
         free((void *)a0);
         free((void *)a1);
@@ -2049,6 +2082,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 36);
         free((void *)a0);
         free((void *)a1);
@@ -2067,6 +2101,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 11);
         free((void *)a0);
         free((void *)a1);
@@ -2085,6 +2120,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 23);
         free((void *)a1);
         break;
@@ -2104,6 +2140,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -2123,6 +2160,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
@@ -2142,6 +2180,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         break;
@@ -2343,6 +2382,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 24);
         free((void *)a1);
         break;
@@ -2360,6 +2400,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 5);
         free((void *)a0);
         free((void *)a1);
@@ -2378,6 +2419,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 40);
         free((void *)a0);
         free((void *)a1);
@@ -2403,6 +2445,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a5) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a5, 4)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a6) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a6, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 5, a5, 4);
         if (a6) adopt(s, ok ? *a6 : NULL, 77);
         free((void *)a1);
@@ -2427,6 +2471,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -2449,6 +2494,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, a2_interface);
         free((void *)a0);
         free((void *)a2);
@@ -2484,6 +2530,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 25);
         free((void *)a1);
         break;
@@ -2520,6 +2567,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 3, a3, 4);
         free((void *)a3);
         break;
@@ -2561,6 +2609,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 41);
         free((void *)a0);
         free((void *)a1);
@@ -2580,6 +2629,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 49);
         free((void *)a1);
         free((void *)a2);
@@ -2599,6 +2649,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 60);
         free((void *)a1);
         free((void *)a2);
@@ -2618,6 +2669,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 45);
         free((void *)a1);
         free((void *)a2);
@@ -2636,6 +2688,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 38);
         free((void *)a0);
         free((void *)a1);
@@ -2670,6 +2723,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 26);
         free((void *)a1);
         break;
@@ -2708,6 +2762,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
@@ -2740,6 +2795,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -2761,6 +2817,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, a2_interface);
         free((void *)a2);
         free((void *)a3);
@@ -2960,6 +3017,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a4) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a4, 16)) s->counted[FAILED_OUT_WRONG]++; }
         free((void *)a4);
         break;
     }
@@ -4664,6 +4722,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 9);
         free((void *)a1);
         break;
@@ -6056,6 +6115,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 8)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
@@ -6085,6 +6145,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 8616)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 8616);
         free((void *)a0);
         break;
@@ -6116,6 +6177,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 20)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 20);
         free((void *)a0);
         free((void *)a1);
@@ -6135,6 +6197,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 24)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 24);
         free((void *)a1);
         break;
@@ -6157,6 +6220,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 12)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, 20)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 12);
         if (ok && s->keep_mode) note_out(s, 3, a3, 20);
         free((void *)a2);
@@ -6181,6 +6246,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 12)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, 20)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 12);
         if (ok && s->keep_mode) note_out(s, 3, a3, 20);
         free((void *)a2);
@@ -6202,6 +6269,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 50);
         free((void *)a1);
         free((void *)a2);
@@ -7379,6 +7447,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, 48)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 3, a3, 48);
         free((void *)a2);
         free((void *)a3);
@@ -7449,6 +7518,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, 8)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 3, a3, 8);
         free((void *)a2);
         free((void *)a3);
@@ -7468,6 +7538,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
@@ -7662,6 +7733,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 6 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a6) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a6, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 6, a6, 4);
         free((void *)a5);
         free((void *)a6);
@@ -7800,6 +7872,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 28)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 100)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 28);
         if (ok && s->keep_mode) note_out(s, 1, a1, 100);
         free((void *)a0);
@@ -7819,6 +7893,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 8)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
@@ -7854,6 +7929,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 66);
         free((void *)a0);
         free((void *)a1);
@@ -7875,6 +7951,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 71);
         free((void *)a2);
         break;
@@ -7893,6 +7970,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 3);
         free((void *)a1);
         break;
@@ -7913,6 +7991,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, 12);
         free((void *)a0);
         free((void *)a1);
@@ -7934,6 +8013,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 67);
         free((void *)a1);
         free((void *)a2);
@@ -7954,6 +8034,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, 74);
         free((void *)a2);
         free((void *)a3);
@@ -7974,6 +8055,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, 75);
         free((void *)a2);
         free((void *)a3);
@@ -7993,6 +8075,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 72);
         free((void *)a0);
         free((void *)a1);
@@ -8024,6 +8107,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 16)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 16);
         free((void *)a1);
         break;
@@ -8043,6 +8127,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a0);
         free((void *)a2);
@@ -8062,6 +8147,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a0);
         free((void *)a1);
@@ -8082,6 +8168,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 100)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 100);
         free((void *)a0);
         free((void *)a2);
@@ -8102,6 +8189,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 24)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 24);
         free((void *)a0);
         free((void *)a1);
@@ -8124,6 +8212,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, 16)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 3, a3, 16);
         free((void *)a0);
         free((void *)a1);
@@ -8182,6 +8271,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, 4)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a4) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a4, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 3, a3, 4);
         if (ok && s->keep_mode) note_out(s, 4, a4, 4);
         free((void *)a0);
@@ -8210,6 +8301,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 6 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a6) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a6, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 6, a6, 4);
         free((void *)a0);
         free((void *)a3);
@@ -8238,6 +8330,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 6 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a5) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a5, 4)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a6) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a6, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 5, a5, 4);
         if (ok && s->keep_mode) note_out(s, 6, a6, 4);
         free((void *)a0);
@@ -8265,6 +8359,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a4) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a4, 16)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 4, a4, 16);
         free((void *)a0);
         free((void *)a2);
@@ -8354,6 +8449,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 40)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 40);
         free((void *)a0);
         break;
@@ -8372,6 +8468,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
@@ -8389,6 +8486,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 36)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 36);
         free((void *)a0);
         break;
@@ -8407,6 +8505,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 20)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 20);
         free((void *)a1);
         break;
@@ -8426,6 +8525,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 20)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 20);
         free((void *)a2);
         break;
@@ -8444,6 +8544,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 16)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 16);
         free((void *)a1);
         break;
@@ -8465,6 +8566,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a4) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a4, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 4, a4, 4);
         free((void *)a4);
         break;
@@ -8796,6 +8898,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a0);
         free((void *)a1);
@@ -8818,6 +8921,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -8869,6 +8973,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a0);
         free((void *)a0_1);
@@ -8907,6 +9012,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a0);
         free((void *)a0_1);
@@ -8934,6 +9040,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 5 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a5) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a5, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a5) adopt(s, ok ? *a5 : NULL, a4_interface);
         free((void *)a4);
         free((void *)a5);
@@ -8965,6 +9072,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a0);
         free((void *)a1);
@@ -9002,6 +9110,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a4) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a4, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a4) adopt(s, ok ? *a4 : NULL, a3_interface);
         free((void *)a1);
         free((void *)a3);
@@ -9143,6 +9252,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a6) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a6, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a6) adopt(s, ok ? *a6 : NULL, a5_interface);
         free((void *)a0);
         free((void *)a2);
@@ -9260,6 +9370,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, a2_interface);
         free((void *)a2);
         free((void *)a3);
@@ -9321,6 +9432,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a0);
         free((void *)a1);
@@ -10242,6 +10354,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 120);
         free((void *)a1);
         break;
@@ -10259,6 +10372,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 304)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 304);
         free((void *)a0);
         break;
@@ -10277,6 +10391,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 8)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 8);
         free((void *)a0);
         free((void *)a1);
@@ -10295,6 +10410,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 312)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 312);
         free((void *)a0);
         break;
@@ -10312,6 +10428,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 320)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 320);
         free((void *)a0);
         break;
@@ -10330,6 +10447,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
@@ -10362,6 +10480,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 32)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 32);
         free((void *)a2);
         break;
@@ -10395,6 +10514,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
@@ -10425,6 +10545,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 320)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 320);
         free((void *)a0);
         break;
@@ -10549,6 +10670,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 16)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 16);
         free((void *)a0);
         break;
@@ -10566,6 +10688,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 16)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 16);
         free((void *)a0);
         break;
@@ -10586,6 +10709,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a0);
@@ -10630,6 +10755,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a0) adopt(s, ok ? *a0 : NULL, 93);
         free((void *)a0);
         break;
@@ -10693,6 +10819,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
@@ -10723,6 +10850,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
@@ -10844,6 +10972,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -10888,6 +11017,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 93);
         free((void *)a1);
         break;
@@ -10919,6 +11049,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 8)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
@@ -10938,6 +11069,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, 133);
         free((void *)a1);
         free((void *)a2);
@@ -10957,6 +11089,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 93);
         free((void *)a1);
         break;
@@ -10975,6 +11108,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 94);
         free((void *)a1);
         break;
@@ -11021,6 +11155,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 5 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a5) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a5, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a5) adopt(s, ok ? *a5 : NULL, 134);
         free((void *)a2);
         free((void *)a3);
@@ -11044,6 +11179,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a4) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a4, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a4) adopt(s, ok ? *a4 : NULL, 134);
         free((void *)a2);
         free((void *)a4);
@@ -11063,6 +11199,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 8)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 8);
         free((void *)a1);
         break;
@@ -11082,6 +11219,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         break;
@@ -11100,6 +11238,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
@@ -11132,6 +11271,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         break;
@@ -11150,6 +11290,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
@@ -11183,6 +11324,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, 134);
         free((void *)a1);
         free((void *)a3);
@@ -11227,6 +11369,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -11267,6 +11410,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, a2_interface);
         free((void *)a2);
         free((void *)a3);
@@ -11286,6 +11430,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
@@ -11320,6 +11465,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a4) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a4, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a4) adopt(s, ok ? *a4 : NULL, 134);
         free((void *)a2);
         free((void *)a4);
@@ -11343,6 +11489,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 5 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a5) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a5, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a5) adopt(s, ok ? *a5 : NULL, 100);
         free((void *)a2);
         free((void *)a5);
@@ -11911,6 +12058,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -11929,6 +12077,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 96)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 96);
         free((void *)a0);
         break;
@@ -11950,6 +12099,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(uint32_t))) s->counted[FAILED_OUT_WRONG]++; }
         free((void *)a2);
         free((void *)a3);
         break;
@@ -11969,6 +12119,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 28)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 28);
         free((void *)a0);
         free((void *)a1);
@@ -12025,6 +12176,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4116)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4116);
         free((void *)a0);
         break;
@@ -12056,6 +12208,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 12324)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 12324);
         free((void *)a0);
         break;
@@ -12099,6 +12252,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 32)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 32);
         free((void *)a0);
         break;
@@ -12120,6 +12274,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(uint32_t))) s->counted[FAILED_OUT_WRONG]++; }
         free((void *)a2);
         free((void *)a3);
         break;
@@ -12139,6 +12294,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 32)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 32);
         free((void *)a0);
         free((void *)a1);
@@ -12171,6 +12327,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 127);
         free((void *)a1);
         break;
@@ -12202,6 +12359,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         break;
@@ -12222,6 +12380,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 3, a3, 4);
         free((void *)a3);
         break;
@@ -12244,6 +12403,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a4) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a4, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a4) adopt(s, ok ? *a4 : NULL, 127);
         free((void *)a3);
         free((void *)a4);
@@ -12262,6 +12422,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 152)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 152);
         free((void *)a0);
         break;
@@ -12279,6 +12440,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
@@ -12316,6 +12478,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 48)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 48);
         if (a2) adopt(s, ok ? *a2 : NULL, 128);
         free((void *)a1);
@@ -12339,6 +12503,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a1);
         free((void *)a2);
@@ -12361,6 +12526,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a1);
         free((void *)a2);
@@ -12386,6 +12552,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 4)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, 24)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         if (ok && s->keep_mode) note_out(s, 3, a3, 24);
         free((void *)a1);
@@ -12442,6 +12610,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 8)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
@@ -12459,6 +12628,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
@@ -12489,6 +12659,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
@@ -12507,6 +12678,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, 132);
         free((void *)a1);
         break;
@@ -12536,6 +12708,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 20)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 20);
         free((void *)a0);
         break;
@@ -12578,6 +12751,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 8)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 8);
         free((void *)a1);
         break;
@@ -12614,6 +12788,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
@@ -12651,6 +12827,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -12684,6 +12861,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         if (a1) adopt(s, ok ? *a1 : NULL, 120);
         free((void *)a0);
@@ -12703,6 +12882,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 72)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 72);
         free((void *)a0);
         break;
@@ -12751,6 +12931,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a0) adopt(s, ok ? *a0 : NULL, 120);
         free((void *)a0);
         break;
@@ -12768,6 +12949,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 32)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 32);
         free((void *)a0);
         break;
@@ -12785,6 +12967,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
@@ -12802,6 +12985,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 48)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 48);
         free((void *)a0);
         break;
@@ -12819,6 +13003,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 20)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 20);
         free((void *)a0);
         break;
@@ -12836,6 +13021,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 8)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
@@ -12855,6 +13041,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -12895,6 +13082,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a0) adopt(s, ok ? *a0 : NULL, 120);
         free((void *)a0);
         break;
@@ -12926,6 +13114,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 16)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 16);
         free((void *)a0);
         break;
@@ -12956,6 +13145,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
@@ -12990,6 +13180,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a0);
@@ -13022,6 +13214,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
@@ -13065,6 +13258,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 24)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 24);
         free((void *)a0);
         break;
@@ -13095,6 +13289,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
@@ -13152,6 +13347,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a0) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a0, 40)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 0, a0, 40);
         free((void *)a0);
         break;
@@ -13186,6 +13382,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, 4)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, 4)) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a1);
@@ -13257,6 +13455,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -13275,6 +13474,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a1) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a1, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -13294,6 +13494,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -13333,6 +13534,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -13360,6 +13562,9 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a7) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a7, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a8) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a8, 4)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a9) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a9, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 8, a8, 4);
         if (a7) adopt(s, ok ? *a7 : NULL, 16);
         if (a9) adopt(s, ok ? *a9 : NULL, 23);
@@ -13395,6 +13600,10 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         if (s->zero_checked) { s->counted[CHECKED_CALLS]++; if (st != (int32_t)0x80070057u) s->counted[CHECKED_ACCEPTED]++; }
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a8) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a8, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a9) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a9, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a10) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a10, 4)) s->counted[FAILED_OUT_WRONG]++; }
+        if (!ok && a11) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a11, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (ok && s->keep_mode) note_out(s, 10, a10, 4);
         if (a8) adopt(s, ok ? *a8 : NULL, 133);
         if (a9) adopt(s, ok ? *a9 : NULL, 16);
@@ -13421,6 +13630,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
         if (a3) adopt(s, ok ? *a3 : NULL, a2_interface);
         free((void *)a2);
         free((void *)a3);

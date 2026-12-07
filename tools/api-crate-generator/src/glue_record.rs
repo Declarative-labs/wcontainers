@@ -56,7 +56,7 @@ fn presence_of(name: &str, ty: &str) -> Option<String> {
 /// The recorder's log, objects, bytes and helpers, the same in every recorder crate.
 pub(super) const RECORDER_BASE: &str = r#"use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
@@ -103,6 +103,21 @@ static LIST_LENGTH: AtomicU64 = AtomicU64::new(2);
 /// that a test drives the glues' limit on such a list.
 pub fn answer_lists_of(length: Option<u32>) {
     LIST_LENGTH.store(length.map_or(2, u64::from), Ordering::SeqCst);
+}
+
+/// Whether every method that may answer an object or none answers none (`answer_none`).
+static ANSWER_NONE: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether every method that may answer an object or none answers none from now on (as a system answers a getter
+/// of what was never set), so that a test drives the glues' writing of a null answer.
+pub fn answer_none(none: bool) {
+    ANSWER_NONE.store(none, Ordering::SeqCst);
+}
+
+/// Whether the recorder answers none where it may (`answer_none`).
+#[allow(dead_code, reason = "a recorder with no method that may answer none reads none")]
+fn answering_none() -> bool {
+    ANSWER_NONE.load(Ordering::SeqCst)
 }
 
 /// How many elements a list asked how many of first holds now (`answer_lists_of`).
@@ -766,7 +781,14 @@ impl Writer<'_, '_> {
                 }
                 Part::ObjectOut { kinds, made } => {
                     let new = format!("{}::new()", self.recorded_type(kinds[0], from));
-                    answers.push(if *made { new } else { format!("Some({new})") });
+                    // The recorder answers none where it may when a test asks it to (`answer_none`).
+                    answers.push(if *made {
+                        new
+                    } else if known {
+                        format!("if answering_none() {{ None }} else {{ Some({new}) }}")
+                    } else {
+                        format!("Some({new})")
+                    });
                 }
                 Part::ValueOut { element, .. } => match (one_of, element.as_ref()) {
                     (Some((value, list, default)), Part::Value { rust, .. }) if param.name == value => {

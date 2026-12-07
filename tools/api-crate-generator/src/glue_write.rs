@@ -2016,15 +2016,15 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let lib = format!(
         "//! {HEADER}\n//!\n//! {} through its C ABI: the serving glue (raw C calls in, any implementation of the traits out) and the\n//! calling glue (the C side's objects as an implementation of the traits). Every `unsafe` of the API is here, each marked.\n\n#[path = \"abi.rs\"]\npub mod abi;\n#[path = \"call.rs\"]\nmod call;\n#[path = \"data.rs\"]\nmod data;\n{lengths_module}#[path = \"serve.rs\"]\nmod serve;\n\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use abi::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use call::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use serve::*;\n{heaps_use}\nuse wcontainers_component_object_model_direct::GlueKey;\n\n#[expect(unsafe_code, reason = \"the glue's key, which only this crate's glue holds\")]\n// SAFETY: kept in this private static and passed only to the COM crate's glue functions.\nstatic KEY: GlueKey = unsafe {{ GlueKey::new() }};\n",
         spec.summary.trim_end_matches('.'),
-        heaps_use = format!(
-            "{}{}",
+        heaps_use = [
             match (descriptors, addresses) {
                 (true, true) => "pub use buffers::buffers_ranged;\npub use heaps::heaps_numbered;\n",
                 (true, false) => "pub use heaps::heaps_numbered;\n",
                 _ => "",
             },
             if mapped { "pub use mapped::mapped_outstanding;\n" } else { "" }
-        )
+        ]
+        .concat()
     );
     // A codec no glue of the crate calls is reached by nothing: it is not written.
     let users = format!("{lib}{abi_text}{serving}{calling}");
@@ -2149,46 +2149,6 @@ pub(crate) fn serialized(text: &str) -> String {
     out
 }
 
-#[cfg(test)]
-mod serialized_tests {
-    use super::serialized;
-
-    #[test]
-    fn every_test_and_only_a_test_is_opened_by_the_guard() {
-        let text = "fn helper() {\n}\n#[test]\nfn first() {\n    one();\n}\n#[test]\n#[expect(unsafe_code, reason = \"r\")]\nfn second() {\n}\nfn after() {\n}\n";
-        let expected = "fn helper() {\n}\n#[test]\nfn first() {\n    let _serial = serial();\n    one();\n}\n#[test]\n#[expect(unsafe_code, reason = \"r\")]\nfn second() {\n    let _serial = serial();\n}\nfn after() {\n}\n";
-        assert_eq!(serialized(text), expected);
-    }
-
-    #[test]
-    fn the_descriptor_tests_are_each_opened_by_the_guard_once() {
-        opened_once(include_str!("../templates/direct3d-12-direct/descriptors_c.rs"));
-    }
-
-    #[test]
-    fn the_c_caller_and_whole_hostile_tests_are_each_opened_by_the_guard_once() {
-        opened_once(include_str!("../harness/c-caller/c_caller.rs"));
-        opened_once(include_str!("../harness/whole/hostile.rs"));
-    }
-
-    #[test]
-    fn every_test_sharing_the_program_s_counts_is_opened_by_the_guard_once() {
-        opened_once(include_str!("../harness/hostile/lies.rs"));
-        opened_once(include_str!("../harness/hostile/effects.rs"));
-        opened_once(include_str!("../harness/whole/handed_out.rs"));
-        opened_once(include_str!("../harness/whole/lending.rs"));
-        opened_once(include_str!("../templates/direct3d-12-direct/fuzz.rs"));
-    }
-
-    /// Every test of `template` (none opened by the template itself) is opened by the guard exactly once.
-    fn opened_once(template: &str) {
-        let tests = template.matches("\n#[test]\n").count();
-        assert!(tests > 0, "the template has tests");
-        assert_eq!(template.matches("let _serial").count(), 0, "the template opens none itself");
-        assert_eq!(serialized(template).matches("\n    let _serial = serial();\n").count(), tests);
-    }
-}
-
 /// The count of calls that reached an entry the serving glue refuses by its form, and how a test reads it.
 const REFUSAL_COUNT: &str = "/// How many calls reached an entry this serving glue refuses by its form, in the whole program.\nstatic REFUSALS_REACHED: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);\n\n/// Returns how many calls reached an entry this serving glue refuses by its form, in the whole program: none, where\n/// every caller is the calling glue, which refuses each such call itself.\npub fn refusals_reached() -> usize {\n    REFUSALS_REACHED.load(core::sync::atomic::Ordering::Relaxed)\n}\n\n";
 
@@ -2260,7 +2220,11 @@ impl Writer<'_, '_> {
 /// 63badaa79): MinGW's libdxgi.a holds dxgi.dll's other five exports and not this one.
 const NOT_LINKED: &[(&str, &str)] = &[("dxgi.dll", "DXGIDisableVBlankVirtualization")];
 
-fn system_library(top_name: &str, dll: &str, entries: &[(String, String, (Vec<(String, String)>, String))]) -> String {
+/// An export of a system library as `system_library` takes it: its name, its Rust name, and its parameters (name, type)
+/// with its return type.
+type LibraryEntry = (String, String, (Vec<(String, String)>, String));
+
+fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String {
     let mut text = String::new();
     if entries.is_empty() {
         return text;
@@ -2427,4 +2391,44 @@ pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<S
         }
     }
     Some(text.replace("@IMPORTS@", &imports.join("\n")))
+}
+
+#[cfg(test)]
+mod serialized_tests {
+    use super::serialized;
+
+    #[test]
+    fn every_test_and_only_a_test_is_opened_by_the_guard() {
+        let text = "fn helper() {\n}\n#[test]\nfn first() {\n    one();\n}\n#[test]\n#[expect(unsafe_code, reason = \"r\")]\nfn second() {\n}\nfn after() {\n}\n";
+        let expected = "fn helper() {\n}\n#[test]\nfn first() {\n    let _serial = serial();\n    one();\n}\n#[test]\n#[expect(unsafe_code, reason = \"r\")]\nfn second() {\n    let _serial = serial();\n}\nfn after() {\n}\n";
+        assert_eq!(serialized(text), expected);
+    }
+
+    #[test]
+    fn the_descriptor_tests_are_each_opened_by_the_guard_once() {
+        opened_once(include_str!("../templates/direct3d-12-direct/descriptors_c.rs"));
+    }
+
+    #[test]
+    fn the_c_caller_and_whole_hostile_tests_are_each_opened_by_the_guard_once() {
+        opened_once(include_str!("../harness/c-caller/c_caller.rs"));
+        opened_once(include_str!("../harness/whole/hostile.rs"));
+    }
+
+    #[test]
+    fn every_test_sharing_the_program_s_counts_is_opened_by_the_guard_once() {
+        opened_once(include_str!("../harness/hostile/lies.rs"));
+        opened_once(include_str!("../harness/hostile/effects.rs"));
+        opened_once(include_str!("../harness/whole/handed_out.rs"));
+        opened_once(include_str!("../harness/whole/lending.rs"));
+        opened_once(include_str!("../templates/direct3d-12-direct/fuzz.rs"));
+    }
+
+    /// Every test of `template` (none opened by the template itself) is opened by the guard exactly once.
+    fn opened_once(template: &str) {
+        let tests = template.matches("\n#[test]\n").count();
+        assert!(tests > 0, "the template has tests");
+        assert_eq!(template.matches("let _serial").count(), 0, "the template opens none itself");
+        assert_eq!(serialized(template).matches("\n    let _serial = serial();\n").count(), tests);
+    }
 }

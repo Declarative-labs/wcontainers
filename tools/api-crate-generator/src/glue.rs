@@ -148,6 +148,18 @@ struct Selected {
     members: Vec<(i32, Vec<u64>)>,
 }
 
+/// How an argument of a call of the conformance suite's limit drive is at a glue's limit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Limited {
+    /// An array: the one element the suite passes, `at` times.
+    Array,
+    /// A count of arrays out: `at`.
+    Count,
+    /// A structure whose field at this Rust path (`vs.shader_bytecode`) points at elements: the elements the suite puts
+    /// there, repeated to `at`.
+    Field(String),
+}
+
 /// A field of a structure passed in that points at memory of its own, or is an object, at any depth of the structures it
 /// holds by value.
 #[derive(Clone)]
@@ -369,9 +381,12 @@ pub(super) struct Writer<'g, 'a> {
     pub(super) union_tests: RefCell<Vec<(String, String)>>,
     /// The structures whose offsets of fields pointing at memory (`POINTED_`) the crate being written holds.
     pointed_written: RefCell<BTreeSet<String>>,
-    /// While the conformance suite writes a call of its limit drive: the arguments at a glue's limit, by name, each an
-    /// array (`true`: the one element the suite passes, `at` times) or a count (`false`: `at`).
-    suite_limit: RefCell<Vec<(String, bool)>>,
+    /// While the conformance suite writes a call of its limit drive: the arguments at a glue's limit, by name, each with
+    /// how it is at the limit.
+    suite_limit: RefCell<Vec<(String, Limited)>>,
+    /// While the conformance suite writes a call of its null-element drive: every element of an array of objects that may
+    /// each be none is none.
+    suite_none: std::cell::Cell<bool>,
     /// While the hostile implementation writes the text of one list: the path of each field holding an object it named.
     object_paths: RefCell<Vec<String>>,
     /// Every list place of the hostile crate being written, with each path an object in it is held at (`OBJECT_PATHS`).
@@ -400,6 +415,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             union_tests: RefCell::new(Vec::new()),
             pointed_written: RefCell::new(BTreeSet::new()),
             suite_limit: RefCell::new(Vec::new()),
+            suite_none: std::cell::Cell::new(false),
             object_paths: RefCell::new(Vec::new()),
             listed_paths: RefCell::new(Vec::new()),
         }

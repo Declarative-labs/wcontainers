@@ -21,7 +21,7 @@ use wcontainers_directx_graphics_infrastructure_recorder as directx_graphics_inf
 
 use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
@@ -75,6 +75,24 @@ static LIST_LENGTH: AtomicU64 = AtomicU64::new(2);
 /// that a test drives the glues' limit on such a list.
 pub fn answer_lists_of(length: Option<u32>) {
     LIST_LENGTH.store(length.map_or(2, u64::from), Ordering::SeqCst);
+}
+
+/// Whether every method that may answer an object or none answers none (`answer_none`).
+static ANSWER_NONE: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether every method that may answer an object or none answers none from now on (as a system answers a getter
+/// of what was never set), so that a test drives the glues' writing of a null answer.
+pub fn answer_none(none: bool) {
+    ANSWER_NONE.store(none, Ordering::SeqCst);
+}
+
+/// Whether the recorder answers none where it may (`answer_none`).
+#[allow(
+    dead_code,
+    reason = "a recorder with no method that may answer none reads none"
+)]
+fn answering_none() -> bool {
+    ANSWER_NONE.load(Ordering::SeqCst)
 }
 
 /// How many elements a list asked how many of first holds now (`answer_lists_of`).
@@ -3065,7 +3083,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedAuthenticatedChannel<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -3298,7 +3320,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBlendState<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -3522,7 +3548,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBuffer<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -4242,7 +4272,11 @@ impl<A: Recorded> direct3d_11::ClassInstance for RecordedClassInstance<A> {
     fn get_class_linkage(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::ClassLinkage> {
         record("ID3D11ClassInstance::GetClassLinkage()".to_string());
         record_arguments("ID3D11ClassInstance::GetClassLinkage()".to_string());
-        Some(RecordedClassLinkage::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedClassLinkage::new())
+        }
     }
     fn get_desc(&self) -> direct3d_11::structures::ClassInstanceDesc {
         record("ID3D11ClassInstance::GetDesc()".to_string());
@@ -4282,7 +4316,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassInstance<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -4520,7 +4558,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassLinkage<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -4713,7 +4755,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCommandList<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -4900,7 +4946,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedComputeShader<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -5104,7 +5154,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCounter<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -5335,7 +5389,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCryptoSession<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -5572,9 +5630,11 @@ impl<A: Recorded> direct3d_11::Debug for RecordedDebug<A> {
     fn get_swap_chain(&self) -> Result<Option<<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>, component_object_model::structures::HResult>{
         record("ID3D11Debug::GetSwapChain()".to_string());
         record_arguments("ID3D11Debug::GetSwapChain()".to_string());
-        Ok(Some(
-            directx_graphics_infrastructure_recorder::RecordedSwapChain::new(),
-        ))
+        Ok(if answering_none() {
+            None
+        } else {
+            Some(directx_graphics_infrastructure_recorder::RecordedSwapChain::new())
+        })
     }
     fn validate_context(
         &self,
@@ -5682,7 +5742,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilState<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -5912,7 +5976,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilView<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -7029,7 +7097,11 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
     ) -> Option<<Self::Api as direct3d_11::Direct3D11>::DeviceContext> {
         record("ID3D11Device3::GetImmediateContext3()".to_string());
         record_arguments("ID3D11Device3::GetImmediateContext3()".to_string());
-        Some(RecordedDeviceContext::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDeviceContext::new())
+        }
     }
     fn create_deferred_context3(
         &self,
@@ -7123,7 +7195,11 @@ impl<A: Recorded> direct3d_11::Device2 for RecordedDevice<A> {
     ) -> Option<<Self::Api as direct3d_11::Direct3D11>::DeviceContext> {
         record("ID3D11Device2::GetImmediateContext2()".to_string());
         record_arguments("ID3D11Device2::GetImmediateContext2()".to_string());
-        Some(RecordedDeviceContext::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDeviceContext::new())
+        }
     }
     fn create_deferred_context2(
         &self,
@@ -7212,7 +7288,11 @@ impl<A: Recorded> direct3d_11::Device1 for RecordedDevice<A> {
     ) -> Option<<Self::Api as direct3d_11::Direct3D11>::DeviceContext> {
         record("ID3D11Device1::GetImmediateContext1()".to_string());
         record_arguments("ID3D11Device1::GetImmediateContext1()".to_string());
-        Some(RecordedDeviceContext::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDeviceContext::new())
+        }
     }
     fn create_deferred_context1(
         &self,
@@ -7289,7 +7369,11 @@ impl<A: Recorded> direct3d_11::Device1 for RecordedDevice<A> {
         ));
         Ok((
             direct3d_common::enumerations::FeatureLevel(70),
-            Some(RecordedDeviceContextState::new()),
+            if answering_none() {
+                None
+            } else {
+                Some(RecordedDeviceContextState::new())
+            },
         ))
     }
     fn open_shared_resource1(
@@ -9155,7 +9239,11 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     ) -> Option<<Self::Api as direct3d_11::Direct3D11>::DeviceContext> {
         record("ID3D11Device::GetImmediateContext()".to_string());
         record_arguments("ID3D11Device::GetImmediateContext()".to_string());
-        Some(RecordedDeviceContext::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDeviceContext::new())
+        }
     }
     fn set_exception_mode(
         &self,
@@ -10726,7 +10814,11 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
             "ID3D11DeviceContext1::SwapDeviceContextState(state={:?})",
             named("direct3d_11::DeviceContextState", state.identity())
         ));
-        Some(RecordedDeviceContextState::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDeviceContextState::new())
+        }
     }
     fn clear_view(
         &self,
@@ -12351,7 +12443,11 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     fn ia_get_input_layout(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::InputLayout> {
         record("ID3D11DeviceContext::IAGetInputLayout()".to_string());
         record_arguments("ID3D11DeviceContext::IAGetInputLayout()".to_string());
-        Some(RecordedInputLayout::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedInputLayout::new())
+        }
     }
     fn ia_get_vertex_buffers(
         &self,
@@ -12390,7 +12486,11 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         record("ID3D11DeviceContext::IAGetIndexBuffer()".to_string());
         record_arguments("ID3D11DeviceContext::IAGetIndexBuffer()".to_string());
         (
-            Some(RecordedBuffer::new()),
+            if answering_none() {
+                None
+            } else {
+                Some(RecordedBuffer::new())
+            },
             directx_graphics_infrastructure::enumerations::Format(59),
             66_u32,
         )
@@ -12475,7 +12575,14 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         record("ID3D11DeviceContext::GetPredication()".to_string());
         record_arguments("ID3D11DeviceContext::GetPredication()".to_string());
-        (Some(RecordedPredicate::new()), true)
+        (
+            if answering_none() {
+                None
+            } else {
+                Some(RecordedPredicate::new())
+            },
+            true,
+        )
     }
     fn gs_get_shader_resources(
         &self,
@@ -12535,7 +12642,11 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             (0..num_views)
                 .map(|_| Some(RecordedRenderTargetView::new()))
                 .collect(),
-            Some(RecordedDepthStencilView::new()),
+            if answering_none() {
+                None
+            } else {
+                Some(RecordedDepthStencilView::new())
+            },
         )
     }
     fn om_get_render_targets_and_unordered_access_views(
@@ -12563,7 +12674,11 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             (0..num_rt_vs)
                 .map(|_| Some(RecordedRenderTargetView::new()))
                 .collect(),
-            Some(RecordedDepthStencilView::new()),
+            if answering_none() {
+                None
+            } else {
+                Some(RecordedDepthStencilView::new())
+            },
             (0..num_ua_vs)
                 .map(|_| Some(RecordedUnorderedAccessView::new()))
                 .collect(),
@@ -12579,7 +12694,11 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         record("ID3D11DeviceContext::OMGetBlendState()".to_string());
         record_arguments("ID3D11DeviceContext::OMGetBlendState()".to_string());
         (
-            Some(RecordedBlendState::new()),
+            if answering_none() {
+                None
+            } else {
+                Some(RecordedBlendState::new())
+            },
             core::array::from_fn(|_| 66.5_f32),
             73_u32,
         )
@@ -12592,7 +12711,14 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         record("ID3D11DeviceContext::OMGetDepthStencilState()".to_string());
         record_arguments("ID3D11DeviceContext::OMGetDepthStencilState()".to_string());
-        (Some(RecordedDepthStencilState::new()), 53_u32)
+        (
+            if answering_none() {
+                None
+            } else {
+                Some(RecordedDepthStencilState::new())
+            },
+            53_u32,
+        )
     }
     fn so_get_targets(
         &self,
@@ -12614,7 +12740,11 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     fn rs_get_state(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::RasterizerState> {
         record("ID3D11DeviceContext::RSGetState()".to_string());
         record_arguments("ID3D11DeviceContext::RSGetState()".to_string());
-        Some(RecordedRasterizerState::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedRasterizerState::new())
+        }
     }
     fn rs_get_viewports(&self) -> Vec<direct3d_11::structures::Viewport> {
         record("ID3D11DeviceContext::RSGetViewports()".to_string());
@@ -12906,7 +13036,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContext<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -13151,7 +13285,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDomainShader<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -13380,7 +13518,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedFence<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -13567,7 +13709,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedGeometryShader<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -13754,7 +13900,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedHullShader<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -14301,7 +14451,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedInputLayout<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -14548,7 +14702,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPixelShader<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -14754,7 +14912,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPredicate<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -14970,7 +15132,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedQuery<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -15215,7 +15381,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRasterizerState<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -15614,7 +15784,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRenderTargetView<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -15818,7 +15992,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedSamplerState<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -16151,7 +16329,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedShaderResourceView<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -16813,7 +16995,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture1D<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -17604,7 +17790,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture2D<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -18631,7 +18821,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture3D<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -19607,7 +19801,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedUnorderedAccessView<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -19794,7 +19992,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVertexShader<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -21566,7 +21768,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoContext<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -21823,7 +22029,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoder<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -22037,7 +22247,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoderOutputView<A>
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -22889,7 +23103,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessor<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -23238,7 +23456,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorEnumerator<
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -23448,7 +23670,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorInputView<A
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -23661,7 +23887,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorOutputView<
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,
@@ -23848,7 +24078,11 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContextState<A> {
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record("ID3D11DeviceChild::GetDevice()".to_string());
         record_arguments("ID3D11DeviceChild::GetDevice()".to_string());
-        Some(RecordedDevice::new())
+        if answering_none() {
+            None
+        } else {
+            Some(RecordedDevice::new())
+        }
     }
     fn get_private_data(
         &self,

@@ -9513,6 +9513,34 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             driven.panicked > panics,
         );
     }
+    // IDXGIDevice4::OfferResources1 on Device with every object element none
+    {
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        driven.attempt(|| {
+            let Some(this) = o.k64.as_ref() else {
+                return false;
+            };
+            failure_is_negative({
+                let answer = directx_graphics_infrastructure::Device4::offer_resources1(
+                    this,
+                    &[None],
+                    directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
+                    31_u32,
+                );
+                answers.every(format!(
+                    "IDXGIDevice4::OfferResources1 on Device with every object element none -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            })
+        });
+        answers.every_not_called_since(
+            every,
+            "IDXGIDevice4::OfferResources1 on Device with every object element none",
+            driven.panicked > panics,
+        );
+    }
     // IDXGIDevice4::ReclaimResources1 on Device
     {
         let every = answers.every_len();
@@ -9536,6 +9564,20 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         answers.every_not_called_since(
             every,
             "IDXGIDevice4::ReclaimResources1 on Device",
+            driven.panicked > panics,
+        );
+    }
+    // IDXGIDevice4::ReclaimResources1 on Device with every object element none
+    {
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        driven.attempt(|| {
+        let Some(this) = o.k64.as_ref() else { return false; };
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::reclaim_resources1(this, &[None]); answers.every(format!("IDXGIDevice4::ReclaimResources1 on Device with every object element none -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.every_not_called_since(
+            every,
+            "IDXGIDevice4::ReclaimResources1 on Device with every object element none",
             driven.panicked > panics,
         );
     }
@@ -9593,6 +9635,33 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             driven.panicked > panics,
         );
     }
+    // IDXGIDevice2::OfferResources on Device with every object element none
+    {
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        driven.attempt(|| {
+            let Some(this) = o.k64.as_ref() else {
+                return false;
+            };
+            failure_is_negative({
+                let answer = directx_graphics_infrastructure::Device2::offer_resources(
+                    this,
+                    &[None],
+                    directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
+                );
+                answers.every(format!(
+                    "IDXGIDevice2::OfferResources on Device with every object element none -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            })
+        });
+        answers.every_not_called_since(
+            every,
+            "IDXGIDevice2::OfferResources on Device with every object element none",
+            driven.panicked > panics,
+        );
+    }
     // IDXGIDevice2::ReclaimResources on Device
     {
         let every = answers.every_len();
@@ -9616,6 +9685,30 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         answers.every_not_called_since(
             every,
             "IDXGIDevice2::ReclaimResources on Device",
+            driven.panicked > panics,
+        );
+    }
+    // IDXGIDevice2::ReclaimResources on Device with every object element none
+    {
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        driven.attempt(|| {
+            let Some(this) = o.k64.as_ref() else {
+                return false;
+            };
+            failure_is_negative({
+                let answer =
+                    directx_graphics_infrastructure::Device2::reclaim_resources(this, &[None]);
+                answers.every(format!(
+                    "IDXGIDevice2::ReclaimResources on Device with every object element none -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            })
+        });
+        answers.every_not_called_since(
+            every,
+            "IDXGIDevice2::ReclaimResources on Device with every object element none",
             driven.panicked > panics,
         );
     }
@@ -17240,11 +17333,11 @@ pub fn every_limit_holds_through_both_glues<
 pub const LIMITS_DRIVEN: usize = 14;
 
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
-const CALLS: usize = 232;
+const CALLS: usize = 236;
 
 /// The number of answers the suite notes and compares: each answer of a method both glues carry to the
 /// implementation, and the caller's bytes after each such method that writes them.
-const COMPARED: usize = 434;
+const COMPARED: usize = 438;
 
 /// Makes an object of every kind the implementation makes and calls every method of every kind and every export on
 /// them: no method panics, a failure is negative, an object handed out equals its clone.

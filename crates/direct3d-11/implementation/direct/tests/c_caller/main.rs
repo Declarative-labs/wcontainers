@@ -333,6 +333,19 @@ fn an_honest_short_run_calls_every_kind_of_entry() {
         "a refusing entry answered other than E_NOTIMPL or wrote other than null and zeros: {}",
         printed(&counted)
     );
+    // A failed call wrote zeros to every single out given (null for an interface pointer, as COM asks), over the 0xa5
+    // the C caller put there.
+    assert!(
+        count(&counted, "failed_outs") > 0,
+        "no failed call was given an out: {}",
+        printed(&counted)
+    );
+    assert_eq!(
+        count(&counted, "failed_out_wrong"),
+        0,
+        "a failed call left an out other than zeros: {}",
+        printed(&counted)
+    );
     // The descriptor and GPU address lines: the entries the serving glue answers itself were called, and each answer was
     // one the line promises (a heap's start or zero; 32 for a heap type of a device of ours, else zero; a buffer's address,
     // aligned above every 32-bit number, or zero); descriptors and addresses were passed.
@@ -504,6 +517,11 @@ fn fuzz_every_table() {
         count(&total, "refused_wrong"),
         0,
         "a refusing entry answered other than E_NOTIMPL or wrote other than null and zeros"
+    );
+    assert_eq!(
+        count(&total, "failed_out_wrong"),
+        0,
+        "a failed call left an out other than zeros"
     );
     assert_eq!(
         count(&total, "answered_wrong"),

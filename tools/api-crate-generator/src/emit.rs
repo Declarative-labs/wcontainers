@@ -286,6 +286,10 @@ fn slice(apis: &[&Api], read: &mut metadata::Namespaces, interface_api: &mut BTr
     interface_api.retain(|interface_key, position| !sliced(*position) || keep.contains(interface_key));
 }
 
+/// The selected-union line of a structure (src/api.rs `Exception::Selected`): its picking field, its union field, and each
+/// value with the member it picks.
+pub(crate) type SelectedLine = (&'static str, &'static str, &'static [(i32, &'static str)]);
+
 impl<'a> Generator<'a> {
     fn new(index: &TypeIndex, apis: &'a [&'a Api]) -> Generator<'a> {
         let mut namespaces: Vec<&str> = vec![UNKNOWN.0, FOUNDATION];
@@ -311,7 +315,6 @@ impl<'a> Generator<'a> {
                 }
             }
         }
-        let mut read = read;
         let all_methods: BTreeMap<Key, Vec<Method>> = read.interfaces.iter().map(|(k, i)| (k.clone(), i.methods.clone())).collect();
         slice(apis, &mut read, &mut interface_api);
         let mut trait_names = HashMap::new();
@@ -536,7 +539,7 @@ impl<'a> Generator<'a> {
 
     /// The selected-union line of `record` (src/api.rs `Exception::Selected`): its picking field, its union field, and each
     /// value with the member it picks.
-    pub(crate) fn selected(&self, record: &str) -> Option<(&'static str, &'static str, &'static [(i32, &'static str)])> {
+    pub(crate) fn selected(&self, record: &str) -> Option<SelectedLine> {
         self.exceptions().find_map(|e| match e {
             Exception::Selected { record: r, selector, union, members } if *r == record => Some((*selector, *union, *members)),
             _ => None,

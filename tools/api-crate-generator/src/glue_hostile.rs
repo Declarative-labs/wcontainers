@@ -16,6 +16,14 @@ use super::{Part, Writer, direct_alias, snake};
 use crate::api::Exception;
 use crate::emit::{alias, package};
 
+/// A call of the conformance suite's limit drive: its label, the method's place, the lines it needs, the call, the limit
+/// (src/glue.rs `MOST_ELEMENTS` or `MOST_BYTES`), the answer a glue's refusal gives, and whether the implementation is
+/// asked how many first.
+type LimitCall<'limit> = (String, String, String, String, &'limit str, Option<String>, bool);
+
+/// A structure of structures.rs being read: its path, its fields (name and type), and whether it is a C union.
+type ListBeingRead = (String, Vec<(String, String)>, bool);
+
 /// The crate alias of an API's hostile implementation.
 fn hostile_alias(folder: &str) -> String {
     format!("{}_hostile", folder.replace('-', "_"))
@@ -1075,10 +1083,11 @@ impl Writer<'_, '_> {
     #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
     fn argument(&self, place: &str, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize, skip: &str, riid: Option<&str>) -> Option<String> {
         // The limit drive (`suite`): an argument at a glue's limit. A count is `at_u32`; an array is the one element the
-        // suite passes, `at` times (none when the suite passes no element).
-        let limited = self.suite_limit.borrow().iter().find(|(limited, _)| limited == name).map(|(_, array)| *array);
-        if let Some(array) = limited {
-            if !array {
+        // suite passes, `at` times (none when the suite passes no element); a structure's field pointing at elements is the
+        // elements the suite puts there, repeated to `at`.
+        let limited = self.suite_limit.borrow().iter().find(|(limited, _)| limited == name).map(|(_, how)| how.clone());
+        if let Some(how) = limited {
+            if how == super::Limited::Count {
                 return Some("at_u32".to_string());
             }
             let saved = self.suite_limit.replace(Vec::new());
@@ -1086,6 +1095,10 @@ impl Writer<'_, '_> {
             self.suite_limit.replace(saved);
             let value = value?;
             let (before, after) = if value.starts_with("Some(") { ("Some(", ")") } else { ("", "") };
+            if let super::Limited::Field(path) = how {
+                let structure = value.strip_prefix(before)?.strip_suffix(after)?.strip_prefix('&')?;
+                return Some(format!("{before}&{{ let mut limited = {structure}; limited.{path} = limited.{path}.iter().cycle().take(at).cloned().collect(); limited }}{after}"));
+            }
             let element = value.strip_prefix(before)?.strip_suffix(after)?.strip_prefix("&[")?.strip_suffix(']')?;
             if !one_element(element) {
                 return None;
@@ -1177,6 +1190,10 @@ impl Writer<'_, '_> {
             // One element, as every array the suite passes (arrays of one count must have one length): an object the
             // suite holds (or none), or a known value.
             if let Some(object) = element.trim().strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+                // The null-element drive: the element none, which C passes as a null pointer ("unbind this slot").
+                if self.suite_none.get() {
+                    return Some("&[None]".to_string());
+                }
                 match self.shape(object.trim(), scope) {
                     Shape::Object { kind, by_ref: true } => return Some(format!("&[{}]", self.object_of(kind))),
                     // A reference of several kinds: the first object held of any of them, or none (an expression, so that the
@@ -1571,7 +1588,7 @@ impl Writer<'_, '_> {
             Part::InterfaceOut { riid } => Some(glued.parts[*riid].0.clone()),
             _ => None,
         })?;
-        let inner = if result.starts_with("Result<") { result["Result<".len()..].rsplit_once(',').map_or(result, |(value, _)| value).trim() } else { result.trim() };
+        let inner = match result.strip_prefix("Result<") { Some(rest) => rest.rsplit_once(',').map_or(result, |(value, _)| value).trim(), None => result.trim() };
         let Shape::Unknown { kinds, .. } = self.shape(inner, scope) else { return None };
         let api = self.g.kinds[*kinds.first()?].api;
         let of_device = super::same_present(receiver, self.descriptor_kinds(api).map(|(device, _)| device));
@@ -2543,7 +2560,7 @@ impl Writer<'_, '_> {
         let mut makers: Vec<Maker> = Vec::new();
         // The limit drive's calls (label, place, prelude, call, the limit, the answer a refused call gives) and the limits
         // it cannot reach, each with why.
-        let mut limit_calls: Vec<(String, String, String, String, &str, Option<String>, bool)> = Vec::new();
+        let mut limit_calls: Vec<LimitCall<'_>> = Vec::new();
         let mut limits_skipped: Vec<String> = Vec::new();
         let check = |result: &str, call: &str, scope: &[usize]| -> String {
             if result.starts_with("Result<") {
@@ -2608,7 +2625,26 @@ impl Writer<'_, '_> {
                     let kind_label = if g.kinds[k].api == api { g.kinds[k].name.clone() } else { format!("{}{}", kind_api.top_trait.unwrap_or_default(), g.kinds[k].name) };
                     let label = format!("{place} on {kind_label}");
                     let logged = compared(&place, glued.is_some(), &result, &prelude, &every_noted(&label, &result, &call));
-                    calls.push((label, prelude, check(&result, &logged, &scope)));
+                    // The null-element drive: the same call with every element of each array of objects that may each be
+                    // none passed none (C's null, "unbind this slot"), which both glues must carry to the implementation as
+                    // none, the call going on.
+                    if glued.is_some() && inputs.iter().any(|(_, ty)| ty.contains("[Option<")) {
+                        self.suite_none.set(true);
+                        *self.seconds.borrow_mut() = Some(Vec::new());
+                        let nulled = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                        *self.seconds.borrow_mut() = None;
+                        self.suite_none.set(false);
+                        if let Some((nulled_prelude, nulled_call)) = nulled.filter(|(nulled_prelude, nulled_call)| *nulled_prelude != prelude || *nulled_call != call) {
+                            let nulled_label = format!("{label} with every object element none");
+                            let nulled_logged = compared(&place, true, &result, &nulled_prelude, &every_noted(&nulled_label, &result, &nulled_call));
+                            calls.push((label.clone(), prelude, check(&result, &logged, &scope)));
+                            calls.push((nulled_label, nulled_prelude, check(&result, &nulled_logged, &scope)));
+                        } else {
+                            calls.push((label, prelude, check(&result, &logged, &scope)));
+                        }
+                    } else {
+                        calls.push((label, prelude, check(&result, &logged, &scope)));
+                    }
                 }
                 // The limit drive: the same method with the arrays of each count a glue limits (src/glue.rs
                 // `count_limit`) at that limit, or one past it; only a method both glues carry to the implementation.
@@ -2624,10 +2660,10 @@ impl Writer<'_, '_> {
                     }
                     // The trait's arguments the count is in: the arrays in it counts (each `at` elements), or the count
                     // itself when it counts arrays out (the trait takes the count).
-                    let limited: Vec<(String, bool)> = glued.parts.iter().filter_map(|(name, part)| match part {
-                        Part::ValuesIn { count: c, .. } | Part::ObjectsIn { count: c, .. } if *c == count => Some((name.clone(), true)),
+                    let limited: Vec<(String, super::Limited)> = glued.parts.iter().filter_map(|(name, part)| match part {
+                        Part::ValuesIn { count: c, .. } | Part::ObjectsIn { count: c, .. } if *c == count => Some((name.clone(), super::Limited::Array)),
                         _ => None,
-                    }).chain(glued.parts.iter().enumerate().filter(|(at, _)| *at == count).filter(|_| glued.parts.iter().any(|(_, part)| matches!(part, Part::ValuesOut { count: c, by_pointer: false, .. } | Part::ObjectsOut { count: c, .. } if *c == count))).map(|(_, (name, _))| (name.clone(), false))).collect();
+                    }).chain(glued.parts.iter().enumerate().filter(|(at, _)| *at == count).filter(|_| glued.parts.iter().any(|(_, part)| matches!(part, Part::ValuesOut { count: c, by_pointer: false, .. } | Part::ObjectsOut { count: c, .. } if *c == count))).map(|(_, (name, _))| (name.clone(), super::Limited::Count))).collect();
                     // A count by pointer (a list asked how many of first): no argument carries it; the implementation's list
                     // is that long (the recorder's `answer_lists_of`, the drive's `lists`).
                     let asked_first = matches!(glued.parts[count].1, Part::CountByPointer);
@@ -2650,6 +2686,38 @@ impl Writer<'_, '_> {
                         continue;
                     }
                     limit_calls.push((label, place.clone(), prelude, logged, most, refused_answer(&result), asked_first));
+                }
+                // The same for each field of a structure in that points at elements of its own counted by another field
+                // (src/glue.rs `Indirect`): its elements at the glue's limit on them (`most_of`), or one past it.
+                let fields: Vec<(String, String, &str)> = glued.iter().flat_map(|glued| glued.parts.iter()).flat_map(|(name, part)| match part {
+                    Part::StructIn { coded, .. } => coded.indirect.iter().filter(|item| item.count.is_some() && !matches!(item.what, super::Pointed::Object { .. })).map(|item| (name.clone(), item.rust.clone(), super::most_of(&item.what))).collect::<Vec<_>>(),
+                    _ => Vec::new(),
+                }).collect();
+                for (name, path, most) in fields {
+                    let label = format!("{place} field {name}.{path}");
+                    if g.kinds[k].api != api {
+                        limits_skipped.push(format!("{label}: an object of {}'s, whose suite drives it", g.apis[g.kinds[k].api].folder));
+                        continue;
+                    }
+                    if !inputs.iter().any(|(input, _)| *input == name) {
+                        limits_skipped.push(format!("{label}: no argument of the trait carries it"));
+                        continue;
+                    }
+                    *self.suite_limit.borrow_mut() = vec![(name.clone(), super::Limited::Field(path.clone()))];
+                    *self.seconds.borrow_mut() = Some(Vec::new());
+                    let driven = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                    *self.seconds.borrow_mut() = None;
+                    self.suite_limit.borrow_mut().clear();
+                    let Some((prelude, call)) = driven.filter(|(_, call)| call.contains(&format!("limited.{path} = "))) else {
+                        limits_skipped.push(format!("{label}: the suite makes no element of its field"));
+                        continue;
+                    };
+                    let logged = compared(&place, true, &result, &prelude, &call);
+                    if logged == call {
+                        limits_skipped.push(format!("{label}: answered by a glue, not compared"));
+                        continue;
+                    }
+                    limit_calls.push((label, place.clone(), prelude, logged, most, refused_answer(&result), false));
                 }
                 if let Some(glued) = glued {
                     makers.extend(self.makers_of(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &result, &glued, &scope, codecs));
@@ -3008,7 +3076,7 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
         }
         if let Ok(text) = std::fs::read_to_string(crates.join(spec.folder).join("structures.rs")) {
             let mut union = false;
-            let mut current: Option<(String, Vec<(String, String)>, bool)> = None;
+            let mut current: Option<ListBeingRead> = None;
             let mut variants: Option<(String, Vec<(String, String)>)> = None;
             for line in text.lines() {
                 // A union whose member a field picks: an enum, one variant per member (`    Name(type),`).

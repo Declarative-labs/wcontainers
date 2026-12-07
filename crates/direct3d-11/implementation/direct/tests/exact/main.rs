@@ -159,6 +159,8 @@ unsafe extern "C" {
     fn exact_context_state(device: usize, flags: u32, iid: *const u8, state: *mut usize) -> i32;
     fn exact_input_layout(device: usize, name: *const core::ffi::c_char, out: *mut usize) -> i32;
     fn exact_stream_output(device: usize, name: *const core::ffi::c_char, out: *mut usize) -> i32;
+    fn exact_get(object: usize, slot: u32) -> usize;
+    fn exact_class_instance(device: usize, linkage: *mut usize, instance: *mut usize) -> i32;
 }
 
 #[expect(
@@ -1900,6 +1902,151 @@ fn a_swap_chain_description_past_the_ranges_never_reaches_the_system() {
         asked + 1,
         "two buffers pass and reach the system"
     );
+}
+
+/// The recorder answering none wherever it may (`answer_none`) while held: as the test that holds it fails or not, it
+/// answers as before once dropped.
+struct AnsweringNone;
+
+impl AnsweringNone {
+    fn on() -> AnsweringNone {
+        wcontainers_direct3d_11_recorder::answer_none(true);
+        AnsweringNone
+    }
+
+    fn off() {
+        wcontainers_direct3d_11_recorder::answer_none(false);
+    }
+}
+
+impl Drop for AnsweringNone {
+    fn drop(&mut self) {
+        AnsweringNone::off();
+    }
+}
+
+/// What the getter at `slot` of `object`'s table (exact.c `exact_get`, the slots d3d11.h orders) wrote through its out,
+/// which held 0xa5 bytes before.
+fn got(object: usize, slot: u32) -> usize {
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `object` is a reference the serving glue handed out, whose table holds at `slot` a getter of one interface
+    // pointer (`exact_get`'s list); the out is exact.c's own.
+    unsafe {
+        exact_get(object, slot)
+    }
+}
+
+/// Releases one reference of `object`: the count left.
+fn released(object: usize) -> u32 {
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `object` is a reference the serving glue handed out, given back once.
+    unsafe {
+        exact_release(object)
+    }
+}
+
+/// A getter whose implementation answers no object writes null through the serving glue (COM: an out interface pointer
+/// is null where there is no object), and one whose implementation answers an object writes that object, the same one
+/// when asked again (d3d11.h: ppImmediateContext "returns" the device's immediate context). The glue asks the
+/// implementation only where it recorded no object of that relation: a device made with ppImmediateContext null (which
+/// d3d11.h's `_COM_Outptr_opt_` lets C pass), a buffer whose device was released, and a class instance whose linkage was.
+#[test]
+fn a_getter_answered_none_writes_null_and_one_answered_an_object_writes_that_object() {
+    let _serial = serial();
+    let library = exports(Recorder);
+    let create = library.d_3d11_create_device as usize;
+    let mut device = 0_usize;
+    #[expect(
+        unsafe_code,
+        reason = "exact.c's caller, given the serving glue's own D3D11CreateDevice"
+    )]
+    // SAFETY: `create` is the serving glue's export, which takes what d3d11.h declares; the device's out is ours and the
+    // context's is null, which d3d11.h lets C pass.
+    let status = unsafe { exact_create_device(create, &mut device, core::ptr::null_mut()) };
+    assert!(
+        status >= 0 && device != 0,
+        "a device with no context asked for: {status:#x}"
+    );
+    let _answering = AnsweringNone::on();
+    assert_eq!(got(device, 40), 0, "GetImmediateContext answered none");
+    for (iid, slot) in [
+        (ids::IID_ID3D11_DEVICE1, 43),
+        (ids::IID_ID3D11_DEVICE2, 50),
+        (ids::IID_ID3D11_DEVICE3, 61),
+    ] {
+        let version = queried(device, &iid);
+        let answered = got(version, slot);
+        assert_eq!(
+            answered, 0,
+            "GetImmediateContext at slot {slot} answered none, not {answered:#x}"
+        );
+        released(version);
+    }
+    AnsweringNone::off();
+    let first = got(device, 40);
+    assert!(
+        first != 0 && first != usize::from_ne_bytes([0xa5; size_of::<usize>()]),
+        "GetImmediateContext answered an object"
+    );
+    assert_eq!(
+        got(device, 40),
+        first,
+        "GetImmediateContext answered the same context again"
+    );
+    released(first);
+    released(first);
+    // A buffer (D3D11_BUFFER_DESC: 256 bytes, D3D11_USAGE_DEFAULT, D3D11_BIND_VERTEX_BUFFER) whose device is released.
+    let desc: Vec<u8> = [256_u32, 0, 1, 0, 0, 0]
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect();
+    let mut buffer = 0_usize;
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `device` is the serving glue's device; `desc` holds D3D11_BUFFER_DESC's 24 bytes; no initial data.
+    let status = unsafe {
+        exact_create(
+            device,
+            0,
+            desc.as_ptr(),
+            0,
+            core::ptr::null(),
+            core::ptr::null(),
+            core::ptr::null(),
+            &mut buffer,
+        )
+    };
+    assert!(status >= 0 && buffer != 0, "a buffer: {status:#x}");
+    let mut linkage = 0_usize;
+    let mut instance = 0_usize;
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `device` is the serving glue's device; both outs are ours.
+    let status = unsafe { exact_class_instance(device, &mut linkage, &mut instance) };
+    assert!(
+        status >= 0 && linkage != 0 && instance != 0,
+        "a class instance: {status:#x}"
+    );
+    assert_eq!(released(linkage), 0, "the linkage released");
+    assert_eq!(released(device), 0, "the device released");
+    let _answering = AnsweringNone::on();
+    assert_eq!(
+        got(buffer, 3),
+        0,
+        "GetDevice of a buffer whose device was released answered none"
+    );
+    assert_eq!(
+        got(instance, 7),
+        0,
+        "GetClassLinkage of an instance whose linkage was released answered none"
+    );
+    AnsweringNone::off();
+    let answered = got(buffer, 3);
+    assert!(
+        answered != 0 && answered != usize::from_ne_bytes([0xa5; size_of::<usize>()]),
+        "GetDevice answered a device"
+    );
+    released(answered);
+    released(buffer);
+    released(instance);
 }
 
 /// The interface `iid` of `object`, asked through C.

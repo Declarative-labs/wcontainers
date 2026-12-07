@@ -179,6 +179,28 @@ void exact_swap_state(void *context1, void *state, void **previous) {
 typedef HRESULT (*QueryFunction)(void *, const void *, void **);
 HRESULT exact_query(void *object, const void *iid, void **out) { return SLOT(object, 0, QueryFunction)(object, iid, out); }
 
+/* A getter of one interface pointer that returns nothing, called at `slot` of `object`'s table (d3d11.h's order:
+   ID3D11Device::GetImmediateContext 40, ID3D11Device1::GetImmediateContext1 43, ID3D11Device2::GetImmediateContext2 50
+   (after ID3D11Device1's seven), ID3D11Device3::GetImmediateContext3 61, ID3D11DeviceChild::GetDevice 3, ID3D11ClassInstance::GetClassLinkage 7), its
+   out holding 0xa5 bytes first: what it wrote there. */
+typedef void (*GetterFunction)(void *, void **);
+void *exact_get(void *object, uint32_t slot) {
+    void *out;
+    memset(&out, 0xa5, sizeof out);
+    SLOT(object, slot, GetterFunction)(object, &out);
+    return out;
+}
+
+/* ID3D11Device::CreateClassLinkage (slot 19), then ID3D11ClassLinkage::CreateClassInstance (slot 8) of a class named
+   "known", every offset 0: the linkage and the instance, and the status of the last call made. */
+typedef HRESULT (*CreateLinkageFunction)(void *, void **);
+typedef HRESULT (*CreateInstanceFunction)(void *, const char *, uint32_t, uint32_t, uint32_t, uint32_t, void **);
+HRESULT exact_class_instance(void *device, void **linkage, void **instance) {
+    HRESULT status = SLOT(device, 19, CreateLinkageFunction)(device, linkage);
+    if (status < 0) return status;
+    return SLOT(*linkage, 8, CreateInstanceFunction)(*linkage, "known", 0, 0, 0, 0, instance);
+}
+
 /* The entries of `object`'s own table called with `this` in its place (a C program's wrong pointer): IUnknown's
    QueryInterface, AddRef and Release, and, for a context's table, Map of `resource` (writing where Map lent). */
 HRESULT exact_query_as(void *object, void *this, const void *iid, void **out) {

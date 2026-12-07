@@ -52,13 +52,27 @@ const NULL_TRIES: u32 = 1024;
 const LIMIT_TRIES: u64 = 4096;
 
 /// What one run counts, in the order the C writes them.
-const COUNTED: [&str; 29] = [
-    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted", "answered", "answered_wrong", "descriptors_passed", "outs_compared", "outs_dropped", "addresses_passed",
+const COUNTED: [&str; 31] = [
+    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted", "answered", "answered_wrong", "descriptors_passed", "outs_compared", "outs_dropped", "addresses_passed", "failed_outs", "failed_out_wrong",
 ];
 
 /// The bit of a case's word in `answered` (caller.c) that says the case was called with its checked description zeroed;
 /// the bits below it are its out-pointers' (bit n: a call with out-pointer n null succeeded).
 const CHECKED_BIT: u32 = 32;
+
+/// The size in C of a single out a failed call of the serving glue writes zeros to (src/glue_write.rs: every out is
+/// written on every path, zeros on failure), as C names it; none for an array out (zeros only within the glue's limit) and
+/// a mapping (the lent memory's own rule).
+fn failure_zeroed_size(part: &Part) -> Option<String> {
+    match part {
+        Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } => Some("sizeof(void *)".to_string()),
+        Part::ValueOut { size, .. } => Some(size.to_string()),
+        Part::StructOut { coded } | Part::LentOut { coded, .. } => Some(coded.size.to_string()),
+        Part::FixedOut { length, size, .. } => Some((length * size).to_string()),
+        Part::CountByPointer => Some("sizeof(uint32_t)".to_string()),
+        _ => None,
+    }
+}
 
 /// Whether a glued entry takes the id of the interface it hands out (`REFIID riid, void** ppv`).
 fn takes_riid(glued: &Glued) -> bool {
@@ -444,6 +458,15 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "        (void){call};\n        int ok = 1;");
         }
         let _ = writeln!(text, "        s->counted[ok ? SUCCEEDED : FAILED]++;\n        s->last_ok = ok;");
+        // A failed call writes zeros to every single out given (src/glue_write.rs: "Every out-parameter is written on every
+        // path: the answer, or zeros"; COM: an [out] interface pointer is null on failure), over the 0xa5 C put there.
+        if glued.status {
+            for (position, (_, part)) in glued.parts.iter().enumerate() {
+                if let Some(size) = failure_zeroed_size(part) {
+                    let _ = writeln!(text, "        if (!ok && a{position}) {{ s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a{position}, {size})) s->counted[FAILED_OUT_WRONG]++; }}");
+                }
+            }
+        }
         // Every value out of a fixed size the call wrote, which the comparing sweep keeps or compares (`note_out`).
         for (position, (_, part)) in glued.parts.iter().enumerate() {
             if let Some(size) = fixed_out_size(part) {
@@ -1230,7 +1253,7 @@ const C_PRELUDE: &str = r#"#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, ADDRESSES_PASSED, COUNTED };
+enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, ADDRESSES_PASSED, FAILED_OUTS, FAILED_OUT_WRONG, COUNTED };
 
 typedef struct GuidAbi { uint32_t data1; uint16_t data2, data3; uint8_t data4[8]; } GuidAbi;
 
@@ -1511,6 +1534,12 @@ static uint32_t *count_cell(State *s, uint64_t count) {
     uint32_t *cell = malloc(sizeof(uint32_t));
     if (cell) *cell = (uint32_t)count;
     return cell;
+}
+
+/* Whether all `size` bytes at `bytes` are zero. */
+static int all_zero(const uint8_t *bytes, uint64_t size) {
+    for (uint64_t i = 0; i < size; i++) if (bytes[i]) return 0;
+    return 1;
 }
 
 static uint8_t *out_bytes_fixed(State *s, uint64_t size) {

@@ -17,7 +17,7 @@ use wcontainers_direct3d_common as direct3d_common;
 
 use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
@@ -71,6 +71,24 @@ static LIST_LENGTH: AtomicU64 = AtomicU64::new(2);
 /// that a test drives the glues' limit on such a list.
 pub fn answer_lists_of(length: Option<u32>) {
     LIST_LENGTH.store(length.map_or(2, u64::from), Ordering::SeqCst);
+}
+
+/// Whether every method that may answer an object or none answers none (`answer_none`).
+static ANSWER_NONE: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether every method that may answer an object or none answers none from now on (as a system answers a getter
+/// of what was never set), so that a test drives the glues' writing of a null answer.
+pub fn answer_none(none: bool) {
+    ANSWER_NONE.store(none, Ordering::SeqCst);
+}
+
+/// Whether the recorder answers none where it may (`answer_none`).
+#[allow(
+    dead_code,
+    reason = "a recorder with no method that may answer none reads none"
+)]
+fn answering_none() -> bool {
+    ANSWER_NONE.load(Ordering::SeqCst)
 }
 
 /// How many elements a list asked how many of first holds now (`answer_lists_of`).
