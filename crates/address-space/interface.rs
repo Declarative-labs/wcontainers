@@ -44,7 +44,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
     Config = Memory,
 > {
     /// A type that refers to this address space, as a capability that can be placed in some separate capability table.
-    type AddressSpaceCapability: self::AddressSpaceCapability;
+    type AddressSpaceCapability: AddressSpaceCapability;
 
     spec fn capability(&self) -> Self::AddressSpaceCapability;
 
