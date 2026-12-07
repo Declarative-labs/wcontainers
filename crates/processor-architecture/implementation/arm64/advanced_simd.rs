@@ -3806,12 +3806,6 @@ fn simulate_misc<LevelSpecific>(
     let n = processor.vector_registers[decoded.n];
     let d = processor.vector_registers[decoded.d];
     match operation {
-        MiscOperation::Reverse(_)
-        | MiscOperation::Not
-        | MiscOperation::ReverseBits
-        | MiscOperation::CountBits => {
-            unreachable!("`simd::rearrange` takes REV16, REV32, REV64, NOT, RBIT and CNT")
-        }
         MiscOperation::AddPairwiseLong {
             unsigned,
             accumulate,
@@ -3939,7 +3933,8 @@ fn simulate_misc<LevelSpecific>(
                         *saturated |= sat;
                         value
                     }
-                    _ => unreachable!("taken above"),
+                    // `simd::rearrange` takes REV16, REV32, REV64, NOT, RBIT and CNT.
+                    _ => unreachable!("taken above or by `simd::rearrange`"),
                 };
                 result = with_element(result, index, esize, lane);
             }

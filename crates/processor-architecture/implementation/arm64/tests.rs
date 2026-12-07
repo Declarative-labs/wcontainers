@@ -6946,3 +6946,57 @@ fn complex_and_widening_forms_on_halves_and_by_element_give_what_arm_gives() {
         ])
     );
 }
+
+/// Each UNDEFINED case of a copy's, modified immediate's or bytewise instruction's decode that the list already leaves
+/// out of the instruction's words (by a fixed bit or a reserved pattern), given to the step relation's simulation
+/// directly, ends as Arm's decode says: UNDEFINED, changing nothing. DUP (element) .1D; DUP (element, scalar), INS
+/// (general) and INS (element) with no element size (`LowestSetBit(imm5) > 3`); SMOV W of a word and SMOV X with
+/// imm5<2:0> clear; UMOV W of a doubleword, UMOV X of a byte and UMOV with no element size; FMOV (vector, immediate)
+/// .2D with Q clear; MOVI with o2 set; EXT with Q clear and imm4<3> set; CNT of halfwords; REV64 of doublewords, REV32
+/// of words and REV16 of halfwords (`UInt(o0:U) + UInt(size) >= 3`):
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/DUP--element---Duplicate-vector-element-to-vector-or-scalar-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/INS--general---Insert-vector-element-from-general-purpose-register-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SMOV--Signed-move-vector-element-to-general-purpose-register-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/UMOV--Unsigned-move-vector-element-to-general-purpose-register-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FMOV--vector--immediate---Floating-point-move-immediate--vector--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/EXT--Extract-vector-from-pair-of-vectors-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/CNT--Population-count-per-byte-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/REV64--Reverse-elements-in-64-bit-doublewords--vector--
+#[test]
+fn decode_cases_the_list_leaves_out_end_as_undefined() {
+    use Instruction as I;
+    // Rd 0, Rn 1 and, for EXT, Rm 2.
+    let cases: [(I<Infallible>, u32); 17] = [
+        (I::DupVectorElement, 0x0E08_0420),
+        (I::Mov, 0x5E10_0420),
+        (I::InsVector32, 0x4E10_1C20),
+        (I::InsVector, 0x6E00_0420),
+        (I::SmovScalar32, 0x0E04_2C20),
+        (I::SmovScalar64, 0x4E08_2C20),
+        (I::UmovScalar32, 0x0E08_3C20),
+        (I::UmovScalarVi64_64, 0x4E01_3C20),
+        (I::UmovScalar32, 0x0E00_3C20),
+        (I::FmovVectorImmediateNs64, 0x2F00_F400),
+        (I::MoviVectorImmediate32, 0x4F00_0C00),
+        (I::ExtVector, 0x2E02_4020),
+        (I::CntVector, 0x0E60_5820),
+        (I::CntVector, 0x4EA0_5820),
+        (I::Rev64VectorRegister, 0x4EE0_0820),
+        (I::Rev32Vector, 0x2EA0_0820),
+        (I::Rev16Vector, 0x0E60_1820),
+    ];
+    for (instruction, word) in cases {
+        let mut processor = ZERO_PROCESSOR;
+        for (number, register) in processor.vector_registers.iter_mut().enumerate() {
+            *register = 0x0123_4567_89AB_CDEF_FEDC_BA98_7654_3210 ^ number as u128;
+        }
+        processor.general_purpose_registers[1] = 0x1122_3344_5566_7788;
+        let before = processor.clone();
+        assert_eq!(
+            crate::step::simulate_stated(instruction, &mut processor, word),
+            Some(Err(Exception::UndefinedInstruction)),
+            "{instruction:?} {word:#010x}"
+        );
+        assert_eq!(processor, before, "{instruction:?} {word:#010x}");
+    }
+}
