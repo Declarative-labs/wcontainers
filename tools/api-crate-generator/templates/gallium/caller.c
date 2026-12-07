@@ -1068,10 +1068,23 @@ int wc_caller_framebuffer(uintptr_t first, uintptr_t second)
     return status;
 }
 
-/* A blit to `dst` from `src`, every other field a value of its own, each flag as `flags` (alpha_blend the other way)
- * and `rectangles` window rectangles counted, all of them filled (tests/served.rs's `blit_done` states what the
- * implementation must receive). */
-static void filled_blit(struct pipe_blit_info *info, struct pipe_resource *dst, struct pipe_resource *src, bool flags, unsigned rectangles)
+/* The flags of a blit, each its own bit of `filled_blit`'s `flags` (tests/served.rs's `blit_done` reads them the same
+ * way), and the three sets of them the blits that reach the implementation give: each flag set in one and clear in
+ * another, and no two flags alike in all three, so that a flag copied from another shows. */
+#define WC_BLIT_SAMPLE0_ONLY 1u
+#define WC_BLIT_SCISSOR_ENABLE 2u
+#define WC_BLIT_SWIZZLE_ENABLE 4u
+#define WC_BLIT_WINDOW_RECTANGLE_INCLUDE 8u
+#define WC_BLIT_RENDER_CONDITION_ENABLE 16u
+#define WC_BLIT_ALPHA_BLEND 32u
+#define WC_BLIT_FLAGS_FIRST 25u
+#define WC_BLIT_FLAGS_SECOND 42u
+#define WC_BLIT_FLAGS_THIRD 52u
+
+/* A blit to `dst` from `src`, every other field a value of its own, each flag its bit of `flags` and `rectangles` window
+ * rectangles counted, all of them filled (tests/served.rs's `blit_done` states what the implementation must
+ * receive). */
+static void filled_blit(struct pipe_blit_info *info, struct pipe_resource *dst, struct pipe_resource *src, unsigned flags, unsigned rectangles)
 {
     memset(info, 0, sizeof *info);
     info->dst.resource = dst;
@@ -1095,16 +1108,16 @@ static void filled_blit(struct pipe_blit_info *info, struct pipe_resource *dst, 
     info->mask = WC_TOP_BIT_32 + WC_PAST_16_BITS + 21;
     info->filter = WC_TOP_BIT_32 + WC_PAST_16_BITS + 22;
     info->dst_sample = 23;
-    info->sample0_only = flags;
-    info->scissor_enable = flags;
+    info->sample0_only = (flags & WC_BLIT_SAMPLE0_ONLY) != 0;
+    info->scissor_enable = (flags & WC_BLIT_SCISSOR_ENABLE) != 0;
     info->scissor.minx = WC_TOP_BIT_32 + WC_PAST_16_BITS + 24;
     info->scissor.miny = WC_TOP_BIT_32 + WC_PAST_16_BITS + 25;
     info->scissor.maxx = WC_TOP_BIT_32 + WC_PAST_16_BITS + 26;
     info->scissor.maxy = WC_TOP_BIT_32 + WC_PAST_16_BITS + 27;
-    info->swizzle_enable = flags;
+    info->swizzle_enable = (flags & WC_BLIT_SWIZZLE_ENABLE) != 0;
     for (unsigned i = 0; i < 4; i++)
         info->swizzle[i] = (uint8_t)(31 + i);
-    info->window_rectangle_include = flags;
+    info->window_rectangle_include = (flags & WC_BLIT_WINDOW_RECTANGLE_INCLUDE) != 0;
     info->num_window_rectangles = rectangles;
     for (unsigned i = 0; i < PIPE_MAX_WINDOW_RECTANGLES; i++) {
         info->window_rectangles[i].minx = WC_TOP_BIT_32 + WC_PAST_16_BITS + 40 + 4 * i;
@@ -1112,8 +1125,8 @@ static void filled_blit(struct pipe_blit_info *info, struct pipe_resource *dst, 
         info->window_rectangles[i].maxx = WC_TOP_BIT_32 + WC_PAST_16_BITS + 42 + 4 * i;
         info->window_rectangles[i].maxy = WC_TOP_BIT_32 + WC_PAST_16_BITS + 43 + 4 * i;
     }
-    info->render_condition_enable = flags;
-    info->alpha_blend = !flags;
+    info->render_condition_enable = (flags & WC_BLIT_RENDER_CONDITION_ENABLE) != 0;
+    info->alpha_blend = (flags & WC_BLIT_ALPHA_BLEND) != 0;
 }
 
 /* Blits between two resources of the first screen (each flag both ways, every window rectangle counted and none, and
@@ -1135,25 +1148,25 @@ int wc_caller_blit(uintptr_t first, uintptr_t second)
         status = 2;
     } else {
         struct pipe_blit_info info;
-        filled_blit(&info, b, a, true, PIPE_MAX_WINDOW_RECTANGLES);
+        filled_blit(&info, b, a, WC_BLIT_FLAGS_FIRST, PIPE_MAX_WINDOW_RECTANGLES);
         ctx->blit(ctx, &info);
-        filled_blit(&info, a, b, false, 0);
+        filled_blit(&info, a, b, WC_BLIT_FLAGS_SECOND, 0);
         ctx->blit(ctx, &info);
-        filled_blit(&info, NULL, a, true, 1);
+        filled_blit(&info, NULL, a, WC_BLIT_FLAGS_THIRD, 1);
         ctx->blit(ctx, &info);
         ctx->blit(ctx, NULL);
-        filled_blit(&info, b, a, true, PIPE_MAX_WINDOW_RECTANGLES + 1);
+        filled_blit(&info, b, a, WC_BLIT_FLAGS_FIRST, PIPE_MAX_WINDOW_RECTANGLES + 1);
         ctx->blit(ctx, &info);
-        filled_blit(&info, b, a, true, UINT32_MAX);
+        filled_blit(&info, b, a, WC_BLIT_FLAGS_FIRST, UINT32_MAX);
         ctx->blit(ctx, &info);
         /* (Counts a copy through 16 bits, or without the top bit, would read as all of them.) */
-        filled_blit(&info, b, a, true, WC_PAST_16_BITS + PIPE_MAX_WINDOW_RECTANGLES);
+        filled_blit(&info, b, a, WC_BLIT_FLAGS_FIRST, WC_PAST_16_BITS + PIPE_MAX_WINDOW_RECTANGLES);
         ctx->blit(ctx, &info);
-        filled_blit(&info, b, a, true, WC_TOP_BIT_32 + PIPE_MAX_WINDOW_RECTANGLES);
+        filled_blit(&info, b, a, WC_BLIT_FLAGS_FIRST, WC_TOP_BIT_32 + PIPE_MAX_WINDOW_RECTANGLES);
         ctx->blit(ctx, &info);
-        filled_blit(&info, other, a, true, 0);
+        filled_blit(&info, other, a, WC_BLIT_FLAGS_FIRST, 0);
         ctx->blit(ctx, &info);
-        filled_blit(&info, b, other, true, 0);
+        filled_blit(&info, b, other, WC_BLIT_FLAGS_FIRST, 0);
         ctx->blit(ctx, &info);
     }
     if (other)
@@ -2928,6 +2941,8 @@ static void wc_stub_set_shader_images(uintptr_t screen, uintptr_t context, int32
 /* A buffer's mapping: the key the stub hands out, and the bytes it lends. */
 #define WC_STUB_MAPPING 0x54
 static const uint8_t wc_stub_mapped[4] = {61, 62, 63, 64};
+/* Whether the stub refuses to copy a mapping's bytes (as Rust does for a key it does not hold). */
+static int wc_stub_refuses_bytes;
 
 static struct wc_lent wc_stub_buffer_map(uintptr_t screen, uintptr_t context, uintptr_t resource, uint32_t level, uint32_t usage, struct wc_flat_pipe_box box)
 {
@@ -2938,7 +2953,7 @@ static struct wc_lent wc_stub_buffer_map(uintptr_t screen, uintptr_t context, ui
 static uint8_t wc_stub_mapped_bytes(uintptr_t screen, uintptr_t context, uintptr_t mapping, uint8_t *bytes, uintptr_t length)
 {
     (void)screen, (void)context, (void)mapping;
-    if (!bytes || length != sizeof wc_stub_mapped)
+    if (!bytes || length != sizeof wc_stub_mapped || wc_stub_refuses_bytes)
         return 0;
     memcpy(bytes, wc_stub_mapped, sizeof wc_stub_mapped);
     return 1;
@@ -3018,7 +3033,7 @@ static int wc_copy_checked(void)
  * filled, the call made, what the stub noted written to `seen` (at most `room`, their count to `seen_count`). 0 when the
  * one copy entry ran and every byte of the client's memory it named reads as changed after the call; 1 the screen, 2
  * the context, 3 the resource not made; 4 no such case; 5 not one copy entry; 6 the client's memory not changed; 7 the
- * buffer's mapping not made. */
+ * buffer's mapping not made; 8 a mapping lent whose bytes the table did not copy. */
 int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_count)
 {
     memset(wc_scribbled, 0, sizeof wc_scribbled);
@@ -3202,6 +3217,16 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
         else
             ctx->buffer_unmap(ctx, transfer);
         status = wc_copy_checked();
+        break;
+    }
+    case 16: {
+        /* A mapping whose bytes Rust does not copy (the key not held there): nothing lent, no transfer given back. */
+        const struct pipe_box box = {.x = 0, .width = 4, .y = 0, .height = 1, .z = 0, .depth = 1};
+        struct pipe_transfer *transfer = (struct pipe_transfer *)&box;
+        wc_stub_refuses_bytes = 1;
+        const void *bytes = ctx->buffer_map(ctx, resource, 0, PIPE_MAP_WRITE, &box, &transfer);
+        wc_stub_refuses_bytes = 0;
+        status = bytes || transfer ? 8 : 0;
         break;
     }
     default:

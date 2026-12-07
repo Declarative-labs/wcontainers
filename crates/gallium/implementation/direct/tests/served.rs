@@ -111,6 +111,7 @@ const COPIES: &[(&str, &[i64])] = &[
     ("set_shader_images' views", &[2, 7, 4, 5, 6, 1, 2, 3, 0, 1, 0, 0, 0, 0, 0, 0, 7, 13, 14, 15, 0, 0, 0, 0, 0, 11, 12, 0, 0, 0, 0]),
     ("transfer_flush_region's written bytes", &[4, 71, 72, 73, 74]),
     ("buffer_unmap's written bytes", &[4, 81, 82, 83, 84]),
+    ("a mapping whose bytes Rust did not copy, lent nothing", &[]),
 ];
 
 /// Gallium lets the client change or free its memory once a call returns, and another of its threads may change it
@@ -8137,11 +8138,16 @@ fn framebuffer_run(run: &str) -> Option<Result<(), String>> {
     })())
 }
 
+/// The three sets of a blit's flags caller.c's blits give (its WC_BLIT_FLAGS_*), each flag its own bit (WC_BLIT_*):
+/// each flag set in one and clear in another, no two alike in all three.
+const BLIT_FLAGS: [u32; 3] = [25, 42, 52];
+
 /// The blit caller.c's `filled_blit` gives, as the implementation must receive it.
 ///
-/// To `dst` from `src` (resources by number, or none), each flag as `flags` (alpha_blend the other way), `rectangles`
-/// window rectangles counted, all eight filled.
-fn blit_done(dst: Option<usize>, src: Option<usize>, flags: bool, rectangles: u32) -> String {
+/// To `dst` from `src` (resources by number, or none), each flag its bit of `flags` (sample0_only 1, scissor_enable 2,
+/// swizzle_enable 4, window_rectangle_include 8, render_condition_enable 16, alpha_blend 32), `rectangles` window
+/// rectangles counted, all eight filled.
+fn blit_done(dst: Option<usize>, src: Option<usize>, flags: u32, rectangles: u32) -> String {
     use wcontainers_gallium::values::{Format, TexFilter};
     use wcontainers_gallium::{BlitInfo, BlitInfoDst, BlitInfoSrc, PipeBox, ScissorState};
     let resources = [Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0)), Arc::new(wcontainers_gallium_recording::Object::new("Resource", 1))];
@@ -8162,16 +8168,16 @@ fn blit_done(dst: Option<usize>, src: Option<usize>, flags: bool, rectangles: u3
         mask: TOP_BIT_32 + PAST_16_BITS + 21,
         filter: TexFilter(TOP_BIT_32 + PAST_16_BITS + 22),
         dst_sample: 23,
-        sample0_only: flags,
-        scissor_enable: flags,
+        sample0_only: flags & 1 != 0,
+        scissor_enable: flags & 2 != 0,
         scissor: rectangle(24),
-        swizzle_enable: flags,
+        swizzle_enable: flags & 4 != 0,
         swizzle: [31, 32, 33, 34],
-        window_rectangle_include: flags,
+        window_rectangle_include: flags & 8 != 0,
         num_window_rectangles: rectangles,
         window_rectangles: std::array::from_fn(|at| rectangle(40 + 4 * u32::try_from(at).unwrap_or(u32::MAX))),
-        render_condition_enable: flags,
-        alpha_blend: !flags,
+        render_condition_enable: flags & 16 != 0,
+        alpha_blend: flags & 32 != 0,
     };
     format!("blit info {info:?}")
 }
@@ -8211,9 +8217,9 @@ fn blit_run(run: &str) -> Option<Result<(), String>> {
             PLAIN_CONTEXT.to_string(),
             RESOURCE_FILLED.to_string(),
             RESOURCE_FILLED.to_string(),
-            blit_done(Some(1), Some(0), true, 8),
-            blit_done(Some(0), Some(1), false, 0),
-            blit_done(None, Some(0), true, 1),
+            blit_done(Some(1), Some(0), BLIT_FLAGS[0], 8),
+            blit_done(Some(0), Some(1), BLIT_FLAGS[1], 0),
+            blit_done(None, Some(0), BLIT_FLAGS[2], 1),
             "destroy".to_string(),
             "destroy".to_string(),
         ];

@@ -324,6 +324,8 @@ struct wc_transfer {
     uint8_t bytes[];
 };
 
+_Static_assert(sizeof(struct wc_transfer) % 2 == 0, "a transfer is a whole number of pairs of bytes");
+
 /* The bytes of a mapping Rust holds (`lent`, key 0 for none), lent to Mesa through a transfer of C's; NULL where none is
  * made or C could not allocate (Rust then gives the mapping back). */
 static void *wc_lend(struct wc_context *c, struct wc_lent lent, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *box, struct pipe_transfer **out_transfer)
@@ -331,8 +333,8 @@ static void *wc_lend(struct wc_context *c, struct wc_lent lent, struct pipe_reso
     if (!lent.key)
         return NULL;
     /* The transfer and twice the bytes, asked as pairs of bytes so that calloc checks the product: the count cannot wrap,
-     * since Rust's bytes are at most isize::MAX, half a size_t. */
-    struct wc_transfer *t = wc_calloc(lent.length + (sizeof *t + 1) / 2, 2);
+     * since Rust's bytes are at most isize::MAX, half a size_t (the transfer's size is even: the assertion above). */
+    struct wc_transfer *t = wc_calloc(lent.length + sizeof *t / 2, 2);
     /* (Rust answers 1 only where it was given bytes.) */
     const uint8_t copied = c->screen->table->mapped_bytes(c->screen->key, c->key, lent.key, t ? t->bytes : NULL, lent.length);
     if (!copied) {
