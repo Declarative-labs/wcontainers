@@ -458,3 +458,42 @@ fn holds_every_change_that_fits() {
                 && *capability == short.make_capability())
     );
 }
+
+#[test]
+fn counts_each_address_space_it_joins_and_each_it_leaves() {
+    for cores in [1, MANY_CORES] {
+        let (mut core, mut numbers) = last_core(cores);
+        let mut first = space_on(&mut numbers, SPACE_LENGTH);
+        let mut second = space_on(&mut numbers, SPACE_LENGTH);
+        let mut table = new_table();
+        assert!(table.create(SPACE_LENGTH, first.make_capability()).is_ok());
+        assert!(
+            table
+                .create(SPACE_LENGTH * 2, second.make_capability())
+                .is_ok()
+        );
+        let empty = new_table();
+        let counts = |core: &SoftwareLogicalCore<LeakedBytes>| (core.joins(), core.leaves());
+        assert_eq!(counts(&core), (0, 0));
+        for (memory, handed_both, expected) in [
+            (&table, true, (2, 0)),
+            (&table, true, (2, 0)),
+            (&empty, false, (2, 1)),
+            (&empty, true, (2, 2)),
+            (&table, true, (4, 2)),
+        ] {
+            let missing = if handed_both {
+                core.set_memory_capabilities(memory, &mut [&mut first, &mut second])
+            } else {
+                core.set_memory_capabilities(memory, &mut [&mut first])
+            };
+            assert!(missing.is_empty());
+            assert_eq!(
+                counts(&core),
+                expected,
+                "joins and leaves after handing {} address spaces",
+                if handed_both { 2 } else { 1 }
+            );
+        }
+    }
+}
