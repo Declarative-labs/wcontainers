@@ -23,7 +23,7 @@ pub fn lists_each_online_cpu_once<Affinity: LinuxCpuAffinity>(affinity: Affinity
     );
 }
 
-/// Checks that a thread held on one CPU runs on it and reads that CPU back as its own, for the first and the last online CPU, and that its CPUs come back.
+/// Checks that a thread held on one CPU, the first and then the last, runs there and reads it back, and that its CPUs come back.
 pub fn holds_a_thread_on_one_cpu<Affinity: LinuxCpuAffinity>(affinity: Affinity) {
     let Ok(online) = affinity.online_cpus() else {
         panic!("the online CPUs could not be listed");

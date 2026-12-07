@@ -1,5 +1,4 @@
-//! Checks that the Linux processor lists each online CPU with its identification, runs each work on that CPU alone, and
-//! gives the thread its CPUs back.
+//! Checks that the Linux processor lists each CPU's identification, runs work on that CPU alone, and gives the CPUs back.
 #![cfg(all(target_os = "linux", target_arch = "aarch64"))]
 
 use std::sync::mpsc;
@@ -33,7 +32,7 @@ fn empty_table() -> SoftwareMemoryCapabilityTable<LeakedBytes> {
     SoftwareMemoryCapabilityTable::new().expect("an empty table")
 }
 
-/// The online CPUs in Linux's order, in the reverse order, and the last and first alone, so a core's number is not its CPU's.
+/// Lists the online CPUs in Linux's order, reversed, and the last and first alone, so a core's number is not its CPU's.
 fn cpu_lists() -> [Vec<(u64, u64)>; 3] {
     let cpus = online();
     let reversed = cpus.iter().rev().copied().collect();

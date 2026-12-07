@@ -7,7 +7,7 @@ use vstd::prelude::*;
 
 verus! {
 
-/// The calls Windows gives a thread to choose the processors of one group it may run on and to read the processor it runs on, as GetThreadGroupAffinity, SetThreadGroupAffinity and GetCurrentProcessorNumberEx name them.
+/// The calls Windows gives a thread to choose and read its processors: GetThreadGroupAffinity, SetThreadGroupAffinity, GetCurrentProcessorNumberEx.
 pub trait Win32ThreadGroupAffinity: Sync {
     /// A processor group and a mask of the processors in it, as GROUP_AFFINITY holds them.
     type GroupAffinity: Send + PartialEq;

@@ -39,7 +39,7 @@ const HEXADECIMAL: u32 = u8::BITS * 2;
 pub struct DirectCpuAffinity;
 
 /// The CPU's number is at or above the largest set Linux takes.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct CpuOutOfRange {
     pub cpu: u64,
 }
@@ -161,7 +161,7 @@ mod tests {
     /// https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/MIDR-EL1--Main-ID-Register
     const ARCHITECTURE: (u64, u32) = (0xf, 16);
 
-    /// The online CPUs' Main ID Registers as /proc/cpuinfo, a source apart from sysfs, reports their fields.
+    /// Reads the online CPUs' Main ID Registers from the fields /proc/cpuinfo, a source apart from sysfs, reports.
     fn identifications_from_cpu_information() -> Vec<(u64, u64)> {
         let text = fs::read_to_string("/proc/cpuinfo").expect("/proc/cpuinfo is readable");
         text.split("\n\n")
@@ -224,7 +224,7 @@ mod tests {
         }
     }
 
-    /// A made-up Main ID Register that tells each CPU apart.
+    /// Makes up a Main ID Register that tells each CPU apart.
     fn made_up_identification(cpu: u64) -> u64 {
         u64::from(u32::MAX) - cpu
     }
@@ -310,13 +310,11 @@ mod tests {
             assert_eq!(set.count(), 1);
             assert!(set.is_set(cpu as usize));
         }
-        assert_eq!(
-            set_of_one(last + 1).err(),
-            Some(CpuOutOfRange { cpu: last + 1 })
-        );
-        assert_eq!(
-            set_of_one(u64::MAX).err(),
-            Some(CpuOutOfRange { cpu: u64::MAX })
-        );
+        for cpu in [last + 1, u64::MAX] {
+            assert!(
+                matches!(set_of_one(cpu), Err(CpuOutOfRange { cpu: named }) if named == cpu),
+                "CPU {cpu}, which no set holds, was not refused as itself"
+            );
+        }
     }
 }

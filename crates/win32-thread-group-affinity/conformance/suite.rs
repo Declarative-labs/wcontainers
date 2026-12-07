@@ -27,7 +27,7 @@ pub fn lists_each_active_processor_once<Affinity: Win32ThreadGroupAffinity>(affi
     );
 }
 
-/// Checks that a thread held on one processor runs on it and reads that processor back as its affinity, for the first and the last active processor, and that its affinity comes back.
+/// Checks that a thread held on one processor, the first and then the last, runs there and reads it back, and that its affinity comes back.
 pub fn holds_a_thread_on_one_processor<Affinity: Win32ThreadGroupAffinity>(affinity: Affinity) {
     let Ok(active) = affinity.active_processors() else {
         panic!("the active processors could not be listed");

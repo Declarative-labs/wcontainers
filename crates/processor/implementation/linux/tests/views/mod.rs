@@ -1,4 +1,4 @@
-//! Views of bytes of their own, for the tests of the Linux processor.
+//! Leaked bytes for the tests of the Linux processor.
 #![allow(dead_code, reason = "each test target uses some of these")]
 
 use std::sync::atomic::{AtomicU8, Ordering};

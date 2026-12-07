@@ -7,7 +7,7 @@ use vstd::prelude::*;
 
 verus! {
 
-/// The calls Linux gives a thread to choose the CPUs it may run on and to read the CPU it runs on, as sched_setaffinity(2), sched_getaffinity(2) and sched_getcpu(3) name them.
+/// The calls Linux gives a thread to choose and read the CPUs it runs on: sched_setaffinity(2), sched_getaffinity(2) and sched_getcpu(3).
 pub trait LinuxCpuAffinity: Sync {
     /// A set of CPUs, by the numbers Linux gives them.
     type CpuSet: Send + PartialEq;

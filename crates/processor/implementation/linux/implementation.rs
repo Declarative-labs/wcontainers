@@ -39,7 +39,7 @@ pub enum RunOnCpuError<ThreadCpusError, CpuSetOfOneError, SetThreadCpusError> {
 }
 
 /// Why a work did not run on its core, with the errors of the affinity calls given.
-pub type RunOnCoreError<Affinity> = RunOnCpuError<
+type RunOnCpuErrorOf<Affinity> = RunOnCpuError<
     <Affinity as LinuxCpuAffinity>::ThreadCpusError,
     <Affinity as LinuxCpuAffinity>::CpuSetOfOneError,
     <Affinity as LinuxCpuAffinity>::SetThreadCpusError,
@@ -110,7 +110,7 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static, Affinity: LinuxCpuAf
 
     type ListCoresError = ();
 
-    type RunOnCoreError = RunOnCoreError<Affinity>;
+    type RunOnCoreError = RunOnCpuErrorOf<Affinity>;
 
     closed spec fn cores(&self) -> Seq<(u64, u64)> {
         self.cores.cores()
@@ -124,7 +124,7 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static, Affinity: LinuxCpuAf
         &self,
         core_index: u64,
         work: impl FnOnce(&mut SoftwareLogicalCore<V>) -> Output,
-    ) -> (ran: Result<Output, RunOnCoreError<Affinity>>) {
+    ) -> (ran: Result<Output, RunOnCpuErrorOf<Affinity>>) {
         proof {
             // VERUS: in an impl generic over V, the closure clauses name the core's type through each trait; these spec calls let the prover see both name SoftwareLogicalCore.
             let ghost listed = self.cores();
@@ -154,7 +154,7 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static, Affinity: LinuxCpuAf
         match ran {
             Ok(output) => match restored {
                 Ok(()) => {
-                    let done: Result<Output, RunOnCoreError<Affinity>> = Ok(output);
+                    let done: Result<Output, RunOnCpuErrorOf<Affinity>> = Ok(output);
                     proof {
                         assert(done->Ok_0 == output);
                         assert(ran->Ok_0 == output);
