@@ -11,7 +11,7 @@ wcontainers-memory-capability-table = { path = "../memory-capability-table" }
 wcontainers-logical-core = { path = "../logical-core" }
 wcontainers-machine-owned = { path = "../machine-owned" }
 wcontainers-memory = { path = "../memory" }
-vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["std"] }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 
 [package.metadata.verus]
 verify = true

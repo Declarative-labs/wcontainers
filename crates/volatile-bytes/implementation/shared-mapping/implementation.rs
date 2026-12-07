@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use memmap2::{MmapOptions, MmapRaw};
 use thiserror::Error;
-use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, StandaloneVolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// Bytes of a mapping that another party, such as a guest or another process, may read and write at any moment.
@@ -21,7 +21,7 @@ pub struct SharedMapping {
     _map: Arc<MmapRaw>,
 }
 
-/// A mapping made and checked, from which `StandaloneVolatileBytes::new` makes a `SharedMapping`.
+/// A mapping made and checked, from which `SharedMapping::new` makes a `SharedMapping`.
 pub struct Mapped(MmapRaw);
 
 #[derive(Debug, Error)]
@@ -74,10 +74,8 @@ impl Mapped {
     }
 }
 
-impl StandaloneVolatileBytes for SharedMapping {
-    type Config = Mapped;
-
-    fn new(config: Mapped) -> SharedMapping {
+impl SharedMapping {
+    pub fn new(config: Mapped) -> SharedMapping {
         let map = config.0;
         #[expect(unsafe_code, reason = "memory the host mapped, which only the base type reaches")]
         // SAFETY: the bytes stay mapped while any view lives, since each holds the `Arc` of the map. A `Mapped` is made
@@ -99,27 +97,27 @@ impl VolatileBytes for SharedMapping {
         self.bytes.len()
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         self.bytes.read_array_at(offset)
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
-        self.bytes.read_at(offset, into)
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
+        self.bytes.read_at(offset, into);
     }
 }
 
 /// Forwards to the base type.
 impl VolatileBytesMut for SharedMapping {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        self.bytes.write_array_at(offset, bytes)
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+        self.bytes.write_array_at(offset, bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
-        self.bytes.write_at(offset, bytes)
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+        self.bytes.write_at(offset, bytes);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &SharedMapping, source_offset: u64, length: usize) -> usize {
-        self.bytes.copy_from(offset, &source.bytes, source_offset, length)
+    fn copy_from(&mut self, offset: u64, source: &SharedMapping, source_offset: u64, length: usize) {
+        self.bytes.copy_from(offset, &source.bytes, source_offset, length);
     }
 }
 

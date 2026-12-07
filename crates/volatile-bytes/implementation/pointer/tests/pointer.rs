@@ -2,7 +2,6 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use wcontainers_volatile_bytes::StandaloneVolatileBytes;
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// The bytes each call of `owned` hands out, and the number of calls the tests make at most.
@@ -27,3 +26,12 @@ fn owned(length: usize) -> PointerBytes {
 
 wcontainers_volatile_bytes_conformance::tests!(owned(u16::MAX as usize));
 wcontainers_volatile_bytes_conformance::shared_tests!(owned(u16::MAX as usize));
+
+/// Checks that a debug build stops a caller that asks past the end, before any byte is copied.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "past the end of the view")]
+fn a_debug_build_stops_a_read_past_the_end() {
+    use wcontainers_volatile_bytes::VolatileBytes;
+    owned(size_of::<u64>()).read_at(1, &mut [u8::MIN; size_of::<u64>()]);
+}

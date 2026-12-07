@@ -1,4 +1,4 @@
-use wcontainers_volatile_bytes::{ExtendableVolatileBytesMut, StandaloneVolatileBytes};
+use wcontainers_volatile_bytes::ExtendableVolatileBytesMut;
 use wcontainers_volatile_bytes_reservation::ReservedBytes;
 use wcontainers_volatile_bytes_shared_mapping::{Mapped, SharedMapping};
 

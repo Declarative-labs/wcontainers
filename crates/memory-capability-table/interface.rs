@@ -37,7 +37,7 @@ pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwne
 
     broadcast proof fn lemma_always_true(&self)
         ensures
-            address_spaces_are_disjoint::<Memory, Self::AddressSpace>(#[trigger] self.state()),
+            address_spaces_are_disjoint(#[trigger] self.state()),
             forall|
                 start: u64,
                 capability: <Self::AddressSpace as AddressSpace<Memory>>::AddressSpaceCapability,
@@ -49,16 +49,18 @@ pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwne
                 self.create_failure_is_applicable(start, capability, failure)
                     || self.duplicate_within_failure_is_applicable(start, capability, failure)
                     || self.duplicate_from_failure_is_applicable(start, capability, failure)
-                    ==> placement_failure_is_applicable::<Memory, Self::AddressSpace>(
-                    self.state(),
-                    start,
-                    capability,
-                    failure,
-                ),
-            forall|capability: <Self::AddressSpace as AddressSpace<Memory>>::AddressSpaceCapability|
-             #[trigger]
-                self.create_requirements(capability),
-            forall|other: &Self| #[trigger] self.duplicate_from_requirements(other),
+                    ==> placement_failure_is_applicable(self.state(), start, capability, failure),
+            forall|start: u64| #[trigger]
+                self.state().contains_key(start) ==> self.state().index(start).machine()
+                    == self.machine(),
+            forall|
+                start: u64,
+                capability: <Self::AddressSpace as AddressSpace<Memory>>::AddressSpaceCapability,
+            | #[trigger]
+                self.create_requirements(start, capability) == (capability.machine()
+                    == self.machine()),
+            forall|other: &Self| #[trigger]
+                self.duplicate_from_requirements(other) == (other.machine() == self.machine()),
     ;
 
     proof fn lemma_ensures_on_duplicate(
@@ -90,50 +92,48 @@ pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwne
                 Some((start, capability)) => {
                     &&& self.state().contains_key(start)
                     &&& *capability == self.state().index(start)
-                    &&& spans_address::<Memory, Self::AddressSpace>(start, *capability, address)
+                    &&& spans_address(start, *capability, address)
                 },
                 None => forall|start: u64| #[trigger]
-                    self.state().contains_key(start) ==> !spans_address::<
-                        Memory,
-                        Self::AddressSpace,
-                    >(start, self.state().index(start), address),
+                    self.state().contains_key(start) ==> !spans_address(
+                        start,
+                        self.state().index(start),
+                        address,
+                    ),
             },
     ;
 }
 
 /// Whether an address lies in the address space that a capability reaches, placed at `start`.
-pub open spec fn spans_address<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>>(
+pub open spec fn spans_address<Capability: wcontainers_address_space::AddressSpaceCapability>(
     start: u64,
-    capability: Space::AddressSpaceCapability,
+    capability: Capability,
     address: u64,
 ) -> bool {
-    start <= address < start + Space::length_of(capability)
+    start <= address < start + capability.length()
 }
 
 pub open spec fn address_spaces_are_disjoint<
-    Memory: wcontainers_memory::Memory,
-    Space: AddressSpace<Memory>,
->(capabilities: Map<u64, Space::AddressSpaceCapability>) -> bool {
+    Capability: wcontainers_address_space::AddressSpaceCapability,
+>(capabilities: Map<u64, Capability>) -> bool {
     forall|first: u64, second: u64|
         #![trigger capabilities.contains_key(first), capabilities.contains_key(second)]
         capabilities.contains_key(first) && capabilities.contains_key(second) && first != second
-            ==> first + Space::length_of(capabilities.index(first)) <= second || second
-            + Space::length_of(capabilities.index(second)) <= first
+            ==> first + capabilities.index(first).length() <= second || second + capabilities.index(
+            second,
+        ).length() <= first
 }
 
 /// Whether a placement failure reports the state that placing a capability at `start` meets.
 pub open spec fn placement_failure_is_applicable<
-    Memory: wcontainers_memory::Memory,
-    Space: AddressSpace<Memory>,
+    Capability: wcontainers_address_space::AddressSpaceCapability,
 >(
-    capabilities: Map<u64, Space::AddressSpaceCapability>,
+    capabilities: Map<u64, Capability>,
     start: u64,
-    capability: Space::AddressSpaceCapability,
+    capability: Capability,
     failure: PlacementError,
 ) -> bool {
-    let overlaps = !address_spaces_are_disjoint::<Memory, Space>(
-        capabilities.insert(start, capability),
-    );
+    let overlaps = !address_spaces_are_disjoint(capabilities.insert(start, capability));
     match failure {
         PlacementError::Overlap => overlaps,
         PlacementError::OutOfMemory => !overlaps,

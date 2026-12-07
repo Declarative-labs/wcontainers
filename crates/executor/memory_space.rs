@@ -2,7 +2,7 @@ use core::ops::Range;
 
 use thiserror::Error;
 use wcontainers_abi::{PAGE_SIZE, Permissions};
-use wcontainers_volatile_bytes::VolatileBytesMut;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 #[allow(
     reviewable::explicit_shared_error::InvalidAddressError,
@@ -30,7 +30,8 @@ pub trait MemorySpace: Sized {
         while start < addresses.end {
             let end = addresses.end.min(start.saturating_add(PAGE_SIZE));
             let mut bytes = self.borrow(start..end)?;
-            bytes.write(&ZEROS[..(end - start) as usize]);
+            let count = (end - start).min(bytes.len());
+            bytes.write(&ZEROS[..count as usize]);
             start = end;
         }
         Ok(())

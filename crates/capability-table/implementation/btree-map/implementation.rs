@@ -146,7 +146,7 @@ impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> Capabili
         &&& forall|capability: Capability| #[trigger] capability.describes(capability)
     }
 
-    open spec fn create_requirements(&self, config: Capability) -> bool {
+    open spec fn create_requirements(&self, identifier: Identifier, config: Capability) -> bool {
         true
     }
 
