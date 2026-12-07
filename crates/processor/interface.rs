@@ -1,3 +1,8 @@
+#![no_std]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
 use vstd::prelude::*;
 use wcontainers_logical_core::LogicalCore;
 use wcontainers_machine_owned::MachineOwned;

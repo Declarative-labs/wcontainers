@@ -1,3 +1,5 @@
+#![no_std]
+
 use vstd::prelude::*;
 use wcontainers_machine_owned::MachineOwned;
 use wcontainers_memory::Memory;
