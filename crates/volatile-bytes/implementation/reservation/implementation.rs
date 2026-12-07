@@ -4,7 +4,7 @@
 use vstd::prelude::*;
 use vstd::slice::slice_subrange;
 use wcontainers_volatile_bytes::{
-    ExtendableVolatileBytes, SharedVolatileBytes, StandaloneVolatileBytes, VolatileBytes,
+    ExtendableVolatileBytesMut, SharedVolatileBytesMut, StandaloneVolatileBytes, VolatileBytes,
     VolatileBytesMut,
 };
 
@@ -24,7 +24,7 @@ pub struct ReservedBytes<Reservation> {
 /// A length past the end of the reservation.
 pub struct PastReservation;
 
-impl<Reservation: SharedVolatileBytes> VolatileBytes for ReservedBytes<Reservation> {
+impl<Reservation: SharedVolatileBytesMut> VolatileBytes for ReservedBytes<Reservation> {
     closed spec fn spec_view_target(&self) -> wcontainers_volatile_bytes::MemoryViewTarget {
         let reserved = self.reservation.spec_view_target();
         wcontainers_volatile_bytes::MemoryViewTarget {
@@ -69,7 +69,7 @@ impl<Reservation: SharedVolatileBytes> VolatileBytes for ReservedBytes<Reservati
     }
 }
 
-impl<Reservation: SharedVolatileBytes> VolatileBytesMut for ReservedBytes<Reservation> {
+impl<Reservation: SharedVolatileBytesMut> VolatileBytesMut for ReservedBytes<Reservation> {
     fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
         let length = self.len();
         if offset <= length && LENGTH as u64 <= length - offset {
@@ -91,7 +91,8 @@ impl<Reservation: SharedVolatileBytes> VolatileBytesMut for ReservedBytes<Reserv
         let part = slice_subrange(bytes, usize::MIN, count);
         let written = self.reservation.write_at(offset, part);
         proof {
-            assert forall|index: int| 0 <= index < written implies part@[index] == bytes@[index] by {}
+            assert forall|index: int| 0 <= index < written implies part@[index]
+                == bytes@[index] by {}
         }
         written
     }
@@ -146,18 +147,30 @@ fn copied_count(held: u64, offset: u64, length: usize) -> (count: usize)
 }
 
 /// A narrowed view reserves only its own bytes, so it can truncate and grow back but never past them.
-impl<Reservation: SharedVolatileBytes> SharedVolatileBytes for ReservedBytes<Reservation> {
+impl<Reservation: SharedVolatileBytesMut> SharedVolatileBytesMut for ReservedBytes<Reservation> {
+    proof fn borrow_ownership(tracked &self) -> (tracked ownership:
+        &vstd::resource::frac::FracGhost<
+        wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier,
+    >) {
+        self.reservation.borrow_ownership()
+    }
+
+    proof fn lemma_shares_are_bounded(tracked &mut self, tracked other: &Self) {
+        self.reservation.lemma_shares_are_bounded(&other.reservation);
+    }
+
     fn narrow(&mut self, offset: u64, length: u64) -> Self {
-        if offset == u64::MIN && length == self.len() {
-            let whole = self.reservation.len();
-            ReservedBytes { reservation: self.reservation.narrow(u64::MIN, whole), length: self.length }
-        } else {
-            ReservedBytes { reservation: self.reservation.narrow(offset, length), length }
-        }
+        ReservedBytes { reservation: self.reservation.narrow(offset, length), length }
+    }
+
+    fn combine(&mut self, other: Self) {
+        self.reservation.combine(other.reservation);
     }
 }
 
-impl<Reservation: SharedVolatileBytes> ExtendableVolatileBytes for ReservedBytes<Reservation> {
+impl<Reservation: SharedVolatileBytesMut> ExtendableVolatileBytesMut for ReservedBytes<
+    Reservation,
+> {
     type Error = PastReservation;
 
     open spec fn revealed_byte_expectation() -> Option<u8> {
@@ -168,7 +181,7 @@ impl<Reservation: SharedVolatileBytes> ExtendableVolatileBytes for ReservedBytes
         if length > self.reservation.len() {
             return Err(PastReservation);
         }
-        let zeros = [u8::MIN; ZEROS_PER_WRITE];
+        let zeros = [u8::MIN;ZEROS_PER_WRITE];
         let mut position = self.len();
         while position < length
             invariant
@@ -178,7 +191,8 @@ impl<Reservation: SharedVolatileBytes> ExtendableVolatileBytes for ReservedBytes
                 old(self).spec_view_target().length <= position,
                 zeros@ == Seq::new(ZEROS_PER_WRITE as nat, |index: int| 0u8),
                 forall|offset: u64|
-                    old(self).spec_view_target().length <= offset < position ==> #[trigger] wcontainers_volatile_bytes::ever_holds(
+                    old(self).spec_view_target().length <= offset < position
+                        ==> #[trigger] wcontainers_volatile_bytes::ever_holds(
                         self.reservation.spec_view_target(),
                         offset,
                         Seq::empty().push(0u8),
@@ -196,7 +210,8 @@ impl<Reservation: SharedVolatileBytes> ExtendableVolatileBytes for ReservedBytes
             proof {
                 let reserved = self.reservation.spec_view_target();
                 assert forall|offset: u64|
-                    old(self).spec_view_target().length <= offset < position + count as u64 implies #[trigger] wcontainers_volatile_bytes::ever_holds(
+                    old(self).spec_view_target().length <= offset < position
+                        + count as u64 implies #[trigger] wcontainers_volatile_bytes::ever_holds(
                     reserved,
                     offset,
                     Seq::empty().push(0u8),
@@ -213,13 +228,19 @@ impl<Reservation: SharedVolatileBytes> ExtendableVolatileBytes for ReservedBytes
         proof {
             let reserved = self.reservation.spec_view_target();
             assert forall|offset: u64|
-                old(self).spec_view_target().length <= offset < length implies #[trigger] wcontainers_volatile_bytes::ever_holds(
+                old(self).spec_view_target().length <= offset
+                    < length implies #[trigger] wcontainers_volatile_bytes::ever_holds(
                 self.spec_view_target(),
                 offset,
                 Seq::empty().push(0u8),
                 1,
             ) by {
-                assert(wcontainers_volatile_bytes::ever_holds(reserved, offset, Seq::empty().push(0u8), 1));
+                assert(wcontainers_volatile_bytes::ever_holds(
+                    reserved,
+                    offset,
+                    Seq::empty().push(0u8),
+                    1,
+                ));
             }
         }
         Ok(())
@@ -228,10 +249,13 @@ impl<Reservation: SharedVolatileBytes> ExtendableVolatileBytes for ReservedBytes
 
 } // verus!
 /// Starts with no bytes at the start of the reservation.
-impl<Reservation: SharedVolatileBytes> StandaloneVolatileBytes for ReservedBytes<Reservation> {
+impl<Reservation: SharedVolatileBytesMut> StandaloneVolatileBytes for ReservedBytes<Reservation> {
     type Config = Reservation;
 
     fn new(reservation: Reservation) -> Self {
-        ReservedBytes { reservation, length: u64::MIN }
+        ReservedBytes {
+            reservation,
+            length: u64::MIN,
+        }
     }
 }

@@ -6,13 +6,12 @@ use std::thread;
 use wcontainers_logical_core::LogicalCore;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_processor::Processor;
-use wcontainers_volatile_bytes::VolatileBytes;
 
 /// Checks that the machine has at least one core and that listing again gives the same numbers and kinds.
 pub fn lists_the_same_cores_again<
-    MemoryView: VolatileBytes,
-    MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
-    Cores: Processor<MemoryView, MemoryCapabilities>,
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+    Cores: Processor<Memory, MemoryCapabilities>,
 >(
     cores: Cores,
 ) {
@@ -27,9 +26,9 @@ pub fn lists_the_same_cores_again<
 
 /// Checks that the work runs on the calling thread and that what it returned is returned.
 pub fn runs_the_work_on_the_calling_thread<
-    MemoryView: VolatileBytes,
-    MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
-    Cores: Processor<MemoryView, MemoryCapabilities>,
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+    Cores: Processor<Memory, MemoryCapabilities>,
 >(
     cores: Cores,
 ) {
@@ -38,7 +37,7 @@ pub fn runs_the_work_on_the_calling_thread<
     };
     for (number, _) in &listed {
         let caller = thread::current().id();
-        let Ok(worker) = cores.run_on_core(*number, |_| thread::current().id()) else {
+        let Ok(worker) = cores.run_on_core(*number, (), |_, ()| thread::current().id()) else {
             panic!("the thread could not be held on the core");
         };
         assert!(worker == caller);
@@ -47,9 +46,9 @@ pub fn runs_the_work_on_the_calling_thread<
 
 /// Checks that the work runs once for each listed core, each run on a thread of its own with that core's kind, and that what each run returned is returned.
 pub fn runs_the_work_once_for_each_listed_core<
-    MemoryView: VolatileBytes,
-    MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
-    Cores: Processor<MemoryView, MemoryCapabilities>,
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+    Cores: Processor<Memory, MemoryCapabilities>,
 >(
     cores: Cores,
 ) {
@@ -62,7 +61,7 @@ pub fn runs_the_work_once_for_each_listed_core<
             .iter()
             .map(|(number, _)| {
                 scope.spawn(|| {
-                    cores.run_on_core(*number, |core| {
+                    cores.run_on_core(*number, (), |core, ()| {
                         let thread = thread::current().id();
                         started.lock().unwrap().push(thread);
                         (core.kind(), thread)

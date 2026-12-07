@@ -4339,6 +4339,7 @@ dependencies = [
  "vstd",
  "wcontainers-capability-table",
  "wcontainers-machine-owned",
+ "wcontainers-memory",
  "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
 ]
@@ -5082,9 +5083,9 @@ dependencies = [
  "vstd",
  "wcontainers-interrupter",
  "wcontainers-logical-core",
+ "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
- "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5268,8 +5269,8 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-address-space",
+ "wcontainers-memory",
  "wcontainers-memory-capability-table",
- "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5426,9 +5427,21 @@ dependencies = [
  "wcontainers-address-space",
  "wcontainers-capability-table",
  "wcontainers-machine-owned",
+ "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
  "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-machine"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-machine-owned",
+ "wcontainers-memory",
+ "wcontainers-memory-capability-table",
+ "wcontainers-processor",
 ]
 
 [[package]]
@@ -5439,6 +5452,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-memory"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-machine-owned",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-memory-capability-table"
 version = "0.1.0"
 dependencies = [
@@ -5446,7 +5468,8 @@ dependencies = [
  "vstd",
  "wcontainers-address-space",
  "wcontainers-capability-table",
- "wcontainers-volatile-bytes",
+ "wcontainers-machine-owned",
+ "wcontainers-memory",
 ]
 
 [[package]]
@@ -5601,8 +5624,8 @@ dependencies = [
  "vstd",
  "wcontainers-logical-core",
  "wcontainers-machine-owned",
+ "wcontainers-memory",
  "wcontainers-memory-capability-table",
- "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5640,9 +5663,9 @@ name = "wcontainers-processor-conformance"
 version = "0.1.0"
 dependencies = [
  "wcontainers-logical-core",
+ "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-processor",
- "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -6148,6 +6171,7 @@ name = "wcontainers-volatile-bytes"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-machine-owned",
 ]
 
 [[package]]
@@ -6173,6 +6197,7 @@ name = "wcontainers-volatile-bytes-reservation"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-machine-owned",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-conformance",
  "wcontainers-volatile-bytes-shared-mapping",
