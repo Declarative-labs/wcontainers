@@ -897,7 +897,7 @@ fn in_use(rec: &Recorder, object: Id, ranges: &[(usize, u64, u64)]) -> bool {
     })
 }
 
-/// The bytes of a texture region in its subresources as held, rows that meet made one range.
+/// The bytes of a texture region in its subresources as held, one range for each row.
 fn region_ranges(
     rec: &Recorder,
     region: &TextureRegion<'_, Recorder>,
@@ -906,14 +906,7 @@ fn region_ranges(
     let t = texture_obj(rec, *region.texture)?;
     let mut out: Vec<(usize, u64, u64)> = Vec::new();
     for_rows(&t.desc, region, extent, |sub, at, len| {
-        let (at, end) = (at as u64, (at + len) as u64);
-        match out.last_mut() {
-            // Each subresource's rows start where the region starts in it, which is no later
-            // than where the last subresource's rows ended: a run going on into the next
-            // subresource is an empty one.
-            Some(last) if last.2 == at => last.2 = end,
-            _ => out.push((sub, at, end)),
-        }
+        out.push((sub, at as u64, (at + len) as u64));
     })?;
     Ok(out)
 }

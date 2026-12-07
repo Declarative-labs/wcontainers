@@ -57,6 +57,11 @@ struct VOut {
 @vertex fn vs_loads(@location(0) v: vec2<f32>, @builtin(vertex_index) i: u32) -> VOut {
     return VOut(vec4<f32>(v, 0.5, 1.0), v + textureLoad(texels, vec2<i32>(0, 0), 0).xy, i);
 }
+struct SOut { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) s: i32 }
+@vertex fn vs_signed(@location(0) v: vec2<f32>, @builtin(vertex_index) i: u32,
+                     @builtin(instance_index) k: u32) -> SOut {
+    return SOut(vec4<f32>(v, 0.5, 1.0), -3 - i32(i + 10u * k));
+}
 @vertex fn vs_bare(@location(0) v: vec2<f32>) -> @builtin(position) vec4<f32> {
     return vec4<f32>(v, 0.5, 1.0);
 }
@@ -681,6 +686,37 @@ fn whole(buffer: &Id, size: u64) -> BufferRange<&Id> {
         offset: 0,
         size,
     }
+}
+
+/// A captured signed integer output lands as its two's complement bits: each vertex of the strip's
+/// two instances writes -3 less its index and ten times its instance, in the order the strip's
+/// triangles take them.
+#[test]
+fn captures_write_signed_integers_as_their_bits() {
+    let mut s = Strip::new();
+    let v = shader(&mut s.r, "vs_signed", ShaderStage::Vertex);
+    let program =
+        s.r.create_program(&Program::Render {
+            vertex: &v,
+            fragment: None,
+        })
+        .unwrap();
+    let t = buffer(&mut s.r, 48, BufferUsage::CAPTURE);
+    s.capture_from(
+        &[whole(&t, 48)],
+        Topology::TriangleStrip,
+        false,
+        Inputs {
+            program: Some(program),
+            ..Inputs::default()
+        },
+    )
+    .unwrap();
+    let want: Vec<u8> = (0..2)
+        .flat_map(|k| [0, 1, 2, 1, 3, 2].map(move |i: i32| (-3 - (i + 10 * k)).to_le_bytes()))
+        .flatten()
+        .collect();
+    assert_eq!(read(&mut s.r, &t, 48), want);
 }
 
 /// The captured outputs of the strip's two instances: each vertex's position and its index plus
