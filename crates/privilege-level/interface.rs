@@ -6,7 +6,7 @@ verus! {
 
 /// The stateful parts and instructions of a processor that one privilege level has beyond the unprivileged ones.
 ///
-/// An unprivileged instruction is expected to behave the same at every privilege level.
+/// Unprivileged instructions are expected to behave alike at every level.
 pub trait PrivilegeLevel {
     /// The stateful parts of the processor that only this level has.
     type PrivilegedProcessorSubset: Clone + Eq;
@@ -14,7 +14,7 @@ pub trait PrivilegeLevel {
     type PrivilegedInstruction: Copy + Eq;
     /// Those instructions, each with a pinned behavior.
     type PrecisePrivilegedInstruction: Copy + Eq;
-    // VERUS: no `impl Trait` in a trait, so the returned iterator is a named type.
+    // VERUS: no `impl Trait` in a trait.
     type SpecificInstructions: Iterator<Item = Self::PrivilegedInstruction>;
 
     /// `==` on the instructions this level adds holds exactly for the same value.
@@ -23,13 +23,13 @@ pub trait PrivilegeLevel {
             vstd::laws_eq::obeys_concrete_eq::<Self::PrivilegedInstruction>(),
     ;
 
-    /// A clone of the stateful parts only this level has is the same value.
+    /// A clone of this level's stateful parts is the same value.
     proof fn clone_is_identity()
         ensures
             vstd::pervasive::obeys_clone_eq::<Self::PrivilegedProcessorSubset>(),
     ;
 
-    /// Returns the set of instructions whose behavior is specific to this level.
+    /// Returns the set of instructions this level adds.
     fn list_specific_instructions() -> Self::SpecificInstructions;
 }
 
