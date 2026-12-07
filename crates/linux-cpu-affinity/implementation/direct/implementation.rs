@@ -1,21 +1,24 @@
 //! Linux's own CPU affinity calls, made through rustix, and the online CPUs with their identification, read from sysfs.
-#![cfg(target_os = "linux")]
+#![cfg(all(target_os = "linux", target_arch = "aarch64"))]
 
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rustix::io::Errno;
 use rustix::thread::{CpuSet, sched_getaffinity, sched_getcpu, sched_setaffinity};
 use wcontainers_linux_cpu_affinity::LinuxCpuAffinity;
 
-/// The file that lists the online CPUs, as ranges such as `0-3,5`.
+/// The folder where Linux keeps the files of the machine's CPUs.
 ///
 /// https://www.kernel.org/doc/Documentation/ABI/testing/sysfs-devices-system-cpu
-const ONLINE_CPUS: &str = "/sys/devices/system/cpu/online";
+const SYSTEM_CPU_FOLDER: &str = "/sys/devices/system/cpu";
 
-/// Where Linux keeps one CPU's files, before the CPU's number.
-const CPU_FOLDER: &str = "/sys/devices/system/cpu/cpu";
+/// The file, in that folder, that lists the online CPUs as ranges such as `0-3,5`.
+const ONLINE_CPUS: &str = "online";
+
+/// What a CPU's own folder is called, before the CPU's number.
+const CPU_FOLDER_PREFIX: &str = "cpu";
 
 /// The file, in a CPU's folder, that holds the Main ID Register an Arm64 CPU reports for itself.
 ///
@@ -35,15 +38,15 @@ const HEXADECIMAL: u32 = u8::BITS * 2;
 /// The calls of the running Linux kernel.
 pub struct DirectCpuAffinity;
 
-/// A reason a call or a read of the kernel's files failed.
+/// The CPU's number is at or above the largest set Linux takes.
+#[derive(Debug, PartialEq)]
+pub struct CpuOutOfRange {
+    pub cpu: u64,
+}
+
+/// Why the online CPUs could not be read from the kernel's files.
 #[derive(Debug)]
-pub enum CpuAffinityError {
-    /// The kernel refused the call with this error number.
-    Refused(Errno),
-    /// The CPU's number is at or above the largest set Linux takes.
-    CpuOutOfRange {
-        cpu: u64,
-    },
+pub enum OnlineCpusError {
     FileUnreadable {
         path: PathBuf,
         error: io::Error,
@@ -56,13 +59,13 @@ pub enum CpuAffinityError {
 }
 
 /// Reads a file the kernel writes.
-fn read(path: PathBuf) -> Result<String, CpuAffinityError> {
-    fs::read_to_string(&path).map_err(|error| CpuAffinityError::FileUnreadable { path, error })
+fn read(path: PathBuf) -> Result<String, OnlineCpusError> {
+    fs::read_to_string(&path).map_err(|error| OnlineCpusError::FileUnreadable { path, error })
 }
 
 /// Reads the CPUs a list such as `0-3,5` names.
-fn parse_cpu_list(path: PathBuf, contents: &str) -> Result<Vec<u64>, CpuAffinityError> {
-    let malformed = || CpuAffinityError::FileMalformed {
+fn parse_cpu_list(path: PathBuf, contents: &str) -> Result<Vec<u64>, OnlineCpusError> {
+    let malformed = || OnlineCpusError::FileMalformed {
         path: path.clone(),
         contents: contents.to_string(),
     };
@@ -79,28 +82,33 @@ fn parse_cpu_list(path: PathBuf, contents: &str) -> Result<Vec<u64>, CpuAffinity
     Ok(cpus)
 }
 
-/// Reads the identification the CPU reports for itself: its Main ID Register on Arm64.
-#[cfg(target_arch = "aarch64")]
-fn identification(cpu: u64) -> Result<u64, CpuAffinityError> {
-    let path = PathBuf::from(format!("{CPU_FOLDER}{cpu}")).join(MAIN_IDENTIFICATION);
+/// Reads the Main ID Register the CPU reports for itself, from the CPU's folder under `folder`.
+fn identification(folder: &Path, cpu: u64) -> Result<u64, OnlineCpusError> {
+    let path = folder
+        .join(format!("{CPU_FOLDER_PREFIX}{cpu}"))
+        .join(MAIN_IDENTIFICATION);
     let contents = read(path.clone())?;
     let digits = contents.trim().trim_start_matches(HEXADECIMAL_PREFIX);
     u64::from_str_radix(digits, HEXADECIMAL)
-        .map_err(|_| CpuAffinityError::FileMalformed { path, contents })
+        .map_err(|_| OnlineCpusError::FileMalformed { path, contents })
 }
 
-/// Reads the identification the CPU reports for itself; elsewhere than Arm64 every CPU reports none.
-#[cfg(not(target_arch = "aarch64"))]
-fn identification(_cpu: u64) -> Result<u64, CpuAffinityError> {
-    Ok(u64::MIN)
+/// Lists each online CPU with its identification, from the files Linux keeps under `folder`.
+fn online_cpus_under(folder: &Path) -> Result<Vec<(u64, u64)>, OnlineCpusError> {
+    let path = folder.join(ONLINE_CPUS);
+    let contents = read(path.clone())?;
+    parse_cpu_list(path, &contents)?
+        .into_iter()
+        .map(|cpu| Ok((cpu, identification(folder, cpu)?)))
+        .collect()
 }
 
 /// Makes the set that holds one CPU, when its number lies below the largest set Linux takes.
-fn set_of_one(cpu: u64) -> Result<CpuSet, CpuAffinityError> {
+fn set_of_one(cpu: u64) -> Result<CpuSet, CpuOutOfRange> {
     let position = usize::try_from(cpu)
         .ok()
         .filter(|position| *position < CpuSet::MAX_CPU)
-        .ok_or(CpuAffinityError::CpuOutOfRange { cpu })?;
+        .ok_or(CpuOutOfRange { cpu })?;
     let mut set = CpuSet::new();
     set.set(position);
     Ok(set)
@@ -108,17 +116,20 @@ fn set_of_one(cpu: u64) -> Result<CpuSet, CpuAffinityError> {
 
 impl LinuxCpuAffinity for DirectCpuAffinity {
     type CpuSet = CpuSet;
-    type Error = CpuAffinityError;
+    type ThreadCpusError = Errno;
+    type SetThreadCpusError = Errno;
+    type CpuSetOfOneError = CpuOutOfRange;
+    type OnlineCpusError = OnlineCpusError;
 
-    fn thread_cpus(&self) -> Result<CpuSet, CpuAffinityError> {
-        sched_getaffinity(None).map_err(CpuAffinityError::Refused)
+    fn thread_cpus(&self) -> Result<CpuSet, Errno> {
+        sched_getaffinity(None)
     }
 
-    fn set_thread_cpus(&self, cpus: &CpuSet) -> Result<(), CpuAffinityError> {
-        sched_setaffinity(None, cpus).map_err(CpuAffinityError::Refused)
+    fn set_thread_cpus(&self, cpus: &CpuSet) -> Result<(), Errno> {
+        sched_setaffinity(None, cpus)
     }
 
-    fn cpu_set_of_one(&self, cpu: u64) -> Result<CpuSet, CpuAffinityError> {
+    fn cpu_set_of_one(&self, cpu: u64) -> Result<CpuSet, CpuOutOfRange> {
         set_of_one(cpu)
     }
 
@@ -126,13 +137,8 @@ impl LinuxCpuAffinity for DirectCpuAffinity {
         sched_getcpu() as u64
     }
 
-    fn online_cpus(&self) -> Result<Vec<(u64, u64)>, CpuAffinityError> {
-        let path = PathBuf::from(ONLINE_CPUS);
-        let contents = read(path.clone())?;
-        parse_cpu_list(path, &contents)?
-            .into_iter()
-            .map(|cpu| Ok((cpu, identification(cpu)?)))
-            .collect()
+    fn online_cpus(&self) -> Result<Vec<(u64, u64)>, OnlineCpusError> {
+        online_cpus_under(Path::new(SYSTEM_CPU_FOLDER))
     }
 }
 
@@ -143,7 +149,6 @@ mod tests {
     /// The fields of /proc/cpuinfo that make up the Main ID Register, with where each sits in it.
     ///
     /// https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/MIDR-EL1--Main-ID-Register
-    #[cfg(target_arch = "aarch64")]
     const MAIN_IDENTIFICATION_FIELDS: [(&str, u32); 4] = [
         ("CPU implementer", 24),
         ("CPU variant", 20),
@@ -154,11 +159,9 @@ mod tests {
     /// The architecture field of the Main ID Register, which every Armv8 CPU reports as all ones.
     ///
     /// https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/MIDR-EL1--Main-ID-Register
-    #[cfg(target_arch = "aarch64")]
     const ARCHITECTURE: (u64, u32) = (0xf, 16);
 
     /// The online CPUs' Main ID Registers as /proc/cpuinfo, a source apart from sysfs, reports their fields.
-    #[cfg(target_arch = "aarch64")]
     fn identifications_from_cpu_information() -> Vec<(u64, u64)> {
         let text = fs::read_to_string("/proc/cpuinfo").expect("/proc/cpuinfo is readable");
         text.split("\n\n")
@@ -185,13 +188,95 @@ mod tests {
             .collect()
     }
 
-    #[cfg(target_arch = "aarch64")]
     #[test]
     fn reports_the_main_identification_register_procfs_gives_each_cpu() {
         let online = DirectCpuAffinity
             .online_cpus()
             .expect("the online CPUs are listed");
         assert_eq!(online, identifications_from_cpu_information());
+    }
+
+    /// A folder of made-up CPU files, removed when the test ends.
+    struct MadeUpFolder(PathBuf);
+
+    impl MadeUpFolder {
+        fn new(name: &str) -> Self {
+            let folder = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&folder);
+            fs::create_dir_all(&folder).expect("a folder for the made-up CPU files");
+            MadeUpFolder(folder)
+        }
+
+        fn write(&self, file: &str, contents: &str) {
+            let path = self.0.join(file);
+            fs::create_dir_all(path.parent().expect("a folder")).expect("the file's folder");
+            fs::write(path, contents).expect("a made-up CPU file");
+        }
+
+        fn identification_file(cpu: u64) -> String {
+            format!("{CPU_FOLDER_PREFIX}{cpu}/{MAIN_IDENTIFICATION}")
+        }
+    }
+
+    impl Drop for MadeUpFolder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A made-up Main ID Register that tells each CPU apart.
+    fn made_up_identification(cpu: u64) -> u64 {
+        u64::from(u32::MAX) - cpu
+    }
+
+    #[test]
+    fn reads_each_online_cpus_own_identification_from_its_own_folder() {
+        let folder = MadeUpFolder::new("cpus-told-apart");
+        let online = [u64::MIN, 1, 3];
+        folder.write(ONLINE_CPUS, "0-1,3\n");
+        for cpu in online {
+            folder.write(
+                &MadeUpFolder::identification_file(cpu),
+                &format!("{HEXADECIMAL_PREFIX}{:x}\n", made_up_identification(cpu)),
+            );
+        }
+        let expected: Vec<(u64, u64)> = online
+            .iter()
+            .map(|cpu| (*cpu, made_up_identification(*cpu)))
+            .collect();
+        assert_eq!(
+            online_cpus_under(&folder.0).expect("the made-up CPUs are listed"),
+            expected
+        );
+    }
+
+    #[test]
+    fn refuses_an_online_cpu_whose_identification_is_missing_or_malformed() {
+        let folder = MadeUpFolder::new("cpus-missing-identification");
+        folder.write(ONLINE_CPUS, "0,2\n");
+        folder.write(
+            &MadeUpFolder::identification_file(u64::MIN),
+            &format!(
+                "{HEXADECIMAL_PREFIX}{:x}\n",
+                made_up_identification(u64::MIN)
+            ),
+        );
+        let missing = folder.0.join(MadeUpFolder::identification_file(2));
+        assert!(matches!(
+            online_cpus_under(&folder.0),
+            Err(OnlineCpusError::FileUnreadable { path, .. }) if path == missing
+        ));
+        folder.write(&MadeUpFolder::identification_file(2), "not a number\n");
+        assert!(matches!(
+            online_cpus_under(&folder.0),
+            Err(OnlineCpusError::FileMalformed { path, contents }) if path == missing && contents == "not a number\n"
+        ));
+        let empty = MadeUpFolder::new("cpus-no-online-list");
+        let list = empty.0.join(ONLINE_CPUS);
+        assert!(matches!(
+            online_cpus_under(&empty.0),
+            Err(OnlineCpusError::FileUnreadable { path, .. }) if path == list
+        ));
     }
 
     #[test]
@@ -207,7 +292,8 @@ mod tests {
             assert!(
                 matches!(
                     parse_cpu_list(path.clone(), malformed),
-                    Err(CpuAffinityError::FileMalformed { .. })
+                    Err(OnlineCpusError::FileMalformed { path: named, contents })
+                        if named == path && contents == malformed
                 ),
                 "{malformed:?} was read as a CPU list"
             );
@@ -217,17 +303,20 @@ mod tests {
     #[test]
     fn makes_a_set_of_one_cpu_only_below_the_largest_set_linux_takes() {
         let last = CpuSet::MAX_CPU as u64 - 1;
-        let Ok(set) = set_of_one(last) else {
-            panic!("the last CPU a set holds was refused");
-        };
-        assert_eq!(set.count(), 1);
-        assert!(set.is_set(CpuSet::MAX_CPU - 1));
-        assert!(
-            matches!(set_of_one(last + 1), Err(CpuAffinityError::CpuOutOfRange { cpu }) if cpu == last + 1)
+        for cpu in [u64::MIN, 1, last] {
+            let Ok(set) = set_of_one(cpu) else {
+                panic!("CPU {cpu}, which a set holds, was refused");
+            };
+            assert_eq!(set.count(), 1);
+            assert!(set.is_set(cpu as usize));
+        }
+        assert_eq!(
+            set_of_one(last + 1).err(),
+            Some(CpuOutOfRange { cpu: last + 1 })
         );
-        assert!(matches!(
-            set_of_one(u64::MAX),
-            Err(CpuAffinityError::CpuOutOfRange { .. })
-        ));
+        assert_eq!(
+            set_of_one(u64::MAX).err(),
+            Some(CpuOutOfRange { cpu: u64::MAX })
+        );
     }
 }

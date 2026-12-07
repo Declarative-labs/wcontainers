@@ -9,7 +9,7 @@ use wcontainers_linux_cpu_affinity::LinuxCpuAffinity;
 use wcontainers_logical_core::*;
 use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
 use wcontainers_processor::Processor;
-use wcontainers_processor_software_logical_cores::{NotHeld, SoftwareProcessor};
+use wcontainers_processor_software_logical_cores::SoftwareProcessor;
 use wcontainers_volatile_bytes::SharedVolatileBytes;
 
 verus! {
@@ -24,14 +24,32 @@ pub struct LinuxProcessor<V: SharedVolatileBytes + Copy + 'static, Affinity> {
 }
 
 /// Why a work did not run on its core, or ran but the thread's CPUs did not come back.
-pub enum RunOnCpuError<AffinityError> {
+pub enum RunOnCpuError<ThreadCpusError, CpuSetOfOneError, SetThreadCpusError> {
     NoSuchCore,
     /// A work already holds the core.
     Busy,
-    /// Linux refused to read the thread's CPUs or to hold it on the core's CPU; the work did not run.
-    NotHeld(AffinityError),
+    /// Linux refused to read the thread's CPUs; the work did not run.
+    ThreadCpusUnread(ThreadCpusError),
+    /// No set Linux takes holds the core's CPU; the work did not run.
+    CpuOutOfRange(CpuSetOfOneError),
+    /// Linux refused to hold the thread on the core's CPU; the work did not run.
+    NotHeld(SetThreadCpusError),
     /// The work ran, but Linux refused to give the thread its earlier CPUs back; its output is dropped.
-    NotRestored(AffinityError),
+    NotRestored(SetThreadCpusError),
+}
+
+/// Why a work did not run on its core, with the errors of the affinity calls given.
+pub type RunOnCoreError<Affinity> = RunOnCpuError<
+    <Affinity as LinuxCpuAffinity>::ThreadCpusError,
+    <Affinity as LinuxCpuAffinity>::CpuSetOfOneError,
+    <Affinity as LinuxCpuAffinity>::SetThreadCpusError,
+>;
+
+impl<V: SharedVolatileBytes + Copy + 'static, Affinity> LinuxProcessor<V, Affinity> {
+    #[verifier::type_invariant]
+    spec fn has_a_cpu_for_each_core(self) -> bool {
+        self.cpus@.len() == self.cores.core_count()
+    }
 }
 
 impl<
@@ -92,7 +110,7 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static, Affinity: LinuxCpuAf
 
     type ListCoresError = ();
 
-    type RunOnCoreError = RunOnCpuError<Affinity::Error>;
+    type RunOnCoreError = RunOnCoreError<Affinity>;
 
     closed spec fn cores(&self) -> Seq<(u64, u64)> {
         self.cores.cores()
@@ -106,11 +124,12 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static, Affinity: LinuxCpuAf
         &self,
         core_index: u64,
         work: impl FnOnce(&mut SoftwareLogicalCore<V>) -> Output,
-    ) -> (ran: Result<Output, RunOnCpuError<Affinity::Error>>) {
+    ) -> (ran: Result<Output, RunOnCoreError<Affinity>>) {
         proof {
             // VERUS: in an impl generic over V, the closure clauses name the core's type through each trait; these spec calls let the prover see both name SoftwareLogicalCore.
             let ghost listed = self.cores();
             let ghost lent = self.cores.cores();
+            use_type_invariant(self);
         }
         if core_index >= self.cpus.len() as u64 {
             return Err(RunOnCpuError::NoSuchCore);
@@ -118,24 +137,24 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static, Affinity: LinuxCpuAf
         let before = match self.affinity.thread_cpus() {
             Ok(cpus) => cpus,
             Err(refused) => {
-                return Err(RunOnCpuError::NotHeld(refused));
+                return Err(RunOnCpuError::ThreadCpusUnread(refused));
             },
         };
         let only = match self.affinity.cpu_set_of_one(self.cpus[core_index as usize]) {
             Ok(cpus) => cpus,
             Err(refused) => {
-                return Err(RunOnCpuError::NotHeld(refused));
+                return Err(RunOnCpuError::CpuOutOfRange(refused));
             },
         };
         if let Err(refused) = self.affinity.set_thread_cpus(&only) {
             return Err(RunOnCpuError::NotHeld(refused));
         }
-        let ran = self.cores.run_on_core(core_index, work);
+        let ran = self.cores.lend_core(core_index, work);
         let restored = self.affinity.set_thread_cpus(&before);
         match ran {
             Ok(output) => match restored {
                 Ok(()) => {
-                    let done: Result<Output, RunOnCpuError<Affinity::Error>> = Ok(output);
+                    let done: Result<Output, RunOnCoreError<Affinity>> = Ok(output);
                     proof {
                         assert(done->Ok_0 == output);
                         assert(ran->Ok_0 == output);
@@ -144,8 +163,12 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static, Affinity: LinuxCpuAf
                 },
                 Err(refused) => Err(RunOnCpuError::NotRestored(refused)),
             },
-            Err(NotHeld::NoSuchCore) => Err(RunOnCpuError::NoSuchCore),
-            Err(NotHeld::Busy) => Err(RunOnCpuError::Busy),
+            Err(refused) => {
+                proof {
+                    assert(refused is Busy);
+                }
+                Err(RunOnCpuError::Busy)
+            },
         }
     }
 }

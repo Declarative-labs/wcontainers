@@ -1,4 +1,5 @@
 //! Runs the processor suite on the Linux processor of the machine the tests run on.
+#![cfg(all(target_os = "linux", target_arch = "aarch64"))]
 use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
 use wcontainers_capability_table::CapabilityTable;
 use wcontainers_linux_cpu_affinity::LinuxCpuAffinity;

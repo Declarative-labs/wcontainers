@@ -23,7 +23,7 @@ pub fn lists_each_online_cpu_once<Affinity: LinuxCpuAffinity>(affinity: Affinity
     );
 }
 
-/// Checks that a thread held on one CPU runs on it, for the first and the last online CPU, and that its CPUs come back.
+/// Checks that a thread held on one CPU runs on it and reads that CPU back as its own, for the first and the last online CPU, and that its CPUs come back.
 pub fn holds_a_thread_on_one_cpu<Affinity: LinuxCpuAffinity>(affinity: Affinity) {
     let Ok(online) = affinity.online_cpus() else {
         panic!("the online CPUs could not be listed");
@@ -44,6 +44,10 @@ pub fn holds_a_thread_on_one_cpu<Affinity: LinuxCpuAffinity>(affinity: Affinity)
                     assert!(
                         affinity.set_thread_cpus(&only).is_ok(),
                         "CPU {cpu} was refused"
+                    );
+                    assert!(
+                        affinity.thread_cpus().is_ok_and(|held| held == only),
+                        "the thread's CPUs were not read back as CPU {cpu} alone"
                     );
                     for _ in u8::MIN..u8::MAX {
                         assert_eq!(affinity.current_cpu(), cpu, "the thread left CPU {cpu}");

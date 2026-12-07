@@ -103,6 +103,7 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> SoftwareProcessor<V>
             made.0.machine() == MachineIdentifier(made.1.machine()),
             made.0.cores() == Seq::new(kinds@.len(), |number: int| (number as u64, kinds@[number])),
             made.1.core_count() == kinds@.len(),
+            made.0.core_count() == kinds@.len(),
     {
         let cores = kinds.len() as u64;
         let (registry, numbers) = SpaceNumbers::new_machine(cores);
@@ -162,6 +163,65 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> SoftwareProcessor<V>
             ));
         }
         (made, numbers)
+    }
+
+    /// Lends the core to the work as `run_on_core` does, refusing a number at or above the core count as no such core.
+    pub fn lend_core<Output>(
+        &self,
+        core_index: u64,
+        work: impl FnOnce(&mut SoftwareLogicalCore<V>) -> Output,
+    ) -> (ran: Result<Output, NotHeld>)
+        requires
+            forall|core: &mut SoftwareLogicalCore<V>|
+                core.index() == core_index && core.machine() == self.machine()
+                    ==> #[trigger] work.requires((core,)),
+            forall|core: &mut SoftwareLogicalCore<V>, output: Output| #[trigger]
+                work.ensures((core,), output) ==> final(core).index() == core.index()
+                    && final(core).machine() == core.machine(),
+        ensures
+            ran is Ok ==> exists|core: &mut SoftwareLogicalCore<V>|
+                core.index() == core_index && core.machine() == self.machine()
+                    && #[trigger] work.ensures((core,), ran->Ok_0),
+            ran matches Err(refused) ==> (refused is NoSuchCore <==> core_index
+                >= self.core_count()),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        if core_index >= self.slots.len() as u64 {
+            return Err(NotHeld::NoSuchCore);
+        }
+        let slot = &self.slots[core_index as usize];
+        proof {
+            assert(slot == self.slots@[core_index as int]);
+        }
+        // The one atomic step on this path: a second work asked to run on a lent core is refused, never made to wait.
+        let tracked mut held: Option<PointsTo<SoftwareLogicalCore<V>>> = None;
+        let taken =
+            atomic_with_ghost!(&slot.lent => compare_exchange(false, true);
+            returning result;
+            ghost free => {
+                if result is Ok {
+                    vstd::modes::tracked_swap(&mut held, &mut free);
+                }
+            }
+        );
+        if taken.is_err() {
+            return Err(NotHeld::Busy);
+        }
+        let tracked mut permission = held.tracked_unwrap();
+        let output = work(slot.cell.borrow_mut(Tracked(&mut permission)));
+        let ran: Result<Output, NotHeld> = Ok(output);
+        proof {
+            assert(ran->Ok_0 == output);
+        }
+        // The core is given back for the next work.
+        atomic_with_ghost!(&slot.lent => store(false);
+            ghost free => {
+                free = Some(permission);
+            }
+        );
+        ran
     }
 }
 
@@ -223,42 +283,8 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> Processor<
         proof {
             // VERUS: in an impl generic over V, the closure clauses name the core's type through the trait; this spec call lets the prover see it is SoftwareLogicalCore.
             let ghost listed = self.cores();
-            use_type_invariant(self);
         }
-        if core_index >= self.slots.len() as u64 {
-            return Err(NotHeld::NoSuchCore);
-        }
-        let slot = &self.slots[core_index as usize];
-        proof {
-            assert(slot == self.slots@[core_index as int]);
-        }
-        // The one atomic step on this path: a second work asked to run on a lent core is refused, never made to wait.
-        let tracked mut held: Option<PointsTo<SoftwareLogicalCore<V>>> = None;
-        let taken =
-            atomic_with_ghost!(&slot.lent => compare_exchange(false, true);
-            returning result;
-            ghost free => {
-                if result is Ok {
-                    vstd::modes::tracked_swap(&mut held, &mut free);
-                }
-            }
-        );
-        if taken.is_err() {
-            return Err(NotHeld::Busy);
-        }
-        let tracked mut permission = held.tracked_unwrap();
-        let output = work(slot.cell.borrow_mut(Tracked(&mut permission)));
-        let ran: Result<Output, NotHeld> = Ok(output);
-        proof {
-            assert(ran->Ok_0 == output);
-        }
-        // The core is given back for the next work.
-        atomic_with_ghost!(&slot.lent => store(false);
-            ghost free => {
-                free = Some(permission);
-            }
-        );
-        ran
+        self.lend_core(core_index, work)
     }
 }
 
