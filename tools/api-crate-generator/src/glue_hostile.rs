@@ -2641,7 +2641,9 @@ impl Writer<'_, '_> {
                         let nulled = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
                         *self.seconds.borrow_mut() = None;
                         self.suite_none.set(false);
-                        if let Some((nulled_prelude, nulled_call)) = nulled.filter(|(nulled_prelude, nulled_call)| *nulled_prelude != prelude || *nulled_call != call) {
+                        // (A nulled call always differs from the call: every case driven here has an object element or an
+                        // optional list, which the nulled call passes as none.)
+                        if let Some((nulled_prelude, nulled_call)) = nulled {
                             let nulled_label = format!("{label} with every object element and optional list none");
                             let nulled_logged = compared(&place, true, &result, &nulled_prelude, &every_noted(&nulled_label, &result, &nulled_call));
                             calls.push((label.clone(), prelude, check(&result, &logged, &scope)));
@@ -2707,10 +2709,7 @@ impl Writer<'_, '_> {
                         Part::ValuesIn { count: c, .. } | Part::ObjectsIn { count: c, .. } if *c == *count => Some((name.clone(), super::Limited::Array)),
                         _ => None,
                     }).collect();
-                    if limited.is_empty() || !limited.iter().all(|(name, _)| inputs.iter().any(|(input, _)| input == name)) {
-                        limits_skipped.push(format!("{label}: no argument of the trait carries it"));
-                        continue;
-                    }
+                    // (Every array a range counts is an argument of the trait: the count is the arrays' length.)
                     limited.extend(start.map(|start| (glued.parts[start].0.clone(), super::Limited::Value("u32::MIN".to_string()))));
                     *self.suite_limit.borrow_mut() = limited;
                     *self.seconds.borrow_mut() = Some(Vec::new());
@@ -2731,7 +2730,7 @@ impl Writer<'_, '_> {
                 // The same for each field of a structure in that points at elements of its own counted by another field
                 // (src/glue.rs `Indirect`): its elements at the glue's limit on them (`most_of`), or one past it.
                 let fields: Vec<(String, String, &str)> = glued.iter().flat_map(|glued| glued.parts.iter()).flat_map(|(name, part)| match part {
-                    Part::StructIn { coded, .. } => coded.indirect.iter().filter(|item| item.count.is_some() && !matches!(item.what, super::Pointed::Object { .. })).map(|item| (name.clone(), item.rust.clone(), super::most_of(&item.what))).collect::<Vec<_>>(),
+                    Part::StructIn { coded, .. } => coded.indirect.iter().filter(|item| item.count.is_some()).map(|item| (name.clone(), item.rust.clone(), super::most_of(&item.what))).collect::<Vec<_>>(),
                     _ => Vec::new(),
                 }).collect();
                 for (name, path, most) in fields {
@@ -2740,10 +2739,7 @@ impl Writer<'_, '_> {
                         limits_skipped.push(format!("{label}: an object of {}'s, whose suite drives it", g.apis[g.kinds[k].api].folder));
                         continue;
                     }
-                    if !inputs.iter().any(|(input, _)| *input == name) {
-                        limits_skipped.push(format!("{label}: no argument of the trait carries it"));
-                        continue;
-                    }
+                    // (A structure in is always an argument of the trait.)
                     *self.suite_limit.borrow_mut() = vec![(name.clone(), super::Limited::Field(path.clone()))];
                     *self.seconds.borrow_mut() = Some(Vec::new());
                     let driven = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));

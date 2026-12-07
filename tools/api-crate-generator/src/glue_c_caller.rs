@@ -61,14 +61,13 @@ const COUNTED: [&str; 31] = [
 const CHECKED_BIT: u32 = 32;
 
 /// The size in C of a single out a failed call of the serving glue writes zeros to (src/glue_write.rs: every out is
-/// written on every path, zeros on failure), as C names it; none for an array out (zeros only within the glue's limit) and
-/// a mapping (the lent memory's own rule).
+/// written on every path, zeros on failure), as C names it; none for an array out (zeros only within the glue's limit), a
+/// fixed array out (no entry that can fail has one) and a mapping (the lent memory's own rule).
 fn failure_zeroed_size(part: &Part) -> Option<String> {
     match part {
         Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } => Some("sizeof(void *)".to_string()),
         Part::ValueOut { size, .. } => Some(size.to_string()),
         Part::StructOut { coded } | Part::LentOut { coded, .. } => Some(coded.size.to_string()),
-        Part::FixedOut { length, size, .. } => Some((length * size).to_string()),
         Part::CountByPointer => Some("sizeof(uint32_t)".to_string()),
         _ => None,
     }
