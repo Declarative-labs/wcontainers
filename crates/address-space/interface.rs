@@ -13,6 +13,25 @@ use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
 
+/// A capability that reaches one address space.
+pub trait AddressSpaceCapability: Sized + Clone + CapabilityConfig<
+    Self,
+> + PartialEq + MachineOwned {
+    /// How many addresses the address space covers, from zero.
+    spec fn length(&self) -> u64;
+
+    /// Shows that a clone of a capability equals it.
+    proof fn lemma_clone_is_equal()
+        ensures
+            vstd::pervasive::obeys_clone_eq::<Self>(),
+    ;
+
+    fn len(&self) -> (length: u64)
+        ensures
+            length == self.length(),
+    ;
+}
+
 /// A table of memory shards under the addresses they start at, which the cores that joined it read through.
 pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + CapabilityTable<
     u64,
@@ -25,10 +44,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
     Config = Memory,
 > {
     /// A type that refers to this address space, as a capability that can be placed in some separate capability table.
-    type AddressSpaceCapability: CapabilityConfig<Self::AddressSpaceCapability> + PartialEq;
-
-    /// How many addresses the address space that a capability reaches covers, from zero.
-    spec fn length_of(capability: Self::AddressSpaceCapability) -> u64;
+    type AddressSpaceCapability: self::AddressSpaceCapability;
 
     spec fn capability(&self) -> Self::AddressSpaceCapability;
 
@@ -109,10 +125,28 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
     broadcast proof fn lemma_always_true(&self)
         ensures
             shards_are_disjoint(#[trigger] self.state()),
-            memory_shards_lie_within(self.state(), Self::length_of(self.capability())),
-            forall|shard: MemoryShard<Memory::View>| #[trigger]
-                self.create_requirements(shard) == (
-                shard.backing.spec_view_target().ownership@.machine == self.machine()),
+            memory_shards_lie_within(self.state(), self.capability().length()),
+            self.capability().machine() == self.machine(),
+            forall|start: u64, shard: MemoryShard<Memory::View>| #[trigger]
+                self.create_requirements(start, shard) == {
+                    &&& shard.backing.spec_view_target().ownership@.machine == self.machine()
+                    &&& start + shard.backing.spec_view_target().length
+                        <= self.capability().length()
+                },
+            forall|start: u64, shard: MemoryShard<Memory::View>, failure: MemoryError|
+                #![trigger self.create_failure_is_applicable(start, shard, failure)]
+                #![trigger self.duplicate_within_failure_is_applicable(start, shard, failure)]
+                #![trigger self.duplicate_from_failure_is_applicable(start, shard, failure)]
+                self.create_failure_is_applicable(start, shard, failure)
+                    || self.duplicate_within_failure_is_applicable(start, shard, failure)
+                    || self.duplicate_from_failure_is_applicable(start, shard, failure)
+                    ==> placement_failure_is_applicable(
+                    self.state(),
+                    self.capability().length(),
+                    start,
+                    shard,
+                    failure,
+                ),
             forall|other: &Self| #[trigger]
                 self.duplicate_from_requirements(other) == (other.machine() == self.machine()),
     ;
@@ -128,15 +162,9 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
             config == capability,
     ;
 
-    /// Reads how many addresses this address space covers.
-    fn len(&self) -> (length: u64)
+    fn as_capability(&self) -> (capability: &Self::AddressSpaceCapability)
         ensures
-            length == Self::length_of(self.capability()),
-    ;
-
-    fn make_capability(&self) -> (capability: Self::AddressSpaceCapability)
-        ensures
-            capability == self.capability(),
+            *capability == self.capability(),
     ;
 
     /// Looks up the shard that contains an address, with the address the shard starts at.
@@ -162,8 +190,10 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
 
     fn set_permissions(&mut self, address: &u64, permissions: MemoryPermissions) -> (set: Result<
         (),
-        SetPermissionsError,
+        OutOfMemory,
     >)
+        requires
+            old(self).state().contains_key(*address),
         ensures
             old(self).ensures_on_change(final(self)),
             ({
@@ -174,22 +204,21 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                         let shard = before.index(*address);
                         let changed = after.index(*address);
 
-                        &&& before.contains_key(*address)
                         &&& after.contains_key(*address)
                         &&& after.remove(*address) == before.remove(*address)
                         &&& changed.backing == shard.backing
                         &&& changed.permissions == permissions
                     },
-                    Err(SetPermissionsError::NothingHeld) => !before.contains_key(*address) && after
-                        == before,
-                    Err(SetPermissionsError::Failed(_)) => before.contains_key(*address) && after
-                        == before,
+                    Err(_) => after == before,
                 }
             }),
     ;
 
     /// Splits a shard `offset` bytes in, into two views of its allocation with its permissions.
-    fn split(&mut self, address: &u64, offset: u64) -> (split: Result<(), SplitError>)
+    fn split(&mut self, address: &u64, offset: u64) -> (split: Result<(), OutOfMemory>)
+        requires
+            old(self).state().contains_key(*address),
+            0 < offset < old(self).state().index(*address).backing.spec_view_target().length,
         ensures
             old(self).ensures_on_change(final(self)),
             ({
@@ -202,8 +231,6 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                         let first = after.index(*address);
                         let second = after.index(second_address);
 
-                        &&& before.contains_key(*address)
-                        &&& 0 < offset < shard.backing.spec_view_target().length
                         &&& *address + offset <= u64::MAX
                         &&& after.contains_key(*address)
                         &&& after.contains_key(second_address)
@@ -226,12 +253,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                             + second.backing.spec_view_target().ownership.frac()
                             == shard.backing.spec_view_target().ownership.frac()
                     },
-                    Err(SplitError::NothingHeld) => !before.contains_key(*address) && after
-                        == before,
-                    Err(SplitError::OutsideShard) => before.contains_key(*address) && !(0 < offset
-                        < before.index(*address).backing.spec_view_target().length) && after
-                        == before,
-                    Err(SplitError::Failed(_)) => before.contains_key(*address) && after == before,
+                    Err(_) => after == before,
                 }
             }),
     ;
@@ -394,6 +416,23 @@ pub open spec fn shards_are_disjoint<MemoryView: VolatileBytes>(
             + shards.index(second).backing.spec_view_target().length <= first
 }
 
+/// Whether a placement failure reports the state that placing a shard at `start` meets.
+pub open spec fn placement_failure_is_applicable<MemoryView: VolatileBytes>(
+    shards: Map<u64, MemoryShard<MemoryView>>,
+    length: u64,
+    start: u64,
+    shard: MemoryShard<MemoryView>,
+    failure: MemoryError,
+) -> bool {
+    let lies_within = start + shard.backing.spec_view_target().length <= length;
+    let overlaps = !shards_are_disjoint(shards.insert(start, shard));
+    match failure {
+        MemoryError::OutsideAddressSpace => !lies_within,
+        MemoryError::Overlap => lies_within && overlaps,
+        MemoryError::OutOfMemory => lies_within && !overlaps,
+    }
+}
+
 /// Whether a shard that starts at `start` contains an address.
 pub open spec fn contains_address<MemoryView: VolatileBytes>(
     start: u64,
@@ -425,6 +464,8 @@ pub open spec fn shard_allows_access<MemoryView: VolatileBytes>(
 #[derive(Debug, Error)]
 #[verifier::external_derive]
 pub enum MemoryError {
+    #[error("the shard would end past the end of the address space")]
+    OutsideAddressSpace,
     #[error("the shard would overlap a shard the task already holds")]
     Overlap,
     #[error("no memory is left")]
@@ -433,22 +474,7 @@ pub enum MemoryError {
 
 #[derive(Debug, Error)]
 #[verifier::external_derive]
-pub enum SetPermissionsError {
-    #[error("no shard is held at the address")]
-    NothingHeld,
-    #[error(transparent)]
-    Failed(MemoryError),
-}
-
-#[derive(Debug, Error)]
-#[verifier::external_derive]
-pub enum SplitError {
-    #[error("no shard is held at the address")]
-    NothingHeld,
-    #[error("the offset does not lie inside the shard")]
-    OutsideShard,
-    #[error(transparent)]
-    Failed(MemoryError),
-}
+#[error("no memory is left")]
+pub struct OutOfMemory;
 
 } // verus!

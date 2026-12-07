@@ -23,14 +23,14 @@ fn numbered(count: usize) -> Vec<u8> {
 /// Fills the subject with `numbered` bytes and returns them.
 fn fill_numbered<T: VolatileBytesMut>(subject: &mut T, length: usize) -> Vec<u8> {
     let bytes = numbered(length);
-    assert_eq!(subject.write(&bytes), length);
+    subject.write(&bytes);
     bytes
 }
 
 /// Returns all the subject's bytes.
 fn read_all<T: VolatileBytesMut>(subject: &T, length: usize) -> Vec<u8> {
     let mut read = vec![WRITTEN; length];
-    assert_eq!(subject.read(&mut read), length);
+    subject.read(&mut read);
     read
 }
 
@@ -39,13 +39,21 @@ fn offset_of(index: usize) -> u64 {
     u64::try_from(index).expect("an index fits an offset")
 }
 
-/// Checks that the bytes written to the start are the bytes read back, and that a buffer longer than the bytes is cut to them.
+/// Returns how many of the wanted bytes from the index lie inside the subject, as a caller wanting as many as fit counts them.
+fn fitting<T: VolatileBytesMut>(subject: &T, index: usize, wanted: usize) -> usize {
+    let length = usize::try_from(subject.len()).expect("the bytes are no longer than the host can address");
+    wanted.min(length.checked_sub(index).expect("the index lies inside the bytes or at their end"))
+}
+
+/// Checks that the bytes written to the start are read back, a longer buffer cut to them first.
 pub fn reads_back_what_was_written<T: VolatileBytesMut>(mut subject: T) {
     let length = count_bytes(&subject);
     let longer = vec![WRITTEN; length + size_of::<u64>()];
-    assert_eq!(subject.write(&longer), length);
+    let count = fitting(&subject, usize::MIN, longer.len());
+    assert_eq!(count, length);
+    subject.write(&longer[..count]);
     let mut read = vec![u8::MIN; length + size_of::<u64>()];
-    assert_eq!(subject.read(&mut read), length);
+    subject.read(&mut read[..count]);
     assert_eq!(read[..length], longer[..length]);
     assert!(read[length..].iter().all(|&byte| byte == u8::MIN));
 }
@@ -53,10 +61,10 @@ pub fn reads_back_what_was_written<T: VolatileBytesMut>(mut subject: T) {
 /// Checks that a write shorter than the bytes changes only the start.
 pub fn writes_only_the_start<T: VolatileBytesMut>(mut subject: T) {
     let length = count_bytes(&subject);
-    assert_eq!(subject.write(&vec![u8::MIN; length]), length);
-    assert_eq!(subject.write(&[WRITTEN]), size_of::<u8>());
+    subject.write(&vec![u8::MIN; length]);
+    subject.write(&[WRITTEN]);
     let mut read = vec![WRITTEN; length];
-    assert_eq!(subject.read(&mut read), length);
+    subject.read(&mut read);
     assert_eq!(read[0], WRITTEN);
     assert!(read[1..].iter().all(|&byte| byte == u8::MIN));
 }
@@ -64,7 +72,7 @@ pub fn writes_only_the_start<T: VolatileBytesMut>(mut subject: T) {
 /// Checks that a sink receives all the bytes in one write.
 pub fn reads_all_the_bytes_to_a_sink<T: VolatileBytesMut>(mut subject: T) {
     let length = count_bytes(&subject);
-    assert_eq!(subject.write(&vec![WRITTEN; length]), length);
+    subject.write(&vec![WRITTEN; length]);
     let mut sink = Vec::new();
     assert_eq!(sink.write(&subject).ok(), Some(length));
     assert_eq!(sink, vec![WRITTEN; length]);
@@ -78,18 +86,18 @@ pub fn writes_all_the_bytes_from_a_source<T: VolatileBytesMut>(mut subject: T) {
     assert_eq!(source.read(&mut subject).ok(), Some(length));
     assert_eq!(source.len(), size_of::<u64>());
     let mut read = vec![u8::MIN; length];
-    assert_eq!(subject.read(&mut read), length);
+    subject.read(&mut read);
     assert_eq!(read, held[..length]);
 }
 
 /// Checks that a source shorter than the bytes changes only the start.
 pub fn writes_only_what_a_source_holds<T: VolatileBytesMut>(mut subject: T) {
     let length = count_bytes(&subject);
-    assert_eq!(subject.write(&vec![u8::MIN; length]), length);
+    subject.write(&vec![u8::MIN; length]);
     let mut source: &[u8] = &[WRITTEN];
     assert_eq!(source.read(&mut subject).ok(), Some(size_of::<u8>()));
     let mut read = vec![WRITTEN; length];
-    assert_eq!(subject.read(&mut read), length);
+    subject.read(&mut read);
     assert_eq!(read[0], WRITTEN);
     assert!(read[1..].iter().all(|&byte| byte == u8::MIN));
 }
@@ -102,24 +110,26 @@ pub fn reads_and_writes_at_an_offset_inside<T: VolatileBytesMut>(mut subject: T)
     let offset = length / 2;
     let count = (length - offset).div_ceil(2);
     let mut read = vec![WRITTEN; count + 1];
-    assert_eq!(subject.read_at(offset_of(offset), &mut read[..count]), count);
+    subject.read_at(offset_of(offset), &mut read[..count]);
     assert_eq!(read[..count], expected[offset..offset + count]);
     assert_eq!(read[count], WRITTEN);
-    assert_eq!(subject.write_at(offset_of(offset), &vec![WRITTEN; count]), count);
+    subject.write_at(offset_of(offset), &vec![WRITTEN; count]);
     expected[offset..offset + count].fill(WRITTEN);
     assert_eq!(read_all(&subject, length), expected);
 }
 
-/// Checks that an offset at the last byte reads and writes that one byte, whatever the buffer's length.
+/// Checks that an offset at the last byte reads and writes that one byte, a longer buffer cut to it first.
 pub fn reads_and_writes_the_last_byte<T: VolatileBytesMut>(mut subject: T) {
     let length = count_bytes(&subject);
     let mut expected = fill_numbered(&mut subject, length);
     let last = offset_of(length - 1);
     let mut read = [WRITTEN; size_of::<u64>()];
-    assert_eq!(subject.read_at(last, &mut read), size_of::<u8>());
+    let count = fitting(&subject, length - 1, read.len());
+    assert_eq!(count, size_of::<u8>());
+    subject.read_at(last, &mut read[..count]);
     assert_eq!(read[0], expected[length - 1]);
     assert!(read[1..].iter().all(|&byte| byte == WRITTEN));
-    assert_eq!(subject.write_at(last, &[WRITTEN; size_of::<u64>()]), size_of::<u8>());
+    subject.write_at(last, &[WRITTEN; size_of::<u64>()][..count]);
     expected[length - 1] = WRITTEN;
     assert_eq!(read_all(&subject, length), expected);
 }
@@ -129,50 +139,27 @@ pub fn reads_and_writes_nothing_at_the_length<T: VolatileBytesMut>(mut subject: 
     let length = count_bytes(&subject);
     let expected = fill_numbered(&mut subject, length);
     let mut read = [WRITTEN; size_of::<u64>()];
-    assert_eq!(subject.read_at(offset_of(length), &mut read), usize::MIN);
+    let count = fitting(&subject, length, read.len());
+    assert_eq!(count, usize::MIN);
+    subject.read_at(offset_of(length), &mut read[..count]);
     assert_eq!(read, [WRITTEN; size_of::<u64>()]);
-    assert_eq!(subject.write_at(offset_of(length), &[WRITTEN; size_of::<u64>()]), usize::MIN);
+    subject.write_at(offset_of(length), &[WRITTEN; size_of::<u64>()][..count]);
     assert_eq!(read_all(&subject, length), expected);
 }
 
-/// Checks that offsets past the end read and write nothing, including those whose sum with the buffer's length, or
-/// whose value in a 32-bit address, would wrap.
-pub fn reads_and_writes_nothing_past_the_end<T: VolatileBytesMut>(mut subject: T) {
-    let length = count_bytes(&subject);
-    let expected = fill_numbered(&mut subject, length);
-    let wide = offset_of(length) + (u64::from(u32::MAX) + 1);
-    for offset in [offset_of(length) + 1, wide, 1 << (u64::BITS - 1), u64::MAX - (size_of::<u64>() as u64 - 1)] {
-        let mut read = [WRITTEN; 2 * size_of::<u64>()];
-        assert_eq!(subject.read_at(offset, &mut read), usize::MIN, "{offset}");
-        assert_eq!(read, [WRITTEN; 2 * size_of::<u64>()], "{offset}");
-        assert_eq!(subject.write_at(offset, &[WRITTEN; 2 * size_of::<u64>()]), usize::MIN, "{offset}");
-        assert_eq!(read_all(&subject, length), expected, "{offset}");
-    }
-}
-
-/// Checks that the largest offset reads and writes nothing.
-pub fn reads_and_writes_nothing_at_the_largest_offset<T: VolatileBytesMut>(mut subject: T) {
-    let length = count_bytes(&subject);
-    let expected = fill_numbered(&mut subject, length);
-    let mut read = vec![WRITTEN; length];
-    assert_eq!(subject.read_at(u64::MAX, &mut read), usize::MIN);
-    assert_eq!(read, vec![WRITTEN; length]);
-    assert_eq!(subject.write_at(u64::MAX, &vec![WRITTEN; length]), usize::MIN);
-    assert_eq!(read_all(&subject, length), expected);
-}
-
-/// Checks that a buffer longer than what is left from the offset is cut to it, and that the rest of the buffer is left
-/// as it was.
+/// Checks that a buffer longer than what is left from the offset, cut to it first, reads and writes only what is left.
 pub fn reads_and_writes_what_is_left_of_a_longer_buffer<T: VolatileBytesMut>(mut subject: T) {
     let length = count_bytes(&subject);
     let mut expected = fill_numbered(&mut subject, length);
     let offset = length / 2;
     let left = length - offset;
     let mut read = vec![WRITTEN; left + size_of::<u64>()];
-    assert_eq!(subject.read_at(offset_of(offset), &mut read), left);
+    let count = fitting(&subject, offset, read.len());
+    assert_eq!(count, left);
+    subject.read_at(offset_of(offset), &mut read[..count]);
     assert_eq!(read[..left], expected[offset..]);
     assert!(read[left..].iter().all(|&byte| byte == WRITTEN));
-    assert_eq!(subject.write_at(offset_of(offset), &vec![WRITTEN; left + size_of::<u64>()]), left);
+    subject.write_at(offset_of(offset), &vec![WRITTEN; left + size_of::<u64>()][..count]);
     expected[offset..].fill(WRITTEN);
     assert_eq!(read_all(&subject, length), expected);
 }
@@ -182,8 +169,8 @@ pub fn reads_and_writes_nothing_with_an_empty_buffer<T: VolatileBytesMut>(mut su
     let length = count_bytes(&subject);
     let expected = fill_numbered(&mut subject, length);
     for offset in [0, length / 2, length - 1, length].map(offset_of) {
-        assert_eq!(subject.read_at(offset, &mut []), usize::MIN, "{offset}");
-        assert_eq!(subject.write_at(offset, &[]), usize::MIN, "{offset}");
+        subject.read_at(offset, &mut []);
+        subject.write_at(offset, &[]);
     }
     assert_eq!(read_all(&subject, length), expected);
 }
@@ -193,33 +180,35 @@ pub fn writes_at_an_offset_leave_every_other_byte<T: VolatileBytesMut>(mut subje
     let length = count_bytes(&subject);
     let mut expected = fill_numbered(&mut subject, length);
     for offset in [0, length / 2, length - 1] {
-        assert_eq!(subject.write_at(offset_of(offset), &[WRITTEN]), size_of::<u8>(), "{offset}");
+        subject.write_at(offset_of(offset), &[WRITTEN]);
         expected[offset] = WRITTEN;
         assert_eq!(read_all(&subject, length), expected, "{offset}");
     }
 }
 
 /// Checks that `read` and `write` are `read_at` and `write_at` from the start, for a buffer shorter than, as long as and
-/// longer than the bytes.
+/// longer than the bytes, each cut to the bytes first.
 pub fn reads_and_writes_as_from_the_start<T: VolatileBytesMut>(mut subject: T) {
     let length = count_bytes(&subject);
     let expected = fill_numbered(&mut subject, length);
     for buffer in [length - 1, length, length + size_of::<u64>()] {
         let (mut read, mut read_at) = (vec![WRITTEN; buffer], vec![WRITTEN; buffer]);
-        let count = buffer.min(length);
-        assert_eq!(subject.read(&mut read), count, "{buffer}");
-        assert_eq!(subject.read_at(u64::MIN, &mut read_at), count, "{buffer}");
+        let count = fitting(&subject, usize::MIN, buffer);
+        assert_eq!(count, buffer.min(length), "{buffer}");
+        subject.read(&mut read[..count]);
+        subject.read_at(u64::MIN, &mut read_at[..count]);
         assert_eq!(read, read_at, "{buffer}");
         assert_eq!(read[..count], expected[..count], "{buffer}");
+        assert!(read[count..].iter().all(|&byte| byte == WRITTEN), "{buffer}");
     }
     let mut written = numbered(length - 1);
     written.reverse();
     let mut changed = expected.clone();
     changed[..length - 1].copy_from_slice(&written);
-    assert_eq!(subject.write(&written), length - 1);
+    subject.write(&written);
     assert_eq!(read_all(&subject, length), changed);
-    assert_eq!(subject.write(&expected), length);
-    assert_eq!(subject.write_at(u64::MIN, &written), length - 1);
+    subject.write(&expected);
+    subject.write_at(u64::MIN, &written);
     assert_eq!(read_all(&subject, length), changed);
 }
 
@@ -232,28 +221,14 @@ pub fn reads_and_writes_arrays_inside<T: VolatileBytesMut>(mut subject: T) {
     assert!(length > word, "the suite needs bytes that hold more than one array");
     let mut expected = fill_numbered(&mut subject, length);
     for offset in [usize::MIN, length / 2, length - word] {
-        let read: Option<Word> = subject.read_array_at(offset_of(offset));
-        assert_eq!(read.as_ref().map(<Word>::as_slice), Some(&expected[offset..offset + word]), "{offset}");
-        assert!(subject.write_array_at(offset_of(offset), [WRITTEN; size_of::<Word>()]), "{offset}");
+        let read: Word = subject.read_array_at(offset_of(offset));
+        assert_eq!(read[..], expected[offset..offset + word], "{offset}");
+        subject.write_array_at(offset_of(offset), [WRITTEN; size_of::<Word>()]);
         expected[offset..offset + word].fill(WRITTEN);
         assert_eq!(read_all(&subject, length), expected, "{offset}");
     }
-    assert_eq!(subject.read_array_at(offset_of(length - 1)), Some([expected[length - 1]]));
-    assert_eq!(subject.read_array_at(offset_of(length)), Some([u8::MIN; usize::MIN]));
-}
-
-/// Checks that an array any byte of which would lie past the end is not read, and is not written even in part.
-pub fn reads_and_writes_no_array_past_the_end<T: VolatileBytesMut>(mut subject: T) {
-    let (length, word) = (count_bytes(&subject), size_of::<Word>());
-    assert!(length > word, "the suite needs bytes that hold more than one array");
-    let expected = fill_numbered(&mut subject, length);
-    let end = offset_of(length);
-    for offset in [offset_of(length - word + 1), offset_of(length - 1), end, end + 1, u64::MAX] {
-        assert_eq!(subject.read_array_at::<{ size_of::<Word>() }>(offset), None, "{offset}");
-        assert!(!subject.write_array_at(offset, [WRITTEN; size_of::<Word>()]), "{offset}");
-        assert_eq!(read_all(&subject, length), expected, "{offset}");
-    }
-    assert_eq!(subject.read_array_at::<{ usize::MIN }>(end + 1), None);
+    assert_eq!(subject.read_array_at(offset_of(length - 1)), [expected[length - 1]]);
+    assert_eq!(subject.read_array_at(offset_of(length)), [u8::MIN; usize::MIN]);
 }
 
 /// Returns an offset into the subject as an index.
@@ -261,31 +236,26 @@ fn index_of(offset: u64) -> usize {
     usize::try_from(offset).expect("an offset inside the bytes fits an index")
 }
 
-/// Copies into the subject from the source and checks the count, that the `count` bytes from the subject's offset are
-/// the source's from its offset as they were before the copy, and that every other byte is as it was.
-fn copies_and_checks<T: VolatileBytesMut>(subject: &mut T, source: &T, offsets: (u64, u64), length: usize, count: usize) {
+/// Copies as many of the asked bytes as both views hold from the offsets and checks the count and every byte after.
+fn copies_and_checks<T: VolatileBytesMut>(subject: &mut T, source: &T, offsets: (u64, u64), asked: usize, count: usize) {
     let (held, source_held) = (count_bytes(subject), count_bytes(source));
     let (mut expected, from) = (read_all(subject, held), read_all(source, source_held));
     let (offset, source_offset) = offsets;
-    let copied = subject.copy_from(offset, source, source_offset, length);
-    assert_eq!(copied, count, "{offset} {source_offset} {length}");
-    if count > usize::MIN {
-        let (to, from_at) = (index_of(offset), index_of(source_offset));
-        expected[to..to + count].copy_from_slice(&from[from_at..from_at + count]);
-    }
-    assert_eq!(read_all(subject, held), expected, "{offset} {source_offset} {length}");
+    let (to, from_at) = (index_of(offset), index_of(source_offset));
+    let fits = fitting(source, from_at, fitting(subject, to, asked));
+    assert_eq!(fits, count, "{offset} {source_offset} {asked}");
+    subject.copy_from(offset, source, source_offset, fits);
+    expected[to..to + fits].copy_from_slice(&from[from_at..from_at + fits]);
+    assert_eq!(read_all(subject, held), expected, "{offset} {source_offset} {asked}");
 }
 
-/// Checks that a copy from a view of other bytes moves as many as both hold from the offsets, all of them, part at
-/// either end, none for no length, and none from or to an offset at or past the end.
+/// Checks copies from a view of other bytes, cut first to what both hold: all, part at either end, and none.
 pub fn copies_from_another_view<T: VolatileBytesMut>(mut subject: T, mut source: T) {
     let (length, word) = (count_bytes(&subject), size_of::<u64>());
     assert_eq!(count_bytes(&source), length, "the suite needs two views of one length");
     assert!(length > 2 * word, "the suite needs bytes that hold more than two arrays");
     fill_numbered(&mut source, length);
     let (end, half) = (offset_of(length), offset_of(length / 2));
-    let wide = end + (u64::from(u32::MAX) + 1);
-    let largest_array = u64::MAX - (word as u64 - 1);
     let cases = [
         // All of them, and all of them when asked for more.
         ((u64::MIN, u64::MIN), length, length),
@@ -301,19 +271,13 @@ pub fn copies_from_another_view<T: VolatileBytesMut>(mut subject: T, mut source:
         // No length.
         ((u64::MIN, u64::MIN), usize::MIN, usize::MIN),
         ((half, half), usize::MIN, usize::MIN),
-        // At the end and past it, on either side.
+        // At the end, on either side.
         ((end, u64::MIN), length, usize::MIN),
         ((u64::MIN, end), length, usize::MIN),
-        ((end + 1, u64::MIN), length, usize::MIN),
-        ((u64::MIN, end + 1), length, usize::MIN),
-        ((wide, u64::MIN), length, usize::MIN),
-        ((u64::MIN, wide), length, usize::MIN),
-        ((largest_array, u64::MIN), word, usize::MIN),
-        ((u64::MIN, largest_array), word, usize::MIN),
-        ((u64::MAX, u64::MAX), usize::MAX, usize::MIN),
+        ((end, end), length, usize::MIN),
     ];
     for (offsets, asked, count) in cases {
-        assert_eq!(subject.write(&vec![WRITTEN; length]), length);
+        subject.write(&vec![WRITTEN; length]);
         copies_and_checks(&mut subject, &source, offsets, asked, count);
     }
 }
@@ -365,16 +329,6 @@ macro_rules! tests {
         }
 
         #[test]
-        fn reads_and_writes_nothing_past_the_end() {
-            $crate::reads_and_writes_nothing_past_the_end($value);
-        }
-
-        #[test]
-        fn reads_and_writes_nothing_at_the_largest_offset() {
-            $crate::reads_and_writes_nothing_at_the_largest_offset($value);
-        }
-
-        #[test]
         fn reads_and_writes_what_is_left_of_a_longer_buffer() {
             $crate::reads_and_writes_what_is_left_of_a_longer_buffer($value);
         }
@@ -400,11 +354,6 @@ macro_rules! tests {
         }
 
         #[test]
-        fn reads_and_writes_no_array_past_the_end() {
-            $crate::reads_and_writes_no_array_past_the_end($value);
-        }
-
-        #[test]
         fn copies_from_another_view() {
             $crate::copies_from_another_view($value, $value);
         }
@@ -421,8 +370,11 @@ pub fn narrows_to_the_bytes_from_the_offset<T: SharedVolatileBytesMut>(mut subje
         assert_eq!((first.len(), second.len()), (offset_of(offset), offset_of(length - offset)), "{offset}");
         assert_eq!(read_all(&first, offset), expected[..offset], "{offset}");
         assert_eq!(read_all(&second, length - offset), expected[offset..], "{offset}");
-        assert_eq!(first.write(&vec![WRITTEN; length]), offset, "{offset}");
-        assert_eq!(second.write(&[u8::MIN]), usize::from(offset < length), "{offset}");
+        let to_first = fitting(&first, usize::MIN, length);
+        let to_second = fitting(&second, usize::MIN, size_of::<u8>());
+        assert_eq!((to_first, to_second), (offset, usize::from(offset < length)), "{offset}");
+        first.write(&vec![WRITTEN; length][..to_first]);
+        second.write(&[u8::MIN][..to_second]);
         let mut changed = expected.clone();
         changed[..offset].fill(WRITTEN);
         if offset < length {
@@ -439,9 +391,9 @@ pub fn narrows_to_all_the_bytes_as_the_same_view<T: SharedVolatileBytesMut>(mut 
     let mut whole = subject.narrow(u64::MIN, offset_of(length));
     assert_eq!(whole.len(), subject.len());
     assert_eq!(read_all(&whole, length), expected);
-    assert_eq!(whole.write(&vec![WRITTEN; length]), length);
+    whole.write(&vec![WRITTEN; length]);
     assert_eq!(read_all(&subject, length), vec![WRITTEN; length]);
-    assert_eq!(subject.write(&expected), length);
+    subject.write(&expected);
     assert_eq!(read_all(&whole, length), expected);
 }
 
@@ -450,7 +402,9 @@ pub fn takes_a_narrowed_view_back_in<T: SharedVolatileBytesMut>(mut subject: T) 
     let length = count_bytes(&subject);
     let mut expected = fill_numbered(&mut subject, length);
     let mut half = subject.narrow(u64::MIN, offset_of(length / 2));
-    assert_eq!(half.write(&vec![WRITTEN; length]), length / 2);
+    let count = fitting(&half, usize::MIN, length);
+    assert_eq!(count, length / 2);
+    half.write(&vec![WRITTEN; length][..count]);
     subject.combine(half);
     expected[..length / 2].fill(WRITTEN);
     assert_eq!(subject.len(), offset_of(length));
@@ -502,7 +456,7 @@ macro_rules! shared_tests {
 /// Truncates the subject to nothing and grows it back, and checks the bytes revealed hold what the store expects.
 pub fn grows_back_with_the_expected_bytes<T: ExtendableVolatileBytesMut>(mut subject: T, expected: Option<u8>) {
     let length = count_bytes(&subject);
-    assert_eq!(subject.write(&vec![WRITTEN; length]), length);
+    subject.write(&vec![WRITTEN; length]);
     assert!(subject.set_length(u64::MIN).is_ok() && subject.is_empty());
     assert!(subject.set_length(offset_of(length)).is_ok());
     assert_eq!(subject.len(), offset_of(length));

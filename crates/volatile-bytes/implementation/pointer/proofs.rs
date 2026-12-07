@@ -1,6 +1,12 @@
 //! Kani's harnesses for the range arithmetic, over every address, length, offset and buffer length.
 
-use super::range;
+use super::{fits, range};
+
+#[kani::proof]
+fn bytes_fit_exactly_when_they_end_inside_the_view() {
+    let (length, offset, count): (usize, u64, usize) = kani::any();
+    assert_eq!(fits(length, offset, count), offset as u128 + count as u128 <= length as u128);
+}
 
 #[kani::proof]
 fn a_range_lies_exactly_inside_its_view() {

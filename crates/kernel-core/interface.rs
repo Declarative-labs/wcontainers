@@ -6,8 +6,8 @@ use wcontainers_memory_capability_table::MemoryCapabilityTable;
 verus! {
 
 /// All of a kernel except its userspace ABI.
-pub trait KernelCore<Memory: wcontainers_memory::Memory> {
-    type MemoryCapabilities: MemoryCapabilityTable<Memory>;
+pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilities>> {
+    type MemoryCapabilities: MemoryCapabilityTable<Machine::Memory>;
 
     type CreateTaskError;
 

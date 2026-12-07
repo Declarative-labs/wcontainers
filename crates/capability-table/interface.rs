@@ -23,7 +23,7 @@ pub trait CapabilityTable<
     spec fn type_requirements() -> bool;
 
     /// What the table needs of a config to place a capability it describes.
-    spec fn create_requirements(&self, config: CapabilityConfig) -> bool;
+    spec fn create_requirements(&self, identifier: Identifier, config: CapabilityConfig) -> bool;
 
     /// What the table needs of another table to copy a capability from it.
     spec fn duplicate_from_requirements(&self, other: &Self) -> bool;
@@ -79,7 +79,7 @@ pub trait CapabilityTable<
         (CreateError<CreateFailure>, CapabilityConfig),
     >)
         requires
-            old(self).create_requirements(config),
+            old(self).create_requirements(identifier, config),
         ensures
             old(self).ensures_on_change(final(self)),
             created matches Err((_, returned)) ==> returned == config,
