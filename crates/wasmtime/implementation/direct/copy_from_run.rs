@@ -1,5 +1,4 @@
-//! Copies into, out of and between views of one host memory, each checked against its memory file read through the
-//! file itself, past a view's end too.
+//! Copies into, out of and between views of one host memory, each checked against its file read through the file.
 #![cfg(target_os = "linux")]
 
 use std::fs::File;

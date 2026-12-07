@@ -61,7 +61,7 @@ struct Reservation {
     base: AtomicPtr<u8>,
     length: usize,
     guard: usize,
-    /// The bytes mapped: the length and the guard, one host page at least, as mmap(2) refuses no bytes.
+    /// The bytes mapped, one host page at least, as mmap(2) maps no fewer.
     reserved: usize,
 }
 
@@ -503,14 +503,13 @@ unsafe impl MemoryCreator for HostMemories {
     }
 }
 
-/// Returns where the `wanted` bytes from the offset start inside `length` bytes, and how many lie inside.
+/// Start and count of the `wanted` bytes from the offset inside `length` bytes; the pointer's copies check none.
 fn inside(length: u64, offset: u64, wanted: usize) -> (u64, usize) {
     let at = offset.min(length);
     let left = usize::try_from(length - at).unwrap_or(usize::MAX);
     (at, wanted.min(left))
 }
 
-/// Moves only the bytes inside the view: the pointer's copies make no bounds check in a release build.
 impl VolatileBytes for DirectBytes {
     fn len(&self) -> u64 {
         self.bytes.len()
@@ -528,7 +527,6 @@ impl VolatileBytes for DirectBytes {
     }
 }
 
-/// Moves only the bytes inside the view.
 impl VolatileBytesMut for DirectBytes {
     fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         self.write_at(offset, &bytes);
@@ -539,7 +537,6 @@ impl VolatileBytesMut for DirectBytes {
         self.bytes.write_at(at, &bytes[..count]);
     }
 
-    /// Forwards to the pointer's copy, which takes overlapping views, for the bytes inside both.
     fn copy_from(&mut self, offset: u64, source: &DirectBytes, source_offset: u64, length: usize) {
         let (at, count) = inside(self.len(), offset, length);
         let (source_at, count) = inside(source.len(), source_offset, count);
