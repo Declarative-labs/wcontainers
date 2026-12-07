@@ -34,11 +34,6 @@ fn element_at(at: &str, element: &str) -> String {
     format!("{at} + index * size_of::<{element}>()")
 }
 
-/// The end of a record whose mirror is `mirror`, at `at`.
-fn end_of(at: &str, mirror: &str) -> String {
-    format!("{at} + size_of::<{mirror}>()")
-}
-
 /// The name of a record's `#[repr(C)]` mirror, from its codec's identifier.
 fn mirror_name(ident: &str) -> String {
     let mut name: String = ident.split('_').filter(|part| !part.is_empty()).map(|part| {
@@ -456,7 +451,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 let path = self.g.data_path(owner, Module::Structures, &rust, NOWHERE);
                 let ident = format!("{}_{}", snake(&outer.namespace.replace('.', "_")), snake(&rust)).to_ascii_lowercase();
                 let coded = self.codec(nested, &path, &ident, &rust)?;
-                Some((format!("decode_{}(&bytes[{at}..{}])", coded.ident, end_of(at, &coded.mirror)), coded.decode_only))
+                Some((format!("decode_{}(&bytes[{at}..])", coded.ident), coded.decode_only))
             }
             Type::Name(_) => {
                 let named_key = named(ty)?;
@@ -484,7 +479,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                     },
                     RecordKind::Struct | RecordKind::Union => {
                         let coded = self.codec_of(&named_key)?;
-                        Some((format!("decode_{}(&bytes[{at}..{}])", coded.ident, end_of(at, &coded.mirror)), coded.decode_only))
+                        Some((format!("decode_{}(&bytes[{at}..])", coded.ident), coded.decode_only))
                     }
                     RecordKind::Delegate => None,
                 }
@@ -514,7 +509,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 (!coded.decode_only).then(|| {
                     // An array's element is already a reference: `*item` is passed as `item`, not reborrowed.
                     let reference = value.strip_prefix('*').map_or_else(|| format!("&{value}"), str::to_string);
-                    format!("encode_{}({reference}, &mut bytes[{at}..{}]);", coded.ident, end_of(at, &coded.mirror))
+                    format!("encode_{}({reference}, &mut bytes[{at}..]);", coded.ident)
                 })
             }
             Type::Name(_) => {
@@ -545,7 +540,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                         (!coded.decode_only).then(|| {
                     // An array's element is already a reference: `*item` is passed as `item`, not reborrowed.
                     let reference = value.strip_prefix('*').map_or_else(|| format!("&{value}"), str::to_string);
-                    format!("encode_{}({reference}, &mut bytes[{at}..{}]);", coded.ident, end_of(at, &coded.mirror))
+                    format!("encode_{}({reference}, &mut bytes[{at}..]);", coded.ident)
                 })
                     }
                     RecordKind::Delegate => None,
