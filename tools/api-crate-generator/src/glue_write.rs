@@ -900,6 +900,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     writer.coded.borrow_mut().clear();
     writer.codecs.borrow_mut().clear();
     writer.mirror_checks.borrow_mut().clear();
+    writer.round_trips.borrow_mut().clear();
     let spec = g.apis[api];
     let mut abi = String::new();
     let mut serve = String::new();
@@ -1219,6 +1220,13 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         codecs
     } else {
         format!("{codecs}\n#[cfg(test)]\n#[test]\nfn mirrors_have_the_generators_layout() {{\n{mirror_checks}}}\n")
+    };
+    // (Every record's fields, each set alone, read and written back at their own offsets: `Writer::codec`.)
+    let round_trips = writer.round_trips.replace(String::new());
+    let codecs = if round_trips.is_empty() {
+        codecs
+    } else {
+        format!("{codecs}\n/// Each field of each record, set alone (its first byte 1), is read and written back to the same bytes: none is read or\n/// written at another field's offset.\n#[cfg(test)]\n#[test]\nfn every_field_is_read_and_written_at_its_own_offset() {{\n{round_trips}}}\n")
     };
     let data = format!("//! {HEADER}\n//!\n//! Every structure this crate passes, as the bytes C lays it out in.\n\n#![allow(dead_code, unused_imports, reason = \"each structure's both forms are written; a method may use one\")]\n{BYTES_HELPERS}\n{codecs}");
     let mut serving = String::new();

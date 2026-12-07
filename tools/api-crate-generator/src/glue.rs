@@ -229,6 +229,9 @@ pub(super) struct Writer<'g, 'a> {
     pub(super) mirror_check: std::cell::Cell<bool>,
     /// The checks written so far for the crate being written.
     pub(super) mirror_checks: RefCell<String>,
+    /// For the crate being written, each record's round trip of its fields (`codec`): each field alone set, at its own
+    /// offset, read and written back to the same bytes.
+    pub(super) round_trips: RefCell<String>,
 }
 
 impl<'g, 'a> Writer<'g, 'a> {
@@ -247,6 +250,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             struct_values: RefCell::new(BTreeMap::new()),
             mirror_check: std::cell::Cell::new(std::env::var_os("MIRROR_CHECK").is_some()),
             mirror_checks: RefCell::new(String::new()),
+            round_trips: RefCell::new(String::new()),
         }
     }
 
@@ -363,6 +367,18 @@ impl<'g, 'a> Writer<'g, 'a> {
             }
             let _ = writeln!(checks, "    assert_eq!(size_of::<{mirror}>(), {size}, \"{} size\");", record.name);
             self.mirror_checks.borrow_mut().push_str(&checks);
+        }
+        // Each field set alone (its first byte 1, every other byte 0) is read and written back to the same bytes: a field
+        // read or written at another's offset shows. (A union's members share their bytes, and a record only read has no
+        // writing, so neither has one.)
+        if !union && !decode_only && !mirror_names.is_empty() {
+            let offsets: Vec<String> = mirror_names.iter().map(|name| format!("offset_of!({mirror}, {name})")).collect();
+            let _ = writeln!(
+                self.round_trips.borrow_mut(),
+                "    for at in [{}] {{\n        let mut bytes = [u8::MIN; size_of::<{mirror}>()];\n        bytes[at] = 1;\n        let mut back = [u8::MIN; size_of::<{mirror}>()];\n        encode_{ident}(&decode_{ident}(&bytes), &mut back);\n        assert_eq!(back, bytes, \"{}: the field at byte {{at}}\");\n    }}",
+                offsets.join(", "),
+                record.name
+            );
         }
         let path = if lent_field.is_some() { format!("{path}<usize>") } else { path.to_string() };
         let path = path.as_str();
