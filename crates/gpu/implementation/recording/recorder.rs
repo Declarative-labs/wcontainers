@@ -568,9 +568,8 @@ fn write_texels(
 pub(crate) fn attachment(rec: &Recorder, view: Id, slice: u32) -> Result<(Id, usize, u32), String> {
     let v = view_obj(rec, view)?;
     let t = texture_obj(rec, v.texture)?;
-    if v.desc.mip_count != 1
-        || (t.desc.dimension == TextureDimension::D2 && v.desc.layer_count != 1)
-    {
+    // A 3D texture has one layer (`layers`), so its views have one too.
+    if v.desc.mip_count != 1 || v.desc.layer_count != 1 {
         return Err("an attachment view must be one level and one layer".into());
     }
     if !t.desc.usage.contains(TextureUsage::RENDER) {
@@ -909,7 +908,10 @@ fn region_ranges(
     for_rows(&t.desc, region, extent, |sub, at, len| {
         let (at, end) = (at as u64, (at + len) as u64);
         match out.last_mut() {
-            Some(last) if last.0 == sub && last.2 == at => last.2 = end,
+            // Each subresource's rows start where the region starts in it, which is no later
+            // than where the last subresource's rows ended: a run going on into the next
+            // subresource is an empty one.
+            Some(last) if last.2 == at => last.2 = end,
             _ => out.push((sub, at, end)),
         }
     })?;
@@ -1541,6 +1543,24 @@ impl Gpu for Recorder {
                 return Err(GpuError::Invalid(
                     "a texture paired with a sampler outside the sampled-texture bindings",
                 ));
+            }
+            // A second blend source is blended by no back end without DUAL_SOURCE_BLEND (WebGPU's
+            // `dual-source-blending`), which this one does not declare. Blend sources are members
+            // of a structure a fragment program returns (WGSL).
+            if let Some(result) = &module.module.entry_points[at].function.result
+                && let naga::TypeInner::Struct { members, .. } =
+                    &module.module.types[result.ty].inner
+                && members.iter().any(|m| {
+                    matches!(
+                        m.binding,
+                        Some(naga::Binding::Location {
+                            blend_src: Some(_),
+                            ..
+                        })
+                    )
+                })
+            {
+                return Err(GpuError::Absent(Features::DUAL_SOURCE_BLEND));
             }
             let id = add_obj(self, Obj::Shader(Rc::new(module.clone())));
             Ok(id)

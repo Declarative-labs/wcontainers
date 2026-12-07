@@ -2,7 +2,7 @@
 
 use crate::Recorder;
 use crate::recorder::full;
-use wcontainers_gpu::{caps::*, draw::*, error::*, format::*, resource::*, state::*, *};
+use wcontainers_gpu::{caps::*, draw::*, error::*, format::*, resource::*, shader::*, state::*, *};
 
 /// What is drawn into the surface's current texture is what the recorder shows, frame after frame.
 #[test]
@@ -188,6 +188,45 @@ fn objects_used_after_destroy_are_refused() {
     r.write_buffer(&buffer, 0, &[1], WriteMode::Ordered);
     r.destroy(Object::Buffer(buffer));
     assert_eq!(r.violations.len(), 2);
+}
+
+/// A fragment program writing a second blend source (`@blend_src`) needs DUAL_SOURCE_BLEND, which
+/// the recording back end does not declare: its shader is refused as absent.
+#[test]
+fn a_second_blend_source_needs_dual_source_blend() {
+    const DUAL: &str = "
+enable dual_source_blending;
+struct Two { @location(0) @blend_src(0) a: vec4<f32>, @location(0) @blend_src(1) b: vec4<f32> }
+@fragment fn two() -> Two {
+    return Two(vec4<f32>(1.0), vec4<f32>(0.5));
+}
+@fragment fn one() -> @location(0) vec4<f32> {
+    return vec4<f32>(1.0);
+}
+";
+    let module = naga::front::wgsl::parse_str(DUAL).unwrap();
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::DUAL_SOURCE_BLENDING,
+    )
+    .validate(&module)
+    .unwrap();
+    let mut r = full();
+    assert!(!r.caps().features.contains(Features::DUAL_SOURCE_BLEND));
+    let mut shader = |entry: &str| {
+        r.create_shader(&ShaderModule {
+            module: module.clone(),
+            info: info.clone(),
+            entry_point: entry.into(),
+            stage: ShaderStage::Fragment,
+            key: *blake3::hash(entry.as_bytes()).as_bytes(),
+        })
+    };
+    assert_eq!(
+        shader("two"),
+        Err(GpuError::Absent(Features::DUAL_SOURCE_BLEND))
+    );
+    assert!(shader("one").is_ok());
 }
 
 #[test]

@@ -62,6 +62,21 @@ struct Out { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32> }
 @vertex fn vs_reads(@location(0) v: vec2<f32>) -> @builtin(position) vec4<f32> {
     return vec4<f32>(v, p.c.z, 1.0);
 }
+@fragment fn discards_in_continuing() -> @location(0) vec4<f32> {
+    var i = 0;
+    loop {
+        if i >= 2 {
+            break;
+        }
+        continuing {
+            i = i + 1;
+            if i == 1 {
+                discard;
+            }
+        }
+    }
+    return vec4<f32>(1.0);
+}
 ";
 
 fn buffer(r: &mut Recorder, size: u64, usage: BufferUsage) -> Id {
@@ -754,6 +769,72 @@ fn a_draw_reads_no_level_of_a_view_it_writes() {
     }
 }
 
+/// A depth attachment may also be bound for reading only where each aspect it has is read-only:
+/// `depth32float` and `depth24plus-stencil8` targets, each aspect read-only or not, their depth
+/// read through a `texture_2d<f32>` (which takes a depth format's depth). Refused as a read of a
+/// written attachment wherever one aspect is written.
+#[test]
+fn a_depth_attachment_is_read_only_where_each_of_its_aspects_is() {
+    let cases = [
+        (Format::Depth32Float, true, None),
+        (Format::Depth32Float, false, None),
+        (Format::Depth24PlusStencil8, true, Some(true)),
+        (Format::Depth24PlusStencil8, false, Some(true)),
+        (Format::Depth24PlusStencil8, true, Some(false)),
+    ];
+    for (format, depth_read_only, stencil_read_only) in cases {
+        let mut d = Drawing::new();
+        let p = d.program("loads");
+        let t = texture(&mut d.r, format, 2, ALL);
+        let v = view(&mut d.r, &t, format);
+        let set =
+            d.r.create_binding_set(&[BindingEntry {
+                binding: 32,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&v),
+            }])
+            .unwrap();
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: Some(DepthAttachment {
+                view: &v,
+                depth: Some(AspectOps {
+                    load: LoadOp::Load,
+                    store: StoreOp::Store,
+                    read_only: depth_read_only,
+                }),
+                stencil: stencil_read_only.map(|read_only| AspectOps {
+                    load: LoadOp::Load,
+                    store: StoreOp::Store,
+                    read_only,
+                }),
+            }),
+            empty: None,
+            occlusion: None,
+        };
+        pass.colors[0] = Some(ColorAttachment {
+            view: &d.target_view,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Load,
+            store: StoreOp::Store,
+        });
+        d.r.begin_pass(&pass);
+        d.draw(&p, Some(&set), Topology::TriangleList, false);
+        let case = format!("{format:?}, depth {depth_read_only}, stencil {stencil_read_only:?}");
+        if depth_read_only && stencil_read_only != Some(false) {
+            d.r.end_pass();
+            assert!(d.r.violations.is_empty(), "{case}: {:?}", d.r.violations);
+        } else {
+            assert_eq!(
+                d.r.violations,
+                ["a subresource bound for reading while it is a written attachment"],
+                "{case}"
+            );
+        }
+    }
+}
+
 /// One subresource attached twice is refused wherever the second comes: as targets 0 and 1 of
 /// three, the third another texture.
 #[test]
@@ -1300,6 +1381,89 @@ fn each_use_needs_its_usage_flag() {
         n(&spare),
         buffer_flag(BufferUsage::INDIRECT)
     ));
+    // Indexed draws' arguments too, from a buffer whose index binding is taken.
+    let mut d = Drawing::new();
+    let p = d.program("plain");
+    d.spare = buffer(&mut d.r, 32, all.difference(BufferUsage::INDIRECT));
+    let spare = d.spare;
+    d.begin();
+    d.draw_with(&p, None, Topology::TriangleList, false, |c, spare| {
+        c.index = Some(IndexBinding {
+            buffer: spare,
+            offset: 0,
+            format: IndexFormat::U16,
+        });
+        c.range = DrawRange::IndexedIndirect {
+            args: spare,
+            offset: 0,
+        }
+    });
+    d.refused(&format!(
+        "indirect arguments of buffer {} made without {}",
+        n(&spare),
+        buffer_flag(BufferUsage::INDIRECT)
+    ));
+}
+
+/// Indirect arguments are a use of their buffer in the pass's usage scope: a draw reading its
+/// arguments from a buffer it binds as writable storage is refused, indexed or not (the indexed
+/// draw's indices come from the vertex buffer, which reads them as another use of its own).
+#[test]
+fn indirect_arguments_share_the_pass_usage_scope() {
+    for indexed in [false, true] {
+        let mut d = Drawing::new();
+        let p = d.program("plain");
+        let vertices = buffer(
+            &mut d.r,
+            24,
+            BufferUsage::VERTEX | BufferUsage::INDEX | BufferUsage::COPY_DST,
+        );
+        d.vertices = vertices;
+        d.spare = buffer(
+            &mut d.r,
+            32,
+            BufferUsage::STORAGE | BufferUsage::INDIRECT | BufferUsage::COPY_DST,
+        );
+        let spare = d.spare;
+        let set =
+            d.r.create_binding_set(&[BindingEntry {
+                binding: 161,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::StorageBuffer {
+                    range: BufferRange {
+                        buffer: &spare,
+                        offset: 0,
+                        size: 32,
+                    },
+                    writable: true,
+                },
+            }])
+            .unwrap();
+        d.begin();
+        d.draw_with(&p, Some(&set), Topology::TriangleList, false, |c, spare| {
+            if indexed {
+                let stream = c.vertex_buffers[0].as_ref().unwrap().buffer;
+                c.index = Some(IndexBinding {
+                    buffer: stream,
+                    offset: 0,
+                    format: IndexFormat::U16,
+                });
+                c.range = DrawRange::IndexedIndirect {
+                    args: spare,
+                    offset: 0,
+                };
+            } else {
+                c.range = DrawRange::Indirect {
+                    args: spare,
+                    offset: 0,
+                };
+            }
+        });
+        d.refused(&format!(
+            "a pass uses buffer {} as writable storage and another way",
+            n(&spare)
+        ));
+    }
 }
 
 /// A copy may go between regions of one subresource that do not overlap (apart in columns, in rows,
@@ -2705,20 +2869,46 @@ fn blocks_differ_per_target_only_with_independent_blend() {
 
 #[test]
 fn the_constant_alpha_factors_need_blend_constant_alpha() {
-    let mut r = with_caps(|c| c.features.remove(Features::BLEND_CONSTANT_ALPHA));
+    // Each factor alone, as a source and as a destination.
     let add = component(BlendFactor::One, BlendFactor::Zero);
-    let desc = blend_desc(Some((
-        component(
-            BlendFactor::ConstantAlpha,
-            BlendFactor::OneMinusConstantAlpha,
-        ),
-        add,
-    )));
-    assert_eq!(
-        r.create_blend(&desc),
-        Err(GpuError::Absent(Features::BLEND_CONSTANT_ALPHA))
-    );
-    assert!(full().create_blend(&desc).is_ok());
+    for factor in [
+        BlendFactor::ConstantAlpha,
+        BlendFactor::OneMinusConstantAlpha,
+    ] {
+        for color in [
+            component(factor, BlendFactor::One),
+            component(BlendFactor::One, factor),
+        ] {
+            let mut r = with_caps(|c| c.features.remove(Features::BLEND_CONSTANT_ALPHA));
+            let desc = blend_desc(Some((color, add)));
+            assert_eq!(
+                r.create_blend(&desc),
+                Err(GpuError::Absent(Features::BLEND_CONSTANT_ALPHA)),
+                "{factor:?}"
+            );
+            assert!(full().create_blend(&desc).is_ok(), "{factor:?}");
+        }
+    }
+}
+
+/// Each factor of the second source needs DUAL_SOURCE_BLEND, which the recording back end lacks.
+#[test]
+fn each_second_source_factor_needs_dual_source_blend() {
+    let add = component(BlendFactor::One, BlendFactor::Zero);
+    for factor in [
+        BlendFactor::Src1,
+        BlendFactor::OneMinusSrc1,
+        BlendFactor::Src1Alpha,
+        BlendFactor::OneMinusSrc1Alpha,
+    ] {
+        let desc = blend_desc(Some((add, component(BlendFactor::One, factor))));
+        assert_eq!(
+            full().create_blend(&desc),
+            Err(GpuError::Absent(Features::DUAL_SOURCE_BLEND)),
+            "{factor:?}"
+        );
+    }
+    assert!(full().create_blend(&blend_desc(Some((add, add)))).is_ok());
 }
 
 #[test]
@@ -2930,6 +3120,8 @@ fn bindings_need_the_features_their_stages_and_textures_use() {
         storage(&mut r, StageSet::FRAGMENT, true),
         Err(GpuError::Absent(Features::FRAGMENT_STORAGE_WRITE))
     );
+    // Writable storage for compute alone needs no fragment feature.
+    assert!(storage(&mut r, StageSet::COMPUTE, true).is_ok());
     let mut r = with_caps(|c| c.features.remove(Features::VERTEX_STORAGE_READ));
     assert_eq!(
         storage(&mut r, StageSet::VERTEX, false),
@@ -4055,6 +4247,56 @@ fn every_format_held_has_blocks_of_one_texel() {
     }
 }
 
+/// Every depth and stencil format is held, as a depth-stencil attachment (WebGPU's
+/// `depth32float-stencil8` included, which the recording back end declares).
+#[test]
+fn every_depth_and_stencil_format_is_held() {
+    let r = full();
+    for format in [
+        Format::Stencil8,
+        Format::Depth16Unorm,
+        Format::Depth24Plus,
+        Format::Depth24PlusStencil8,
+        Format::Depth32Float,
+        Format::Depth32FloatStencil8,
+    ] {
+        assert!(
+            r.caps().formats.uses[format as usize].contains(FormatUse::DEPTH_STENCIL),
+            "{format:?}"
+        );
+    }
+}
+
+/// Integer colour formats, signed or not, are never filtered, blended or resolved (WebGPU); the
+/// recording back end holds `r32sint` and `r32uint` among them.
+#[test]
+fn integer_formats_are_never_filtered_blended_or_resolved() {
+    let r = full();
+    let never = FormatUse::FILTER | FormatUse::BLEND | FormatUse::RESOLVE;
+    for (f, facts) in FORMAT_FACTS.iter().enumerate() {
+        let uses = r.caps().formats.uses[f];
+        if matches!(facts.kind, FormatKind::Uint | FormatKind::Sint) {
+            assert!(!uses.intersects(never), "format {f}: {uses:?}");
+        }
+    }
+    for format in [Format::R32Sint, Format::R32Uint] {
+        assert!(r.caps().formats.uses[format as usize].contains(FormatUse::RENDER));
+    }
+}
+
+/// The formats a surface presents are WebGPU's two 8-bit canvas formats.
+#[test]
+fn rgba8_and_bgra8_unorm_present() {
+    let r = full();
+    let presented: Vec<usize> = (0..FORMAT_COUNT)
+        .filter(|&f| r.caps().formats.uses[f].contains(FormatUse::PRESENT))
+        .collect();
+    assert_eq!(
+        presented,
+        [Format::Rgba8Unorm as usize, Format::Bgra8Unorm as usize]
+    );
+}
+
 #[test]
 fn a_texture_is_multisampled_exactly_where_the_program_reads_one() {
     for (fragment, binding, samples) in [("loads", 32, 4), ("loads_sample", 33, 1)] {
@@ -5019,6 +5261,91 @@ fn an_indexed_draw_fetching_past_a_stream_is_dropped_whole() {
     }
 }
 
+/// A stream no attribute reads is never fetched, so an indexed draw reaching past the end of its
+/// buffer is drawn, not dropped: positions from stream 0, and stream 1 bound to 4 bytes with a
+/// stride of 64 and no attribute, indices 0 to 2.
+#[test]
+fn an_indexed_draw_is_not_dropped_for_a_stream_no_attribute_reads() {
+    let mut d = Drawing::new();
+    let mut desc = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    desc.streams[0] = Some(VertexStream {
+        stride: 8,
+        step: StepMode::Vertex,
+    });
+    desc.streams[1] = Some(VertexStream {
+        stride: 64,
+        step: StepMode::Vertex,
+    });
+    desc.attributes[0] = Some(VertexAttribute {
+        location: 0,
+        stream: 0,
+        offset: 0,
+        format: VertexFormat::Float32x2,
+    });
+    let layout = d.r.create_vertex_layout(&desc).unwrap();
+    let short = buffer(&mut d.r, 4, BufferUsage::VERTEX);
+    let indices: Vec<u8> = [0u16, 1, 2, 0]
+        .iter()
+        .flat_map(|i| i.to_le_bytes())
+        .collect();
+    d.r.write_buffer(&d.spare, 0, &indices, WriteMode::Ordered);
+    let p = d.program("plain");
+    d.begin();
+    let viewport = [Viewport {
+        x: 0f32.to_bits(),
+        y: 0f32.to_bits(),
+        width: 2f32.to_bits(),
+        height: 2f32.to_bits(),
+        min_depth: 0f32.to_bits(),
+        max_depth: 1f32.to_bits(),
+    }];
+    let streams = [
+        Some(VertexBinding {
+            buffer: &d.vertices,
+            offset: 0,
+        }),
+        Some(VertexBinding {
+            buffer: &short,
+            offset: 0,
+        }),
+    ];
+    d.r.draw(&DrawCall {
+        program: &p,
+        blend: &d.blend,
+        depth_stencil: &d.depth,
+        raster: &d.raster,
+        vertex_layout: &layout,
+        bindings: [None; MAX_BINDING_SETS],
+        vertex_buffers: &streams,
+        index: Some(IndexBinding {
+            buffer: &d.spare,
+            offset: 0,
+            format: IndexFormat::U16,
+        }),
+        topology: Topology::TriangleList,
+        restart: false,
+        viewports: &viewport,
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: DrawRange::Indexed {
+            first: 0,
+            count: 3,
+            base_vertex: 0,
+            first_instance: 0,
+            instances: 1,
+        },
+    });
+    d.r.end_pass();
+    assert!(d.r.violations.is_empty(), "{:?}", d.r.violations);
+    assert_eq!(d.r.dropped_draws, 0);
+    assert_eq!(texture_bytes(&d.r, d.target).unwrap(), [255; 16]);
+}
+
 #[test]
 fn an_indexed_draw_fetching_past_a_stream_still_reads_no_subresource_it_writes() {
     let mut d = Drawing::new();
@@ -5268,11 +5595,13 @@ fn a_draw_names_its_viewport_scissor_streams_and_buffers() {
 
 #[test]
 fn draws_need_the_topologies_and_indirect_draws_the_back_end_has() {
-    let mut d = Drawing::new();
-    let p = d.program("plain");
-    d.begin();
-    d.draw(&p, None, Topology::TriangleFan, false);
-    d.refused("fans and loops go through draw_fan_or_loop on a back end without FAN_AND_LOOP");
+    for topology in [Topology::TriangleFan, Topology::LineLoop] {
+        let mut d = Drawing::new();
+        let p = d.program("plain");
+        d.begin();
+        d.draw(&p, None, topology, false);
+        d.refused("fans and loops go through draw_fan_or_loop on a back end without FAN_AND_LOOP");
+    }
 
     let mut d = Drawing::new();
     let p = d.program("plain");
@@ -5284,6 +5613,244 @@ fn draws_need_the_topologies_and_indirect_draws_the_back_end_has() {
         }
     });
     d.refused("indirect draws, which this back end reports absent");
+}
+
+/// Sampling through a cube or a cube-array view is refused by the recording back end, which does
+/// not sample cubes yet (`sample_view`): a 2 by 2 cube of six layers, through each view.
+#[test]
+fn cube_sampling_is_refused_by_the_recording_back_end() {
+    const CUBES: &str = "
+@vertex fn vs_cube(@location(0) v: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(v, 0.5, 1.0);
+}
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(36) var c: texture_cube<f32>;
+@fragment fn samples_cube() -> @location(0) vec4<f32> {
+    return textureSampleLevel(c, s, vec3<f32>(1.0, 0.0, 0.0), 0.0);
+}
+@group(0) @binding(37) var ca: texture_cube_array<f32>;
+@fragment fn samples_cube_array() -> @location(0) vec4<f32> {
+    return textureSampleLevel(ca, s, vec3<f32>(1.0, 0.0, 0.0), 0, 0.0);
+}
+";
+    let module = naga::front::wgsl::parse_str(CUBES).unwrap();
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::CUBE_ARRAY_TEXTURES,
+    )
+    .validate(&module)
+    .unwrap();
+    for (fragment, dimension, binding) in [
+        ("samples_cube", ViewDimension::Cube, 36),
+        ("samples_cube_array", ViewDimension::CubeArray, 37),
+    ] {
+        let mut d = Drawing::new();
+        let mut shader = |entry: &str, stage| {
+            d.r.create_shader(&ShaderModule {
+                module: module.clone(),
+                info: info.clone(),
+                entry_point: entry.into(),
+                stage,
+                key: *blake3::hash(entry.as_bytes()).as_bytes(),
+            })
+            .unwrap()
+        };
+        let v = shader("vs_cube", ShaderStage::Vertex);
+        let f = shader(fragment, ShaderStage::Fragment);
+        let p =
+            d.r.create_program(&Program::Render {
+                vertex: &v,
+                fragment: Some(&f),
+            })
+            .unwrap();
+        let t =
+            d.r.create_texture(&TextureDesc {
+                usage: ALL,
+                depth_or_layers: 6,
+                cube: true,
+                ..texture_desc(Format::Rgba8Unorm, 2)
+            })
+            .unwrap();
+        let view =
+            d.r.create_view(
+                &t,
+                &TextureViewDesc {
+                    format: Format::Rgba8Unorm,
+                    dimension,
+                    base_mip: 0,
+                    mip_count: 1,
+                    base_layer: 0,
+                    layer_count: 6,
+                    stencil: false,
+                },
+            )
+            .unwrap();
+        let s = sampler_of(&mut d.r, [Filter::Nearest; 3], None);
+        let set =
+            d.r.create_binding_set(&[
+                BindingEntry {
+                    binding: 16,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Sampler(&s),
+                },
+                BindingEntry {
+                    binding,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Texture(&view),
+                },
+            ])
+            .unwrap();
+        d.begin();
+        d.draw(&p, Some(&set), Topology::TriangleList, false);
+        d.refused("cube sampling is not done by the recording back end yet");
+    }
+}
+
+/// A discard in a loop's continuing block discards the fragment: the draw of a program that
+/// discards there on the first pass leaves the target as it was.
+#[test]
+fn a_discard_in_a_continuing_block_discards_the_fragment() {
+    let mut d = Drawing::new();
+    let before = texture_bytes(&d.r, d.target).unwrap();
+    let p = d.program("discards_in_continuing");
+    d.begin();
+    d.draw(&p, None, Topology::TriangleList, false);
+    d.r.end_pass();
+    assert!(d.r.violations.is_empty(), "{:?}", d.r.violations);
+    assert_eq!(texture_bytes(&d.r, d.target).unwrap(), before);
+    assert!(before.iter().all(|&b| b != 255), "the draw would write 255");
+}
+
+/// A storage usage is taken only of a format with a storage use: with `r32float` given storage
+/// writes, an `r32float` storage texture is made and an `rgba8unorm` one is refused.
+#[test]
+fn a_storage_texture_needs_a_storage_format() {
+    let mut r = with_caps(|c| {
+        c.formats.uses[Format::R32Float as usize] |= FormatUse::STORAGE_WRITE;
+    });
+    let storage = |r: &mut Recorder, format| {
+        r.create_texture(&TextureDesc {
+            usage: TextureUsage::STORAGE,
+            ..texture_desc(format, 2)
+        })
+    };
+    assert!(storage(&mut r, Format::R32Float).is_ok());
+    assert_eq!(
+        storage(&mut r, Format::Rgba8Unorm),
+        Err(GpuError::Invalid(
+            "a texture usage its format does not take"
+        ))
+    );
+}
+
+/// A view in another format of a reinterpretable texture takes a colour format of the texture's
+/// block size that the back end holds: a `depth32float` texture viewed as `r32float`, and an
+/// `rgba8unorm` one viewed through a 4-byte format the back end does not hold, are refused.
+#[test]
+fn a_view_in_another_format_is_a_held_colour_format_of_the_same_size() {
+    let refused = Err(GpuError::Invalid(
+        "view format neither the texture's nor one of its size it may take",
+    ));
+    let view_as = |r: &mut Recorder, texture: Format, view: Format| {
+        let t = r
+            .create_texture(&TextureDesc {
+                reinterpret: true,
+                ..texture_desc(texture, 2)
+            })
+            .unwrap();
+        r.create_view(
+            &t,
+            &TextureViewDesc {
+                format: view,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+    };
+    let mut r = full();
+    assert!(view_as(&mut r, Format::Rgba8Unorm, Format::R32Float).is_ok());
+    assert_eq!(
+        view_as(&mut r, Format::Depth32Float, Format::R32Float),
+        refused
+    );
+    let unheld = [
+        Format::Bgrx8Unorm,
+        Format::Rg11b10Float,
+        Format::Rgb10a2Unorm,
+        Format::Rgb9e5Float,
+    ]
+    .into_iter()
+    .find(|&f| {
+        r.caps().formats.uses[f as usize].is_empty()
+            && FORMAT_FACTS[f as usize].block == FORMAT_FACTS[Format::Rgba8Unorm as usize].block
+    })
+    .expect("a 4-byte colour format the recording back end does not hold");
+    assert_eq!(view_as(&mut r, Format::Rgba8Unorm, unheld), refused);
+}
+
+/// A copy of a multisampled texture is of whole subresources of one sample count: from a
+/// single-sampled texture into a multisampled one, or from a multisampled one at another corner
+/// than (0, 0), is refused by that rule.
+#[test]
+fn multisampled_copies_are_whole_and_of_one_sample_count() {
+    let rule = "a multisampled copy that is not of whole subresources of one sample count";
+    let at = |texture, x| TextureRegion {
+        texture,
+        mip: 0,
+        layer: 0,
+        origin: Origin { x, y: 0, z: 0 },
+        stencil: false,
+    };
+    let whole = Extent {
+        width: 2,
+        height: 2,
+        depth_or_layers: 1,
+    };
+    let mut r = full();
+    let single = texture(&mut r, Format::Rgba8Unorm, 2, ALL);
+    let many = multisampled(&mut r, Format::Rgba8Unorm, 2).unwrap();
+    r.copy_texture(&at(&single, 0), &at(&many, 0), whole);
+    assert_eq!(r.violations, [rule]);
+    let mut r = full();
+    let a = multisampled(&mut r, Format::Rgba8Unorm, 2).unwrap();
+    let b = multisampled(&mut r, Format::Rgba8Unorm, 2).unwrap();
+    r.copy_texture(&at(&a, 0), &at(&b, 0), whole);
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
+    r.copy_texture(&at(&a, 1), &at(&b, 0), whole);
+    assert_eq!(r.violations, [rule]);
+}
+
+/// A copy between depth-stencil textures moves both aspects: naming the stencil aspect of the
+/// destination alone is refused, as naming it of the source is.
+#[test]
+fn a_depth_stencil_copy_names_neither_aspect_alone() {
+    let rule = "a copy between textures naming one aspect of depth and stencil";
+    for (src_stencil, dst_stencil) in [(true, false), (false, true)] {
+        let mut r = full();
+        let a = texture(&mut r, Format::Depth24PlusStencil8, 2, ALL);
+        let b = texture(&mut r, Format::Depth24PlusStencil8, 2, ALL);
+        let at = |texture, stencil| TextureRegion {
+            texture,
+            mip: 0,
+            layer: 0,
+            origin: Origin { x: 0, y: 0, z: 0 },
+            stencil,
+        };
+        r.copy_texture(
+            &at(&a, src_stencil),
+            &at(&b, dst_stencil),
+            Extent {
+                width: 2,
+                height: 2,
+                depth_or_layers: 1,
+            },
+        );
+        assert_eq!(r.violations, [rule], "{src_stencil} {dst_stencil}");
+    }
 }
 
 /// A sampler of the filters given, comparing with `compare` if given.

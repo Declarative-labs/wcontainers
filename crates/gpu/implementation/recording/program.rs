@@ -414,8 +414,10 @@ impl Invocation<'_> {
                     f @ (Flow::Return(_) | Flow::Kill) => return Ok(f),
                     Flow::Next | Flow::Continue => {}
                 }
-                if let f @ (Flow::Return(_) | Flow::Kill) = self.block(continuing)? {
-                    return Ok(f);
+                // A continuing block holds no return, break or continue (WGSL), so it ends early
+                // only by a discard.
+                if let Flow::Kill = self.block(continuing)? {
+                    return Ok(Flow::Kill);
                 }
                 if let Some(b) = break_if
                     && self.eval(b)? == Value::Bool(true)
@@ -606,7 +608,7 @@ impl Invocation<'_> {
                 );
                 let rv = matches!(self.kind(right), TypeInner::Vector { .. });
                 let lv = matches!(self.kind(left), TypeInner::Vector { .. });
-                if op == BinaryOperator::Multiply && (lm || rm) {
+                if op == BinaryOperator::Multiply {
                     matrix_multiply(&l, &r, lm, rm, lv, rv)?
                 } else {
                     zip(&l, &r, &|x, y| binary(op, x, y))?
@@ -1020,7 +1022,7 @@ fn matrix_multiply(
                 .map(|c| matrix_multiply(l, c, true, false, false, true))
                 .collect::<Result<_, _>>()?,
         ),
-        // Matrix times scalar.
+        // Matrix times scalar, and numbers times numbers: component by component.
         _ => zip(l, r, &|x, y| binary(BinaryOperator::Multiply, x, y))?,
     })
 }

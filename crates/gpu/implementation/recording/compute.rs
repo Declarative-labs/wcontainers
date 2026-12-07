@@ -292,11 +292,12 @@ fn cube(size: [u32; 3]) -> impl Iterator<Item = [u32; 3]> {
         .flat_map(move |z| (0..size[1]).flat_map(move |y| (0..size[0]).map(move |x| [x, y, z])))
 }
 
-/// A captured component's 32 bits, little-endian.
+/// A captured component's 32 bits, little-endian. Outputs passed between programs are numbers,
+/// never booleans (WGSL's rule, which naga's validation holds).
 fn bits(kind: ScalarKind, n: f64) -> [u8; 4] {
     match kind {
         ScalarKind::Sint => (n as i32).to_le_bytes(),
-        ScalarKind::Uint | ScalarKind::Bool => (n as u32).to_le_bytes(),
+        ScalarKind::Uint => (n as u32).to_le_bytes(),
         _ => (n as f32).to_le_bytes(),
     }
 }

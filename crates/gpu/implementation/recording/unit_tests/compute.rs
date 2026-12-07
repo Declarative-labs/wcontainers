@@ -18,6 +18,15 @@ fn depths(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation
           @builtin(workgroup_id) w: vec3<u32>) {
     out[g.z] = 100u * w.z + 10u * l.z + 1u;
 }
+@compute @workgroup_size(4, 1, 1) fn logic(@builtin(local_invocation_index) i: u32) {
+    let a = (i & 1u) == 1u;
+    let b = (i & 2u) == 2u;
+    out[i] = select(0u, 1u, a && b) + select(0u, 2u, a || b);
+}
+@group(0) @binding(3) var<storage, read_write> vectors_out: array<vec4<u32>>;
+@compute @workgroup_size(1, 1, 1) fn vectors() {
+    vectors_out[1] = vec4<u32>(1u, 2u, 3u, 4u);
+}
 @compute @workgroup_size(512, 1, 1) fn wide() { out[0] = 1u; }
 @compute @workgroup_size(16, 16, 2) fn many() { out[0] = 1u; }
 @compute @workgroup_size(1, 1, 65) fn deep() { out[0] = 1u; }
@@ -177,6 +186,45 @@ fn dispatches_run_every_invocation_with_its_ids() {
     r.write_buffer(&out, 0, &[0; 4], WriteMode::NoOverwrite);
     assert_eq!(r.violations.len(), 1);
     assert!(r.violations[0].starts_with("a NoOverwrite write over bytes of buffer"));
+}
+
+/// `&&` and `||` of booleans known only at run time: invocation i sets a from bit 0 and b from
+/// bit 1 of its index and writes 1 for a && b plus 2 for a || b: 0, 2, 2 and 3.
+#[test]
+fn dispatches_combine_booleans_by_and_and_or() {
+    let mut r = full();
+    let out = buffer(&mut r, 32, BufferUsage::STORAGE);
+    let p = compute(&mut r, "logic").unwrap();
+    let set = storage(&mut r, &out, StageSet::COMPUTE);
+    dispatch(&mut r, &p, &set, [1; 3]).unwrap();
+    assert_eq!(words(&read(&mut r, &out, 16)), [0, 2, 2, 3]);
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
+}
+
+/// A vector stored in one store lands as its components in order: (1, 2, 3, 4) into element 1 of
+/// an array of `vec4<u32>`, after element 0's zeros.
+#[test]
+fn dispatches_store_a_vector_whole() {
+    let mut r = full();
+    let out = buffer(&mut r, 32, BufferUsage::STORAGE);
+    let p = compute(&mut r, "vectors").unwrap();
+    let set = r
+        .create_binding_set(&[BindingEntry {
+            binding: 3,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::StorageBuffer {
+                range: BufferRange {
+                    buffer: &out,
+                    offset: 0,
+                    size: 32,
+                },
+                writable: true,
+            },
+        }])
+        .unwrap();
+    dispatch(&mut r, &p, &set, [1; 3]).unwrap();
+    assert_eq!(words(&read(&mut r, &out, 32)), [0, 0, 0, 0, 1, 2, 3, 4]);
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
 }
 
 /// Invocations and workgroups are numbered along z too.
@@ -928,6 +976,61 @@ fn captures_keep_to_their_rules() {
     assert_eq!(s.r.caps().limits.capture_components, 64);
     assert_eq!(wide(&mut s, "vs_full"), Ok(()));
     assert!(s.r.violations.is_empty(), "{:?}", s.r.violations);
+}
+
+/// `capture_components` bounds what one target takes, the outputs interleaved: the strip's program
+/// writes 3 components (a `vec2` and a `u32`), so with the limit lowered to 2 a capture into one
+/// target is refused, and one into a target for each output is taken.
+#[test]
+fn capture_components_bound_a_single_target_alone() {
+    let mut s = Strip::on(with_caps(|c| c.limits.capture_components = 2));
+    let t = buffer(&mut s.r, 400, BufferUsage::CAPTURE);
+    let two = [0, 200].map(|offset| BufferRange {
+        buffer: &t,
+        offset,
+        size: 200,
+    });
+    assert_eq!(s.capture(&two, Topology::TriangleStrip, false), Ok(()));
+    assert!(s.r.violations.is_empty(), "{:?}", s.r.violations);
+    assert_eq!(
+        s.capture(&[whole(&t, 400)], Topology::TriangleStrip, false),
+        Err(GpuError::Invalid("capture_vertices refused"))
+    );
+    assert_eq!(
+        s.r.violations,
+        ["a capture into one target of more components than capture_components"]
+    );
+}
+
+/// A buffer bound read-only twice in a dispatch is read twice in one usage scope, which WebGPU
+/// allows; only a writable binding excludes every other.
+#[test]
+fn a_dispatch_may_bind_one_buffer_read_only_twice() {
+    let mut r = full();
+    let out = buffer(&mut r, 32, BufferUsage::STORAGE);
+    let other = buffer(&mut r, 32, BufferUsage::STORAGE);
+    let p = compute(&mut r, "ids").unwrap();
+    let entry = |binding, buffer, writable| BindingEntry {
+        binding,
+        stages: StageSet::COMPUTE,
+        resource: BindingResource::StorageBuffer {
+            range: BufferRange {
+                buffer,
+                offset: 0,
+                size: 32,
+            },
+            writable,
+        },
+    };
+    let set = r
+        .create_binding_set(&[
+            entry(0, &out, true),
+            entry(1, &other, false),
+            entry(2, &other, false),
+        ])
+        .unwrap();
+    assert_eq!(dispatch(&mut r, &p, &set, [2, 1, 1]), Ok(()));
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
 }
 
 #[test]

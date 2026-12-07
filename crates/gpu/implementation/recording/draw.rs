@@ -2017,9 +2017,10 @@ fn raster_triangle(
                     };
                     for (binding, _, value) in outputs(m, fun, out)? {
                         match binding {
+                            // No program with a second blend source is made (`create_shader`).
                             Binding::Location {
                                 location,
-                                blend_src: None | Some(0),
+                                blend_src: None,
                                 ..
                             } => outs.push((location, value.numbers()?)),
                             Binding::BuiltIn(BuiltIn::FragDepth) => {
