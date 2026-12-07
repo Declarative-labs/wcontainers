@@ -8,41 +8,93 @@ verus! {
 pub trait CapabilityTable<
     Identifier,
     Capability,
-    Config: CapabilityConfig<Capability>,
+    CapabilityConfig: self::CapabilityConfig<Capability>,
     NewFailure,
     CreateFailure,
     DuplicateWithinFailure,
     DuplicateFromFailure,
 > {
+    /// The value a new table is made from.
+    type Config;
+
     spec fn state(&self) -> Map<Identifier, Capability>;
 
     /// What the table needs of its identifiers and capabilities to be made.
     spec fn type_requirements() -> bool;
 
+    /// What the table needs of a config to place a capability it describes.
+    spec fn create_requirements(&self, identifier: Identifier, config: CapabilityConfig) -> bool;
+
+    /// What the table needs of another table to copy a capability from it.
+    spec fn duplicate_from_requirements(&self, other: &Self) -> bool;
+
     spec fn ensures_on_change(&self, after: &Self) -> bool;
 
-    fn new() -> (made: Result<Self, NewFailure>) where Self: Sized
+    spec fn ensures_on_new(&self, config: &Self::Config) -> bool;
+
+    spec fn ensures_on_duplicate(
+        capability: Capability,
+        kept: Capability,
+        copy: Capability,
+    ) -> bool;
+
+    /// Whether this failure reports why a table could not be made.
+    spec fn new_failure_is_applicable(failure: NewFailure) -> bool;
+
+    /// Whether the table is in the state that this failure reports, for placing a capability the config describes under the identifier.
+    spec fn create_failure_is_applicable(
+        &self,
+        identifier: Identifier,
+        config: CapabilityConfig,
+        failure: CreateFailure,
+    ) -> bool;
+
+    /// Whether the table is in the state that this failure reports, for placing the capability under the new identifier.
+    spec fn duplicate_within_failure_is_applicable(
+        &self,
+        new_identifier: Identifier,
+        capability: Capability,
+        failure: DuplicateWithinFailure,
+    ) -> bool;
+
+    /// Whether the table is in the state that this failure reports, for placing a capability of the other table under the new identifier.
+    spec fn duplicate_from_failure_is_applicable(
+        &self,
+        new_identifier: Identifier,
+        capability: Capability,
+        failure: DuplicateFromFailure,
+    ) -> bool;
+
+    fn new(config: &Self::Config) -> (made: Result<Self, NewFailure>) where Self: Sized
         requires
             Self::type_requirements(),
         ensures
-            made matches Ok(table) ==> table.state() == Map::<Identifier, Capability>::empty(),
+            made matches Ok(table) ==> table.state() == Map::<Identifier, Capability>::empty()
+                && table.ensures_on_new(config),
+            made matches Err(failure) ==> Self::new_failure_is_applicable(failure),
     ;
 
-    fn create(&mut self, identifier: Identifier, config: Config) -> (created: Result<
+    fn create(&mut self, identifier: Identifier, config: CapabilityConfig) -> (created: Result<
         (),
-        CreateError<CreateFailure>,
+        (CreateError<CreateFailure>, CapabilityConfig),
     >)
+        requires
+            old(self).create_requirements(identifier, config),
         ensures
             old(self).ensures_on_change(final(self)),
+            created matches Err((_, returned)) ==> returned == config,
             match created {
                 Ok(_) => !old(self).state().contains_key(identifier)
                     && final(self).state().contains_key(identifier) && final(self).state().remove(
                     identifier,
                 ) == old(self).state() && config.describes(final(self).state().index(identifier)),
-                Err(CreateError::IdentifierTaken) => old(self).state().contains_key(identifier)
+                Err((CreateError::IdentifierTaken, _)) => old(self).state().contains_key(identifier)
                     && final(self).state() == old(self).state(),
-                Err(CreateError::Failed(_)) => !old(self).state().contains_key(identifier)
-                    && final(self).state() == old(self).state(),
+                Err((CreateError::Failed(failure), _)) => !old(self).state().contains_key(
+                    identifier,
+                ) && final(self).state() == old(self).state() && old(
+                    self,
+                ).create_failure_is_applicable(identifier, config, failure),
             },
     ;
 
@@ -73,7 +125,14 @@ pub trait CapabilityTable<
                     self,
                 ).state().contains_key(new_identifier) && final(self).state() == old(
                     self,
-                ).state().insert(new_identifier, old(self).state().index(*identifier)),
+                ).state().insert(*identifier, final(self).state().index(*identifier)).insert(
+                    new_identifier,
+                    final(self).state().index(new_identifier),
+                ) && Self::ensures_on_duplicate(
+                    old(self).state().index(*identifier),
+                    final(self).state().index(*identifier),
+                    final(self).state().index(new_identifier),
+                ),
                 Err(DuplicateWithinError::NothingHeld) => !old(self).state().contains_key(
                     *identifier,
                 ) && final(self).state() == old(self).state(),
@@ -82,9 +141,15 @@ pub trait CapabilityTable<
                 ) && old(self).state().contains_key(new_identifier) && final(self).state() == old(
                     self,
                 ).state(),
-                Err(DuplicateWithinError::Failed(_)) => old(self).state().contains_key(*identifier)
-                    && !old(self).state().contains_key(new_identifier) && final(self).state()
-                    == old(self).state(),
+                Err(DuplicateWithinError::Failed(failure)) => old(self).state().contains_key(
+                    *identifier,
+                ) && !old(self).state().contains_key(new_identifier) && final(self).state() == old(
+                    self,
+                ).state() && old(self).duplicate_within_failure_is_applicable(
+                    new_identifier,
+                    old(self).state().index(*identifier),
+                    failure,
+                ),
             },
     ;
 
@@ -94,16 +159,26 @@ pub trait CapabilityTable<
         identifier: &Identifier,
         new_identifier: Identifier,
     ) -> (duplicated: Result<(), DuplicateFromError<DuplicateFromFailure>>)
+        requires
+            old(self).duplicate_from_requirements(old(other)),
         ensures
             old(self).ensures_on_change(final(self)),
             old(other).ensures_on_change(final(other)),
-            final(other).state() == old(other).state(),
+            duplicated is Err ==> final(other).state() == old(other).state(),
             match duplicated {
                 Ok(_) => old(other).state().contains_key(*identifier) && !old(
                     self,
-                ).state().contains_key(new_identifier) && final(self).state() == old(
-                    self,
-                ).state().insert(new_identifier, old(other).state().index(*identifier)),
+                ).state().contains_key(new_identifier) && final(other).state() == old(
+                    other,
+                ).state().insert(*identifier, final(other).state().index(*identifier))
+                    && final(self).state() == old(self).state().insert(
+                    new_identifier,
+                    final(self).state().index(new_identifier),
+                ) && Self::ensures_on_duplicate(
+                    old(other).state().index(*identifier),
+                    final(other).state().index(*identifier),
+                    final(self).state().index(new_identifier),
+                ),
                 Err(DuplicateFromError::NothingHeld) => !old(other).state().contains_key(
                     *identifier,
                 ) && final(self).state() == old(self).state(),
@@ -112,9 +187,15 @@ pub trait CapabilityTable<
                 ) && old(self).state().contains_key(new_identifier) && final(self).state() == old(
                     self,
                 ).state(),
-                Err(DuplicateFromError::Failed(_)) => old(other).state().contains_key(*identifier)
-                    && !old(self).state().contains_key(new_identifier) && final(self).state()
-                    == old(self).state(),
+                Err(DuplicateFromError::Failed(failure)) => old(other).state().contains_key(
+                    *identifier,
+                ) && !old(self).state().contains_key(new_identifier) && final(self).state() == old(
+                    self,
+                ).state() && old(self).duplicate_from_failure_is_applicable(
+                    new_identifier,
+                    old(other).state().index(*identifier),
+                    failure,
+                ),
             },
     ;
 }
