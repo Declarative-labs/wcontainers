@@ -231,6 +231,28 @@ void exact_set_objects(void *context, uint32_t slot, uint32_t start, uint32_t co
     SLOT(context, slot, SetObjectsFunction)(context, start, count, objects);
 }
 
+/* ID3D11Device::GetPrivateData (slot 34) of `device`: the data of `guid`, `*size` bytes at `data`, the status. */
+typedef HRESULT (*GetPrivateDataFunction)(void *, const void *, uint32_t *, void *);
+HRESULT exact_get_private_data(void *device, const void *guid, uint32_t *size, void *data) {
+    return SLOT(device, 34, GetPrivateDataFunction)(device, guid, size, data);
+}
+
+/* ID3D11Device::CheckCounter (slot 32) of `device`: the counter of `desc` (two words), its type and active counters
+   written through `type` and `active`, no names asked; the status. */
+typedef HRESULT (*CheckCounterFunction)(void *, const void *, uint32_t *, uint32_t *, char *, uint32_t *, char *,
+                                        uint32_t *, char *, uint32_t *);
+HRESULT exact_check_counter(void *device, const uint32_t *desc, uint32_t *type, uint32_t *active) {
+    return SLOT(device, 32, CheckCounterFunction)(device, desc, type, active, NULL, NULL, NULL, NULL, NULL, NULL);
+}
+
+/* ID3D11DeviceContext::IASetVertexBuffers (slot 18) of `context`: `count` buffers from slot `start`, with their strides
+   and offsets, as given. */
+typedef void (*SetVertexBuffersFunction)(void *, uint32_t, uint32_t, void *const *, const uint32_t *, const uint32_t *);
+void exact_set_vertex_buffers(void *context, uint32_t start, uint32_t count, void *const *buffers, const uint32_t *strides,
+                              const uint32_t *offsets) {
+    SLOT(context, 18, SetVertexBuffersFunction)(context, start, count, buffers, strides, offsets);
+}
+
 /* IDXGISwapChain::GetBuffer (slot 9, dxgi.h) of `swap_chain`: buffer `index` asked for as `riid` (as given), the status;
    `*out` held 0xa5 bytes before. */
 typedef HRESULT (*GetBufferFunction)(void *, uint32_t, const void *, void **);

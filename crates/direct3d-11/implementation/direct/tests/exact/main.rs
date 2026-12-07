@@ -177,6 +177,22 @@ unsafe extern "C" {
     fn exact_get_viewports(context: usize, count: *mut u32, viewports: *mut u8);
     fn exact_set_viewports(context: usize, count: u32, viewports: *const u8);
     fn exact_set_objects(context: usize, slot: u32, start: u32, count: u32, objects: *const usize);
+    fn exact_set_vertex_buffers(
+        context: usize,
+        start: u32,
+        count: u32,
+        buffers: *const usize,
+        strides: *const u32,
+        offsets: *const u32,
+    );
+    fn exact_get_private_data(device: usize, guid: *const u8, size: *mut u32, data: *mut u8)
+    -> i32;
+    fn exact_check_counter(
+        device: usize,
+        desc: *const u32,
+        kind: *mut u32,
+        active: *mut u32,
+    ) -> i32;
     fn exact_get_buffer(swap_chain: usize, index: u32, riid: *const u8, out: *mut usize) -> i32;
     fn exact_class_instance(device: usize, linkage: *mut usize, instance: *mut usize) -> i32;
 }
@@ -694,6 +710,7 @@ fn the_serving_glue_reads_and_lends_exactly_the_documented_bytes() {
                     .as_ref()
                     .map_or(core::ptr::null(), |words| words.as_ptr());
                 let before = updates_reaching_the_implementation();
+                let from = wcontainers_direct3d_11_recorder::arguments_logged();
                 #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
                 // SAFETY: `context` and `made` are the serving glue's; `region_pointer` is six words or null.
                 unsafe {
@@ -709,6 +726,17 @@ fn the_serving_glue_reads_and_lends_exactly_the_documented_bytes() {
                 };
                 if reference.is_some() {
                     uploads += 1;
+                    // The implementation got exactly the bytes C passed, as many as the reference says (exact.c's
+                    // `exact_block`: byte `at` is the low byte of at * 31 + the subresource), read at both pitches.
+                    let seed = usize::try_from(index).unwrap_or(0);
+                    let sent: Vec<u8> = (0..length)
+                        .map(|at| u8::try_from((at * 31 + seed) % 256).unwrap_or(0))
+                        .collect();
+                    let received = received_since(from, "ID3D11DeviceContext::UpdateSubresource(");
+                    assert!(
+                        received.len() == 1 && received[0].contains(&format!("src_data={sent:?},")),
+                        "{resource:?} {index} {region:?}: the implementation got other than the {length} bytes C passed"
+                    );
                 } else {
                     assert_eq!(
                         updates_reaching_the_implementation(),
@@ -2681,6 +2709,117 @@ fn what_a_kept_count_ignores_is_never_read_and_a_null_depth_view_is_none() {
             && emptied[0].contains("render_target_views=Some([])")
             && emptied[0].contains("unordered_access_views=Some([])"),
         "both lists empty, which unbinds: {emptied:?}"
+    );
+    released(context);
+    released(device);
+}
+
+/// IASetVertexBuffers' page: StartSlot plus NumBuffers is at most D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT (32);
+/// OMSetRenderTargetsAndUnorderedAccessViews': UAVStartSlot plus NumUAVs at most D3D11_1_UAV_SLOT_COUNT (64). C's calls
+/// over the serving glue: a list ending at the last slot reaches the implementation; one starting there, or ending one
+/// past it, never does.
+#[test]
+fn the_serving_glue_passes_lists_to_the_last_slot_and_none_past_it() {
+    let _serial = serial();
+    let (_library, device, context) = device_and_context();
+    let reached = |place: &str| wcontainers_direct3d_11_recorder::calls(place).len();
+    let vertex = "ID3D11DeviceContext::IASetVertexBuffers";
+    let (buffers, strides, offsets) = ([0_usize; 2], [16_u32; 2], [0_u32; 2]);
+    let before = reached(vertex);
+    for (start, count) in [(31, 1), (30, 2), (32, 1), (31, 2)] {
+        #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+        // SAFETY: `context` is the serving glue's; each array holds two elements, at least `count`; a null buffer unbinds.
+        unsafe {
+            exact_set_vertex_buffers(
+                context,
+                start,
+                count,
+                buffers.as_ptr(),
+                strides.as_ptr(),
+                offsets.as_ptr(),
+            )
+        };
+    }
+    assert_eq!(
+        reached(vertex),
+        before + 2,
+        "slots to 31 reach the implementation, slot 32 and past never"
+    );
+    let targets = "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews";
+    let (views, counts) = ([0_usize; 2], [u32::MAX; 2]);
+    let before = reached(targets);
+    for (start, count) in [(63, 1), (62, 2), (64, 1), (63, 2)] {
+        #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+        // SAFETY: `context` is the serving glue's; no render target and no depth view; `views` and `counts` hold two
+        // elements, at least `count`; a null view unbinds.
+        unsafe {
+            exact_set_targets_and_views(
+                context,
+                0,
+                core::ptr::null(),
+                0,
+                start,
+                count,
+                views.as_ptr(),
+                counts.as_ptr(),
+            )
+        };
+    }
+    assert_eq!(
+        reached(targets),
+        before + 2,
+        "unordered access slots to 63 reach the implementation, slot 64 and past never"
+    );
+    released(context);
+    released(device);
+}
+
+/// ID3D11Device::GetPrivateData and CheckCounter, which the serving glue refuses by its form (their trait methods are not
+/// glued): each C call answers E_NOTIMPL, never reaches the implementation, writes zeros through the outs it has, and is
+/// counted once (`refusals_reached`, which the conformance suite reads to show that the calling glue refuses every such
+/// call itself).
+#[test]
+fn a_call_the_serving_glue_refuses_by_its_form_is_counted_once() {
+    let _serial = serial();
+    let (_library, device, context) = device_and_context();
+    let before = wcontainers_direct3d_11_direct::refusals_reached();
+    let reached = wcontainers_direct3d_11_recorder::calls("ID3D11Device::GetPrivateData").len();
+    let (guid, mut size, mut data) = ([0x5a_u8; 16], 4_u32, [0_u8; 4]);
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `device` is the serving glue's; `guid` holds 16 bytes, `size` one word, `data` its four bytes.
+    let status =
+        unsafe { exact_get_private_data(device, guid.as_ptr(), &mut size, data.as_mut_ptr()) };
+    assert_eq!(
+        (status, wcontainers_direct3d_11_direct::refusals_reached()),
+        (
+            wcontainers_component_object_model::constants::E_NOTIMPL.0,
+            before + 1
+        ),
+        "refused and counted once"
+    );
+    assert_eq!(
+        wcontainers_direct3d_11_recorder::calls("ID3D11Device::GetPrivateData").len(),
+        reached,
+        "never reached the implementation"
+    );
+    let (desc, mut kind, mut active) = ([0_u32, 0], 0xa5a5_a5a5_u32, 0xa5a5_a5a5_u32);
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `device` is the serving glue's; `desc` holds the description's two words; `kind` and `active` one each.
+    let status = unsafe { exact_check_counter(device, desc.as_ptr(), &mut kind, &mut active) };
+    assert_eq!(
+        (
+            status,
+            kind,
+            active,
+            wcontainers_direct3d_11_direct::refusals_reached()
+        ),
+        (
+            wcontainers_component_object_model::constants::E_NOTIMPL.0,
+            0,
+            0,
+            before + 2
+        ),
+        "refused, its outs zeros, and counted once more"
     );
     released(context);
     released(device);
