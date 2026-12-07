@@ -1,0 +1,34 @@
+[package]
+name = "wcontainers-win32-thread-group-affinity-direct"
+description = "Windows's own processor group affinity calls, through windows-sys, and the active processors and their identification, from the registry."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[[test]]
+name = "conformance"
+path = "conformance_run.rs"
+
+[dependencies]
+wcontainers-win32-thread-group-affinity = { path = "../.." }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# The Win32 declarations of the processor group, thread and registry calls (MIT OR Apache-2.0).
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Kernel", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[dev-dependencies]
+wcontainers-win32-thread-group-affinity-conformance = { path = "../../conformance" }
+
+# An outside API's calls: it denies unsafe code, so that each of its 6 uses is marked.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+type_complexity = "allow"

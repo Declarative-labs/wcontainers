@@ -1,0 +1,17 @@
+[package]
+name = "wcontainers-win32-thread-group-affinity-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "suite.rs"
+
+[dependencies]
+wcontainers-win32-thread-group-affinity = { path = ".." }
+
+[lints]
+workspace = true
