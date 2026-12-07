@@ -12,6 +12,7 @@ use wcontainers_memory_shard::MemoryShard;
 use wcontainers_volatile_bytes::VolatileBytes;
 
 use crate::entries::*;
+use crate::view::*;
 
 verus! {
 
@@ -58,10 +59,12 @@ pub ghost struct BoardPredicate {
     pub cores: nat,
 }
 
-/// The newest shards, and the board's shares of the record, the length and each core's floor.
+/// The newest shards (ghost) with their bare bytes (which cores copy), and the board's shares of the record, the length and each
+/// core's floor.
 #[verifier::reject_recursive_types(V)]
-pub struct Board<V> {
-    pub newest: Vec<(u64, MemoryShard<V>)>,
+pub struct Board<V: CachedView> {
+    pub newest: Ghost<Seq<(u64, MemoryShard<V>)>>,
+    pub bare_newest: BareCopies<V::Bare>,
     pub newest_record: Tracked<GhostPersistentPointsTo<int, Record<V>>>,
     pub board_record: Tracked<GhostPersistentPointsTo<int, Record<V>>>,
     pub length: Tracked<GhostVar<nat>>,
@@ -77,12 +80,13 @@ pub open spec fn floor_is_placed<V>(floor: Floor<V>, length: nat) -> bool {
     forall|held: (u64, MemoryShard<V>)| 0 <= #[trigger] floor(held) <= length - 1
 }
 
-pub open spec fn board_is_well_formed<V: VolatileBytes>(
+pub open spec fn board_is_well_formed<V: CachedView>(
     predicate: BoardPredicate,
     board: Board<V>,
 ) -> bool {
     let length = board.length@@;
 
+    &&& bares_of(board.newest@, board.bare_newest@)
     &&& floors_are_placed(predicate)
     &&& board.board_record@.id() == predicate.history
     &&& board.board_record@.key() == board_key()
@@ -103,7 +107,7 @@ pub open spec fn board_is_well_formed<V: VolatileBytes>(
         }
 }
 
-impl<V: VolatileBytes> RwLockPredicate<Board<V>> for BoardPredicate {
+impl<V: CachedView> RwLockPredicate<Board<V>> for BoardPredicate {
     open spec fn inv(self, board: Board<V>) -> bool {
         board_is_well_formed(self, board)
     }
@@ -120,38 +124,6 @@ pub proof fn lemma_parts_make_whole()
         (0 as real) < core_part(),
         core_part() < board_part() + core_part(),
 {
-}
-
-/// Copies the shards one by one into a new vector.
-pub fn copy_shards<V: VolatileBytes + Copy>(shards: &Vec<(u64, MemoryShard<V>)>) -> (copied: Vec<
-    (u64, MemoryShard<V>),
->)
-    ensures
-        copied@ == shards@,
-{
-    let mut copied = Vec::new();
-    let mut index = 0;
-    while index < shards.len()
-        invariant
-            index <= shards@.len(),
-            copied@ == shards@.subrange(0, index as int),
-        decreases shards@.len() - index,
-    {
-        let shard = &shards[index].1;
-        let entry = (
-            shards[index].0,
-            MemoryShard { backing: shard.backing, permissions: shard.permissions },
-        );
-        copied.push(entry);
-        index = index + 1;
-        proof {
-            assert(copied@ =~= shards@.subrange(0, index as int));
-        }
-    }
-    proof {
-        assert(copied@ =~= shards@);
-    }
-    copied
 }
 
 /// The pairs of a map hold a key with a value exactly when the map does.

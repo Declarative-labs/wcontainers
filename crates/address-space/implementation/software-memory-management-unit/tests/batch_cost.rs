@@ -2,16 +2,11 @@
 //!
 //! It counts them for a batch of one, a batch of three and an empty batch, and asks each address space about the core after.
 use wcontainers_address_space::*;
-use wcontainers_address_space_software_memory_management_unit::machine::{
-    SoftwareAddressSpace, SoftwareLogicalCore,
-};
-use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
-use wcontainers_capability_table::*;
 use wcontainers_logical_core::*;
 use wcontainers_memory_shard::{DataPermission, MemoryPermissions, MemoryShard};
 mod support;
 
-use support::{LeakedBytes, leaked};
+use support::*;
 
 /// How many addresses each address space covers, and how many bytes its one shard holds.
 const VIEW_SIZE: u64 = support::SPACE_LENGTH / u8::BITS as u64;
@@ -20,26 +15,17 @@ const VIEW_SIZE: u64 = support::SPACE_LENGTH / u8::BITS as u64;
 const STARTS: [u64; 3] = [VIEW_SIZE, VIEW_SIZE * 2, VIEW_SIZE * 3];
 
 /// Makes three address spaces of one shard each, a task that holds all three, and core 0 holding a copy of each shard.
-fn setup() -> (
-    SoftwareLogicalCore<LeakedBytes>,
-    Vec<SoftwareAddressSpace<LeakedBytes>>,
-) {
+fn setup() -> (SoftwareLogicalCore<View>, Vec<SoftwareAddressSpace<View>>) {
     let writable = MemoryPermissions {
         data: DataPermission::ReadWrite,
         execute: false,
     };
     let mut spaces = Vec::new();
-    let mut table = SoftwareMemoryCapabilityTable::<LeakedBytes>::new()
-        .ok()
-        .expect("table");
-    let (cores, mut numbers) = SoftwareLogicalCore::<LeakedBytes>::new_machine(
-        &support::kinds_of(STARTS.len() as u64),
-        &table,
-    );
+    let (memory, cores) = new_machine(STARTS.len() as u64);
+    let mut table = new_table(&memory);
     for start_in_task in STARTS.iter() {
-        let mut space = SoftwareAddressSpace::<LeakedBytes>::new_on(&mut numbers, VIEW_SIZE)
-            .expect("a number is left");
-        let backing = leaked(VIEW_SIZE);
+        let mut space = space_on(&memory, VIEW_SIZE);
+        let backing = view_of(&memory, VIEW_SIZE);
         assert!(
             space
                 .create(
@@ -54,14 +40,14 @@ fn setup() -> (
         );
         assert!(
             table
-                .create(*start_in_task, space.make_capability())
+                .create(*start_in_task, space.as_capability().clone())
                 .is_ok(),
             "capability"
         );
         spaces.push(space);
     }
     let mut core = cores.into_iter().next().expect("core 0");
-    let mut handed: Vec<&mut SoftwareAddressSpace<LeakedBytes>> = spaces.iter_mut().collect();
+    let mut handed: Vec<&mut SoftwareAddressSpace<View>> = spaces.iter_mut().collect();
     let missing = core.set_memory_capabilities(&table, &mut handed);
     assert!(missing.is_empty(), "joined every address space in one load");
     for start_in_task in STARTS {

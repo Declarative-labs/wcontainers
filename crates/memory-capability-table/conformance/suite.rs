@@ -1,53 +1,61 @@
 //! The tests every implementation of wcontainers-memory-capability-table runs, written against its traits alone.
 //!
-//! Each suite function takes makers of empty tables, of empty address spaces of a given length, and of views.
+//! Each suite function takes a machine's memory, which it makes its tables from, and a maker of address spaces of that memory.
 
-use wcontainers_address_space::AddressSpace;
+use wcontainers_address_space::{AddressSpace, AddressSpaceCapability};
 use wcontainers_capability_table::{
     CapabilityTable, CreateError, DuplicateFromError, DuplicateWithinError,
 };
-use wcontainers_memory_capability_table::MemoryCapabilityTable;
+use wcontainers_memory::Memory;
+use wcontainers_memory_capability_table::{MemoryCapabilityTable, PlacementError};
 use wcontainers_memory_shard::{DataPermission, MemoryPermissions, MemoryShard};
 use wcontainers_volatile_bytes::VolatileBytes;
 
-/// Makers of empty tables, of empty address spaces of a given length, and of views.
-pub struct TableMakers<NewTable, NewSpace, MakeView> {
-    pub new_table: NewTable,
-    /// Makes an empty address space that covers the given number of addresses.
+/// A machine's memory, with a maker of empty address spaces of a given length made from it.
+pub struct TableMakers<M, NewSpace> {
+    pub memory: M,
+    /// Makes an empty address space of the memory's machine that covers the given number of addresses.
     pub new_space: NewSpace,
-    /// Makes a view of a given length.
-    pub make_view: MakeView,
 }
 
 /// The capability of an address space of the table's kind.
-type Capability<MemoryView, Table> =
-    <<Table as MemoryCapabilityTable<MemoryView>>::AddressSpace as AddressSpace<MemoryView>>::AddressSpaceCapability;
+type Capability<M, Table> =
+    <<Table as MemoryCapabilityTable<M>>::AddressSpace as AddressSpace<M>>::AddressSpaceCapability;
 
 /// Returns the lengths of the address spaces the tests place: a long one and a short one.
 fn space_lengths() -> [u64; 2] {
     [u64::from(u16::MAX) + 1, u64::from(u8::MAX) + 1]
 }
 
+/// Makes an empty table from the memory.
+fn new_table<M: Memory, Table: MemoryCapabilityTable<M>>(memory: &M) -> Table {
+    let Ok(table) = Table::new(memory) else {
+        panic!("an empty table could not be made");
+    };
+    table
+}
+
 /// Makes an address space of `length` addresses and returns its capability.
-fn capability_of<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>(
-    new_space: &mut impl FnMut(u64) -> Table::AddressSpace,
+fn capability_of<M: Memory, Table: MemoryCapabilityTable<M>>(
+    memory: &M,
+    new_space: &mut impl FnMut(&M, u64) -> Table::AddressSpace,
     length: u64,
-) -> Capability<MemoryView, Table> {
-    let space = new_space(length);
+) -> Capability<M, Table> {
+    let space = new_space(memory, length);
     assert_eq!(
-        space.len(),
+        space.as_capability().len(),
         length,
         "the maker gives address spaces of the asked length"
     );
-    space.make_capability()
+    space.as_capability().clone()
 }
 
 /// Checks that the lookup of an address finds the address space placed at `start`.
-fn finds<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>(
+fn finds<M: Memory, Table: MemoryCapabilityTable<M>>(
     table: &Table,
     address: u64,
     start: u64,
-    capability: &Capability<MemoryView, Table>,
+    capability: &Capability<M, Table>,
 ) {
     let Some((found_start, found)) = table.lookup(address) else {
         panic!("no address space was found at {address:#x}, inside the one at {start:#x}");
@@ -64,59 +72,40 @@ fn finds<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>(
 }
 
 /// Checks that the lookup of an address finds no address space.
-fn finds_nothing<MemoryView: VolatileBytes, Table: MemoryCapabilityTable<MemoryView>>(
-    table: &Table,
-    address: u64,
-) {
+fn finds_nothing<M: Memory, Table: MemoryCapabilityTable<M>>(table: &Table, address: u64) {
     assert!(
         table.lookup(address).is_none(),
         "an address space was found at {address:#x}, where none is placed"
     );
 }
 
-/// Checks that a table made by `new`, and one from the maker, place no address space anywhere.
-pub fn holds_nothing_when_new<
-    MemoryView: VolatileBytes,
-    Table: MemoryCapabilityTable<MemoryView>,
->(
-    makers: TableMakers<
-        impl Fn() -> Table,
-        impl FnMut(u64) -> Table::AddressSpace,
-        impl Fn(u64) -> MemoryView,
-    >,
+/// Checks that a new table places no address space anywhere.
+pub fn holds_nothing_when_new<M: Memory, Table: MemoryCapabilityTable<M>>(
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
 ) {
-    let Ok(made) = Table::new() else {
-        panic!("an empty table could not be made");
-    };
-    for table in [made, (makers.new_table)()] {
-        for address in [u64::MIN, space_lengths()[0], u64::MAX] {
-            finds_nothing(&table, address);
-        }
-        assert!(table.get(&u64::MIN).is_none());
+    let table: Table = new_table(&makers.memory);
+    for address in [u64::MIN, space_lengths()[0], u64::MAX] {
+        finds_nothing(&table, address);
     }
+    assert!(table.get(&u64::MIN).is_none());
 }
 
 /// Checks that placed address spaces of two lengths are found from their start to their last address and nowhere else.
 pub fn finds_a_placed_address_space_at_each_of_its_addresses<
-    MemoryView: VolatileBytes,
-    Table: MemoryCapabilityTable<MemoryView>,
+    M: Memory,
+    Table: MemoryCapabilityTable<M>,
 >(
-    makers: TableMakers<
-        impl Fn() -> Table,
-        impl FnMut(u64) -> Table::AddressSpace,
-        impl Fn(u64) -> MemoryView,
-    >,
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
 ) {
     let TableMakers {
-        new_table,
+        memory,
         mut new_space,
-        ..
     } = makers;
-    let mut table = new_table();
+    let mut table: Table = new_table(&memory);
     let [long, short] = space_lengths();
     let placed = [(long, long), (long * 3, short)];
     for (start, length) in placed {
-        let capability = capability_of::<MemoryView, Table>(&mut new_space, length);
+        let capability = capability_of::<M, Table>(&memory, &mut new_space, length);
         let Ok(()) = table.create(start, capability) else {
             panic!("an address space could not be placed in an empty part of the table");
         };
@@ -137,102 +126,77 @@ pub fn finds_a_placed_address_space_at_each_of_its_addresses<
     }
 }
 
-/// Checks that an address space is refused over a placed one or its start, and placed right beside it.
-pub fn refuses_an_address_space_over_a_placed_one<
-    MemoryView: VolatileBytes,
-    Table: MemoryCapabilityTable<MemoryView>,
->(
-    makers: TableMakers<
-        impl Fn() -> Table,
-        impl FnMut(u64) -> Table::AddressSpace,
-        impl Fn(u64) -> MemoryView,
-    >,
+/// Checks that an address space is refused as taken at a placed one's start, as an overlap over its addresses, and placed right
+/// beside it; each refused capability comes back.
+pub fn refuses_an_address_space_over_a_placed_one<M: Memory, Table: MemoryCapabilityTable<M>>(
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
 ) {
     let TableMakers {
-        new_table,
+        memory,
         mut new_space,
-        ..
     } = makers;
-    let mut table = new_table();
+    let mut table: Table = new_table(&memory);
     let [long, short] = space_lengths();
     let start = long * 2;
-    let placed = capability_of::<MemoryView, Table>(&mut new_space, long);
+    let placed = capability_of::<M, Table>(&memory, &mut new_space, long);
     assert!(table.create(start, placed).is_ok());
     for length in space_lengths() {
-        assert!(matches!(
-            table.create(
-                start,
-                capability_of::<MemoryView, Table>(&mut new_space, length)
-            ),
-            Err(CreateError::IdentifierTaken)
-        ));
-        assert!(matches!(
-            table.create(
-                start - length + 1,
-                capability_of::<MemoryView, Table>(&mut new_space, length)
-            ),
-            Err(CreateError::Failed(_))
-        ));
-        assert!(matches!(
-            table.create(
-                start + long - 1,
-                capability_of::<MemoryView, Table>(&mut new_space, length)
-            ),
-            Err(CreateError::Failed(_))
-        ));
+        let refused = capability_of::<M, Table>(&memory, &mut new_space, length);
+        let kept = refused.clone();
+        match table.create(start, refused) {
+            Err((CreateError::IdentifierTaken, returned)) => assert!(returned == kept),
+            _ => panic!("an address space placed at a placed one's start was not refused as taken"),
+        }
+        for at in [start - length + 1, start + long - 1] {
+            let refused = capability_of::<M, Table>(&memory, &mut new_space, length);
+            let kept = refused.clone();
+            match table.create(at, refused) {
+                Err((CreateError::Failed(PlacementError::Overlap), returned)) => {
+                    assert!(returned == kept)
+                }
+                _ => panic!(
+                    "an address space over a placed one at {at:#x} was not refused as an overlap"
+                ),
+            }
+        }
     }
     finds_nothing(&table, start - 1);
     finds_nothing(&table, start + long);
-    let below = capability_of::<MemoryView, Table>(&mut new_space, short);
-    assert!(
-        table.create(start - short, below).is_ok(),
-        "an address space right below a placed one was refused"
-    );
-    let after = capability_of::<MemoryView, Table>(&mut new_space, short);
-    assert!(
-        table.create(start + long, after).is_ok(),
-        "an address space right after a placed one was refused"
-    );
-    let (Some(below), Some(after), Some(placed)) = (
-        table.get(&(start - short)),
-        table.get(&(start + long)),
-        table.get(&start),
-    ) else {
-        panic!("a placed address space is not held under its start");
+    for at in [start - short, start + long] {
+        let beside = capability_of::<M, Table>(&memory, &mut new_space, short);
+        match table.create(at, beside) {
+            Ok(()) => {
+                let Some(held) = table.get(&at) else {
+                    panic!("a placed address space is not held under its start");
+                };
+                finds(&table, at + short - 1, at, held);
+            }
+            Err((CreateError::Failed(PlacementError::OutOfMemory), _)) => finds_nothing(&table, at),
+            Err(_) => panic!(
+                "an address space right beside a placed one was refused as taken or overlapping"
+            ),
+        }
+    }
+    let Some(placed) = table.get(&start) else {
+        panic!("the placed address space is not held under its start");
     };
-    finds(&table, start - 1, start - short, below);
-    finds(&table, start + long, start + long, after);
     finds(&table, start + long - 1, start, placed);
 }
 
 /// Checks that a dropped address space is no longer found and the others stay.
-pub fn drops_an_address_space<
-    MemoryView: VolatileBytes,
-    Table: MemoryCapabilityTable<MemoryView>,
->(
-    makers: TableMakers<
-        impl Fn() -> Table,
-        impl FnMut(u64) -> Table::AddressSpace,
-        impl Fn(u64) -> MemoryView,
-    >,
+pub fn drops_an_address_space<M: Memory, Table: MemoryCapabilityTable<M>>(
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
 ) {
     let TableMakers {
-        new_table,
+        memory,
         mut new_space,
-        ..
     } = makers;
-    let mut table = new_table();
+    let mut table: Table = new_table(&memory);
     let [long, short] = space_lengths();
     let placed = [(long, long), (long * 3, short), (long * 5, long)];
     for (start, length) in placed {
-        assert!(
-            table
-                .create(
-                    start,
-                    capability_of::<MemoryView, Table>(&mut new_space, length)
-                )
-                .is_ok()
-        );
+        let capability = capability_of::<M, Table>(&memory, &mut new_space, length);
+        assert!(table.create(start, capability).is_ok());
     }
     let [(first, _), (second, second_length), (third, third_length)] = placed;
     assert!(
@@ -263,39 +227,25 @@ pub fn drops_an_address_space<
 }
 
 /// Checks that address spaces of two lengths placed at a second start are found at both, and refused over others.
-pub fn places_one_address_space_at_two_starts<
-    MemoryView: VolatileBytes,
-    Table: MemoryCapabilityTable<MemoryView>,
->(
-    makers: TableMakers<
-        impl Fn() -> Table,
-        impl FnMut(u64) -> Table::AddressSpace,
-        impl Fn(u64) -> MemoryView,
-    >,
+pub fn places_one_address_space_at_two_starts<M: Memory, Table: MemoryCapabilityTable<M>>(
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
 ) {
     let TableMakers {
-        new_table,
+        memory,
         mut new_space,
-        ..
     } = makers;
-    let mut table = new_table();
+    let mut table: Table = new_table(&memory);
     let [long, short] = space_lengths();
     for (first, length, second) in [(long, long, long * 3), (long * 5, short, long * 7)] {
-        assert!(
-            table
-                .create(
-                    first,
-                    capability_of::<MemoryView, Table>(&mut new_space, length)
-                )
-                .is_ok()
-        );
+        let capability = capability_of::<M, Table>(&memory, &mut new_space, length);
+        assert!(table.create(first, capability).is_ok());
         assert!(matches!(
             table.duplicate_within(&(first + 1), second),
             Err(DuplicateWithinError::NothingHeld)
         ));
         assert!(matches!(
             table.duplicate_within(&first, first + 1),
-            Err(DuplicateWithinError::Failed(_))
+            Err(DuplicateWithinError::Failed(PlacementError::Overlap))
         ));
         assert!(matches!(
             table.duplicate_within(&first, first),
@@ -313,48 +263,33 @@ pub fn places_one_address_space_at_two_starts<
                 assert_eq!(at, second);
                 finds_nothing(&table, second + length);
             }
-            Err(DuplicateWithinError::Failed(_)) => finds_nothing(&table, second),
-            Err(_) => panic!("a duplicate to a free start was refused as taken or empty"),
+            Err(DuplicateWithinError::Failed(PlacementError::OutOfMemory)) => {
+                finds_nothing(&table, second)
+            }
+            Err(_) => {
+                panic!("a duplicate to a free start was refused as taken, empty or overlapping")
+            }
         }
     }
 }
 
-/// Checks that an address space of another table is placed here only where it fits, and the other table keeps it.
-pub fn places_an_address_space_of_another_table<
-    MemoryView: VolatileBytes,
-    Table: MemoryCapabilityTable<MemoryView>,
->(
-    makers: TableMakers<
-        impl Fn() -> Table,
-        impl FnMut(u64) -> Table::AddressSpace,
-        impl Fn(u64) -> MemoryView,
-    >,
+/// Checks that an address space of another table of the machine is placed here only where it fits, and the other table keeps
+/// it.
+pub fn places_an_address_space_of_another_table<M: Memory, Table: MemoryCapabilityTable<M>>(
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
 ) {
     let TableMakers {
-        new_table,
+        memory,
         mut new_space,
-        ..
     } = makers;
-    let (mut table, mut other) = (new_table(), new_table());
+    let (mut table, mut other): (Table, Table) = (new_table(&memory), new_table(&memory));
     let [long, short] = space_lengths();
     let (held, from_long, from_short) = (long, long * 3, long * 5);
-    assert!(
-        table
-            .create(
-                held,
-                capability_of::<MemoryView, Table>(&mut new_space, long)
-            )
-            .is_ok()
-    );
+    let capability = capability_of::<M, Table>(&memory, &mut new_space, long);
+    assert!(table.create(held, capability).is_ok());
     for (start, length) in [(from_long, long), (from_short, short)] {
-        assert!(
-            other
-                .create(
-                    start,
-                    capability_of::<MemoryView, Table>(&mut new_space, length)
-                )
-                .is_ok()
-        );
+        let capability = capability_of::<M, Table>(&memory, &mut new_space, length);
+        assert!(other.create(start, capability).is_ok());
     }
     assert!(matches!(
         table.duplicate_from(&mut other, &(from_long + 1), long * 7),
@@ -366,7 +301,7 @@ pub fn places_an_address_space_of_another_table<
     ));
     assert!(matches!(
         table.duplicate_from(&mut other, &from_short, held + long - 1),
-        Err(DuplicateFromError::Failed(_))
+        Err(DuplicateFromError::Failed(PlacementError::Overlap))
     ));
     for (from, length, new_start) in [(from_long, long, long * 7), (from_short, short, long * 9)] {
         match table.duplicate_from(&mut other, &from, new_start) {
@@ -378,9 +313,11 @@ pub fn places_an_address_space_of_another_table<
                 assert!(placed == original);
                 finds(&table, new_start + length - 1, new_start, placed);
             }
-            Err(DuplicateFromError::Failed(_)) => finds_nothing(&table, new_start),
+            Err(DuplicateFromError::Failed(PlacementError::OutOfMemory)) => {
+                finds_nothing(&table, new_start)
+            }
             Err(_) => panic!(
-                "a placement of a held address space at a free start was refused as taken or empty"
+                "a placement of a held address space at a free start was refused as taken, empty or overlapping"
             ),
         }
         assert_eq!(
@@ -392,37 +329,40 @@ pub fn places_an_address_space_of_another_table<
 
 /// Checks that the table keeps naming an address space by the same capability after a shard is placed in it.
 pub fn keeps_the_capability_of_an_address_space_that_changes<
-    MemoryView: VolatileBytes,
-    Table: MemoryCapabilityTable<MemoryView>,
+    M: Memory,
+    Table: MemoryCapabilityTable<M>,
 >(
-    makers: TableMakers<
-        impl Fn() -> Table,
-        impl FnMut(u64) -> Table::AddressSpace,
-        impl Fn(u64) -> MemoryView,
-    >,
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
 ) {
     let TableMakers {
-        new_table,
+        memory,
         mut new_space,
-        make_view,
     } = makers;
-    let mut table = new_table();
+    let mut table: Table = new_table(&memory);
     let [long, short] = space_lengths();
-    let mut space = new_space(long);
-    assert!(table.create(long, space.make_capability()).is_ok());
+    let mut space = new_space(&memory, long);
+    assert!(table.create(long, space.as_capability().clone()).is_ok());
+    let Ok(backing) = memory.allocate(short) else {
+        panic!("the memory could not make {short} bytes");
+    };
+    assert_eq!(backing.len(), short);
     let shard = MemoryShard {
-        backing: make_view(short),
+        backing,
         permissions: MemoryPermissions {
             data: DataPermission::ReadWrite,
             execute: false,
         },
     };
+    assert!(
+        short * 2 <= space.as_capability().len(),
+        "the suite places a shard only where it lies within the address space"
+    );
     assert!(space.create(short, shard).is_ok());
     let Some((start, held)) = table.lookup(long + short) else {
         panic!("the address space is not found after a shard was placed in it");
     };
     assert_eq!(start, long);
-    assert!(*held == space.make_capability());
+    assert!(held == space.as_capability());
 }
 
 /// Runs each suite function above as its own test, with makers made anew for every test.
@@ -430,40 +370,40 @@ pub fn keeps_the_capability_of_an_address_space_that_changes<
 /// List every suite function here, in the order above, and nothing else.
 #[macro_export]
 macro_rules! tests {
-    ($value:expr) => {
+    ($table:ty, $value:expr) => {
         #[test]
         fn holds_nothing_when_new() {
-            $crate::holds_nothing_when_new($value);
+            $crate::holds_nothing_when_new::<_, $table>($value);
         }
 
         #[test]
         fn finds_a_placed_address_space_at_each_of_its_addresses() {
-            $crate::finds_a_placed_address_space_at_each_of_its_addresses($value);
+            $crate::finds_a_placed_address_space_at_each_of_its_addresses::<_, $table>($value);
         }
 
         #[test]
         fn refuses_an_address_space_over_a_placed_one() {
-            $crate::refuses_an_address_space_over_a_placed_one($value);
+            $crate::refuses_an_address_space_over_a_placed_one::<_, $table>($value);
         }
 
         #[test]
         fn drops_an_address_space() {
-            $crate::drops_an_address_space($value);
+            $crate::drops_an_address_space::<_, $table>($value);
         }
 
         #[test]
         fn places_one_address_space_at_two_starts() {
-            $crate::places_one_address_space_at_two_starts($value);
+            $crate::places_one_address_space_at_two_starts::<_, $table>($value);
         }
 
         #[test]
         fn places_an_address_space_of_another_table() {
-            $crate::places_an_address_space_of_another_table($value);
+            $crate::places_an_address_space_of_another_table::<_, $table>($value);
         }
 
         #[test]
         fn keeps_the_capability_of_an_address_space_that_changes() {
-            $crate::keeps_the_capability_of_an_address_space_that_changes($value);
+            $crate::keeps_the_capability_of_an_address_space_that_changes::<_, $table>($value);
         }
     };
 }

@@ -6,22 +6,28 @@ use vstd::cell::pcell::{PCell, PointsTo};
 use vstd::cell::CellId;
 use vstd::prelude::*;
 use vstd::tokens::InstanceId;
+// VERUS: these names are used only by spec code, which plain builds leave out, so their import is left out of plain builds.
 use wcontainers_capability_table::CapabilityTable;
+#[cfg(verus_keep_ghost)]
 use wcontainers_logical_core::*;
-use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
+#[cfg(verus_keep_ghost)]
+use wcontainers_machine_owned::MachineIdentifier;
+use wcontainers_machine_owned::MachineOwned;
 use wcontainers_processor::Processor;
-use wcontainers_volatile_bytes::SharedVolatileBytes;
 
 use wcontainers_address_space_software_memory_management_unit::machine::SoftwareLogicalCore;
+use wcontainers_address_space_software_memory_management_unit::memory::SoftwareMemory;
 use wcontainers_address_space_software_memory_management_unit::numbers::*;
 use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
+use wcontainers_address_space_software_memory_management_unit::view::CachedView;
+use wcontainers_machine::Machine;
 
 verus! {
 
 /// What a slot's flag says: free with the core's permission inside, or lent with none.
 pub struct LentPredicate;
 
-impl<V: SharedVolatileBytes + Copy + 'static> AtomicInvariantPredicate<
+impl<V: CachedView + 'static> AtomicInvariantPredicate<
     (CellId, u64, InstanceId),
     bool,
     Option<PointsTo<SoftwareLogicalCore<V>>>,
@@ -42,7 +48,7 @@ impl<V: SharedVolatileBytes + Copy + 'static> AtomicInvariantPredicate<
 
 /// One core of the machine, in a cell, with the flag that says whether a work holds it.
 #[verifier::reject_recursive_types(V)]
-pub struct Slot<V: SharedVolatileBytes + Copy + 'static> {
+pub struct Slot<V: CachedView + 'static> {
     lent: AtomicBool<
         (CellId, u64, InstanceId),
         Option<PointsTo<SoftwareLogicalCore<V>>>,
@@ -54,7 +60,7 @@ pub struct Slot<V: SharedVolatileBytes + Copy + 'static> {
 
 /// The machine's processor: it keeps one value of each core and lends it to one work at a time.
 #[verifier::reject_recursive_types(V)]
-pub struct SoftwareProcessor<V: SharedVolatileBytes + Copy + 'static> {
+pub struct SoftwareProcessor<V: CachedView + 'static> {
     slots: Vec<Slot<V>>,
     // VERUS: a field that only proofs read is erased from plain builds, so its never-read warning is allowed.
     #[allow(dead_code)]
@@ -67,7 +73,7 @@ pub enum NotHeld {
     Busy,
 }
 
-impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
+impl<V: CachedView + 'static> SoftwareProcessor<V> {
     #[verifier::type_invariant]
     spec fn is_well_formed(self) -> bool {
         &&& forall|number: int|
@@ -92,33 +98,35 @@ impl<V: SharedVolatileBytes + Copy + 'static> SoftwareProcessor<V> {
     }
 }
 
-impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> SoftwareProcessor<V> {
-    /// Makes the processor of a machine with one core of each kind given, each pointed at a task's table, and the numbers of its address spaces.
-    pub fn new(kinds: &[u64], memory: &SoftwareMemoryCapabilityTable<V>) -> (made: (
-        Self,
-        SpaceNumbers,
-    ))
+impl<V: CachedView + Send + Sync + 'static> SoftwareProcessor<V> {
+    /// Makes the machine's processor with one core of each kind given, from the registry of its core numbers, each core pointed at a
+    /// task's table.
+    pub fn new(
+        Tracked(registry): Tracked<Registry>,
+        kinds: &[u64],
+        memory: &SoftwareMemoryCapabilityTable<V>,
+    ) -> (made: Self)
+        requires
+            registry_is_well_formed(registry),
+            registry.numbers.value()->Owned_0 == Set::<nat>::range(0, kinds@.len() as nat),
         ensures
-            made.0.machine_of() == made.1.machine(),
-            made.0.machine() == MachineIdentifier(made.1.machine()),
-            made.0.cores() == Seq::new(kinds@.len(), |number: int| (number as u64, kinds@[number])),
-            made.1.core_count() == kinds@.len(),
-            made.0.core_count() == kinds@.len(),
+            made.machine_of() == registry.numbers.loc(),
+            made.machine() == MachineIdentifier(registry.numbers.loc()),
+            made.cores() == Seq::new(kinds@.len(), |number: int| (number as u64, kinds@[number])),
+            made.core_count() == kinds@.len(),
     {
         let cores = kinds.len() as u64;
-        let (registry, numbers) = SpaceNumbers::new_machine(cores);
-        let tracked mut registry = registry.get();
-        let ghost machine = registry.loc();
+        let tracked mut registry = registry;
+        let ghost machine = registry.numbers.loc();
         let mut slots: Vec<Slot<V>> = Vec::new();
         let mut number = u64::MIN;
         while number < cores
             invariant
                 cores == kinds@.len(),
                 number <= cores,
-                registry.loc() == machine,
-                registry.value() is Owned,
-                registry.value()->Owned_0 == Set::<nat>::range(number as nat, cores as nat),
-                registry.value()->Owned_1 is Some,
+                registry_is_well_formed(registry),
+                registry.numbers.loc() == machine,
+                registry.numbers.value()->Owned_0 == Set::<nat>::range(number as nat, cores as nat),
                 slots@.len() == number,
                 forall|made: int|
                     0 <= made < number ==> {
@@ -162,34 +170,37 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> SoftwareProcessor<V>
                 |number: int| (number as u64, kinds@[number]),
             ));
         }
-        (made, numbers)
+        made
     }
 
     /// Lends the core to the work as `run_on_core` does, refusing a number at or above the core count as no such core.
-    pub fn lend_core<Output>(
+    pub fn lend_core<Input, Output>(
         &self,
         core_index: u64,
-        work: impl FnOnce(&mut SoftwareLogicalCore<V>) -> Output,
-    ) -> (ran: Result<Output, NotHeld>)
+        input: Input,
+        work: impl FnOnce(&mut SoftwareLogicalCore<V>, Input) -> Output,
+    ) -> (ran: Result<Output, (NotHeld, Input)>)
         requires
             forall|core: &mut SoftwareLogicalCore<V>|
                 core.index() == core_index && core.machine() == self.machine()
-                    ==> #[trigger] work.requires((core,)),
+                    ==> #[trigger] work.requires((core, input)),
             forall|core: &mut SoftwareLogicalCore<V>, output: Output| #[trigger]
-                work.ensures((core,), output) ==> final(core).index() == core.index()
+                work.ensures((core, input), output) ==> final(core).index() == core.index()
                     && final(core).machine() == core.machine(),
         ensures
-            ran is Ok ==> exists|core: &mut SoftwareLogicalCore<V>|
-                core.index() == core_index && core.machine() == self.machine()
-                    && #[trigger] work.ensures((core,), ran->Ok_0),
-            ran matches Err(refused) ==> (refused is NoSuchCore <==> core_index
-                >= self.core_count()),
+            match ran {
+                Ok(output) => exists|core: &mut SoftwareLogicalCore<V>|
+                    core.index() == core_index && core.machine() == self.machine()
+                        && #[trigger] work.ensures((core, input), output),
+                Err((refused, returned)) => returned == input && (refused is NoSuchCore
+                    <==> core_index >= self.core_count()),
+            },
     {
         proof {
             use_type_invariant(self);
         }
         if core_index >= self.slots.len() as u64 {
-            return Err(NotHeld::NoSuchCore);
+            return Err((NotHeld::NoSuchCore, input));
         }
         let slot = &self.slots[core_index as usize];
         proof {
@@ -207,11 +218,11 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> SoftwareProcessor<V>
             }
         );
         if taken.is_err() {
-            return Err(NotHeld::Busy);
+            return Err((NotHeld::Busy, input));
         }
         let tracked mut permission = held.tracked_unwrap();
-        let output = work(slot.cell.borrow_mut(Tracked(&mut permission)));
-        let ran: Result<Output, NotHeld> = Ok(output);
+        let output = work(slot.cell.borrow_mut(Tracked(&mut permission)), input);
+        let ran: Result<Output, (NotHeld, Input)> = Ok(output);
         proof {
             assert(ran->Ok_0 == output);
         }
@@ -226,20 +237,18 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> SoftwareProcessor<V>
 }
 
 /// The number and kind of each core kept in the slots.
-spec fn listed_cores<V: SharedVolatileBytes + Copy + 'static>(slots: Seq<Slot<V>>) -> Seq<
-    (u64, u64),
-> {
+spec fn listed_cores<V: CachedView + 'static>(slots: Seq<Slot<V>>) -> Seq<(u64, u64)> {
     Seq::new(slots.len(), |number: int| (number as u64, slots[number].kind))
 }
 
-impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> MachineOwned for SoftwareProcessor<V> {
+impl<V: CachedView + Send + Sync + 'static> MachineOwned for SoftwareProcessor<V> {
     closed spec fn machine(&self) -> MachineIdentifier {
         MachineIdentifier(self.machine@)
     }
 }
 
-impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> Processor<
-    V,
+impl<V: CachedView + Send + Sync + 'static> Processor<
+    SoftwareMemory<V>,
     SoftwareMemoryCapabilityTable<V>,
 > for SoftwareProcessor<V> {
     type Core = SoftwareLogicalCore<V>;
@@ -275,16 +284,89 @@ impl<V: SharedVolatileBytes + Copy + Send + Sync + 'static> Processor<
         Ok(listed)
     }
 
-    fn run_on_core<Output>(
+    fn run_on_core<Input, Output>(
         &self,
         core_index: u64,
-        work: impl FnOnce(&mut SoftwareLogicalCore<V>) -> Output,
-    ) -> (ran: Result<Output, NotHeld>) {
+        input: Input,
+        work: impl FnOnce(&mut SoftwareLogicalCore<V>, Input) -> Output,
+    ) -> (ran: Result<Output, (NotHeld, Input)>) {
         proof {
             // VERUS: in an impl generic over V, the closure clauses name the core's type through the trait; this spec call lets the prover see it is SoftwareLogicalCore.
             let ghost listed = self.cores();
         }
-        self.lend_core(core_index, work)
+        self.lend_core(core_index, input, work)
+    }
+}
+
+impl<V: CachedView + Send + Sync + 'static> SoftwareProcessor<V> {
+    /// Each listed core's number is its place in the listing, below the core count.
+    pub proof fn lemma_cores_are_numbered(&self)
+        ensures
+            self.cores().len() == self.core_count(),
+            forall|position: int|
+                0 <= position < self.cores().len() ==> (#[trigger] self.cores()[position]).0
+                    == position as u64,
+    {
+    }
+}
+
+/// The machine: its processor and its memory, made from one registry, so both are of one machine.
+#[verifier::reject_recursive_types(V)]
+pub struct SoftwareMachine<V: CachedView + Send + Sync + 'static> {
+    processor: SoftwareProcessor<V>,
+    memory: SoftwareMemory<V>,
+}
+
+impl<V: CachedView + Send + Sync + 'static> SoftwareMachine<V> {
+    #[verifier::type_invariant]
+    spec fn is_well_formed(self) -> bool {
+        self.processor.machine() == self.memory.machine()
+    }
+
+    /// Makes the machine, with one core of each kind given, from its memory and the registry of its core numbers, which the memory
+    /// was made with.
+    pub fn new(memory: SoftwareMemory<V>, registry: Tracked<Registry>, kinds: &[u64]) -> (made:
+        Option<Self>)
+        requires
+            registry_is_well_formed(registry@),
+            registry@.numbers.value()->Owned_0 == Set::<nat>::range(0, kinds@.len() as nat),
+            MachineIdentifier(registry@.numbers.loc()) == memory.machine(),
+        ensures
+            made matches Some(made) ==> made.machine() == memory.machine(),
+    {
+        let Ok(table) = SoftwareMemoryCapabilityTable::<V>::new(&memory) else {
+            return None;
+        };
+        let processor = SoftwareProcessor::new(registry, kinds, &table);
+        Some(SoftwareMachine { processor, memory })
+    }
+}
+
+impl<V: CachedView + Send + Sync + 'static> MachineOwned for SoftwareMachine<V> {
+    closed spec fn machine(&self) -> MachineIdentifier {
+        self.memory.machine()
+    }
+}
+
+impl<V: CachedView + Send + Sync + 'static> Machine<
+    SoftwareMemoryCapabilityTable<V>,
+> for SoftwareMachine<V> {
+    type Memory = SoftwareMemory<V>;
+
+    type Processor = SoftwareProcessor<V>;
+
+    fn processor(&self) -> (processor: &SoftwareProcessor<V>) {
+        proof {
+            use_type_invariant(self);
+        }
+        &self.processor
+    }
+
+    fn memory(&self) -> (memory: &SoftwareMemory<V>) {
+        proof {
+            use_type_invariant(self);
+        }
+        &self.memory
     }
 }
 

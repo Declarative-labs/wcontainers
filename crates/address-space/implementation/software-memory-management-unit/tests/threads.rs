@@ -8,20 +8,13 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use support::SPACE_LENGTH;
-use wcontainers_address_space::{AddressRange, AddressSpace};
-use wcontainers_address_space_software_memory_management_unit::machine::{
-    SoftwareAddressSpace, SoftwareLogicalCore,
-};
-use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
-use wcontainers_capability_table::CapabilityTable;
+use wcontainers_address_space::AddressRange;
 use wcontainers_logical_core::{AddressSpaceRanges, LogicalCore};
 use wcontainers_memory_shard::{Access, DataPermission, MemoryPermissions, MemoryShard};
-use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 mod support;
 
-use support::{LeakedBytes, leaked};
+use support::*;
 
 /// How many cores, and threads, the machine has.
 const CORES: u64 = 3;
@@ -70,9 +63,9 @@ struct Seen {
 /// Runs one core's thread: it joins, stores at its own offsets in both shards, waits for the narrowing, then
 /// invalidates its own row over the narrowed shard under the kernel's lock until the row is clear.
 fn run_core(
-    mut core: SoftwareLogicalCore<LeakedBytes>,
-    space: Arc<Mutex<SoftwareAddressSpace<LeakedBytes>>>,
-    table: SoftwareMemoryCapabilityTable<LeakedBytes>,
+    mut core: SoftwareLogicalCore<View>,
+    space: Arc<Mutex<SoftwareAddressSpace<View>>>,
+    table: SoftwareMemoryCapabilityTable<View>,
     start_in_task: u64,
     stored: Arc<AtomicU64>,
     narrowed: Arc<AtomicBool>,
@@ -88,7 +81,8 @@ fn run_core(
         let Ok(mut bytes) = core.borrow_for_write(address, 1) else {
             panic!("core {number} could not store at {address:#x}");
         };
-        assert!(bytes.write_array_at(u64::MIN, [byte_of(number)]));
+        assert_eq!(bytes.len(), 1, "core {number} was lent another length");
+        bytes.write_array_at(u64::MIN, [byte_of(number)]);
     }
     stored.fetch_add(1, Ordering::SeqCst);
     wait_until(
@@ -121,7 +115,10 @@ fn run_core(
     let read = core
         .borrow_for_read(start_in_task + KEPT + number, 1, Access::Read)
         .ok()
-        .and_then(|bytes| bytes.read_array_at::<1>(u64::MIN));
+        .map(|bytes| {
+            assert_eq!(bytes.len(), 1, "core {number} was lent another length");
+            bytes.read_array_at::<1>(u64::MIN)
+        });
     assert_eq!(
         read,
         Some([byte_of(number)]),
@@ -152,12 +149,12 @@ fn three_cores_on_three_threads_store_and_clear_their_rows() {
     let mut most_questions = usize::MIN;
     let mut most_invalidates = usize::MIN;
     for _ in usize::MIN..RUNS {
-        let empty = SoftwareMemoryCapabilityTable::<LeakedBytes>::new().expect("an empty table");
-        let (cores, mut numbers) =
-            SoftwareLogicalCore::new_machine(&support::kinds_of(CORES), &empty);
-        let mut space =
-            SoftwareAddressSpace::new_on(&mut numbers, SPACE_LENGTH).expect("a number is left");
-        let (narrowed_view, kept_view) = (leaked(SHARD_LENGTH), leaked(SHARD_LENGTH));
+        let (memory, cores) = new_machine(CORES);
+        let mut space = space_on(&memory, SPACE_LENGTH);
+        let (narrowed_view, kept_view) = (
+            view_of(&memory, SHARD_LENGTH),
+            view_of(&memory, SHARD_LENGTH),
+        );
         assert!(
             space
                 .create(
@@ -189,12 +186,9 @@ fn three_cores_on_three_threads_store_and_clear_their_rows() {
             .into_iter()
             .map(|core| {
                 let start_in_task = SPACE_LENGTH * (core.core_index() + 1);
-                let mut table = SoftwareMemoryCapabilityTable::new().expect("an empty table");
-                assert!(
-                    table
-                        .create(start_in_task, space.lock().unwrap().make_capability())
-                        .is_ok()
-                );
+                let mut table = new_table(&memory);
+                let capability = space.lock().unwrap().as_capability().clone();
+                assert!(table.create(start_in_task, capability).is_ok());
                 let (space, stored, narrowed) = (
                     Arc::clone(&space),
                     Arc::clone(&stored),
@@ -209,8 +203,16 @@ fn three_cores_on_three_threads_store_and_clear_their_rows() {
             "every core stored",
         );
         for number in u64::MIN..CORES {
-            for view in [narrowed_view, kept_view] {
-                assert_eq!(view.read_array_at::<1>(number), Some([byte_of(number)]));
+            let space = space.lock().unwrap();
+            for start in [NARROWED, KEPT] {
+                let Some(held) = space.get(&start) else {
+                    panic!("the shard at {start:#x} is no longer held");
+                };
+                assert!(
+                    number < held.backing.len(),
+                    "the shard holds no byte at {number}"
+                );
+                assert_eq!(held.backing.read_array_at::<1>(number), [byte_of(number)]);
             }
         }
         assert!(

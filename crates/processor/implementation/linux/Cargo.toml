@@ -18,7 +18,6 @@ wcontainers-logical-core = { path = "../../../logical-core" }
 wcontainers-machine-owned = { path = "../../../machine-owned" }
 wcontainers-processor = { path = "../.." }
 wcontainers-processor-software-logical-cores = { path = "../software-logical-cores" }
-wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["std"] }
 
 [dev-dependencies]

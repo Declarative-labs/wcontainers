@@ -4182,6 +4182,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-address-space-conformance"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-memory",
+ "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-address-space-software-memory-management-unit"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-address-space",
+ "wcontainers-address-space-conformance",
+ "wcontainers-capability-table",
+ "wcontainers-guest-executor",
+ "wcontainers-interrupter",
+ "wcontainers-logical-core",
+ "wcontainers-logical-core-conformance",
+ "wcontainers-machine-owned",
+ "wcontainers-memory",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-capability-table-conformance",
+ "wcontainers-memory-shard",
+ "wcontainers-processor",
+ "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-counted",
+]
+
+[[package]]
 name = "wcontainers-arm64"
 version = "0.1.0"
 dependencies = [
@@ -4854,7 +4887,6 @@ name = "wcontainers-kernel"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
- "vstd",
  "wcontainers-abi",
  "wcontainers-executor",
 ]
@@ -4909,6 +4941,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-linux-cpu-affinity"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
+name = "wcontainers-linux-cpu-affinity-conformance"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-linux-cpu-affinity",
+]
+
+[[package]]
+name = "wcontainers-linux-cpu-affinity-direct"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "wcontainers-linux-cpu-affinity",
+ "wcontainers-linux-cpu-affinity-conformance",
+]
+
+[[package]]
 name = "wcontainers-logical-core"
 version = "0.1.0"
 dependencies = [
@@ -4917,6 +4972,19 @@ dependencies = [
  "wcontainers-address-space",
  "wcontainers-capability-table",
  "wcontainers-machine-owned",
+ "wcontainers-memory",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-logical-core-conformance"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-logical-core",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
@@ -4960,6 +5028,18 @@ dependencies = [
  "wcontainers-capability-table",
  "wcontainers-machine-owned",
  "wcontainers-memory",
+]
+
+[[package]]
+name = "wcontainers-memory-capability-table-conformance"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-memory",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5181,6 +5261,40 @@ dependencies = [
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-processor",
+]
+
+[[package]]
+name = "wcontainers-processor-linux"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-address-space",
+ "wcontainers-address-space-software-memory-management-unit",
+ "wcontainers-capability-table",
+ "wcontainers-linux-cpu-affinity",
+ "wcontainers-linux-cpu-affinity-direct",
+ "wcontainers-logical-core",
+ "wcontainers-machine-owned",
+ "wcontainers-processor",
+ "wcontainers-processor-conformance",
+ "wcontainers-processor-software-logical-cores",
+]
+
+[[package]]
+name = "wcontainers-processor-software-logical-cores"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-address-space",
+ "wcontainers-address-space-software-memory-management-unit",
+ "wcontainers-capability-table",
+ "wcontainers-logical-core",
+ "wcontainers-machine",
+ "wcontainers-machine-owned",
+ "wcontainers-memory",
+ "wcontainers-processor",
+ "wcontainers-processor-conformance",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5627,6 +5741,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-volatile-bytes-counted"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-machine-owned",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-volatile-bytes-pointer"
 version = "0.1.0"
 dependencies = [
@@ -5673,6 +5796,29 @@ version = "0.1.0"
 dependencies = [
  "futures-core",
  "wcontainers-webassembly-engine",
+]
+
+[[package]]
+name = "wcontainers-win32-thread-group-affinity"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
+name = "wcontainers-win32-thread-group-affinity-conformance"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-win32-thread-group-affinity",
+]
+
+[[package]]
+name = "wcontainers-win32-thread-group-affinity-direct"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-win32-thread-group-affinity",
+ "wcontainers-win32-thread-group-affinity-conformance",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

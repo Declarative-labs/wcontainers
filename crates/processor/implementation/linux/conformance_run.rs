@@ -1,25 +1,25 @@
 //! Runs the processor suite on the Linux processor of the machine the tests run on.
 #![cfg(all(target_os = "linux", target_arch = "aarch64"))]
+use wcontainers_address_space_software_memory_management_unit::counted::Counted;
+use wcontainers_address_space_software_memory_management_unit::platform::{
+    StaticBytes, StaticMemoryOfMachine,
+};
 use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
 use wcontainers_capability_table::CapabilityTable;
 use wcontainers_linux_cpu_affinity::LinuxCpuAffinity;
 use wcontainers_linux_cpu_affinity_direct::DirectCpuAffinity;
 use wcontainers_processor_linux::LinuxProcessor;
 
-#[path = "tests/views/mod.rs"]
-mod views;
-
-use views::LeakedBytes;
-
-/// Makes the processor of the machine the tests run on.
-fn processor() -> LinuxProcessor<LeakedBytes, DirectCpuAffinity> {
+/// Makes the processor of the machine the tests run on, over fresh platform memory.
+fn processor() -> LinuxProcessor<Counted<StaticBytes>, DirectCpuAffinity> {
     let Ok(cpus) = DirectCpuAffinity.online_cpus() else {
         panic!("the online CPUs could not be listed");
     };
-    let Ok(table) = SoftwareMemoryCapabilityTable::<LeakedBytes>::new() else {
+    let (memory, registry) = StaticMemoryOfMachine::over_static_memory(cpus.len() as u64);
+    let Ok(table) = SoftwareMemoryCapabilityTable::new(&memory) else {
         panic!("an empty table could not be made");
     };
-    LinuxProcessor::new(DirectCpuAffinity, &cpus, &table).0
+    LinuxProcessor::new(DirectCpuAffinity, &cpus, registry, &table)
 }
 
 wcontainers_processor_conformance::tests!(processor());

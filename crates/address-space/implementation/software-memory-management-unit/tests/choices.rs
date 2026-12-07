@@ -6,7 +6,7 @@
 mod support;
 
 use support::*;
-use wcontainers_address_space::{AddressRange, AddressSpace};
+use wcontainers_address_space::AddressRange;
 use wcontainers_logical_core::{AddressSpaceRanges, LogicalCore};
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_shard::{Access, DataPermission, MemoryPermissions, MemoryShard};
@@ -33,17 +33,17 @@ const READ_ONLY: MemoryPermissions = MemoryPermissions {
     execute: false,
 };
 
-fn shard(permissions: MemoryPermissions) -> MemoryShard<LeakedBytes> {
+fn shard(memory: &StaticMemoryOfMachine, permissions: MemoryPermissions) -> MemoryShard<View> {
     MemoryShard {
-        backing: leaked(SHARD_LENGTH),
+        backing: view_of(memory, SHARD_LENGTH),
         permissions,
     }
 }
 
-fn all_of(space: &SoftwareAddressSpace<LeakedBytes>) -> [AddressRange; 1] {
+fn all_of(space: &SoftwareAddressSpace<View>) -> [AddressRange; 1] {
     [AddressRange {
         address: u64::MIN,
-        length: space.len(),
+        length: space.as_capability().len(),
     }]
 }
 
@@ -58,16 +58,21 @@ fn over(start: u64) -> [AddressRange; 1] {
 fn joined(
     cores: u64,
 ) -> (
-    SoftwareLogicalCore<LeakedBytes>,
-    SoftwareAddressSpace<LeakedBytes>,
-    SoftwareMemoryCapabilityTable<LeakedBytes>,
+    SoftwareLogicalCore<View>,
+    SoftwareAddressSpace<View>,
+    SoftwareMemoryCapabilityTable<View>,
+    StaticMemoryOfMachine,
 ) {
-    let (mut core, mut numbers) = last_core(cores);
-    let mut space = space_on(&mut numbers, SPACE_LENGTH);
-    assert!(space.create(FIRST, shard(READ_WRITE)).is_ok());
-    assert!(space.create(SECOND, shard(READ_WRITE)).is_ok());
-    let mut table = new_table();
-    assert!(table.create(SPACE_LENGTH, space.make_capability()).is_ok());
+    let (memory, mut core) = last_core(cores);
+    let mut space = space_on(&memory, SPACE_LENGTH);
+    assert!(space.create(FIRST, shard(&memory, READ_WRITE)).is_ok());
+    assert!(space.create(SECOND, shard(&memory, READ_WRITE)).is_ok());
+    let mut table = new_table(&memory);
+    assert!(
+        table
+            .create(SPACE_LENGTH, space.as_capability().clone())
+            .is_ok()
+    );
     assert!(
         core.set_memory_capabilities(&table, &mut [&mut space])
             .is_empty()
@@ -76,13 +81,13 @@ fn joined(
         assert!(core.borrow_for_write(SPACE_LENGTH + start, 1).is_ok());
     }
     assert_eq!(core.copy_count(), 2);
-    (core, space, table)
+    (core, space, table, memory)
 }
 
 /// Invalidates the ranges of the address space on the core.
 fn invalidate(
-    core: &mut SoftwareLogicalCore<LeakedBytes>,
-    space: &mut SoftwareAddressSpace<LeakedBytes>,
+    core: &mut SoftwareLogicalCore<View>,
+    space: &mut SoftwareAddressSpace<View>,
     ranges: &[AddressRange],
 ) {
     core.invalidate_translation_lookaside_buffer(&mut [AddressSpaceRanges {
@@ -92,7 +97,7 @@ fn invalidate(
 }
 
 /// Checks that a borrow of the second shard after an invalidate hits a kept copy, or fills one when none was kept.
-fn second_is_kept(core: &mut SoftwareLogicalCore<LeakedBytes>, kept: bool) {
+fn second_is_kept(core: &mut SoftwareLogicalCore<View>, kept: bool) {
     let (hits, fills) = (core.hits(), core.fills());
     assert!(
         core.borrow_for_read(SPACE_LENGTH + SECOND, 1, Access::Read)
@@ -105,7 +110,7 @@ fn second_is_kept(core: &mut SoftwareLogicalCore<LeakedBytes>, kept: bool) {
 #[test]
 fn an_up_to_date_core_keeps_its_copies_outside_the_ranges() {
     for cores in [1, MANY_CORES] {
-        let (mut core, mut space, _table) = joined(cores);
+        let (mut core, mut space, _table, _memory) = joined(cores);
         invalidate(&mut core, &mut space, &over(FIRST));
         assert_eq!(
             core.copy_count(),
@@ -123,7 +128,7 @@ fn an_up_to_date_core_keeps_its_copies_outside_the_ranges() {
 #[test]
 fn answers_no_for_a_cleared_row_over_one_range_or_several() {
     for cores in [1, MANY_CORES] {
-        let (mut core, mut space, _table) = joined(cores);
+        let (mut core, mut space, _table, _memory) = joined(cores);
         assert!(space.set_permissions(&FIRST, READ_ONLY).is_ok());
         let both = [over(FIRST)[0], over(SECOND)[0]];
         assert!(space.presumed_translation_lookaside_buffer_may_overlap(core.core_index(), &both));
@@ -141,7 +146,7 @@ fn answers_no_for_a_cleared_row_over_one_range_or_several() {
 #[test]
 fn a_core_one_change_behind_keeps_its_copies_outside_ranges_that_cover_the_change() {
     for cores in [1, MANY_CORES] {
-        let (mut core, mut space, _table) = joined(cores);
+        let (mut core, mut space, _table, _memory) = joined(cores);
         assert!(space.set_permissions(&FIRST, READ_ONLY).is_ok());
         invalidate(&mut core, &mut space, &over(FIRST));
         assert_eq!(
@@ -160,7 +165,7 @@ fn a_core_one_change_behind_keeps_its_copies_outside_ranges_that_cover_the_chang
 #[test]
 fn a_core_one_change_behind_drops_every_copy_for_ranges_that_miss_the_change() {
     for cores in [1, MANY_CORES] {
-        let (mut core, mut space, _table) = joined(cores);
+        let (mut core, mut space, _table, _memory) = joined(cores);
         assert!(space.set_permissions(&FIRST, READ_ONLY).is_ok());
         invalidate(&mut core, &mut space, &over(SECOND));
         assert_eq!(core.copy_count(), 0);
@@ -178,7 +183,7 @@ fn a_core_one_change_behind_drops_every_copy_for_ranges_that_miss_the_change() {
 #[test]
 fn a_core_two_changes_behind_drops_every_copy() {
     for cores in [1, MANY_CORES] {
-        let (mut core, mut space, _table) = joined(cores);
+        let (mut core, mut space, _table, _memory) = joined(cores);
         assert!(space.set_permissions(&FIRST, READ_ONLY).is_ok());
         assert!(space.set_permissions(&FIRST, READ_WRITE).is_ok());
         invalidate(&mut core, &mut space, &over(FIRST));
@@ -190,7 +195,7 @@ fn a_core_two_changes_behind_drops_every_copy() {
 #[test]
 fn lends_a_joined_shard_for_reading_and_writing_again_and_again() {
     for cores in [1, MANY_CORES] {
-        let (mut core, _space, _table) = joined(cores);
+        let (mut core, _space, _table, _memory) = joined(cores);
         for start in [FIRST, SECOND] {
             let address = SPACE_LENGTH + start;
             for length in [1, SHARD_LENGTH] {
@@ -215,7 +220,7 @@ fn drops_its_copies_of_an_address_space_where_a_borrow_finds_no_shard() {
         (SPACE_LENGTH + FIRST, SHARD_LENGTH + 1),
         (SPACE_LENGTH + SECOND - 1, 1),
     ] {
-        let (mut core, _space, _table) = joined(MANY_CORES);
+        let (mut core, _space, _table, _memory) = joined(MANY_CORES);
         let fills = core.fills();
         assert!(core.borrow_for_read(address, length, Access::Read).is_err());
         assert_eq!(
@@ -234,7 +239,7 @@ fn drops_its_copies_of_an_address_space_where_a_borrow_finds_no_shard() {
 
 #[test]
 fn lends_through_a_shard_a_change_made_read_only_until_the_core_invalidates_it() {
-    let (mut core, mut space, _table) = joined(MANY_CORES);
+    let (mut core, mut space, _table, _memory) = joined(MANY_CORES);
     let address = SPACE_LENGTH + FIRST;
     assert!(space.set_permissions(&FIRST, READ_ONLY).is_ok());
     assert!(
@@ -255,8 +260,8 @@ fn lends_through_a_shard_a_change_made_read_only_until_the_core_invalidates_it()
 #[test]
 fn a_new_address_space_says_no_for_every_core() {
     for cores in [1, MANY_CORES] {
-        let (_, mut numbers) = last_core(cores);
-        let space = space_on(&mut numbers, SPACE_LENGTH);
+        let (memory, _) = last_core(cores);
+        let space = space_on(&memory, SPACE_LENGTH);
         let ranges = all_of(&space);
         for core in u64::MIN..cores {
             assert!(!space.presumed_translation_lookaside_buffer_may_overlap(core, &ranges));
@@ -267,9 +272,9 @@ fn a_new_address_space_says_no_for_every_core() {
 #[test]
 fn a_core_that_never_joined_says_no_after_changes() {
     for cores in [1, MANY_CORES] {
-        let (core, mut numbers) = last_core(cores);
-        let mut space = space_on(&mut numbers, SPACE_LENGTH);
-        assert!(space.create(FIRST, shard(READ_WRITE)).is_ok());
+        let (memory, core) = last_core(cores);
+        let mut space = space_on(&memory, SPACE_LENGTH);
+        assert!(space.create(FIRST, shard(&memory, READ_WRITE)).is_ok());
         assert!(space.set_permissions(&FIRST, READ_ONLY).is_ok());
         space.drop(&FIRST);
         let ranges = all_of(&space);
@@ -284,44 +289,44 @@ fn a_core_that_never_joined_says_no_after_changes() {
 }
 
 #[test]
-fn an_address_space_made_alone_says_no_for_every_core_after_changes() {
-    for mut space in [
-        SoftwareAddressSpace::<LeakedBytes>::new().expect("an empty address space"),
-        SoftwareAddressSpace::<LeakedBytes>::new_covering(SPACE_LENGTH),
-    ] {
-        assert!(space.create(FIRST, shard(READ_WRITE)).is_ok());
-        assert!(space.set_permissions(&FIRST, READ_ONLY).is_ok());
-        space.drop(&FIRST);
-        let ranges = all_of(&space);
-        for index in [u64::MIN, MANY_CORES] {
-            assert!(!space.presumed_translation_lookaside_buffer_may_overlap(index, &ranges));
-        }
+fn an_address_space_made_by_new_says_no_for_every_core_after_changes() {
+    let (memory, _) = last_core(MANY_CORES);
+    let mut space = SoftwareAddressSpace::<View>::new(&memory).expect("an empty address space");
+    assert!(space.create(FIRST, shard(&memory, READ_WRITE)).is_ok());
+    assert!(space.set_permissions(&FIRST, READ_ONLY).is_ok());
+    space.drop(&FIRST);
+    let ranges = all_of(&space);
+    for index in [u64::MIN, MANY_CORES - 1] {
+        assert!(!space.presumed_translation_lookaside_buffer_may_overlap(index, &ranges));
     }
 }
 
 #[test]
-fn address_spaces_made_alone_have_one_capability_per_length() {
-    let first = SoftwareAddressSpace::<LeakedBytes>::new_covering(SPACE_LENGTH);
-    let second = SoftwareAddressSpace::<LeakedBytes>::new_covering(SPACE_LENGTH);
-    assert!(first.make_capability() == second.make_capability());
-    let shorter = SoftwareAddressSpace::<LeakedBytes>::new_covering(SHARD_LENGTH);
-    assert!(!(first.make_capability() == shorter.make_capability()));
+fn each_address_space_of_a_machine_has_a_capability_of_its_own() {
+    let (memory, _) = last_core(MANY_CORES);
+    let first = space_on(&memory, SPACE_LENGTH);
+    let second = space_on(&memory, SPACE_LENGTH);
+    assert!(*first.as_capability() == first.as_capability().clone());
+    assert!(!(*first.as_capability() == *second.as_capability()));
+    let shorter = space_on(&memory, SHARD_LENGTH);
+    assert!(!(*first.as_capability() == *shorter.as_capability()));
 }
 
 #[test]
 fn an_address_space_made_by_new_covers_every_address() {
-    let space = SoftwareAddressSpace::<LeakedBytes>::new().expect("an empty address space");
-    assert_eq!(space.len(), u64::MAX);
+    let (memory, _) = last_core(1);
+    let space = SoftwareAddressSpace::<View>::new(&memory).expect("an empty address space");
+    assert_eq!(space.as_capability().len(), u64::MAX);
     assert_eq!(
-        SoftwareAddressSpace::<LeakedBytes>::new_covering(SPACE_LENGTH).len(),
+        space_on(&memory, SPACE_LENGTH).as_capability().len(),
         SPACE_LENGTH
     );
 }
 
 #[test]
 fn keeps_what_it_joined_across_task_switches() {
-    let (mut core, mut space, table) = joined(MANY_CORES);
-    let empty = new_table();
+    let (mut core, mut space, table, memory) = joined(MANY_CORES);
+    let empty = new_table(&memory);
     assert!(core.set_memory_capabilities(&empty, &mut []).is_empty());
     assert!(
         core.set_memory_capabilities(&table, &mut []).is_empty(),
@@ -344,9 +349,10 @@ fn keeps_what_it_joined_across_task_switches() {
 
 #[test]
 fn holds_every_change_that_fits() {
-    let mut space = SoftwareAddressSpace::<LeakedBytes>::new_covering(SPACE_LENGTH);
-    assert!(space.create(FIRST, shard(READ_WRITE)).is_ok());
-    assert!(space.create(FIRST * 2, shard(READ_WRITE)).is_ok());
+    let (memory, _) = last_core(1);
+    let mut space = space_on(&memory, SPACE_LENGTH);
+    assert!(space.create(FIRST, shard(&memory, READ_WRITE)).is_ok());
+    assert!(space.create(FIRST * 2, shard(&memory, READ_WRITE)).is_ok());
     assert!(space.duplicate_within(&FIRST, FIRST * 4).is_ok());
     for offset in [1, SHARD_LENGTH / 2] {
         let start = FIRST * 4;
@@ -363,7 +369,7 @@ fn holds_every_change_that_fits() {
                 .create(
                     start + offset,
                     MemoryShard {
-                        backing: leaked(SHARD_LENGTH - offset),
+                        backing: view_of(&memory, SHARD_LENGTH - offset),
                         permissions: READ_WRITE
                     }
                 )
@@ -393,7 +399,7 @@ fn holds_every_change_that_fits() {
             assert_eq!(held.permissions.execute, execute);
         }
     }
-    let mut other = SoftwareAddressSpace::<LeakedBytes>::new_covering(SPACE_LENGTH);
+    let mut other = space_on(&memory, SPACE_LENGTH);
     for (from, to) in [(FIRST * 2, FIRST), (FIRST * 4, SECOND)] {
         assert!(other.duplicate_from(&mut space, &from, to).is_ok());
         assert_eq!(
@@ -403,18 +409,22 @@ fn holds_every_change_that_fits() {
             Some((to, SHARD_LENGTH))
         );
     }
-    let mut table = new_table();
+    let mut table = new_table(&memory);
     let other_length = SPACE_LENGTH / SHARDS_IN_SPACE;
-    let short = SoftwareAddressSpace::<LeakedBytes>::new_covering(other_length);
-    assert!(table.create(SPACE_LENGTH, space.make_capability()).is_ok());
+    let short = space_on(&memory, other_length);
     assert!(
         table
-            .create(SPACE_LENGTH * 2, other.make_capability())
+            .create(SPACE_LENGTH, space.as_capability().clone())
             .is_ok()
     );
     assert!(
         table
-            .create(SPACE_LENGTH * 3, short.make_capability())
+            .create(SPACE_LENGTH * 2, other.as_capability().clone())
+            .is_ok()
+    );
+    assert!(
+        table
+            .create(SPACE_LENGTH * 3, short.as_capability().clone())
             .is_ok()
     );
     assert!(
@@ -442,7 +452,7 @@ fn holds_every_change_that_fits() {
         Some(SPACE_LENGTH * 5)
     );
     assert!(table.lookup(SPACE_LENGTH * 5 + other_length).is_none());
-    let mut task = new_table();
+    let mut task = new_table(&memory);
     for (from, to) in [
         (SPACE_LENGTH * 2, u64::MIN),
         (SPACE_LENGTH * 3, SPACE_LENGTH),
@@ -450,30 +460,35 @@ fn holds_every_change_that_fits() {
         assert!(task.duplicate_from(&mut table, &from, to).is_ok());
     }
     assert!(task.lookup(SPACE_LENGTH - 1).is_some_and(
-        |(start, capability)| start == u64::MIN && *capability == other.make_capability()
+        |(start, capability)| start == u64::MIN && capability == other.as_capability()
     ));
     assert!(
         task.lookup(SPACE_LENGTH + other_length - 1)
-            .is_some_and(|(start, capability)| start == SPACE_LENGTH
-                && *capability == short.make_capability())
+            .is_some_and(
+                |(start, capability)| start == SPACE_LENGTH && capability == short.as_capability()
+            )
     );
 }
 
 #[test]
 fn counts_each_address_space_it_joins_and_each_it_leaves() {
     for cores in [1, MANY_CORES] {
-        let (mut core, mut numbers) = last_core(cores);
-        let mut first = space_on(&mut numbers, SPACE_LENGTH);
-        let mut second = space_on(&mut numbers, SPACE_LENGTH);
-        let mut table = new_table();
-        assert!(table.create(SPACE_LENGTH, first.make_capability()).is_ok());
+        let (memory, mut core) = last_core(cores);
+        let mut first = space_on(&memory, SPACE_LENGTH);
+        let mut second = space_on(&memory, SPACE_LENGTH);
+        let mut table = new_table(&memory);
         assert!(
             table
-                .create(SPACE_LENGTH * 2, second.make_capability())
+                .create(SPACE_LENGTH, first.as_capability().clone())
                 .is_ok()
         );
-        let empty = new_table();
-        let counts = |core: &SoftwareLogicalCore<LeakedBytes>| (core.joins(), core.leaves());
+        assert!(
+            table
+                .create(SPACE_LENGTH * 2, second.as_capability().clone())
+                .is_ok()
+        );
+        let empty = new_table(&memory);
+        let counts = |core: &SoftwareLogicalCore<View>| (core.joins(), core.leaves());
         assert_eq!(counts(&core), (0, 0));
         for (memory, handed_both, expected) in [
             (&table, true, (2, 0)),
