@@ -32,6 +32,7 @@ use crate::{Instruction, Processor};
 
 pub mod copy;
 pub mod rearrange;
+pub mod shift;
 
 verus! {
 

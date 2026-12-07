@@ -56,6 +56,9 @@ use crate::simd::copy::simulate_stated_copy;
 use crate::simd::rearrange::rearranged_effect;
 use crate::simd::rearrange::simulate_stated_rearranged;
 #[cfg(verus_keep_ghost)]
+use crate::simd::shift::shift_effect;
+use crate::simd::shift::simulate_stated_shift;
+#[cfg(verus_keep_ghost)]
 use crate::simd::vector_effect;
 use crate::simd::{VectorOperation, simulate_stated_vector};
 use crate::{
@@ -303,7 +306,7 @@ pub open spec fn floating_point_effect<L>(
     }
 }
 
-/// What an Advanced SIMD instruction of `simd::copy` or `simd::rearrange` does with the word: the general-purpose
+/// What an Advanced SIMD instruction of `simd::copy`, `simd::rearrange` or `simd::shift` does with the word: the general-purpose
 /// register and the SIMD and floating-point register it writes, each where it writes one; none inside (UNDEFINED) where
 /// its decode ends so; none for any other Advanced SIMD operation.
 pub open spec fn advanced_simd_effect<L>(processor: Processor<L>, word: u32, operation: AdvancedSimdOperation) -> Option<
@@ -314,7 +317,11 @@ pub open spec fn advanced_simd_effect<L>(processor: Processor<L>, word: u32, ope
         None => match rearranged_effect(processor, word, operation) {
             Some(Some(vector)) => Some(Some((None, Some(vector)))),
             Some(None) => Some(None),
-            None => None,
+            None => match shift_effect(processor, word, operation) {
+                Some(Some(vector)) => Some(Some((None, Some(vector)))),
+                Some(None) => Some(None),
+                None => None,
+            },
         },
     }
 }
@@ -561,9 +568,13 @@ fn simulate_advanced_simd_outcome<LevelSpecific>(
         Some(true) => Some(Ok(None)),
         Some(false) => Some(Err(Exception::UndefinedInstruction)),
         None => match simulate_stated_rearranged(processor, word, operation) {
-            None => None,
             Some(true) => Some(Ok(None)),
             Some(false) => Some(Err(Exception::UndefinedInstruction)),
+            None => match simulate_stated_shift(processor, word, operation) {
+                None => None,
+                Some(true) => Some(Ok(None)),
+                Some(false) => Some(Err(Exception::UndefinedInstruction)),
+            },
         },
     }
 }

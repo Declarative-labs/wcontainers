@@ -4137,7 +4137,6 @@ fn simulate_shift<LevelSpecific>(
     let right_shift = 2 * esize - immediate;
     let left_shift = immediate - esize;
     let n = processor.vector_registers[decoded.n];
-    let d = processor.vector_registers[decoded.d];
     match operation {
         ShiftOperation::ShiftRightNarrow {
             rounding,
@@ -4160,7 +4159,7 @@ fn simulate_shift<LevelSpecific>(
                     rounding || crate::planted::is(3015),
                 );
                 let (value, sat) = match narrowing {
-                    Narrowing::Truncate => (shifted as u128 & ones(esize), false),
+                    Narrowing::Truncate => unreachable!("`simd::shift` takes SHRN and RSHRN"),
                     Narrowing::Signed => saturate(shifted, esize, false),
                     Narrowing::SignedToUnsigned | Narrowing::Unsigned => {
                         saturate(shifted, esize, true)
@@ -4174,19 +4173,6 @@ fn simulate_shift<LevelSpecific>(
             } else {
                 write_part(processor, decoded.d, result, decoded.q);
             }
-            Ok(())
-        }
-        ShiftOperation::ShiftLeftLong(unsigned) => {
-            let source = decoded.part(n);
-            let result = (0..elements_in(HALF_VECTOR_BITS, esize)).fold(0, |result, index| {
-                let value = to_integer(
-                    element(source, index, esize),
-                    esize,
-                    unsigned || crate::planted::is(3016),
-                ) << left_shift;
-                with_element(result, index, 2 * esize, value as u128)
-            });
-            write(processor, decoded.d, result, VECTOR_BITS);
             Ok(())
         }
         ShiftOperation::ToFixed(unsigned) | ShiftOperation::FromFixed(unsigned) => {
@@ -4226,29 +4212,7 @@ fn simulate_shift<LevelSpecific>(
             let mut result = 0;
             for index in 0..elements {
                 let value = element(n, index, esize);
-                let accumulator = element(d, index, esize);
                 let lane = match operation {
-                    ShiftOperation::ShiftRight {
-                        unsigned,
-                        rounding,
-                        accumulate,
-                    } => {
-                        let shifted = if crate::planted::is(3012) && right_shift == esize {
-                            0
-                        } else {
-                            shift_signed(
-                                to_integer(value, esize, unsigned),
-                                -(right_shift as i32),
-                                rounding,
-                            )
-                        } as u128;
-                        if accumulate && !crate::planted::is(3013) {
-                            accumulator.wrapping_add(shifted)
-                        } else {
-                            shifted
-                        }
-                    }
-                    ShiftOperation::ShiftLeft => value << left_shift,
                     ShiftOperation::SaturatingShiftLeft { source, result } => {
                         let (value, sat) = saturate(
                             to_integer(value, esize, source) << left_shift,
@@ -4258,20 +4222,8 @@ fn simulate_shift<LevelSpecific>(
                         *saturated |= sat;
                         value
                     }
-                    ShiftOperation::Insert { left } => {
-                        let (mask, shifted) = if left {
-                            (ones(esize) << left_shift, value << left_shift)
-                        } else if right_shift >= esize && crate::planted::is(3014) {
-                            (ones(esize), 0)
-                        } else if right_shift >= esize {
-                            (0, 0)
-                        } else {
-                            (ones(esize) >> right_shift, value >> right_shift)
-                        };
-                        // Apart bits, so they are added.
-                        (accumulator & !mask) + (shifted & mask)
-                    }
-                    _ => unreachable!("taken above"),
+                    // `simd::shift` takes the shifts right, SHL, SRI, SLI, SSHLL, USHLL, SHRN and RSHRN.
+                    _ => unreachable!("taken above or by `simd::shift`"),
                 };
                 result = with_element(result, index, esize, lane);
             }
