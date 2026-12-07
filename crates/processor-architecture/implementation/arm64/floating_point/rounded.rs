@@ -425,8 +425,9 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64) 
     let (mantissa, half, inexact) = to_scaled_down(m, e + f as i64 - scale, Ghost(f), Ghost(log));
     let rmode = (fpcr >> ROUNDING_MODE_SHIFT) & 3;
     let odd = mantissa % 2 == 1;
+    // The planted bug rounds a tie away from zero.
     let up = if rmode == 0 {
-        half > 0 || (half == 0 && odd)
+        half > 0 || (half == 0 && (odd || crate::planted::is(496)))
     } else if rmode == 1 {
         inexact && !sign
     } else if rmode == 2 {
@@ -456,8 +457,13 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64) 
         0
     };
     let ones = (1u64 << width) - 1;
-    // The planted bug raises no Inexact.
-    let inexact_flag = if crate::planted::is(63) {
+    // The planted bugs raise no Overflow, or no Inexact.
+    let overflow = if crate::planted::is(328) {
+        0
+    } else {
+        OVERFLOW
+    };
+    let inexact_flag = if crate::planted::is(63) || crate::planted::is(77) || crate::planted::is(497) {
         0
     } else {
         INEXACT
@@ -470,7 +476,7 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64) 
             } else {
                 sign_bits | ((ones - 1) << f) | ((1u64 << f) - 1)
             },
-            underflow | OVERFLOW | inexact_flag,
+            underflow | overflow | inexact_flag,
         )
     } else {
         (

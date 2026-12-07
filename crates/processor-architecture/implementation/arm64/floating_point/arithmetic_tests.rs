@@ -396,3 +396,220 @@ fn half_precision_products_and_an_undefined_ftype() {
     );
     assert_eq!(processor, ZERO_PROCESSOR);
 }
+
+/// The value a directed rounding mode gives from the nearest one: one place toward the exact value's side where the
+/// nearest one lies on the other, with Inexact where they differ.
+fn directed(format: &Format, sign: bool, m: u128, e: i64, nearest: u64, rmode: u64) -> (u64, u64) {
+    let (_, mn, en) = decoded(nearest, format.fraction, format.exponent);
+    let exact = compare(m, e, mn, en);
+    let away = |bits: u64| {
+        if sign {
+            (format.down)(bits)
+        } else {
+            (format.up)(bits)
+        }
+    };
+    let toward = |bits: u64| {
+        if sign {
+            (format.up)(bits)
+        } else {
+            (format.down)(bits)
+        }
+    };
+    let result = match rmode {
+        1 if !sign && exact == Ordering::Greater => away(nearest),
+        1 if sign && exact == Ordering::Less => toward(nearest),
+        2 if sign && exact == Ordering::Greater => away(nearest),
+        2 if !sign && exact == Ordering::Less => toward(nearest),
+        3 if exact == Ordering::Less => toward(nearest),
+        _ => nearest,
+    };
+    (result, if exact == Ordering::Equal { 0 } else { INEXACT })
+}
+
+/// SCVTF and UCVTF of a 32-bit and a 64-bit register, as an integer and with fraction bits, give in each rounding mode
+/// the value IEEE 754 gives the integer divided by 2^fbits: Rust's own `as` conversion to nearest (ties to even), times
+/// the exact power of two, and for the directed modes one place toward the exact value's side; zero is +0.0. A 32-bit
+/// fixed-point conversion with scale<5> clear is UNDEFINED:
+/// https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FixedToFP.5
+#[test]
+fn conversions_from_integers_round_in_each_mode() {
+    use Instruction as I;
+    const SCALE: Field = Field::new(10, 6);
+    let integers: [u64; 12] = [
+        0,
+        1,
+        u64::MAX,
+        0x8000_0000_0000_0000,
+        0x7FFF_FFFF_FFFF_FFFF,
+        (1 << 53) + 1,
+        (1 << 24) + 1,
+        0x8000_0001,
+        0xFFFF_FFFF,
+        0x1234_5678_9ABC_DEF1,
+        0xFFFF_FFFF_8000_0001,
+        3,
+    ];
+    let cases = [
+        (
+            double(),
+            [
+                [
+                    I::ScvtfIntegerImmediate32ToDouble,
+                    I::UcvtfIntegerImmediate32ToDouble,
+                    I::ScvtfFixedPointImmediate32ToDouble,
+                    I::UcvtfFixedPointImmediate32ToDouble,
+                ],
+                [
+                    I::ScvtfIntegerImmediate64ToDouble,
+                    I::UcvtfIntegerImmediate64ToDouble,
+                    I::ScvtfFixedPointImmediate64ToDouble,
+                    I::UcvtfFixedPointImmediate64ToDouble,
+                ],
+            ],
+        ),
+        (
+            single(),
+            [
+                [
+                    I::ScvtfIntegerImmediate32ToSingle,
+                    I::UcvtfIntegerImmediate32ToSingle,
+                    I::ScvtfFixedPointImmediate32ToSingle,
+                    I::UcvtfFixedPointImmediate32ToSingle,
+                ],
+                [
+                    I::ScvtfIntegerImmediate64ToSingle,
+                    I::UcvtfIntegerImmediate64ToSingle,
+                    I::ScvtfFixedPointImmediate64ToSingle,
+                    I::UcvtfFixedPointImmediate64ToSingle,
+                ],
+            ],
+        ),
+    ];
+    let mut checked = 0;
+    for (format, by_size) in cases {
+        for (size, instructions) in [(32_u32, by_size[0]), (64, by_size[1])] {
+            for (index, instruction) in instructions.into_iter().enumerate() {
+                let (unsigned, fixed) = (index % 2 == 1, index >= 2);
+                // Fraction bits 64 - scale: a 32-bit register takes scale 32 to 63.
+                let scales: &[u32] = if fixed { &[63, 40, 32] } else { &[0] };
+                for &scale in scales {
+                    let fbits = if fixed { 64 - i64::from(scale) } else { 0 };
+                    for x in integers {
+                        let low = if size == 32 { x & 0xFFFF_FFFF } else { x };
+                        let value: i128 = if unsigned || low >> (size - 1) == 0 {
+                            i128::from(low)
+                        } else {
+                            i128::from(low) - (1_i128 << size)
+                        };
+                        let (sign, magnitude) = (value < 0, value.unsigned_abs());
+                        let nearest = if format.fraction == 52 {
+                            ((value as f64) * 2.0_f64.powi(-(fbits as i32))).to_bits()
+                        } else {
+                            u64::from(((value as f32) * 2.0_f32.powi(-(fbits as i32))).to_bits())
+                        };
+                        for rmode in 0..4 {
+                            let (bits, flags) =
+                                directed(&format, sign, magnitude, -fbits, nearest, rmode);
+                            let word = [(RD, 0), (RN, 1), (SCALE, scale)].iter().fold(
+                                instruction.to_fixed_bits().value,
+                                |word, (field, field_value)| {
+                                    if !fixed && field.lowest_bit == SCALE.lowest_bit {
+                                        return word;
+                                    }
+                                    (word & !field.to_bits(u32::MAX)) | field.to_bits(*field_value)
+                                },
+                            );
+                            let mut processor = ZERO_PROCESSOR;
+                            processor.general_purpose_registers[1] = x;
+                            processor.vector_registers[0] = u128::MAX;
+                            processor.floating_point_control = rmode << ROUNDING_MODE_SHIFT;
+                            processor.floating_point_status = KEPT;
+                            let what =
+                                format!("{instruction:?} {x:#x} scale {scale} rmode {rmode}");
+                            assert_eq!(
+                                simulate_stated(instruction, &mut processor, word),
+                                Some(Ok(None)),
+                                "{what}"
+                            );
+                            assert_eq!(
+                                (
+                                    processor.vector_registers[0],
+                                    processor.floating_point_status
+                                ),
+                                (u128::from(bits), KEPT | flags),
+                                "{what}"
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 1000, "{checked}");
+    // scale<5> clear with a 32-bit register.
+    let word = (I::ScvtfFixedPointImmediate32ToDouble.to_fixed_bits().value
+        & !SCALE.to_bits(u32::MAX))
+        | SCALE.to_bits(31);
+    let mut processor = ZERO_PROCESSOR;
+    assert_eq!(
+        simulate_stated(I::ScvtfFixedPointImmediate32ToDouble, &mut processor, word),
+        Some(Err(crate::Exception::UndefinedInstruction))
+    );
+    assert_eq!(processor, ZERO_PROCESSOR);
+}
+
+/// Half precision from integers, worked out by hand: 2049 to nearest is 2048 (ties to even) and toward plus infinity
+/// 2050; 65520, half way between 65504 and 65536, overflows to infinity to nearest, and toward zero is the largest half,
+/// 65504, which is no overflow, since the rounded value fits; a 64-bit 1 with 64 fraction
+/// bits is 2^-64, below the smallest half denormal, so to nearest it is zero with Underflow and Inexact.
+#[test]
+fn half_precision_from_integers() {
+    use Instruction as I;
+    let run_half =
+        |instruction: Instruction<Infallible>, x: u64, scale: Option<u32>, rmode: u64| {
+            let scale_field = Field::new(10, 6);
+            let mut word =
+                (instruction.to_fixed_bits().value & !RN.to_bits(u32::MAX)) | RN.to_bits(1);
+            if let Some(scale) = scale {
+                word = (word & !scale_field.to_bits(u32::MAX)) | scale_field.to_bits(scale);
+            }
+            let mut processor = ZERO_PROCESSOR;
+            processor.general_purpose_registers[1] = x;
+            processor.floating_point_control = rmode << ROUNDING_MODE_SHIFT;
+            assert_eq!(
+                simulate_stated(instruction, &mut processor, word),
+                Some(Ok(None)),
+                "{instruction:?}"
+            );
+            (
+                processor.vector_registers[0],
+                processor.floating_point_status,
+            )
+        };
+    assert_eq!(
+        run_half(I::UcvtfIntegerImmediate32ToHalf, 2049, None, 0),
+        (0x6800, INEXACT)
+    );
+    assert_eq!(
+        run_half(I::UcvtfIntegerImmediate32ToHalf, 2049, None, 1),
+        (0x6801, INEXACT)
+    );
+    assert_eq!(
+        run_half(I::ScvtfIntegerImmediate64ToHalf, 65520, None, 0),
+        (0x7C00, OVERFLOW | INEXACT)
+    );
+    assert_eq!(
+        run_half(I::ScvtfIntegerImmediate64ToHalf, 65520, None, 3),
+        (0x7BFF, INEXACT)
+    );
+    assert_eq!(
+        run_half(I::ScvtfFixedPointImmediate64ToHalf, 1, Some(0), 0),
+        (0, UNDERFLOW | INEXACT)
+    );
+    assert_eq!(
+        run_half(I::ScvtfIntegerImmediate32ToHalf, 0xFFFF_FFFE, None, 0),
+        (0xC000, 0)
+    );
+}

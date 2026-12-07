@@ -1,6 +1,8 @@
 //! The scalar floating-point instructions that round, as Arm's pseudocode gives them with FPCR.AH clear:
 //! [FMUL (scalar)](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FMUL--scalar---Floating-point-multiply--scalar--)
 //! and [FNMUL (scalar)](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FNMUL--scalar---Floating-point-multiply-negate--scalar--),
+//! [SCVTF and UCVTF (scalar)](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SCVTF--scalar--integer---Signed-integer-convert-to-floating-point--scalar--),
+//! of an integer and of a fixed-point value, with [FixedToFP](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FixedToFP.5),
 //! with the [FPMul](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPMul.3),
 //! [FPProcessNaNs](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPProcessNaNs.4)
 //! and [FPRound](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPRoundBase.5)
@@ -13,7 +15,7 @@ use vstd::arithmetic::power2::{
 use vstd::prelude::*;
 
 use crate::Processor;
-use crate::encoding::{RD, RM, RN};
+use crate::encoding::{Field, RD, RM, RN};
 use crate::floating_point::rounded::to_rounded;
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::rounded::{floor_log2, minimum_exponent, rounded, scaled_down};
@@ -28,6 +30,12 @@ use crate::floating_point::{
     ALTERNATE_HANDLING, DEFAULT_NAN, FloatingPointOperation, INPUT_DENORMAL, INVALID_OPERATION,
     Precision, TRAP_ENABLES,
 };
+use crate::operand::RegisterThirtyOne;
+#[cfg(verus_keep_ghost)]
+use crate::pseudocode::{sint, uint};
+use crate::registers::read_register;
+#[cfg(verus_keep_ghost)]
+use crate::registers::register_read;
 
 verus! {
 
@@ -130,11 +138,70 @@ pub open spec fn multiplied(op1: u64, op2: u64, precision: Precision, fpcr: u64)
 
 /// Whether the operation is one of this file's.
 pub open spec fn is_arithmetic(operation: FloatingPointOperation) -> bool {
-    operation is Multiply || operation is MultiplyNegated
+    operation is Multiply || operation is MultiplyNegated || operation is ConvertFromInteger
+}
+
+/// sf<31>: a 64-bit general-purpose register where set.
+pub const SIXTY_FOUR: Field = Field { lowest_bit: 31, width: 1 };
+
+/// scale<15:10> of a fixed-point conversion, whose fraction bits are `64 - UInt(scale)`.
+pub const SCALE: Field = Field { lowest_bit: 10, width: 6 };
+
+/// Whether the decode of a fixed-point conversion of a 32-bit register ends as UNDEFINED: where scale<5> is clear, so
+/// that its fraction bits would exceed 32.
+pub open spec fn is_refused_scale(operation: FloatingPointOperation, word: u32) -> bool {
+    match operation {
+        FloatingPointOperation::ConvertFromInteger { fixed_point, .. } => fixed_point && SIXTY_FOUR.value(word) == 0
+            && SCALE.value(word) < 32,
+        _ => false,
+    }
+}
+
+/// FixedToFP of the integer with `fbits` fraction bits: positive zero for zero, else the value `int / 2^fbits` rounded.
+pub open spec fn from_fixed(int_operand: int, fbits: nat, precision: Precision, fpcr: u64) -> (u64, u64) {
+    if int_operand == 0 {
+        (0, 0)
+    } else {
+        rounded(
+            int_operand < 0,
+            if int_operand < 0 {
+                -int_operand
+            } else {
+                int_operand
+            } as nat,
+            -fbits,
+            precision,
+            fpcr,
+        )
+    }
+}
+
+/// The integer SCVTF or UCVTF reads: `X[n, intsize]`, intsize `32 << UInt(sf)`, as `SInt` or `UInt`.
+pub open spec fn integer_operand<L>(processor: Processor<L>, word: u32, unsigned: bool) -> int {
+    let intsize: nat = if SIXTY_FOUR.value(word) == 1 {
+        64
+    } else {
+        32
+    };
+    let x = uint(
+        register_read(
+            processor.general_purpose_registers@,
+            processor.stack_pointer,
+            RN.value(word),
+            RegisterThirtyOne::ZeroRegister,
+        ) as int,
+        intsize,
+    );
+    if unsigned {
+        x
+    } else {
+        sint(x, intsize)
+    }
 }
 
 /// The step on the operands of the precision: the register it writes whole, as (number, value), and FPSR after. FMUL
-/// writes FPMul of `V[n]` and `V[m]`; FNMUL the same negated after rounding (FPNeg, which flips a NaN's sign too).
+/// writes FPMul of `V[n]` and `V[m]`; FNMUL the same negated after rounding (FPNeg, which flips a NaN's sign too);
+/// SCVTF and UCVTF FixedToFP of the integer, with no fraction bits or `64 - UInt(scale)` for a fixed-point one.
 pub open spec fn arithmetic_result<L>(
     processor: Processor<L>,
     word: u32,
@@ -143,17 +210,36 @@ pub open spec fn arithmetic_result<L>(
 ) -> ((u32, u128), u64) {
     let (d, n, m) = (RD.value(word), RN.value(word), RM.value(word));
     let (op1, op2) = (register_bits(processor, n, precision), register_bits(processor, m, precision));
-    let (product, raised) = multiplied(op1, op2, precision, processor.floating_point_control);
-    let result = if operation is MultiplyNegated {
-        product ^ sign_bit(precision)
-    } else {
-        product
+    let fpcr = processor.floating_point_control;
+    let (result, raised) = match operation {
+        FloatingPointOperation::ConvertFromInteger { unsigned, fixed_point } => from_fixed(
+            integer_operand(processor, word, unsigned),
+            if fixed_point {
+                (64 - SCALE.value(word)) as nat
+            } else {
+                0
+            },
+            precision,
+            fpcr,
+        ),
+        _ => {
+            let (product, raised) = multiplied(op1, op2, precision, fpcr);
+            (
+                if operation is MultiplyNegated {
+                    product ^ sign_bit(precision)
+                } else {
+                    product
+                },
+                raised,
+            )
+        },
     };
     ((d as u32, result as u128), processor.floating_point_status | raised)
 }
 
 /// What the instruction does with the word: none for an operation not of this file; inside, none (UNDEFINED) for
-/// ftype 10, else none where FPCR's FEAT_AFP fields or trap enables are set (no step stated), else its step.
+/// ftype 10 and for a fixed-point conversion of a 32-bit register with scale<5> clear, else none where FPCR's FEAT_AFP
+/// fields or trap enables are set (no step stated), else its step.
 pub open spec fn arithmetic_effect<L>(processor: Processor<L>, word: u32, operation: FloatingPointOperation) -> Option<
     Option<Option<((u32, u128), u64)>>,
 > {
@@ -163,6 +249,7 @@ pub open spec fn arithmetic_effect<L>(processor: Processor<L>, word: u32, operat
         Some(
             match ftype_precision(FTYPE.value(word)) {
                 None => None,
+                Some(_) if is_refused_scale(operation, word) => None,
                 Some(precision) => Some(
                     if is_stated_control(processor.floating_point_control) {
                         Some(arithmetic_result(processor, word, operation, precision))
@@ -525,6 +612,75 @@ fn to_multiplied(op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (result
     (result, raised | denormal)
 }
 
+/// FixedToFP of the integer SCVTF or UCVTF reads, as `from_fixed` and `integer_operand` state.
+fn to_from_integer<LevelSpecific>(
+    processor: &Processor<LevelSpecific>,
+    word: u32,
+    unsigned: bool,
+    fixed_point: bool,
+    precision: Precision,
+) -> (result: (u64, u64))
+    requires
+        !(precision is BFloat16),
+        !(fixed_point && SIXTY_FOUR.value(word) == 0 && SCALE.value(word) < 32),
+    ensures
+        result == from_fixed(
+            integer_operand(*processor, word, unsigned),
+            if fixed_point {
+                (64 - SCALE.value(word)) as nat
+            } else {
+                0
+            },
+            precision,
+            processor.floating_point_control,
+        ),
+{
+    proof {
+        RN.lemma_value_below(word, 5);
+        SIXTY_FOUR.lemma_value_below(word, 1);
+        SCALE.lemma_value_below(word, 6);
+        lemma2_to64();
+        vstd::arithmetic::power2::lemma2_to64_rest();
+    }
+    let value = read_register(processor, RN.read(word), RegisterThirtyOne::ZeroRegister);
+    let sixty_four = SIXTY_FOUR.read(word) == 1;
+    let bits = if sixty_four {
+        value
+    } else {
+        value & 0xFFFF_FFFF
+    };
+    proof {
+        vstd::bits::lemma_u64_low_bits_mask_is_mod(value, 32);
+        assert(0xFFFF_FFFFu64 == vstd::bits::low_bits_mask(32) as u64);
+        vstd::arithmetic::div_mod::lemma_small_mod(value as nat, pow2(64));
+        vstd::arithmetic::div_mod::lemma_mod_pos_bound(value as int, pow2(32) as int);
+    }
+    let (negative, magnitude): (bool, u128) = if !unsigned && sixty_four && bits >= 0x8000_0000_0000_0000 {
+        (true, 0x1_0000_0000_0000_0000u128 - bits as u128)
+    } else if !unsigned && !sixty_four && bits >= 0x8000_0000 {
+        (true, 0x1_0000_0000u128 - bits as u128)
+    } else {
+        (false, bits as u128)
+    };
+    // The planted bug ignores the fraction bits.
+    let fbits: i64 = if fixed_point && !crate::planted::is(329) {
+        64 - SCALE.read(word) as i64
+    } else {
+        0
+    };
+    // The planted bug rounds toward zero whatever FPCR says.
+    let fpcr = if crate::planted::is(327) {
+        processor.floating_point_control | (3 << crate::floating_point::ROUNDING_MODE_SHIFT)
+    } else {
+        processor.floating_point_control
+    };
+    if magnitude == 0 {
+        (0, 0)
+    } else {
+        to_rounded(negative, magnitude, -fbits, precision, fpcr)
+    }
+}
+
 /// The step on the operands of the precision, as `arithmetic_result` states.
 fn to_arithmetic_result<LevelSpecific>(
     processor: &Processor<LevelSpecific>,
@@ -535,6 +691,7 @@ fn to_arithmetic_result<LevelSpecific>(
     requires
         !(precision is BFloat16),
         is_arithmetic(operation),
+        !is_refused_scale(operation, word),
     ensures
         result == arithmetic_result(*processor, word, operation, precision),
         result.0.0 < 32,
@@ -547,6 +704,10 @@ fn to_arithmetic_result<LevelSpecific>(
         crate::floating_point::unrounded::lemma_widths(precision);
     }
     let (d, n, m) = (RD.read(word), RN.read(word), RM.read(word));
+    if let FloatingPointOperation::ConvertFromInteger { unsigned, fixed_point } = operation {
+        let (result, raised) = to_from_integer(processor, word, unsigned, fixed_point, precision);
+        return ((d, result as u128), processor.floating_point_status | raised);
+    }
     let op1 = crate::floating_point::unrounded::to_register_bits(processor, n, precision);
     let op2 = crate::floating_point::unrounded::to_register_bits(processor, m, precision);
     let (bits, _, _) = crate::floating_point::unrounded::to_widths(precision);
@@ -598,7 +759,11 @@ pub fn simulate_stated_arithmetic<LevelSpecific>(
             },
         },
 {
-    if !matches!(operation, FloatingPointOperation::Multiply | FloatingPointOperation::MultiplyNegated) {
+    if !matches!(
+        operation,
+        FloatingPointOperation::Multiply | FloatingPointOperation::MultiplyNegated
+            | FloatingPointOperation::ConvertFromInteger { .. }
+    ) {
         return None;
     }
     proof {
@@ -608,6 +773,15 @@ pub fn simulate_stated_arithmetic<LevelSpecific>(
     let Some(precision) = crate::floating_point::unrounded::to_precision(FTYPE.read(word)) else {
         return Some(false);
     };
+    if let FloatingPointOperation::ConvertFromInteger { fixed_point: true, .. } = operation {
+        proof {
+            SIXTY_FOUR.lemma_value_below(word, 1);
+            SCALE.lemma_value_below(word, 6);
+        }
+        if SIXTY_FOUR.read(word) == 0 && SCALE.read(word) < 32 {
+            return Some(false);
+        }
+    }
     if processor.floating_point_control & (ALTERNATE_HANDLING | TRAP_ENABLES) != 0 {
         return None;
     }
