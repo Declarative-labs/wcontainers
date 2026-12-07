@@ -5,11 +5,12 @@ moment. It owns the mapping, keeps it mapped while any view lives (an `Arc`), an
 `PointerBytes` (crates/volatile-bytes/implementation/pointer), to which its `VolatileBytesMut` forwards. Its `Config` is
 `Mapped`: fresh anonymous memory (`Mapped::anonymous`) or a memory file sealed against shrinking (`Mapped::file`,
 Linux), so the steps that can fail happen when the `Mapped` is made and `new` cannot fail. `read_at`, `write_at` and
-`copy_from` forward to the base, which checks the ranges.
+`copy_from` forward to the base, which relies on the caller's requirement for the ranges and checks it only in a debug
+build.
 
 ## The unsafe item (1)
 
-1. implementation.rs:93, in `new`, the one call to `PointerAndLength::new` with the map's address and length. Rests
+1. implementation.rs:89, in `new`, the one call to `PointerAndLength::new` with the map's address and length. Rests
    on: the `Arc` keeps the bytes mapped while any view lives; a `Mapped` is made only by `anonymous` or by `file`,
    both readable and writable, with a private field so no reference over it is formed; `file`'s checks run in this
    order: length and offset, the shrink seal, not huge pages, then the size.
