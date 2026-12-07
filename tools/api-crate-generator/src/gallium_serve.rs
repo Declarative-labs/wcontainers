@@ -503,16 +503,15 @@ const SLICE: &[(&str, &str, Served)] = &[
     ("u_transfer_vtbl", "transfer_flush_region", Served::FlushRegion),
 ];
 
-/// The planned pointers that are another planned pointer (the plan's `Role::SameAs`), set to that pointer's trampoline:
-/// (structure, pointer).
-const SAME_AS: &[(&str, &str)] = &[("u_transfer_vtbl", "resource_create"), ("u_transfer_vtbl", "resource_destroy")];
-
-/// The pointer a pointer is the same as in the plan (`Role::SameAs`), as (structure, pointer).
-fn same_as(structure: &str, pointer: &str) -> Result<(&'static str, &'static str), String> {
-    let entry = PLAN.iter().find(|entry| entry.structure == structure && entry.pointer == pointer).ok_or_else(|| format!("{structure}.{pointer}: not planned"))?;
-    let other = entry.roles.iter().find_map(|role| if let crate::gallium::Role::SameAs(other) = role { Some(*other) } else { None }).ok_or_else(|| format!("{structure}.{pointer}: the same as no pointer in the plan"))?;
-    other.split_once('.').ok_or_else(|| format!("{structure}.{pointer}: the same as {other}, which names no structure"))
-}
+/// The planned pointers no call of Mesa's reaches, left unset: (structure, pointer, why).
+///
+/// The transfer helper calls its table's resource_create and resource_destroy only from its own
+/// u_transfer_helper_resource_create and _destroy (u_transfer_helper.c:199 to 272), which a driver sets as its screen's;
+/// the glue's screen has its own trampolines there, so the plan's `SameAs` pointers are never called.
+const UNREACHED: &[(&str, &str, &str)] = &[
+    ("u_transfer_vtbl", "resource_create", "called only from u_transfer_helper_resource_create, which the glue's screen does not use"),
+    ("u_transfer_vtbl", "resource_destroy", "called only from u_transfer_helper_resource_destroy, which the glue's screen does not use"),
+];
 
 /// The planned pointers filled with Mesa's own function (the plan's `Role::MesaFills`), served without a trampoline:
 /// (structure, pointer, the header of Mesa's that declares the function).
@@ -2346,6 +2345,7 @@ const MAPPING_TESTS: &str = r#"
         assert_eq!(super::buffer_unmap::<Recording>(key, context, NEVER_HANDED_OUT, written.as_ptr(), MAPPED_BYTES), 0);
         assert_eq!(super::buffer_unmap::<Recording>(NEVER_HANDED_OUT, context, lent.key, written.as_ptr(), MAPPED_BYTES), 0);
         assert_eq!(super::buffer_unmap::<Recording>(key, NEVER_HANDED_OUT, lent.key, written.as_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(super::transfer_unmap::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES + 1), 0, "another length refused through the helper's too");
         assert_eq!(log.calls().get(made + 1..), Some(&[][..]), "every flush and unmap refused");
         super::transfer_flush_region::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES, region);
         assert_eq!(super::transfer_unmap::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES), 1, "given back");
@@ -2651,12 +2651,6 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
             _ => context_pointers.push_str(&line),
         }
     }
-    // (A pointer the same as another is set to that one's trampoline: one no trampoline serves would name a function
-    // serve.c does not define, which its compiler refuses.)
-    for (structure, pointer) in SAME_AS {
-        let (other_structure, other) = same_as(structure, pointer)?;
-        vtbl_pointers.push_str(&format!("    .{pointer} = wc_{},\n", entry_name(other_structure, other)));
-    }
     // (Mesa's own functions, after the trampolines; each header once.)
     let mut mesa_headers = String::new();
     for (structure, pointer, header) in MESA_FILLED {
@@ -2672,7 +2666,8 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
     }
     c = c.replacen("#include \"util/ralloc.h\"\n", &format!("#include \"util/ralloc.h\"\n{mesa_headers}"), 1);
     let _ = writeln!(c, "/* The transfer helper's table (Mesa's u_transfer_helper.h), whose functions Mesa's own texture_map, texture_unmap and\n * transfer_flush_region call. */\nstatic const struct u_transfer_vtbl wc_transfer_vtbl = {{\n{vtbl_pointers}}};\n\nstatic void wc_context_pointers(struct pipe_context *pipe)\n{{\n{context_pointers}}}\n\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)\n{{\n    struct wc_screen *s = wc_calloc(1, sizeof *s);\n    if (!s)\n        return 0;\n    s->key = key;\n    s->table = table;\n    /* (The list's own prev is written as links come and go, and never read: zero.) */\n    s->held.next = &s->held;\n    atomic_flag_clear(&s->held_lock);\n    struct pipe_screen *screen = &s->base;\n{screen_pointers}    /* (Mesa's u_transfer_helper_create writes the helper it allocates before it returns it: it answers no failure.) */\n    screen->transfer_helper = u_transfer_helper_create(&wc_transfer_vtbl, 0);\n{CAPS_C}{kept_asked}    return (uintptr_t)screen;\n}}\n\n/* The table's size, which the Rust side checks against its own. */\nsize_t wc_table_size(void)\n{{\n    return sizeof(struct wc_table);\n}}");
-    Ok((rust_file, c, table_h, format!("GALLIUM SERVED: {} pointers of the slice (of {} planned): {} by a trampoline, {} with Mesa's own function, {} the same as another's\n", SLICE.len() + MESA_FILLED.len() + SAME_AS.len(), PLAN.len(), SLICE.len(), MESA_FILLED.len(), SAME_AS.len())))
+    let unreached: String = UNREACHED.iter().map(|(structure, pointer, why)| format!("  {structure}.{pointer}: {why}\n")).collect();
+    Ok((rust_file, c, table_h, format!("GALLIUM SERVED: {} pointers of the slice (of {} planned): {} by a trampoline, {} with Mesa's own function; {} reached by nothing, left unset\n{unreached}", SLICE.len() + MESA_FILLED.len(), PLAN.len(), SLICE.len(), MESA_FILLED.len(), UNREACHED.len())))
 }
 
 #[cfg(test)]
@@ -2883,6 +2878,15 @@ mod tests {
             let planned = PLAN.iter().find(|entry| entry.structure == *structure && entry.pointer == *pointer);
             let planned = planned.unwrap_or_else(|| panic!("{structure}.{pointer}: not planned"));
             assert!(!planned.roles.iter().any(|role| matches!(role, Role::MesaFills(_) | Role::SameAs(_))), "{structure}.{pointer}");
+        }
+    }
+
+    /// Every planned pointer is served once: by a trampoline, by Mesa's own function, or listed as reached by nothing.
+    #[test]
+    fn every_planned_pointer_is_served_or_listed_once() {
+        for entry in PLAN {
+            let ways = SLICE.iter().filter(|(s, p, _)| *s == entry.structure && *p == entry.pointer).count() + super::MESA_FILLED.iter().filter(|(s, p, _)| *s == entry.structure && *p == entry.pointer).count() + super::UNREACHED.iter().filter(|(s, p, _)| *s == entry.structure && *p == entry.pointer).count();
+            assert_eq!(ways, 1, "{}.{}", entry.structure, entry.pointer);
         }
     }
 

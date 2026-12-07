@@ -1388,8 +1388,6 @@ static const struct u_transfer_vtbl wc_transfer_vtbl = {
     .transfer_map = wc_transfer_map,
     .transfer_unmap = wc_transfer_unmap,
     .transfer_flush_region = wc_transfer_flush_region,
-    .resource_create = wc_resource_create,
-    .resource_destroy = wc_resource_destroy,
 };
 
 static void wc_context_pointers(struct pipe_context *pipe)

@@ -4,6 +4,8 @@ PLANTS gallium-flags: 992 plants, FNV-1a 2396e37a018f3c8f
 PLANTS gallium-cleanup: 15 plants, FNV-1a f9c4283104d44a63
 FLAT FILLED: 16 plain structures, 10 seeds each; left out 0
 GALLIUM GLUE: 47 flat structures (37 with a flattening function), 683 fields; counted kinds Resource Fence SamplerView StreamOutputTarget
-GALLIUM SERVED: 100 pointers of the slice (of 100 planned): 94 by a trampoline, 4 with Mesa's own function, 2 the same as another's
+GALLIUM SERVED: 98 pointers of the slice (of 100 planned): 94 by a trampoline, 4 with Mesa's own function; 2 reached by nothing, left unset
+  u_transfer_vtbl.resource_create: called only from u_transfer_helper_resource_create, which the glue's screen does not use
+  u_transfer_vtbl.resource_destroy: called only from u_transfer_helper_resource_destroy, which the glue's screen does not use
 PLANTS gallium-recording: 15 plants, FNV-1a 9bdcfdd44189bce0
 GALLIUM RECORDING: 97 methods, 5 lent a copy
