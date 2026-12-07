@@ -3999,8 +3999,8 @@ fn regions_lie_inside_their_texture() {
             "a region past the last level",
             "a region past the last layer",
             "a region past the last slice",
-            "a region outside its level or off the block grid",
-            "a region outside its level or off the block grid",
+            "a region outside its level",
+            "a region outside its level",
         ]
     );
     // Ends past the largest u32 are refused, not wrapped.
@@ -4033,11 +4033,26 @@ fn regions_lie_inside_their_texture() {
     assert_eq!(
         r.violations,
         [
-            "a region outside its level or off the block grid",
+            "a region outside its level",
             "a region past the last layer",
             "a region past the last slice",
         ]
     );
+}
+
+/// Every format this back end holds has blocks of one texel (the format table's), which the region
+/// rule relies on to need no block grid check.
+#[test]
+fn every_format_held_has_blocks_of_one_texel() {
+    let r = full();
+    let held: Vec<usize> = (0..FORMAT_COUNT)
+        .filter(|&f| !r.caps().formats.uses[f].is_empty())
+        .collect();
+    assert!(held.contains(&(Format::Rgba8Unorm as usize)));
+    for f in held {
+        let (width, height, _) = FORMAT_FACTS[f].block;
+        assert_eq!((width, height), (1, 1), "format {f}");
+    }
 }
 
 #[test]

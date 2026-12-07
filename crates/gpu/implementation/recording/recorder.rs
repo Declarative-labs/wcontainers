@@ -1227,12 +1227,12 @@ fn for_rows(
     }
     let (w, h, d) = level_size(desc, region.mip);
     let o = region.origin;
-    if !o.x.is_multiple_of(bw)
-        || !o.y.is_multiple_of(bh)
-        || u64::from(o.x) + u64::from(extent.width) > u64::from(w.next_multiple_of(bw))
+    // Every format this back end holds has blocks of one texel (`texel::held`), so every corner
+    // lies on its block grid.
+    if u64::from(o.x) + u64::from(extent.width) > u64::from(w.next_multiple_of(bw))
         || u64::from(o.y) + u64::from(extent.height) > u64::from(h.next_multiple_of(bh))
     {
-        return Err("a region outside its level or off the block grid".into());
+        return Err("a region outside its level".into());
     }
     let (row_bytes, rows) = level_rows(desc, region.mip);
     let len = (extent.width.div_ceil(bw) * size) as usize;

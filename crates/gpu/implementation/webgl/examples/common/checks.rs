@@ -2673,6 +2673,7 @@ pub fn regions_outside_their_level_lose_the_device() {
         "into a buffer",
         "from a buffer",
         "read back",
+        "read back now",
     ] {
         for format in [Format::Rgba8Unorm, Format::Rgb9e5Float] {
             cases.extend([
@@ -2749,6 +2750,7 @@ pub fn regions_outside_their_level_lose_the_device() {
                 [0, 4, 0],
                 [4, 4, 1],
             ),
+            // Off the grid alone: the corner's blocks and the extent's stay inside the level.
             (
                 "a column off the block grid",
                 Format::Bc1RgbaUnorm,
@@ -2757,7 +2759,7 @@ pub fn regions_outside_their_level_lose_the_device() {
                 0,
                 0,
                 [2, 0, 0],
-                [4, 4, 1],
+                [2, 4, 1],
             ),
             (
                 "a row off the block grid",
@@ -2767,7 +2769,7 @@ pub fn regions_outside_their_level_lose_the_device() {
                 0,
                 0,
                 [0, 2, 0],
-                [4, 4, 1],
+                [4, 2, 1],
             ),
         ]);
     }
@@ -2843,6 +2845,19 @@ pub fn regions_outside_their_level_lose_the_device() {
             "from a buffer" => {
                 b.copy_buffer_to_texture(&place, &at(&other), extent);
                 None
+            }
+            "read back now" => {
+                let mut dst = vec![0; 4096];
+                Some(
+                    b.read_back_now(
+                        &ReadSource::Texture {
+                            region: at(&t),
+                            extent,
+                        },
+                        &mut dst,
+                    )
+                    .err(),
+                )
             }
             _ => Some(
                 b.read_back(&ReadSource::Texture {
