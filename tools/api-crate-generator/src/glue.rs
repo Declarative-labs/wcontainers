@@ -375,7 +375,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             let offsets: Vec<String> = mirror_names.iter().map(|name| format!("offset_of!({mirror}, {name})")).collect();
             let _ = writeln!(
                 self.round_trips.borrow_mut(),
-                "    for at in [{}] {{\n        let mut bytes = [u8::MIN; size_of::<{mirror}>()];\n        bytes[at] = 1;\n        let mut back = [u8::MIN; size_of::<{mirror}>()];\n        encode_{ident}(&decode_{ident}(&bytes), &mut back);\n        assert_eq!(back, bytes, \"{}: the field at byte {{at}}\");\n    }}",
+                "    let offsets: &[usize] = &[{}];\n    for &at in offsets {{\n        let mut bytes = [u8::MIN; size_of::<{mirror}>()];\n        bytes[at] = 1;\n        let mut back = [u8::MIN; size_of::<{mirror}>()];\n        encode_{ident}(&decode_{ident}(&bytes), &mut back);\n        assert_eq!(back, bytes, \"{}: the field at byte {{at}}\");\n    }}",
                 offsets.join(", "),
                 record.name
             );
