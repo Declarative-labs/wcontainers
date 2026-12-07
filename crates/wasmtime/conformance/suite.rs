@@ -41,6 +41,8 @@ const WASM_PAGE_BYTES: u64 = 1 << 16;
 const STORE_RESERVATION_BYTES: u64 = WASM_PAGE_BYTES;
 /// The WebAssembly pages of the store test's memory: all its reservation holds.
 const WASM_PAGES: usize = (STORE_RESERVATION_BYTES / WASM_PAGE_BYTES) as usize;
+/// One host page: the fewest whole host pages that hold a byte.
+const ONE_PAGE: usize = 1;
 /// A byte, by which the mappings the tests refuse are not whole host pages.
 const MISALIGNMENT: u64 = size_of::<u8>() as u64;
 /// The test module's one memory, the first.
@@ -414,10 +416,10 @@ fn numbered_file(pages: usize) -> OwnedFd {
 pub fn whole_host_pages_of_any_count_are_taken<W: Wasmtime>(wasmtime: W) {
     // Each row: the length, the guard and the file, in host pages.
     for (pages, guard_pages, file_pages) in [
-        (1, usize::MIN, 1),
-        (1, 1, 1),
-        (PAGES - 1, 1, PAGES - 1),
-        (1, PAGES - 1, PAGES),
+        (ONE_PAGE, usize::MIN, ONE_PAGE),
+        (ONE_PAGE, ONE_PAGE, ONE_PAGE),
+        (PAGES - 1, ONE_PAGE, PAGES - 1),
+        (ONE_PAGE, PAGES - 1, PAGES),
         (PAGES - 1, PAGES + 1, PAGES + 1),
         (PAGES + 1, PAGES - 1, PAGES + 1),
     ] {
@@ -448,10 +450,10 @@ pub fn whole_host_pages_of_any_count_are_taken<W: Wasmtime>(wasmtime: W) {
         .expect("a host memory");
     // Each row: the first and the end page of the addresses, the offset page and the file's pages.
     for (start, end, offset, file_pages) in [
-        (1, PAGES, usize::MIN, PAGES - 1),
+        (ONE_PAGE, PAGES, usize::MIN, PAGES - 1),
         (usize::MIN, PAGES + 1, usize::MIN, PAGES + 1),
         (PAGES - 1, PAGES, PAGES - 1, PAGES + 1),
-        (usize::MIN, PAGES - 1, 1, PAGES + 1),
+        (usize::MIN, PAGES - 1, ONE_PAGE, PAGES + 1),
     ] {
         let mapped = numbered_file(file_pages);
         let addresses = (start * page()) as u64..(end * page()) as u64;
