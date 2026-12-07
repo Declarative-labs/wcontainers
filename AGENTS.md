@@ -20,3 +20,5 @@ Set by the owner on 2026-11-18. They apply to every crate, test and document in 
 - Code made longer or more indirect only because Verus cannot read the plain Rust form carries
   `// VERUS: <what Verus cannot read>, so <what is written instead>.` on the line above, so it can be
   undone when Verus catches up.
+- A condition the caller already knows should always be part of the `requires` statement, never a run-time result. We assume all code is
+  verified, so a caller outside Verus is not supported.

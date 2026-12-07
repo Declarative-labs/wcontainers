@@ -18,8 +18,13 @@ impl ByteSource for &[u8] {
         if self.len() == usize::MIN {
             return Err(BoundedSourceError::Closed);
         }
-        let count = into.write(self);
-        let (_, rest) = self.split_at(count);
+        let count = if (self.len() as u64) <= into.len() {
+            self.len()
+        } else {
+            into.len() as usize
+        };
+        let (read, rest) = self.split_at(count);
+        into.write(read);
         *self = rest;
         Ok(count)
     }

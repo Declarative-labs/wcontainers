@@ -8,8 +8,9 @@ path = "interface.rs"
 
 [dependencies]
 wcontainers-address-space = { path = "../address-space" }
+wcontainers-machine = { path = "../machine" }
+wcontainers-memory = { path = "../memory" }
 wcontainers-memory-capability-table = { path = "../memory-capability-table" }
-wcontainers-volatile-bytes = { path = "../volatile-bytes" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 
 [package.metadata.verus]
