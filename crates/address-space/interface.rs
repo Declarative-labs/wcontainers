@@ -173,7 +173,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
 
     fn set_permissions(&mut self, address: &u64, permissions: MemoryPermissions) -> (set: Result<
         (),
-        MemoryError,
+        OutOfMemory,
     >)
         requires
             old(self).state().contains_key(*address),
@@ -198,7 +198,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
     ;
 
     /// Splits a shard `offset` bytes in, into two views of its allocation with its permissions.
-    fn split(&mut self, address: &u64, offset: u64) -> (split: Result<(), MemoryError>)
+    fn split(&mut self, address: &u64, offset: u64) -> (split: Result<(), OutOfMemory>)
         requires
             old(self).state().contains_key(*address),
             0 < offset < old(self).state().index(*address).backing.spec_view_target().length,
@@ -435,5 +435,10 @@ pub enum MemoryError {
     #[error("no memory is left")]
     OutOfMemory,
 }
+
+#[derive(Debug, Error)]
+#[verifier::external_derive]
+#[error("no memory is left")]
+pub struct OutOfMemory;
 
 } // verus!

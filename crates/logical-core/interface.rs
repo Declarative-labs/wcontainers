@@ -129,6 +129,13 @@ pub trait LogicalCore<
                 access,
                 bytes,
             ),
+            borrowed is Err ==> no_copy_allows_access(
+                final(self).translation_lookaside_buffer(),
+                old(self).memory_capabilities(),
+                address,
+                length,
+                access,
+            ),
     ;
 
     /// Lends the bytes from an address for writing, as the chip does by itself for a guest instruction; the copy it goes through may be old.
@@ -157,6 +164,13 @@ pub trait LogicalCore<
                 length,
                 Access::Write,
                 bytes,
+            ),
+            borrowed is Err ==> no_copy_allows_access(
+                final(self).translation_lookaside_buffer(),
+                old(self).memory_capabilities(),
+                address,
+                length,
+                Access::Write,
             ),
     ;
 
@@ -427,6 +441,34 @@ pub open spec fn copy_allows_access<
         length as nat,
         access,
     )
+}
+
+/// Whether no copy the core holds lies over the `length` bytes from an address and allows the access.
+pub open spec fn no_copy_allows_access<
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+>(
+    copies: TranslationLookasideBuffer<Memory, MemoryCapabilities>,
+    memory_capabilities: MemoryCapabilities,
+    address: u64,
+    length: u64,
+    access: Access,
+) -> bool {
+    forall|
+        start_in_task: u64,
+        start: u64,
+        shard: wcontainers_memory_shard::MemoryShard<Memory::View>,
+    |
+        !#[trigger] copy_allows_access(
+            copies,
+            memory_capabilities,
+            start_in_task,
+            start,
+            shard,
+            address,
+            length,
+            access,
+        )
 }
 
 /// Whether bytes are the `length` bytes from an address, in a copy the core holds that allows the access.
