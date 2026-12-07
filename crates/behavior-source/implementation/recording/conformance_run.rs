@@ -92,7 +92,8 @@ wcontainers_behavior_source_conformance::tests!(
 /// branch and pointer authentication instructions, the hints, barriers and SVC, the instructions undefined at EL0, the
 /// words of any instruction the list marks unallocated, the one state of each of the 22 cryptography instructions
 /// (247 in all, as on a chip that lacks no encoding), of each instruction of the vector table (`VECTOR_CASES`), of
-/// each floating-point move (`MOVE_CASES`) and of each Advanced SIMD copy and modified immediate (`COPY_CASES`); and
+/// each floating-point move (`MOVE_CASES`), of each Advanced SIMD copy and modified immediate (`COPY_CASES`) and of
+/// each Advanced SIMD instruction that takes its bytes one by one (`BYTE_CASES`); and
 /// the one state of each instruction the Neoverse V2 lacks (`LACKED_CASES`), but the 10 hints among them, stated
 /// already.
 const STEPPED: [(InstructionClass, usize); 11] = [
@@ -101,7 +102,7 @@ const STEPPED: [(InstructionClass, usize); 11] = [
     (InstructionClass::LoadsAndStores, 1 + 406 - 1),
     (InstructionClass::BranchesExceptionsAndSystem, 49 + 85 - 8),
     (InstructionClass::FloatingPoint, 72 + MOVE_CASES),
-    (InstructionClass::AdvancedSimd, 38 + VECTOR_CASES + COPY_CASES),
+    (InstructionClass::AdvancedSimd, 38 + VECTOR_CASES + COPY_CASES + BYTE_CASES),
     (InstructionClass::Sve, 313),
     (InstructionClass::Sme, 842),
     (InstructionClass::Cryptography, 22 + 9),
@@ -118,9 +119,9 @@ const OTHER_DECODINGS: usize = 3;
 /// recorded one's 247 less those of HINT whose hint number names an instruction of its own, plus those of that
 /// instruction (XPACLRI); and among them the words MSR (immediate), RETAASPPCR, RETABSPPCR and PRFM (register) hold but
 /// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take (250 on a chip that lacks no encoding); the states of the vector
-/// table's instructions, of the floating-point moves and of the Advanced SIMD copies and modified immediates; and the
-/// states of the instructions the Neoverse V2 lacks but the 10 hints among them.
-const STEPPED_BY_DECODE: usize = 250 + VECTOR_CASES + MOVE_CASES + COPY_CASES + LACKED_CASES - 10;
+/// table's instructions, of the floating-point moves, of the Advanced SIMD copies and modified immediates and of the
+/// bytewise ones; and the states of the instructions the Neoverse V2 lacks but the 10 hints among them.
+const STEPPED_BY_DECODE: usize = 250 + VECTOR_CASES + MOVE_CASES + COPY_CASES + BYTE_CASES + LACKED_CASES - 10;
 
 /// The deciding state of each Advanced SIMD instruction of `simd.rs`'s vector table: ADD, SUB, MUL, PMUL, AND, BIC,
 /// ORR, ORN, EOR, CMEQ, CMGT, CMHI, CMGE, CMHS, CMTST, SMAX, UMAX, SMIN, UMIN, SABD, UABD, SHADD, UHADD, SHSUB, UHSUB,
@@ -140,6 +141,10 @@ const MOVE_CASES: usize = 3 + 8 + 2 + 3;
 /// bytes and a scalar doubleword, MVNI of a shifted word, a shifted halfword and a word with ones shifted in, ORR and BIC
 /// of a shifted word and a shifted halfword, and FMOV of a half, single and double precision immediate (16).
 const COPY_CASES: usize = 9 + 16;
+
+/// The deciding state of each Advanced SIMD instruction that takes each byte of its result from one byte of its
+/// operands: EXT, TBL and TBX of one to four registers, REV16, REV32, REV64, NOT, RBIT and CNT (15).
+const BYTE_CASES: usize = 1 + 4 + 4 + 3 + 3;
 
 /// The deciding state of each of the 1835 listed instructions the Neoverse V2 lacks: 1825 undefined, and 10 hints that
 /// change nothing.

@@ -47,6 +47,9 @@ use crate::advanced_simd::AdvancedSimdOperation;
 use crate::simd::copy::copy_effect;
 use crate::simd::copy::simulate_stated_copy;
 #[cfg(verus_keep_ghost)]
+use crate::simd::rearrange::rearranged_effect;
+use crate::simd::rearrange::simulate_stated_rearranged;
+#[cfg(verus_keep_ghost)]
 use crate::simd::vector_effect;
 use crate::simd::{VectorOperation, simulate_stated_vector};
 use crate::{
@@ -170,7 +173,8 @@ pub struct StatedEffect {
 /// What the documented instruction does with this word, where its family's simulation is proven: integer, branch,
 /// pointer authentication, the hints, barriers, SVC and what is undefined at EL0, the cryptography instructions
 /// ([`cryptography_value`]), the Advanced SIMD instructions of `simd` ([`vector_effect`]), the floating-point moves
-/// ([`move_effect`]) and the Advanced SIMD copies and modified immediates ([`copy_effect`]); none for the others.
+/// ([`move_effect`]), and the Advanced SIMD copies, modified immediates and bytewise instructions
+/// ([`advanced_simd_effect`]); none for the others.
 pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processor: Processor<L>, word: u32)
     -> Option<Result<StatedEffect, Exception>>
 {
@@ -243,7 +247,7 @@ pub open spec fn operation_effect<L>(
             ),
             Some(None) => Some(Err(Exception::UndefinedInstruction)),
         },
-        Some(DocumentedOperation::AdvancedSimd(operation)) => match copy_effect(processor, word, operation) {
+        Some(DocumentedOperation::AdvancedSimd(operation)) => match advanced_simd_effect(processor, word, operation) {
             None => None,
             Some(Some((write, vector))) => Some(
                 Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector }),
@@ -253,6 +257,22 @@ pub open spec fn operation_effect<L>(
         Some(DocumentedOperation::Undefined) => Some(Err(Exception::UndefinedInstruction)),
         Some(DocumentedOperation::SupervisorCall) => Some(Err(Exception::SupervisorCall { immediate: IMM16.value(word) as u16 })),
         _ => None,
+    }
+}
+
+/// What an Advanced SIMD instruction of `simd::copy` or `simd::rearrange` does with the word: the general-purpose
+/// register and the SIMD and floating-point register it writes, each where it writes one; none inside (UNDEFINED) where
+/// its decode ends so; none for any other Advanced SIMD operation.
+pub open spec fn advanced_simd_effect<L>(processor: Processor<L>, word: u32, operation: AdvancedSimdOperation) -> Option<
+    Option<(Option<(u32, u64, RegisterThirtyOne)>, Option<(u32, u128)>)>,
+> {
+    match copy_effect(processor, word, operation) {
+        Some(effect) => Some(effect),
+        None => match rearranged_effect(processor, word, operation) {
+            Some(Some(vector)) => Some(Some((None, Some(vector)))),
+            Some(None) => Some(None),
+            None => None,
+        },
     }
 }
 
@@ -340,7 +360,7 @@ fn simulate_operation<LevelSpecific>(
         Some(DocumentedOperation::Cryptography(operation)) => Some(simulate_cryptography_outcome(processor, word, operation)),
         Some(DocumentedOperation::Vector(operation)) => Some(simulate_vector_outcome(processor, word, operands, operation)),
         Some(DocumentedOperation::FloatingPoint(operation)) => simulate_move_outcome(processor, word, operands, operation),
-        Some(DocumentedOperation::AdvancedSimd(operation)) => simulate_copy_outcome(processor, word, operation),
+        Some(DocumentedOperation::AdvancedSimd(operation)) => simulate_advanced_simd_outcome(processor, word, operation),
         _ => None,
     }
 }
@@ -463,15 +483,15 @@ fn simulate_move_outcome<LevelSpecific>(
     }
 }
 
-/// An Advanced SIMD copy or modified immediate: its register written, and no branch; none, changing nothing, for every
-/// other Advanced SIMD operation.
-fn simulate_copy_outcome<LevelSpecific>(
+/// An Advanced SIMD copy, modified immediate or bytewise instruction: its register written, and no branch; none,
+/// changing nothing, for every other Advanced SIMD operation.
+fn simulate_advanced_simd_outcome<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
     word: u32,
     operation: AdvancedSimdOperation,
 ) -> (outcome: Option<Result<Option<u64>, Exception>>)
     ensures
-        match copy_effect(*old(processor), word, operation) {
+        match advanced_simd_effect(*old(processor), word, operation) {
             None => outcome is None && *final(processor) == *old(processor),
             Some(None) => outcome == Some(Err::<Option<u64>, Exception>(Exception::UndefinedInstruction))
                 && *final(processor) == *old(processor),
@@ -482,9 +502,13 @@ fn simulate_copy_outcome<LevelSpecific>(
         },
 {
     match simulate_stated_copy(processor, word, operation) {
-        None => None,
         Some(true) => Some(Ok(None)),
         Some(false) => Some(Err(Exception::UndefinedInstruction)),
+        None => match simulate_stated_rearranged(processor, word, operation) {
+            None => None,
+            Some(true) => Some(Ok(None)),
+            Some(false) => Some(Err(Exception::UndefinedInstruction)),
+        },
     }
 }
 

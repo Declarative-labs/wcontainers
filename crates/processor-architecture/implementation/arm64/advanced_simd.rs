@@ -28,7 +28,6 @@ const SZ: Field = Field::new(22, 1);
 const SCALAR: Field = Field::new(28, 1);
 const IMMH: Field = Field::new(19, 4);
 const IMMH_IMMB: Field = Field::new(16, 7);
-const IMM4: Field = Field::new(11, 4);
 const ELEMENT_H: Field = Field::new(11, 1);
 const ELEMENT_L: Field = Field::new(21, 1);
 const ELEMENT_M: Field = Field::new(20, 1);
@@ -3189,69 +3188,16 @@ pub fn simulate_advanced_simd<LevelSpecific>(
         AdvancedSimdOperation::Shift(operation) => {
             simulate_shift(processor, &decoded, operation, &mut saturated, &mut flags)
         }
-        AdvancedSimdOperation::Table {
-            registers,
-            extension,
-        } => {
-            let indices = processor.vector_registers[decoded.m];
-            let mut result = if extension {
-                processor.vector_registers[decoded.d]
-            } else {
-                0
-            };
-            let table_bytes = registers * (VECTOR_BITS / u8::BITS);
-            // Every byte of the register; the write keeps the lower half alone for Q clear.
-            for (byte, index) in (0..).zip(indices.to_le_bytes()) {
-                let index = u32::from(index);
-                if index >= table_bytes && crate::planted::is(3022) {
-                    result = with_element(result, byte, u8::BITS, 0);
-                }
-                if index < table_bytes {
-                    let register_offset = if crate::planted::is(3021) {
-                        0
-                    } else {
-                        index / (VECTOR_BITS / u8::BITS)
-                    };
-                    let register = (decoded.n + register_offset as usize) % 32;
-                    let value = element(
-                        processor.vector_registers[register],
-                        index % (VECTOR_BITS / u8::BITS),
-                        u8::BITS,
-                    );
-                    result = with_element(result, byte, u8::BITS, value);
-                }
-            }
-            write(processor, decoded.d, result, decoded.datasize());
-            Ok(())
-        }
-        AdvancedSimdOperation::Extract => {
-            let position = IMM4.read(word);
-            let datasize = decoded.datasize();
-            let low = processor.vector_registers[decoded.n] & ones(datasize);
-            let high = processor.vector_registers[decoded.m] & ones(datasize);
-            let position = if crate::planted::is(3023) && (position + 1) * u8::BITS < datasize {
-                position + 1
-            } else {
-                position
-            };
-            let shift = position * u8::BITS;
-            let result = if shift == 0 {
-                low
-            } else {
-                // Apart bits, so they are added.
-                (low >> shift) + (high << (datasize - shift))
-            };
-            write(processor, decoded.d, result, datasize);
-            Ok(())
-        }
         AdvancedSimdOperation::DuplicateElement
         | AdvancedSimdOperation::DuplicateToScalar
         | AdvancedSimdOperation::InsertElement
         | AdvancedSimdOperation::DuplicateGeneral
         | AdvancedSimdOperation::InsertGeneral
         | AdvancedSimdOperation::MoveToGeneral { .. }
-        | AdvancedSimdOperation::ModifiedImmediate => {
-            unreachable!("`simd::copy::simulate_stated_copy` takes every copy and modified immediate")
+        | AdvancedSimdOperation::ModifiedImmediate
+        | AdvancedSimdOperation::Table { .. }
+        | AdvancedSimdOperation::Extract => {
+            unreachable!("`simd::copy` and `simd::rearrange` take every copy, modified immediate, EXT, TBL and TBX")
         }
         AdvancedSimdOperation::Dot { first, second } => {
             let (n, m) = (
@@ -3858,21 +3804,11 @@ fn simulate_misc<LevelSpecific>(
     let n = processor.vector_registers[decoded.n];
     let d = processor.vector_registers[decoded.d];
     match operation {
-        MiscOperation::Reverse(container) => {
-            let container = if crate::planted::is(3018) {
-                u64::BITS
-            } else {
-                container
-            };
-            let datasize = decoded.datasize();
-            let per_container = container / esize;
-            let result = (0..elements_in(datasize, esize)).fold(0, |result, index| {
-                let reversed =
-                    index - index % per_container + (per_container - 1 - index % per_container);
-                with_element(result, index, esize, element(n, reversed, esize))
-            });
-            write(processor, decoded.d, result, datasize);
-            Ok(())
+        MiscOperation::Reverse(_)
+        | MiscOperation::Not
+        | MiscOperation::ReverseBits
+        | MiscOperation::CountBits => {
+            unreachable!("`simd::rearrange` takes REV16, REV32, REV64, NOT, RBIT and CNT")
         }
         MiscOperation::AddPairwiseLong {
             unsigned,
@@ -3957,15 +3893,6 @@ fn simulate_misc<LevelSpecific>(
             Ok(())
         }
         _ => {
-            // CNT, NOT and RBIT take bytes whatever their size field holds.
-            let esize = if matches!(
-                operation,
-                MiscOperation::CountBits | MiscOperation::Not | MiscOperation::ReverseBits
-            ) {
-                u8::BITS
-            } else {
-                esize
-            };
             let (datasize, elements) = to_same_shape(decoded, esize);
             let mut result = 0;
             for index in 0..elements {
@@ -3996,12 +3923,6 @@ fn simulate_misc<LevelSpecific>(
                     MiscOperation::CountLeadingZeros => {
                         u128::from(value.leading_zeros() - (u128::BITS - esize))
                     }
-                    MiscOperation::CountBits if crate::planted::is(3055) => {
-                        u128::from(u8::BITS - value.count_ones())
-                    }
-                    MiscOperation::CountBits => u128::from(value.count_ones()),
-                    MiscOperation::Not => !value,
-                    MiscOperation::ReverseBits => value.reverse_bits() >> (u128::BITS - esize),
                     MiscOperation::SaturatingAbsolute | MiscOperation::SaturatingNegate => {
                         let changed = if operation == MiscOperation::SaturatingAbsolute {
                             signed.abs()
