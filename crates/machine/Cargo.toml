@@ -1,0 +1,20 @@
+[package]
+name = "wcontainers-machine"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "interface.rs"
+
+[dependencies]
+wcontainers-machine-owned = { path = "../machine-owned" }
+wcontainers-memory = { path = "../memory" }
+wcontainers-memory-capability-table = { path = "../memory-capability-table" }
+wcontainers-processor = { path = "../processor" }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["std"] }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

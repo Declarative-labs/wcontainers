@@ -8,6 +8,7 @@ mod foreign_implementation {
 }
 
 use vstd::prelude::*;
+use vstd::resource::frac::FracGhost;
 
 verus! {
 
@@ -73,7 +74,7 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
     fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> (written:
         bool)
         ensures
-            views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
+            final(self).spec_view_target() == old(self).spec_view_target(),
             written <==> offset + LENGTH <= old(self).spec_view_target().length,
             written ==> ever_holds(old(self).spec_view_target(), offset, bytes@, LENGTH),
     ;
@@ -82,13 +83,13 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
     #[allow(clippy::needless_range_loop, reason = "the loop invariants are stated over the index")]
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> (count: usize)
         ensures
-            views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
+            final(self).spec_view_target() == old(self).spec_view_target(),
             count == copied(old(self).spec_view_target().length, offset, bytes@.len()),
             ever_holds(old(self).spec_view_target(), offset, bytes@, count),
     {
         for index in usize::MIN..bytes.len()
             invariant
-                views_bytes_of(*self, *old(self), 0, old(self).spec_view_target().length as int),
+                self.spec_view_target() == old(self).spec_view_target(),
                 index as nat <= copied(old(self).spec_view_target().length, offset, bytes@.len()),
                 ever_holds(old(self).spec_view_target(), offset, bytes@, index),
         {
@@ -102,7 +103,7 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
     /// Copies bytes from the buffer to the start, as many as the shorter of the two holds, and returns the number of bytes written.
     fn write(&mut self, bytes: &[u8]) -> (count: usize)
         ensures
-            views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
+            final(self).spec_view_target() == old(self).spec_view_target(),
             count == copied(old(self).spec_view_target().length, 0, bytes@.len()),
             ever_holds(old(self).spec_view_target(), 0, bytes@, count),
     {
@@ -118,7 +119,7 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
         length: usize,
     ) -> (count: usize)
         ensures
-            views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
+            final(self).spec_view_target() == old(self).spec_view_target(),
             count == copied(
                 source.spec_view_target().length,
                 source_offset,
@@ -138,19 +139,52 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
 }
 
 /// Volatile bytes whose memory several views may hold at once.
-pub trait SharedVolatileBytes: VolatileBytesMut {
-    /// Returns another view of `length` of the bytes from `offset`, which is this same view when it is all of them.
+pub trait SharedVolatileBytesMut: VolatileBytesMut {
+    /// Lends the view's ownership token itself, so the library's own lemmas apply to it.
+    proof fn borrow_ownership(tracked &self) -> (tracked ownership: &FracGhost<
+        crate::memory_allocation::MemoryAllocationIdentifier,
+    >)
+        ensures
+            *ownership == self.spec_view_target().ownership,
+            ownership@.location == ownership.id(),
+    ;
+
+    /// Shows that two views of one allocation hold at most all of it between them.
+    proof fn lemma_shares_are_bounded(tracked &mut self, tracked other: &Self)
+        requires
+            old(self).spec_view_target().ownership@ == other.spec_view_target().ownership@,
+        ensures
+            *final(self) == *old(self),
+            old(self).spec_view_target().ownership.frac()
+                + other.spec_view_target().ownership.frac() <= 1real,
+    ;
+
+    /// Returns another view of `length` of the bytes from `offset`, which takes part of this view's share.
     fn narrow(&mut self, offset: u64, length: u64) -> (narrowed: Self)
         requires
             offset + length <= old(self).spec_view_target().length,
         ensures
-            *final(self) == *old(self),
+            views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
             views_bytes_of(narrowed, *old(self), offset as int, length as int),
-            offset == 0 && length == old(self).spec_view_target().length ==> narrowed == *old(self),
+            final(self).spec_view_target().ownership.frac()
+                + narrowed.spec_view_target().ownership.frac() == old(
+                self,
+            ).spec_view_target().ownership.frac(),
+    ;
+
+    /// Takes in another view of the same allocation, with its share.
+    fn combine(&mut self, other: Self)
+        requires
+            other.spec_view_target().ownership@ == old(self).spec_view_target().ownership@,
+        ensures
+            views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
+            final(self).spec_view_target().ownership.frac() == old(
+                self,
+            ).spec_view_target().ownership.frac() + other.spec_view_target().ownership.frac(),
     ;
 }
 
-pub trait ExtendableVolatileBytes: VolatileBytesMut {
+pub trait ExtendableVolatileBytesMut: VolatileBytesMut {
     type Error;
 
     /// The value each byte an extension reveals held at some moment, if the store promises one.
@@ -161,6 +195,7 @@ pub trait ExtendableVolatileBytes: VolatileBytesMut {
         ensures
             set is Ok ==> views_bytes_of(*final(self), *old(self), 0, length as int),
             set is Err ==> *final(self) == *old(self),
+            final(self).spec_view_target().ownership == old(self).spec_view_target().ownership,
             forall|offset: u64, byte: u8|
                 old(self).spec_view_target().length <= offset
                     < final(self).spec_view_target().length && Self::revealed_byte_expectation()
@@ -175,8 +210,8 @@ pub trait ExtendableVolatileBytes: VolatileBytesMut {
 
 /// The memory target that a memory view points to.
 pub ghost struct MemoryViewTarget {
-    /// Which allocation of memory the bytes are a view of, and never what it holds.
-    pub allocation: crate::memory_allocation::MemoryAllocationIdentity,
+    /// The view's fraction of the ownership of its allocation.
+    pub ownership: FracGhost<crate::memory_allocation::MemoryAllocationIdentifier>,
     /// How many bytes into that allocation the view starts.
     pub start: nat,
     /// How many bytes there are, which never changes.
@@ -192,7 +227,7 @@ pub open spec fn ever_holds(
 ) -> bool {
     forall|index: int|
         0 <= index < count ==> crate::memory_allocation::allocation_ever_holds(
-            target.allocation,
+            target.ownership@,
             target.start as int + offset + index,
             bytes[index],
         )
@@ -206,7 +241,7 @@ pub open spec fn views_bytes_of<Bytes: VolatileBytes, Other: VolatileBytes>(
     length: int,
 ) -> bool {
     &&& bytes.spec_view_target().length == length
-    &&& bytes.spec_view_target().allocation == other.spec_view_target().allocation
+    &&& bytes.spec_view_target().ownership@ == other.spec_view_target().ownership@
     &&& bytes.spec_view_target().start == other.spec_view_target().start + offset
 }
 
