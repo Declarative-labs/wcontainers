@@ -2703,8 +2703,9 @@ fn a_null_blend_factor_reaches_the_implementation_as_none() {
     released(device);
 }
 
-/// A getter of objects writes, for each element the implementation answers none, null (COM: no object), and through a
-/// null array nothing, the implementation's objects given back (ID3D11DeviceContext::VSGetConstantBuffers, slot 72).
+/// A getter of objects writes, for each element the implementation answers none, null (COM: no object), for each slot
+/// past a shorter list it answers, null (src/glue_write.rs: exactly the room C gave, the rest null), and through a null
+/// array nothing, the implementation's objects given back (ID3D11DeviceContext::VSGetConstantBuffers, slot 72).
 #[test]
 fn a_getter_of_objects_writes_null_for_none_and_nothing_through_null() {
     let _serial = serial();
@@ -2719,6 +2720,20 @@ fn a_getter_of_objects_writes_null_for_none_and_nothing_through_null() {
     };
     drop(answering);
     assert_eq!(out, [0, 0], "both answered none");
+    let mut short = [usize::from_ne_bytes([0xa5; size_of::<usize>()]); 2];
+    wcontainers_direct3d_11_recorder::answer_one_short(true);
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: as above, `short` holding the two pointers asked for.
+    unsafe {
+        exact_get_objects(context, VS_GET_CONSTANT_BUFFERS, 0, 2, short.as_mut_ptr())
+    };
+    wcontainers_direct3d_11_recorder::answer_one_short(false);
+    assert!(
+        short[0] != 0 && short[0] != usize::from_ne_bytes([0xa5; size_of::<usize>()]),
+        "the one answered: {short:?}"
+    );
+    assert_eq!(short[1], 0, "the slot past the list answered is null");
+    released(short[0]);
     let live = wcontainers_direct3d_11_recorder::live();
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: as above, now through a null array, which the header lets C pass.

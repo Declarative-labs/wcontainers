@@ -120,6 +120,21 @@ fn answering_bound() -> bool {
     ANSWER_BOUND.load(Ordering::SeqCst)
 }
 
+/// Whether every list of objects asked for by a count answers one object fewer (`answer_one_short`).
+static ANSWER_ONE_SHORT: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether every list of objects asked for by a count answers one object fewer than asked from now on (else as many
+/// as asked, as before any test set it), so that a test drives the glues' writing of the room past a shorter list.
+pub fn answer_one_short(short: bool) {
+    ANSWER_ONE_SHORT.store(short, Ordering::SeqCst);
+}
+
+/// One when every list of objects answers one fewer (`answer_one_short`), else zero.
+#[allow(dead_code, reason = "a recorder with no list of objects reads none")]
+fn answered_short_by() -> u32 {
+    u32::from(ANSWER_ONE_SHORT.load(Ordering::SeqCst))
+}
+
 /// Whether the recorder answers none where it may (`answer_none`).
 #[allow(
     dead_code,
@@ -1945,7 +1960,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
             "IDXGIDevice::CreateSurface(desc={:?}, num_surfaces={:?}, usage={:?}, shared_resource={:?})",
             desc, num_surfaces, usage, shared_resource
         ));
-        Ok((0..num_surfaces)
+        Ok((0..num_surfaces.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None

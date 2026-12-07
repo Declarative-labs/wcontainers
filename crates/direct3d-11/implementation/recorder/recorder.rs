@@ -124,6 +124,21 @@ fn answering_bound() -> bool {
     ANSWER_BOUND.load(Ordering::SeqCst)
 }
 
+/// Whether every list of objects asked for by a count answers one object fewer (`answer_one_short`).
+static ANSWER_ONE_SHORT: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether every list of objects asked for by a count answers one object fewer than asked from now on (else as many
+/// as asked, as before any test set it), so that a test drives the glues' writing of the room past a shorter list.
+pub fn answer_one_short(short: bool) {
+    ANSWER_ONE_SHORT.store(short, Ordering::SeqCst);
+}
+
+/// One when every list of objects answers one fewer (`answer_one_short`), else zero.
+#[allow(dead_code, reason = "a recorder with no list of objects reads none")]
+fn answered_short_by() -> u32 {
+    u32::from(ANSWER_ONE_SHORT.load(Ordering::SeqCst))
+}
+
 /// Whether the recorder answers none where it may (`answer_none`).
 #[allow(
     dead_code,
@@ -9601,7 +9616,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
             "IDXGIDevice::CreateSurface(desc={:?}, num_surfaces={:?}, usage={:?}, shared_resource={:?})",
             desc, num_surfaces, usage, shared_resource
         ));
-        Ok((0..num_surfaces)
+        Ok((0..num_surfaces.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -10706,7 +10721,7 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (
-            (0..num_buffers)
+            (0..num_buffers.saturating_sub(answered_short_by()))
                 .map(|_| {
                     if answering_none() {
                         None
@@ -10739,7 +10754,7 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (
-            (0..num_buffers)
+            (0..num_buffers.saturating_sub(answered_short_by()))
                 .map(|_| {
                     if answering_none() {
                         None
@@ -10772,7 +10787,7 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (
-            (0..num_buffers)
+            (0..num_buffers.saturating_sub(answered_short_by()))
                 .map(|_| {
                     if answering_none() {
                         None
@@ -10805,7 +10820,7 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (
-            (0..num_buffers)
+            (0..num_buffers.saturating_sub(answered_short_by()))
                 .map(|_| {
                     if answering_none() {
                         None
@@ -10838,7 +10853,7 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (
-            (0..num_buffers)
+            (0..num_buffers.saturating_sub(answered_short_by()))
                 .map(|_| {
                     if answering_none() {
                         None
@@ -10871,7 +10886,7 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (
-            (0..num_buffers)
+            (0..num_buffers.saturating_sub(answered_short_by()))
                 .map(|_| {
                     if answering_none() {
                         None
@@ -12439,7 +12454,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::VSGetConstantBuffers(start_slot={:?}, num_buffers={:?})",
             start_slot, num_buffers
         ));
-        (0..num_buffers)
+        (0..num_buffers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -12464,7 +12479,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::PSGetShaderResources(start_slot={:?}, num_views={:?})",
             start_slot, num_views
         ));
-        (0..num_views)
+        (0..num_views.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -12499,7 +12514,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::PSGetSamplers(start_slot={:?}, num_samplers={:?})",
             start_slot, num_samplers
         ));
-        (0..num_samplers)
+        (0..num_samplers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -12534,7 +12549,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::PSGetConstantBuffers(start_slot={:?}, num_buffers={:?})",
             start_slot, num_buffers
         ));
-        (0..num_buffers)
+        (0..num_buffers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -12573,7 +12588,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (
-            (0..num_buffers)
+            (0..num_buffers.saturating_sub(answered_short_by()))
                 .map(|_| {
                     if answering_none() {
                         None
@@ -12620,7 +12635,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::GSGetConstantBuffers(start_slot={:?}, num_buffers={:?})",
             start_slot, num_buffers
         ));
-        (0..num_buffers)
+        (0..num_buffers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -12660,7 +12675,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::VSGetShaderResources(start_slot={:?}, num_views={:?})",
             start_slot, num_views
         ));
-        (0..num_views)
+        (0..num_views.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -12685,7 +12700,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::VSGetSamplers(start_slot={:?}, num_samplers={:?})",
             start_slot, num_samplers
         ));
-        (0..num_samplers)
+        (0..num_samplers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -12727,7 +12742,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::GSGetShaderResources(start_slot={:?}, num_views={:?})",
             start_slot, num_views
         ));
-        (0..num_views)
+        (0..num_views.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -12752,7 +12767,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::GSGetSamplers(start_slot={:?}, num_samplers={:?})",
             start_slot, num_samplers
         ));
-        (0..num_samplers)
+        (0..num_samplers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -12779,7 +12794,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             num_views
         ));
         (
-            (0..num_views)
+            (0..num_views.saturating_sub(answered_short_by()))
                 .map(|_| {
                     if answering_none() {
                         None
@@ -12817,7 +12832,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             num_rt_vs, uav_start_slot, num_ua_vs
         ));
         (
-            (0..num_rt_vs)
+            (0..num_rt_vs.saturating_sub(answered_short_by()))
                 .map(|_| {
                     if answering_none() {
                         None
@@ -12831,7 +12846,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             } else {
                 Some(RecordedDepthStencilView::new())
             },
-            (0..num_ua_vs)
+            (0..num_ua_vs.saturating_sub(answered_short_by()))
                 .map(|_| {
                     if answering_none() {
                         None
@@ -12891,7 +12906,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::SOGetTargets(num_buffers={:?})",
             num_buffers
         ));
-        (0..num_buffers)
+        (0..num_buffers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -12951,7 +12966,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::HSGetShaderResources(start_slot={:?}, num_views={:?})",
             start_slot, num_views
         ));
-        (0..num_views)
+        (0..num_views.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -12986,7 +13001,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::HSGetSamplers(start_slot={:?}, num_samplers={:?})",
             start_slot, num_samplers
         ));
-        (0..num_samplers)
+        (0..num_samplers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -13011,7 +13026,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::HSGetConstantBuffers(start_slot={:?}, num_buffers={:?})",
             start_slot, num_buffers
         ));
-        (0..num_buffers)
+        (0..num_buffers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -13036,7 +13051,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::DSGetShaderResources(start_slot={:?}, num_views={:?})",
             start_slot, num_views
         ));
-        (0..num_views)
+        (0..num_views.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -13071,7 +13086,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::DSGetSamplers(start_slot={:?}, num_samplers={:?})",
             start_slot, num_samplers
         ));
-        (0..num_samplers)
+        (0..num_samplers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -13096,7 +13111,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::DSGetConstantBuffers(start_slot={:?}, num_buffers={:?})",
             start_slot, num_buffers
         ));
-        (0..num_buffers)
+        (0..num_buffers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -13121,7 +13136,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::CSGetShaderResources(start_slot={:?}, num_views={:?})",
             start_slot, num_views
         ));
-        (0..num_views)
+        (0..num_views.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -13146,7 +13161,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::CSGetUnorderedAccessViews(start_slot={:?}, num_ua_vs={:?})",
             start_slot, num_ua_vs
         ));
-        (0..num_ua_vs)
+        (0..num_ua_vs.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -13181,7 +13196,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::CSGetSamplers(start_slot={:?}, num_samplers={:?})",
             start_slot, num_samplers
         ));
-        (0..num_samplers)
+        (0..num_samplers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
@@ -13206,7 +13221,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             "ID3D11DeviceContext::CSGetConstantBuffers(start_slot={:?}, num_buffers={:?})",
             start_slot, num_buffers
         ));
-        (0..num_buffers)
+        (0..num_buffers.saturating_sub(answered_short_by()))
             .map(|_| {
                 if answering_none() {
                     None
