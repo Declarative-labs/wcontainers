@@ -2,13 +2,12 @@
 
 use vstd::prelude::*;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
-use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
 
 /// All of a kernel except its userspace ABI.
-pub trait KernelCore<MemoryView: VolatileBytes> {
-    type MemoryCapabilities: MemoryCapabilityTable<MemoryView>;
+pub trait KernelCore<Memory: wcontainers_memory::Memory> {
+    type MemoryCapabilities: MemoryCapabilityTable<Memory>;
 
     type CreateTaskError;
 
@@ -29,13 +28,13 @@ pub struct Task<MemoryCapabilities, ProcessorState> {
 }
 
 pub open spec fn holds_no_memory<
-    MemoryView: VolatileBytes,
-    Capabilities: MemoryCapabilityTable<MemoryView>,
+    Memory: wcontainers_memory::Memory,
+    Capabilities: MemoryCapabilityTable<Memory>,
 >(capabilities: Capabilities) -> bool {
     capabilities.state() == Map::<
         u64,
         <Capabilities::AddressSpace as wcontainers_address_space::AddressSpace<
-            MemoryView,
+            Memory,
         >>::AddressSpaceCapability,
     >::empty()
 }

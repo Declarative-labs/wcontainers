@@ -5,20 +5,24 @@ use vstd::prelude::*;
 use wcontainers_capability_table::{CapabilityConfig, CapabilityTable};
 use wcontainers_machine_owned::MachineOwned;
 use wcontainers_memory_shard::{MemoryPermissions, MemoryShard};
+#[allow(
+    unused_imports,
+    reason = "only specifications use it, which a build without Verus drops"
+)]
 use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
 
 /// A table of memory shards under the addresses they start at, which the cores that joined it read through.
-// TODO: state how the memory of a dropped memory shard comes back, which waits on the views' shares of their memory.
-pub trait AddressSpace<MemoryView: VolatileBytes>: MachineOwned + CapabilityTable<
+pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + CapabilityTable<
     u64,
-    MemoryShard<MemoryView>,
-    MemoryShard<MemoryView>,
+    MemoryShard<Memory::View>,
+    MemoryShard<Memory::View>,
     MemoryError,
     MemoryError,
     MemoryError,
     MemoryError,
+    Config = Memory,
 > {
     /// A type that refers to this address space, as a capability that can be placed in some separate capability table.
     type AddressSpaceCapability: CapabilityConfig<Self::AddressSpaceCapability> + PartialEq;
@@ -31,7 +35,12 @@ pub trait AddressSpace<MemoryView: VolatileBytes>: MachineOwned + CapabilityTabl
     /// Each joined core's row: the old memory shards, or parts of them, that a change took out since the core last invalidated them, which it may still use.
     spec fn presumed_translation_lookaside_buffers(&self) -> Map<
         CoreIndex,
-        PlacedMemoryShards<MemoryView>,
+        PlacedMemoryShards<Memory::View>,
+    >;
+
+    /// The memory shards that have been dereferenced but have not been deallocated yet, each with the address it started at.
+    spec fn dropped_memory_shards(&self) -> vstd::multiset::Multiset<
+        (u64, MemoryShard<Memory::View>),
     >;
 
     proof fn lemma_ensures_on_change(&self, after: &Self)
@@ -46,12 +55,66 @@ pub trait AddressSpace<MemoryView: VolatileBytes>: MachineOwned + CapabilityTabl
                 after.state(),
                 after.presumed_translation_lookaside_buffers(),
             ),
+            after.dropped_memory_shards() == self.dropped_memory_shards().add(
+                vstd::multiset::Multiset::from_set(
+                    self.state().kv_pairs().filter(
+                        |placed: (u64, MemoryShard<Memory::View>)|
+                            !after.state().contains_key(placed.0),
+                    ),
+                ),
+            ),
+    ;
+
+    proof fn lemma_ensures_on_new(&self, memory: &Memory)
+        requires
+            self.ensures_on_new(memory),
+        ensures
+            self.machine() == memory.machine(),
+            self.presumed_translation_lookaside_buffers() == Map::<
+                CoreIndex,
+                PlacedMemoryShards<Memory::View>,
+            >::empty(),
+            self.dropped_memory_shards() == vstd::multiset::Multiset::<
+                (u64, MemoryShard<Memory::View>),
+            >::empty(),
+    ;
+
+    proof fn lemma_ensures_on_duplicate(
+        shard: MemoryShard<Memory::View>,
+        kept: MemoryShard<Memory::View>,
+        copy: MemoryShard<Memory::View>,
+    )
+        requires
+            Self::ensures_on_duplicate(shard, kept, copy),
+        ensures
+            wcontainers_volatile_bytes::views_bytes_of(
+                kept.backing,
+                shard.backing,
+                0,
+                shard.backing.spec_view_target().length as int,
+            ),
+            wcontainers_volatile_bytes::views_bytes_of(
+                copy.backing,
+                shard.backing,
+                0,
+                shard.backing.spec_view_target().length as int,
+            ),
+            kept.backing.spec_view_target().ownership.frac()
+                + copy.backing.spec_view_target().ownership.frac()
+                == shard.backing.spec_view_target().ownership.frac(),
+            kept.permissions == shard.permissions,
+            copy.permissions == shard.permissions,
     ;
 
     broadcast proof fn lemma_always_true(&self)
         ensures
             shards_are_disjoint(#[trigger] self.state()),
             memory_shards_lie_within(self.state(), Self::length_of(self.capability())),
+            forall|shard: MemoryShard<Memory::View>| #[trigger]
+                self.create_requirements(shard) == (
+                shard.backing.spec_view_target().ownership@.machine == self.machine()),
+            forall|other: &Self| #[trigger]
+                self.duplicate_from_requirements(other) == (other.machine() == self.machine()),
     ;
 
     /// A capability that places an address space in a task's memory capabilities describes only itself.
@@ -77,7 +140,7 @@ pub trait AddressSpace<MemoryView: VolatileBytes>: MachineOwned + CapabilityTabl
     ;
 
     /// Looks up the shard that contains an address, with the address the shard starts at.
-    fn lookup(&self, address: u64) -> (found: Option<(u64, &MemoryShard<MemoryView>)>)
+    fn lookup(&self, address: u64) -> (found: Option<(u64, &MemoryShard<Memory::View>)>)
         ensures
             ({
                 let shards = self.state();
@@ -159,6 +222,9 @@ pub trait AddressSpace<MemoryView: VolatileBytes>: MachineOwned + CapabilityTabl
                         )
                         &&& first.permissions == shard.permissions
                         &&& second.permissions == shard.permissions
+                        &&& first.backing.spec_view_target().ownership.frac()
+                            + second.backing.spec_view_target().ownership.frac()
+                            == shard.backing.spec_view_target().ownership.frac()
                     },
                     Err(SplitError::NothingHeld) => !before.contains_key(*address) && after
                         == before,
@@ -168,6 +234,32 @@ pub trait AddressSpace<MemoryView: VolatileBytes>: MachineOwned + CapabilityTabl
                     Err(SplitError::Failed(_)) => before.contains_key(*address) && after == before,
                 }
             }),
+    ;
+
+    fn take_dropped_memory_shard(&mut self) -> (taken: Option<(u64, MemoryShard<Memory::View>)>)
+        requires
+            rows_hold_no_dropped_address(
+                old(self).presumed_translation_lookaside_buffers(),
+                old(self).dropped_memory_shards(),
+            ),
+        ensures
+            final(self).state() == old(self).state(),
+            final(self).machine() == old(self).machine(),
+            final(self).presumed_translation_lookaside_buffers() == old(
+                self,
+            ).presumed_translation_lookaside_buffers(),
+            match taken {
+                Some(dropped) => {
+                    &&& old(self).dropped_memory_shards().contains(dropped)
+                    &&& final(self).dropped_memory_shards() == old(
+                        self,
+                    ).dropped_memory_shards().remove(dropped)
+                },
+                None => {
+                    &&& old(self).dropped_memory_shards().len() == 0
+                    &&& final(self).dropped_memory_shards() == old(self).dropped_memory_shards()
+                },
+            },
     ;
 
     /// Says whether a core's row may still hold a memory shard over the ranges; a no means it holds none, a yes promises nothing.
@@ -231,6 +323,26 @@ pub open spec fn keeps_presumed_translation_lookaside_buffers<MemoryView: Volati
         buffer_before.contains_key(core) ==> buffer_after.index(core) == buffer_before.index(
             core,
         ).union(before.kv_pairs().difference(after.kv_pairs()))
+}
+
+/// Whether no row holds an address of a dropped memory shard.
+pub open spec fn rows_hold_no_dropped_address<MemoryView: VolatileBytes>(
+    rows: Map<CoreIndex, PlacedMemoryShards<MemoryView>>,
+    dropped: vstd::multiset::Multiset<(u64, MemoryShard<MemoryView>)>,
+) -> bool {
+    forall|
+        core: CoreIndex,
+        held: (u64, MemoryShard<MemoryView>),
+        gone: (u64, MemoryShard<MemoryView>),
+        address: u64,
+    |
+        #![trigger rows[core].contains(held), dropped.contains(gone), contains_address(held.0, held.1, address)]
+        rows.contains_key(core) && rows[core].contains(held) && dropped.contains(gone)
+            && contains_address(held.0, held.1, address) ==> !contains_address(
+            gone.0,
+            gone.1,
+            address,
+        )
 }
 
 /// Whether a memory shard that starts at `start` is part of one that starts at `from`: some of its bytes, with its permissions.
