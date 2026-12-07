@@ -157,10 +157,7 @@ pub(crate) fn caps(
             formats.uses[i].intersects(targets),
             format::gl_format(format).filter(|g| g.class != snorm),
         ) {
-            formats.samples[i] |= platform::sample_counts(gl, g.internal)
-                .into_iter()
-                .filter(|c| (2..=128).contains(c) && (*c as u32).is_power_of_two())
-                .fold(0, |bits, c| bits | c as u8);
+            formats.samples[i] |= sample_bits(platform::sample_counts(gl, g.internal));
             // Blits average the samples of colour formats that are not integers.
             if formats.samples[i] > 1 && FORMAT_FACTS[format as usize].kind == FormatKind::Float {
                 formats.uses[i] |= FormatUse::RESOLVE;
@@ -181,5 +178,27 @@ pub(crate) fn caps(
         features,
         limits,
         formats,
+    }
+}
+
+/// The sample counts GL names for a format as the interface's bits (the bit of value n for n
+/// samples): the powers of two from 2 to 128 among them, as GL may also name others.
+fn sample_bits(counts: Vec<i32>) -> u8 {
+    counts
+        .into_iter()
+        .filter(|c| (2..=128).contains(c) && (*c as u32).is_power_of_two())
+        .fold(0, |bits, c| bits | c as u8)
+}
+
+#[cfg(test)]
+mod tests {
+    /// Only the powers of two from 2 to 128 become bits: one sample, three, six, 256 and a
+    /// negative count are dropped.
+    #[test]
+    fn sample_bits_take_the_powers_of_two_from_2_to_128() {
+        assert_eq!(
+            super::sample_bits(vec![1, 2, 3, 4, 6, 8, 128, 256, -4]),
+            2 | 4 | 8 | 128
+        );
     }
 }

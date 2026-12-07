@@ -174,6 +174,56 @@ fn float_targets_of_a_device_keeping_special_values_report_drawing() {
     }
 }
 
+/// Programs run per sample only with both OES_sample_variables and
+/// OES_shader_multisample_interpolation, which Mesa names: a device treating either as missing
+/// lacks SAMPLE_SHADING.
+#[test]
+fn sample_shading_needs_both_sample_extensions() {
+    use wcontainers_gpu::{Gpu, caps::Features};
+    assert!(
+        host::make()
+            .caps()
+            .features
+            .contains(Features::SAMPLE_SHADING)
+    );
+    for off in [
+        "OES_sample_variables",
+        "OES_shader_multisample_interpolation",
+    ] {
+        let b = host::make_without(&[off]);
+        assert!(
+            !b.caps().features.contains(Features::SAMPLE_SHADING),
+            "without {off}"
+        );
+    }
+}
+
+/// A format is resolved exactly where it is drawn with several samples and holds no integers
+/// (WebGPU's rule): every format of Mesa's caps.
+#[test]
+fn formats_resolve_where_multisampled_and_not_integer() {
+    use wcontainers_gpu::{
+        Gpu,
+        caps::FormatUse,
+        format::{FORMAT_FACTS, FormatKind},
+    };
+    let b = host::make();
+    let formats = b.caps().formats.clone();
+    let mut resolved = 0;
+    for (at, facts) in FORMAT_FACTS.iter().enumerate() {
+        let want = formats.samples[at] > 1 && facts.kind == FormatKind::Float;
+        assert_eq!(
+            formats.uses[at].contains(FormatUse::RESOLVE),
+            want,
+            "format {at}: {:?}, samples {:#x}",
+            formats.uses[at],
+            formats.samples[at]
+        );
+        resolved += usize::from(want);
+    }
+    assert!(resolved > 0);
+}
+
 // Every other check of checks.rs the Windows suite runs, here on Mesa too, except eight: two present
 // (no window here: `present_shows_the_frame`, `bgra_surfaces_present`); two whose features Mesa's context lacks (`clip_and_cull_distances`,
 // `polygons_filled_with_lines`); and four whose 16-bit float texels Mesa's copies quiet (a
