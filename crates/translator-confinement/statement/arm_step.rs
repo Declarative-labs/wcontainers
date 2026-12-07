@@ -35,7 +35,7 @@ use core::convert::Infallible;
 use vstd::pervasive::arbitrary;
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::power2::pow2;
-use wcontainers_processor_architecture_arm64::{DocumentedOperation, Exception, Instruction, LoadStoreChoices, PagePermission, Processor};
+use wcontainers_processor_architecture_arm64::{DocumentedOperation, Exception, Instruction, PagePermission, Processor};
 use wcontainers_processor_architecture_arm64::branch::{BranchOperation, decoded_branch};
 use wcontainers_processor_architecture_arm64::encoding::{Field, FixedBits};
 use wcontainers_processor_architecture_arm64::integer::{FlagSetting, IntegerOperation, decoded_integer, integer_effect, operands_read};
@@ -85,8 +85,7 @@ pub open spec fn stepped_from(m: Machine, q: Processor<Infallible>) -> Stepped {
 
 /// Whether the model's step of the word on a chip that lacks the encodings of `lacking` takes the processor `p` to `q`:
 /// the first instruction of [`listed`] the model's decode gives the word, applied by the model's `is_applied` with no
-/// load or store decided, leaving the memory as it was (some memory: no row's instruction reads or writes it,
-/// [`row_meaning`]).
+/// load or store decided, the memory left as it was (some memory: no row's instruction reads or writes it).
 pub open spec fn listed_step(lacking: Seq<FixedBits>, p: Processor<Infallible>, w: u32, q: Processor<Infallible>) -> bool {
     match first_decoded(listed(), w, 0) {
         Some(i) => is_applied(lacking, Seq::empty(), i, p, arbitrary::<GuestMemory>(), w, q, arbitrary::<GuestMemory>()),
@@ -150,16 +149,14 @@ pub open spec fn writes_only_rd(operands: Seq<Operand>) -> bool
 
 /// A ROW IS THE MODEL'S OWN: its instruction is a listed variant with the row's fixed bits, the model's decode gives it
 /// exactly the words holding them (nothing takes precedence over it), the model states its step on every word, and its
-/// `is_applied` is the row's, whatever loads and stores the chip decides, with the memory unchanged; an integer row
-/// writes no register but Rd.
+/// `is_applied` is the row's, with the memory left as it was; an integer row writes no register but Rd.
 pub open spec fn row_meaning(j: int) -> bool {
     let i = row_instruction(j);
     &&& !(i is LevelSpecific)
     &&& forall|v: u32| #[trigger] decodes_as(v, i) == (v & row_fixed(j).mask == row_fixed(j).value)
-    &&& forall|lacking: Seq<FixedBits>, decided: Seq<(FixedBits, LoadStoreChoices)>, before: Processor<Infallible>,
-        memory: GuestMemory, w: u32, after: Processor<Infallible>, after_memory: GuestMemory|
-        #[trigger] is_applied(lacking, decided, i, before, memory, w, after, after_memory)
-            == (after_memory == memory && row_applied(lacking, j, before, w, after))
+    &&& forall|lacking: Seq<FixedBits>, before: Processor<Infallible>, w: u32, after: Processor<Infallible>|
+        #[trigger] is_applied(lacking, Seq::empty(), i, before, arbitrary::<GuestMemory>(), w, after, arbitrary::<GuestMemory>())
+            == row_applied(lacking, j, before, w, after)
     &&& !row_is_branch(j) ==> writes_only_rd(row_operands(j))
 }
 
