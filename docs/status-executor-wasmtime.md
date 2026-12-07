@@ -8,7 +8,41 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-07: plants that refuse more, and accepted values of every shape (newest)
+## X2, 2026-12-07 evening: volatile bytes bounds as `requires`, relations between values, memories of no bytes (newest)
+
+His main `18bee0e91` merged (`7663ebe07`, no conflict). 116 files of his interface folders, 0 differ (MEASURED). No
+executor milestone started.
+
+Volatile bytes: the bounds of each read and write are now a `requires`, and the pointer view checks nothing in a
+release build. Every call into memory that does not check is cut first: `DirectBytes` cuts the offset and the count to
+the view before each call of the pointer's copies; `WasmtimeBytes` cuts each call to its part; `Space::read` and the
+single instruction's borrows check the borrow's length. Every method keeps what it did before: it moves only the bytes
+inside the view; a by-value read leaves zeros past the end. New tests state it: reads, writes and by-value forms past
+the end in both crates (`copy_from_run.rs`, `tests/copy_from.rs`). The executor suite's
+`read_and_write_copy_as_many_as_the_shorter_holds` became `read_and_write_copy_exactly_the_bytes_asked` (the interface
+promises no cut any more).
+
+The check of run 69 found U18, U23, U25 and U26 alive: no mapping's file offset lay at or past the memory's length,
+and no file was longer than the memory or the length and guard. New rows take them. A new generator
+(`relation_plants.py`) plants, for each pair of values in each place that takes input, a refusal of `>`, `<` and `==`:
+231 plants. Its first round left 12 relations no test held; each now has a case. The other 34 are equivalent (the
+relation cannot hold, or the code refuses it already with the same answer, or WebAssembly never asks it).
+
+An own memory of no bytes and no guard was refused (mmap(2) refuses no bytes). A reservation now spans one host page
+at least.
+
+MEASURED in fresh clones on the ARM64 machine (4 KiB pages):
+- At `a13ab8952` (before the rows): U18, U23, U25, U26 survived. At `30eb12fe3` and at `2eaefcb59`: all four caught.
+- At `2eaefcb59` (the last code): relation plants 197 caught, 34 equivalent; stricter plants 103 caught, 12
+  equivalent (Y052 is now caught); the check's U, Z and V04 with this run's B plants 61 caught, 2 equivalent (BS01,
+  BS07: a second cut before code that cuts again); V and X 390 caught, 7 duplicates, 57 equivalent (run 68's list);
+  the older families 356 caught, 21 duplicates, 2 equivalent (P16, G066, as accepted). cargo-mutants 27.1.0 over
+  `direct/implementation.rs`: 74 caught, 0 missed, 8 unviable; over the changed lines of `space.rs` and
+  `single_instruction.rs`: 31 caught, 0 missed.
+- Unplanted in every job: 179 passed, 0 failed. fmt, clippy, check, translator and executor tests exit 0. Repeats 20
+  of 20 each. Linter: the same 55 (file, rule) pairs in this track's files as at `2d42d4ee1`.
+
+## X2, 2026-12-07: plants that refuse more, and accepted values of every shape
 
 His main is still `e51fe2498` (fetched again; an ancestor of this branch). 112 files of his interface folders, 0 differ
 (MEASURED). No executor milestone started.
