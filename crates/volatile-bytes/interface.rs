@@ -207,6 +207,7 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
             views_bytes_of(narrowed, *old(self), offset as int, length as int),
             final(self).write_log_sequence() == old(self).write_log_sequence(),
+            narrowed.write_log_sequence() == Seq::<crate::memory_allocation::MemoryWrite>::empty(),
             final(self).spec_view_target().ownership.frac()
                 + narrowed.spec_view_target().ownership.frac() == old(
                 self,
@@ -289,6 +290,7 @@ pub open spec fn writes_to(target: MemoryViewTarget, offset: u64, bytes: Seq<u8>
         bytes.len(),
         |index: int|
             crate::memory_allocation::MemoryWrite {
+                allocation: target.ownership@,
                 position: (target.start + offset + index) as nat,
                 value: bytes[index],
             },
@@ -305,8 +307,10 @@ pub open spec fn writes_only_between(
 ) -> bool {
     &&& earlier.is_prefix_of(later)
     &&& forall|index: int|
-        earlier.len() <= index < later.len() ==> target.start + from <= (
-        #[trigger] later[index]).position < target.start + to
+        earlier.len() <= index < later.len() ==> {
+            &&& (#[trigger] later[index]).allocation == target.ownership@
+            &&& target.start + from <= later[index].position < target.start + to
+        }
 }
 
 /// Whether bytes are a view of `length` bytes of other bytes, starting `offset` bytes in.

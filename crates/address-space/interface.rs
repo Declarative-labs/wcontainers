@@ -156,10 +156,8 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
         config: Self::AddressSpaceCapability,
         capability: Self::AddressSpaceCapability,
     )
-        requires
-            config.describes(capability),
         ensures
-            config == capability,
+            config.describes(capability) == (config == capability),
     ;
 
     fn as_capability(&self) -> (capability: &Self::AddressSpaceCapability)
