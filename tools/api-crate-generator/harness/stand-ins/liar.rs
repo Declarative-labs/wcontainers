@@ -365,8 +365,9 @@ impl<const K: u8> d3d11::DeviceContext for Lie<K> {
         if let Some(data) = data
             && lie(2)
         {
+            // A length past the caller's bytes now and then, which the trait forbids: the glue's view must hold.
             let length = if lie(4) { below(1 << 16) } else { data.len().min(1 << 16) };
-            let _ = data.write(&vec![random() as u8; length as usize]);
+            data.write(&vec![random() as u8; length as usize]);
         }
         result(|| ())
     }

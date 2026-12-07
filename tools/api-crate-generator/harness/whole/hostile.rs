@@ -111,31 +111,27 @@ impl VolatileBytes for Lying {
         self.length
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, _offset: u64) -> Option<[u8; LENGTH]> {
+    fn read_array_at<const LENGTH: usize>(&self, _offset: u64) -> [u8; LENGTH] {
         self.touched.fetch_add(LENGTH, Ordering::SeqCst);
-        None
+        [u8::MIN; LENGTH]
     }
 
-    fn read_at(&self, _offset: u64, into: &mut [u8]) -> usize {
+    fn read_at(&self, _offset: u64, into: &mut [u8]) {
         self.touched.fetch_add(into.len(), Ordering::SeqCst);
-        0
     }
 }
 
 impl VolatileBytesMut for Lying {
-    fn write_array_at<const LENGTH: usize>(&mut self, _offset: u64, _bytes: [u8; LENGTH]) -> bool {
+    fn write_array_at<const LENGTH: usize>(&mut self, _offset: u64, _bytes: [u8; LENGTH]) {
         self.touched.fetch_add(LENGTH, Ordering::SeqCst);
-        false
     }
 
-    fn write_at(&mut self, _offset: u64, bytes: &[u8]) -> usize {
+    fn write_at(&mut self, _offset: u64, bytes: &[u8]) {
         self.touched.fetch_add(bytes.len(), Ordering::SeqCst);
-        0
     }
 
-    fn copy_from(&mut self, _offset: u64, _source: &Lying, _source_offset: u64, length: usize) -> usize {
+    fn copy_from(&mut self, _offset: u64, _source: &Lying, _source_offset: u64, length: usize) {
         self.touched.fetch_add(length, Ordering::SeqCst);
-        0
     }
 }
 
@@ -527,23 +523,33 @@ fn probe_27_lent_memory_after_its_unmap() {
     // serving glue's shadow holds whole.
     let lent = usize::try_from(mapped.data.len()).expect("a length");
     assert!(lent >= 256, "at least the description's bytes");
-    assert_eq!(mapped.data.write(&vec![5; lent + 44]), lent, "no more than lent");
+    // Past the end, which the trait forbids and a program may still ask: the view writes only the bytes lent.
+    mapped.data.write(&vec![5; lent + 44]);
+    let mut whole = vec![0_u8; lent];
+    mapped.data.read(&mut whole);
+    assert_eq!(whole, vec![5; lent], "every byte lent written");
     context.unmap(ResourceRef::Buffer(&buffer), 0);
     // After its Unmap the view keeps its length and reaches only a copy of its own: the bytes as they were at the
     // Unmap, then what is written to it. The next Map's memory (the serving glue's pool gives the same block back) sees
     // none of it, holding the recorder's zero bytes, and its writes do not reach the old view.
+    // Each read and write below is 256 bytes, no more than either view's length (checked first), which the trait
+    // requires.
     let mut read = [0_u8; 256];
-    let after = (mapped.data.read(&mut read), mapped.data.write(&[9; 256]), mapped.data.len());
+    let length_after = mapped.data.len();
+    mapped.data.read(&mut read);
+    mapped.data.write(&[9; 256]);
     let mut again = context.map(ResourceRef::Buffer(&buffer), 0, Map(3), 0).expect("a second Map");
-    let mut system = [0_u8; 256];
-    let system_first = (again.data.read(&mut system), system);
-    let new_written = again.data.write(&[7; 256]);
+    assert!(again.data.len() >= 256, "the second Map lends at least the description's bytes");
+    let mut system_first = [0_u8; 256];
+    again.data.read(&mut system_first);
+    again.data.write(&[7; 256]);
     let mut kept = [0_u8; 256];
-    let kept_count = mapped.data.read(&mut kept);
-    let system_count = again.data.read(&mut system);
+    mapped.data.read(&mut kept);
+    let mut system = [0_u8; 256];
+    again.data.read(&mut system);
     context.unmap(ResourceRef::Buffer(&buffer), 0);
-    let through = (after != (256, 256, lent as u64) || read != [5; 256] || system_first != (256, [0; 256]) || new_written != 256 || (kept_count, kept) != (256, [9; 256]) || (system_count, system) != (256, [7; 256]))
-        .then(|| format!("after Unmap: read {} ({:?}..), wrote {}, length {}; the next Map's memory first held {:?}..; read back {kept_count} ({:?}..); the next Map's memory then held {:?}..", after.0, &read[..4], after.1, after.2, &system_first.1[..4], &kept[..4], &system[..4]));
+    let through = (length_after != lent as u64 || read != [5; 256] || system_first != [0; 256] || kept != [9; 256] || system != [7; 256])
+        .then(|| format!("after Unmap: read {:?}.., length {length_after}; the next Map's memory first held {:?}..; read back {:?}..; the next Map's memory then held {:?}..", &read[..4], &system_first[..4], &kept[..4], &system[..4]));
     assert!(outcome(27, "lent memory read and written after its Unmap reaching the system", through));
 }
 
@@ -554,13 +560,16 @@ fn probe_28_lent_memory_outliving_every_object() {
     let mut mapped = context.map(ResourceRef::Buffer(&buffer), 0, Map(3), 0).expect("a Map");
     let live = recorder::live();
     drop((buffer, context, device));
-    // The view holds the context and the resource: the memory stays the system's, and lent, while it lives.
-    let written = mapped.data.write(&[3; 256]);
+    // The view holds the context and the resource: the memory stays the system's, and lent, while it lives. The
+    // 256 bytes below are no more than lent (checked first), which the trait requires.
+    let length = mapped.data.len();
+    assert!(length >= 256, "at least the description's bytes");
+    mapped.data.write(&[3; 256]);
     let mut read = [0_u8; 256];
-    let read_count = mapped.data.read(&mut read);
+    mapped.data.read(&mut read);
     let still = recorder::live();
     println!("PROBE 28 objects alive {live} before the drops, {still} after (the view holds the context and the buffer)");
-    let through = (written != 256 || read_count != 256 || read != [3; 256] || still + 1 < live).then(|| format!("wrote {written}, read {read_count}, objects alive {live} then {still}"));
+    let through = (read != [3; 256] || still + 1 < live).then(|| format!("read {:?}.., objects alive {live} then {still}", &read[..4]));
     assert!(outcome(28, "lent memory used after the buffer, context and device are dropped", through));
 }
 

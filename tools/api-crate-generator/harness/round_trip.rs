@@ -133,42 +133,47 @@ impl VolatileBytes for Shared {
         self.1.length.unwrap_or_else(|| self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64)
     }
 
-    /// None when any byte would lie past the end, even for no bytes past it.
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+    /// Zeros, and nothing read, when any byte would lie past the end, which the trait forbids.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= VolatileBytes::len(self));
         let mut bytes = [u8::MIN; LENGTH];
-        (fits && self.read_at(offset, &mut bytes) == LENGTH).then_some(bytes)
+        if fits {
+            self.read_at(offset, &mut bytes);
+        }
+        bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
         let held = &self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get(start..)) else { return usize::MIN };
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get(start..)) else { return };
         let count = into.len().min(rest.len()).min(self.1.short_read.unwrap_or(usize::MAX));
         into[..count].copy_from_slice(&rest[..count]);
-        count
     }
 }
 
 impl VolatileBytesMut for Shared {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= VolatileBytes::len(self));
-        fits && self.write_at(offset, &bytes) == LENGTH
+        if fits {
+            self.write_at(offset, &bytes);
+        }
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)) else { return usize::MIN };
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)) else { return };
         let count = bytes.len().min(rest.len());
         rest[..count].copy_from_slice(&bytes[..count]);
-        count
     }
 
     /// Through a buffer of ours, so that a source sharing these bytes is not borrowed while they are written.
-    fn copy_from(&mut self, offset: u64, source: &Shared, source_offset: u64, length: usize) -> usize {
+    fn copy_from(&mut self, offset: u64, source: &Shared, source_offset: u64, length: usize) {
         let room = usize::try_from(offset).ok().and_then(|start| usize::try_from(VolatileBytes::len(self)).ok()?.checked_sub(start)).map_or(usize::MIN, |left| left.min(length));
-        let mut bytes = vec![u8::MIN; room];
-        let read = source.read_at(source_offset, &mut bytes);
-        self.write_at(offset, &bytes[..read])
+        // Cut to what the source holds from its offset too, which `read_at` requires.
+        let count = usize::try_from(source_offset).ok().and_then(|start| usize::try_from(VolatileBytes::len(source)).ok()?.checked_sub(start)).map_or(usize::MIN, |left| left.min(room));
+        let mut bytes = vec![u8::MIN; count];
+        source.read_at(source_offset, &mut bytes);
+        self.write_at(offset, &bytes);
     }
 }
 
@@ -392,7 +397,9 @@ impl d3d11::DeviceContext for Toy {
         }
         if let Some(data) = data {
             let half = if DATA_SHORT.load(Ordering::SeqCst) { QUERY_DATA.len() / 2 } else { QUERY_DATA.len() };
-            data.write(&QUERY_DATA[..half]);
+            // Cut to the caller's length first, which `write` requires.
+            let count = usize::try_from(data.len()).map_or(half, |length| length.min(half));
+            data.write(&QUERY_DATA[..count]);
         }
         if DATA_FAILS.load(Ordering::SeqCst) {
             return Err(E_FAIL);
@@ -410,42 +417,47 @@ impl VolatileBytes for Bytes {
         self.0.len() as u64
     }
 
-    /// None when any byte would lie past the end, even for no bytes past it.
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+    /// Zeros, and nothing read, when any byte would lie past the end, which the trait forbids.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= VolatileBytes::len(self));
         let mut bytes = [u8::MIN; LENGTH];
-        (fits && self.read_at(offset, &mut bytes) == LENGTH).then_some(bytes)
+        if fits {
+            self.read_at(offset, &mut bytes);
+        }
+        bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
         let held = &self.0;
-        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get(start..)) else { return usize::MIN };
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get(start..)) else { return };
         let count = into.len().min(rest.len());
         into[..count].copy_from_slice(&rest[..count]);
-        count
     }
 }
 
 impl VolatileBytesMut for Bytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= VolatileBytes::len(self));
-        fits && self.write_at(offset, &bytes) == LENGTH
+        if fits {
+            self.write_at(offset, &bytes);
+        }
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
         let held = &mut self.0;
-        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)) else { return usize::MIN };
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)) else { return };
         let count = bytes.len().min(rest.len());
         rest[..count].copy_from_slice(&bytes[..count]);
-        count
     }
 
     /// Through a buffer of ours, so that a source sharing these bytes is not borrowed while they are written.
-    fn copy_from(&mut self, offset: u64, source: &Bytes, source_offset: u64, length: usize) -> usize {
+    fn copy_from(&mut self, offset: u64, source: &Bytes, source_offset: u64, length: usize) {
         let room = usize::try_from(offset).ok().and_then(|start| usize::try_from(VolatileBytes::len(self)).ok()?.checked_sub(start)).map_or(usize::MIN, |left| left.min(length));
-        let mut bytes = vec![u8::MIN; room];
-        let read = source.read_at(source_offset, &mut bytes);
-        self.write_at(offset, &bytes[..read])
+        // Cut to what the source holds from its offset too, which `read_at` requires.
+        let count = usize::try_from(source_offset).ok().and_then(|start| usize::try_from(VolatileBytes::len(source)).ok()?.checked_sub(start)).map_or(usize::MIN, |left| left.min(room));
+        let mut bytes = vec![u8::MIN; count];
+        source.read_at(source_offset, &mut bytes);
+        self.write_at(offset, &bytes);
     }
 }
 
@@ -522,40 +534,45 @@ fn the_toy_through_both_glues() {
     // READ_WRITE: the contents are lent (a discarding Map lends cleared memory, which the documentation leaves undefined).
     let mut mapped = context.map(ResourceRef::Buffer(&buffer), 0, Map(3), 0).expect("a map");
     assert_eq!(mapped.data.len(), u64::from(width), "the length the description gives");
+    // Every read and write below is the 16 bytes just checked, which the trait requires.
     let mut read = vec![0_u8; 16];
-    assert_eq!(mapped.data.read(&mut read), 16);
+    mapped.data.read(&mut read);
     assert_eq!(read, initial, "the initial bytes were copied, and Map lent them back");
     assert!(context.map(ResourceRef::Buffer(&buffer), 0, Map(4), 0).is_err(), "a subresource mapped is not mapped again");
-    assert_eq!(mapped.data.write(&[9; 16]), 16);
+    mapped.data.write(&[9; 16]);
     context.unmap(ResourceRef::Buffer(&buffer), 0);
     // The view held past the Unmap keeps its length and reaches a copy of the bytes as they were at it; what is written
     // to it then reaches neither the system nor the implementation.
     assert_eq!(mapped.data.len(), u64::from(width), "a view held past Unmap keeps its length");
     let mut read = vec![0_u8; 16];
-    assert_eq!(mapped.data.read(&mut read), 16);
+    mapped.data.read(&mut read);
     assert_eq!(read, vec![9; 16], "a view held past Unmap reads the bytes as they were at it");
-    assert_eq!(mapped.data.write(&[3; 16]), 16);
+    mapped.data.write(&[3; 16]);
     let mut again = context.map(ResourceRef::Buffer(&buffer), 0, Map(1), 0).expect("a second map");
+    assert_eq!(again.data.len(), u64::from(width), "the length the description gives");
     let mut read = vec![0_u8; 16];
-    let _ = again.data.read(&mut read);
+    again.data.read(&mut read);
     assert_eq!(read, vec![9; 16], "what the caller wrote reached the implementation at Unmap, and nothing written after it");
-    assert_eq!(mapped.data.read(&mut read), 16);
+    mapped.data.read(&mut read);
     assert_eq!(read, vec![3; 16], "a view held past Unmap keeps what was written to it");
-    assert_eq!(again.data.write(&[5; 16]), 16);
+    again.data.write(&[5; 16]);
     context.unmap(ResourceRef::Buffer(&buffer), 0);
     let read_again = context.map(ResourceRef::Buffer(&buffer), 0, Map(1), 0).expect("a read map again");
+    assert_eq!(read_again.data.len(), u64::from(width), "the length the description gives");
     let mut read = vec![0_u8; 16];
-    let _ = read_again.data.read(&mut read);
+    read_again.data.read(&mut read);
     assert_eq!(read, vec![9; 16], "what was written to memory lent for reading only did not go back");
     context.unmap(ResourceRef::Buffer(&buffer), 0);
     let discarded = context.map(ResourceRef::Buffer(&buffer), 0, Map(4), 0).expect("a discarding map");
+    assert_eq!(discarded.data.len(), u64::from(width), "the length the description gives");
     let mut read = vec![1_u8; 16];
-    let _ = discarded.data.read(&mut read);
+    discarded.data.read(&mut read);
     assert_eq!(read, vec![0; 16], "a discarding Map lends cleared memory, never an earlier lending's bytes");
     context.unmap(ResourceRef::Buffer(&buffer), 0);
     let last = context.map(ResourceRef::Buffer(&buffer), 0, Map(1), 0).expect("a third map");
+    assert_eq!(last.data.len(), u64::from(width), "the length the description gives");
     let mut read = vec![0_u8; 16];
-    let _ = last.data.read(&mut read);
+    last.data.read(&mut read);
     assert_eq!(read, vec![0; 16], "the discarding Map's cleared bytes went back at its Unmap");
     context.unmap(ResourceRef::Buffer(&buffer), 0);
 
@@ -589,7 +606,8 @@ fn the_toy_through_both_glues() {
     let long = long as usize;
     let leave_earlier = || {
         let mut read_only = context.map(ResourceRef::Buffer(&long_buffer), 0, Map(1), 0).expect("a map for reading");
-        assert_eq!(read_only.data.write(&vec![EARLIER; long]), long);
+        assert_eq!(read_only.data.len(), long as u64, "the length the description gives, which `write` requires");
+        read_only.data.write(&vec![EARLIER; long]);
         context.unmap(ResourceRef::Buffer(&long_buffer), 0);
     };
     let seen = |lie: Lie, map: Map| {
@@ -597,8 +615,9 @@ fn the_toy_through_both_glues() {
         *LIE.lock().unwrap_or_else(PoisonError::into_inner) = lie;
         let mapped = context.map(ResourceRef::Buffer(&long_buffer), 0, map, 0).expect("a map");
         *LIE.lock().unwrap_or_else(PoisonError::into_inner) = Lie { short_read: None, length: None };
+        assert_eq!(mapped.data.len(), long as u64, "the length the description gives, which `read` requires");
         let mut seen = vec![EARLIER; long];
-        assert_eq!(mapped.data.read(&mut seen), long);
+        mapped.data.read(&mut seen);
         context.unmap(ResourceRef::Buffer(&long_buffer), 0);
         seen
     };

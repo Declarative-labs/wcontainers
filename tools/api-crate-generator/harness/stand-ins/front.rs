@@ -200,42 +200,47 @@ impl VolatileBytes for FrontMapped {
         lock(&self.0).len() as u64
     }
 
-    /// None when any byte would lie past the end, even for no bytes past it.
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+    /// Zeros, and nothing read, when any byte would lie past the end, which the trait forbids.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= VolatileBytes::len(self));
         let mut bytes = [u8::MIN; LENGTH];
-        (fits && self.read_at(offset, &mut bytes) == LENGTH).then_some(bytes)
+        if fits {
+            self.read_at(offset, &mut bytes);
+        }
+        bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
         let held = &lock(&self.0);
-        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get(start..)) else { return usize::MIN };
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get(start..)) else { return };
         let count = into.len().min(rest.len());
         into[..count].copy_from_slice(&rest[..count]);
-        count
     }
 }
 
 impl VolatileBytesMut for FrontMapped {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= VolatileBytes::len(self));
-        fits && self.write_at(offset, &bytes) == LENGTH
+        if fits {
+            self.write_at(offset, &bytes);
+        }
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
         let mut held = lock(&self.0);
-        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)) else { return usize::MIN };
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)) else { return };
         let count = bytes.len().min(rest.len());
         rest[..count].copy_from_slice(&bytes[..count]);
-        count
     }
 
     /// Through a buffer of ours, so that a source sharing these bytes is not borrowed while they are written.
-    fn copy_from(&mut self, offset: u64, source: &FrontMapped, source_offset: u64, length: usize) -> usize {
+    fn copy_from(&mut self, offset: u64, source: &FrontMapped, source_offset: u64, length: usize) {
         let room = usize::try_from(offset).ok().and_then(|start| usize::try_from(VolatileBytes::len(self)).ok()?.checked_sub(start)).map_or(usize::MIN, |left| left.min(length));
-        let mut bytes = vec![u8::MIN; room];
-        let read = source.read_at(source_offset, &mut bytes);
-        self.write_at(offset, &bytes[..read])
+        // Cut to what the source holds from its offset too, which `read_at` requires.
+        let count = usize::try_from(source_offset).ok().and_then(|start| usize::try_from(VolatileBytes::len(source)).ok()?.checked_sub(start)).map_or(usize::MIN, |left| left.min(room));
+        let mut bytes = vec![u8::MIN; count];
+        source.read_at(source_offset, &mut bytes);
+        self.write_at(offset, &bytes);
     }
 }
 
@@ -702,7 +707,10 @@ impl d3d11::DeviceContext for FrontContext {
         }
         let Some(result) = *lock(&query.0.result) else { return Err(HResult(1)) };
         if let Some(data) = data {
-            data.write(&query_bytes(query.0.desc.query.0 == QUERY_EVENT, result));
+            // Cut to the caller's length first, which `write` requires (the check above already made them equal).
+            let bytes = query_bytes(query.0.desc.query.0 == QUERY_EVENT, result);
+            let count = usize::try_from(data.len()).map_or(bytes.len(), |length| length.min(bytes.len()));
+            data.write(&bytes[..count]);
         }
         Ok(())
     }

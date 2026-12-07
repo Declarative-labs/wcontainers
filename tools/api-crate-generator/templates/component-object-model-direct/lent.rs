@@ -18,10 +18,11 @@
 
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
-use wcontainers_volatile_bytes::{SharedVolatileBytes, StandaloneVolatileBytes, VolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 use crate::key::GlueKey;
+use crate::pointers::fitting;
 
 /// The smallest block of the pool.
 const SMALLEST: usize = 64;
@@ -73,6 +74,7 @@ impl ForeignLent {
         let Err(shared) = Arc::try_unwrap(self.0) else { return };
         let mut view = shared.view.write().unwrap_or_else(PoisonError::into_inner);
         let View::Lent(lent) = &*view else { return };
+        // Exactly the view's length, which `read_at` requires.
         let mut kept = vec![u8::MIN; shared.length];
         lent.read_at(u64::MIN, &mut kept);
         *view = View::Kept(kept);
@@ -89,11 +91,11 @@ impl ForeignLent {
     }
 }
 
-/// Returns the bytes from `offset` of `bytes` that a buffer of `buffer` bytes takes: the shorter of the two; none from
-/// an offset past the end.
-fn kept_range(bytes: &[u8], offset: u64, buffer: usize) -> Option<core::ops::Range<usize>> {
-    let start = usize::try_from(offset).ok().filter(|start| *start <= bytes.len())?;
-    Some(start..start + buffer.min(bytes.len() - start))
+/// Returns the bytes from `offset` of `bytes` that `count` bytes take, which the caller has cut to `fitting` first.
+fn kept_range(bytes: &[u8], offset: u64, count: usize) -> Option<core::ops::Range<usize>> {
+    let start = usize::try_from(offset).ok()?;
+    let range = start..start.checked_add(count)?;
+    bytes.get(range.clone()).map(|_| range)
 }
 
 /// Returns a buffer of `length` zero bytes, or none when the allocator cannot give it.
@@ -104,54 +106,67 @@ fn buffer(length: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// The trait requires every offset and length to lie inside; a caller that asks past the end anyway (the glue does
+/// not trust the implementation that holds this view) gets the bytes that lie inside and nothing past them.
 impl VolatileBytes for ForeignLent {
     fn len(&self) -> u64 {
         self.0.length as u64
     }
 
-    /// None when any byte would lie past the end, even for no bytes past it.
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
-        let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= VolatileBytes::len(self));
+    /// Reads nothing, and gives zeros, when any byte would lie past the end.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
-        (fits && self.read_at(offset, &mut bytes) == LENGTH).then_some(bytes)
+        if fitting(VolatileBytes::len(self), offset, LENGTH) == Some(LENGTH) {
+            self.read_at(offset, &mut bytes);
+        }
+        bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+    /// Reads the bytes that lie inside, into the start of `into`; the rest of `into` is left as it was.
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
+        let Some(count) = fitting(VolatileBytes::len(self), offset, into.len()) else { return };
+        let into = &mut into[..count];
         self.reading(|view| match view {
             View::Lent(lent) => lent.read_at(offset, into),
-            View::Kept(bytes) => kept_range(bytes, offset, into.len()).map_or(usize::MIN, |range| {
-                let count = range.len();
-                into[..count].copy_from_slice(&bytes[range]);
-                count
-            }),
-        })
+            View::Kept(bytes) => {
+                if let Some(range) = kept_range(bytes, offset, count) {
+                    into.copy_from_slice(&bytes[range]);
+                }
+            }
+        });
     }
 }
 
 impl VolatileBytesMut for ForeignLent {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end <= self.0.length);
-        fits && self.write_at(offset, &bytes) == LENGTH
+    /// Writes nothing when any byte would lie past the end.
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+        if fitting(VolatileBytes::len(self), offset, LENGTH) == Some(LENGTH) {
+            self.write_at(offset, &bytes);
+        }
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+    /// Writes the start of `bytes` that lies inside.
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+        let Some(count) = fitting(VolatileBytes::len(self), offset, bytes.len()) else { return };
+        let bytes = &bytes[..count];
         self.writing(|view| match view {
             View::Lent(lent) => lent.write_at(offset, bytes),
-            View::Kept(kept) => kept_range(kept, offset, bytes.len()).map_or(usize::MIN, |range| {
-                let count = range.len();
-                kept[range].copy_from_slice(&bytes[..count]);
-                count
-            }),
-        })
+            View::Kept(kept) => {
+                if let Some(range) = kept_range(kept, offset, count) {
+                    kept[range].copy_from_slice(bytes);
+                }
+            }
+        });
     }
 
     /// Copies the source's bytes into a buffer of ours under its lock, then into this view under this view's: the two
-    /// may be clones of one block, so no lock is taken while the other is held.
-    fn copy_from(&mut self, offset: u64, source: &ForeignLent, source_offset: u64, length: usize) -> usize {
-        let room = usize::try_from(offset).ok().and_then(|start| self.0.length.checked_sub(start)).map_or(usize::MIN, |left| left.min(length));
-        let mut bytes = vec![u8::MIN; room];
-        let read = source.read_at(source_offset, &mut bytes);
-        self.write_at(offset, &bytes[..read])
+    /// may be clones of one block, so no lock is taken while the other is held. Copies as many as lie inside both.
+    fn copy_from(&mut self, offset: u64, source: &ForeignLent, source_offset: u64, length: usize) {
+        let Some(room) = fitting(VolatileBytes::len(self), offset, length) else { return };
+        let Some(count) = fitting(VolatileBytes::len(source), source_offset, room) else { return };
+        let mut bytes = vec![u8::MIN; count];
+        source.read_at(source_offset, &mut bytes);
+        self.write_at(offset, &bytes);
     }
 }
 
@@ -222,6 +237,7 @@ impl Shadow {
                 PoolBlock { view: PointerBytes::new(config), address: block.expose_provenance(), class }
             }
         };
+        // No longer than the block: `length` is at most its class, which `narrow` requires.
         let view = block.view.narrow(u64::MIN, length as u64);
         Some(Shadow(Some(block), view))
     }
@@ -240,6 +256,9 @@ impl Shadow {
     /// the source did not give are the buffer's zeros or what the source left in it, never an earlier lending's. The
     /// buffer comes from Rust's allocator, which ends the process when it cannot give it, as any `Vec` does: it is no
     /// longer than the block this shadow already holds.
+    ///
+    /// The caller made this shadow no longer than the source's `len` (the glue asks it once, at Map), which is the
+    /// length check `read` requires; the shadow's own view is exactly `self.length()` bytes long.
     pub fn fill_from(&mut self, source: &impl VolatileBytes) {
         let mut bytes = vec![u8::MIN; self.length()];
         source.read(&mut bytes);
@@ -248,6 +267,9 @@ impl Shadow {
 
     /// Copies the bytes the C side left out by one `write` of `target`, from a buffer of ours (from Rust's allocator,
     /// as `fill_from`'s).
+    ///
+    /// The target is the view `fill_from` was given at Map, whose length never changes, and this shadow is no longer
+    /// than it: the length check `write` requires.
     pub fn empty_into(&self, target: &mut impl VolatileBytesMut) {
         let mut bytes = vec![u8::MIN; self.length()];
         self.1.read_at(u64::MIN, &mut bytes);
@@ -258,14 +280,11 @@ impl Shadow {
     /// shows nothing of an earlier lending, with no read of the implementation's bytes.
     pub fn clear(&mut self) {
         const ZEROS: [u8; 4096] = [0; 4096];
-        // Ends where `write_at` writes nothing: at the end of the bytes lent.
+        // Each write is cut to what is left of the bytes lent, which `write_at` requires.
         let mut at = 0_u64;
-        loop {
-            let written = self.1.write_at(at, &ZEROS);
-            if written == 0 {
-                return;
-            }
-            at += written as u64;
+        while let Some(count) = fitting(self.1.len(), at, ZEROS.len()).filter(|count| *count > 0) {
+            self.1.write_at(at, &ZEROS[..count]);
+            at += count as u64;
         }
     }
 }

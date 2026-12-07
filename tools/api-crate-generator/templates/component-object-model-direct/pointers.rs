@@ -9,7 +9,7 @@
 
 use core::ffi::c_void;
 
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// The C library's `memcpy`, read back by a volatile load so that the compiler cannot know which function it calls
@@ -104,13 +104,71 @@ pub unsafe fn read_text(pointer: *const u8, unit: usize, most: usize) -> Option<
     body()
 }
 
-/// Returns writable bytes of `length` bytes at `pointer`, or none for null.
+/// Returns how many of `wanted` bytes from `offset` lie inside `length` bytes, or none for an offset past the end.
+/// Every read and write of an owner's view in this crate is cut to this first: his views copy exactly the bytes asked
+/// and, in a release build, check no bounds.
+pub(crate) fn fitting(length: u64, offset: u64, wanted: usize) -> Option<usize> {
+    let left = length.checked_sub(offset)?;
+    Some(usize::try_from(left).map_or(wanted, |left| left.min(wanted)))
+}
+
+/// The C side's bytes as an implementation is lent them: the owner's view, with every read and write cut to it first.
+/// The trait requires each to lie inside; the glue does not trust an implementation to keep that, and the owner's view
+/// checks no bounds in a release build, so a call past the end reaches only the bytes inside, and none past them.
+pub struct CheckedBytes(PointerBytes);
+
+impl VolatileBytes for CheckedBytes {
+    fn len(&self) -> u64 {
+        self.0.len()
+    }
+
+    /// Reads nothing, and gives zeros, when any byte would lie past the end.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+        let mut bytes = [u8::MIN; LENGTH];
+        if fitting(self.0.len(), offset, LENGTH) == Some(LENGTH) {
+            self.0.read_at(offset, &mut bytes);
+        }
+        bytes
+    }
+
+    /// Reads the bytes that lie inside, into the start of `into`; the rest of `into` is left as it was.
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
+        if let Some(count) = fitting(self.0.len(), offset, into.len()) {
+            self.0.read_at(offset, &mut into[..count]);
+        }
+    }
+}
+
+impl VolatileBytesMut for CheckedBytes {
+    /// Writes nothing when any byte would lie past the end.
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+        if fitting(self.0.len(), offset, LENGTH) == Some(LENGTH) {
+            self.0.write_at(offset, &bytes);
+        }
+    }
+
+    /// Writes the start of `bytes` that lies inside.
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+        if let Some(count) = fitting(self.0.len(), offset, bytes.len()) {
+            self.0.write_at(offset, &bytes[..count]);
+        }
+    }
+
+    /// Copies as many as lie inside both views; the two may be views of the same bytes, which the owner's copy allows.
+    fn copy_from(&mut self, offset: u64, source: &CheckedBytes, source_offset: u64, length: usize) {
+        let Some(room) = fitting(self.0.len(), offset, length) else { return };
+        let Some(count) = fitting(source.0.len(), source_offset, room) else { return };
+        self.0.copy_from(offset, &source.0, source_offset, count);
+    }
+}
+
+/// Returns writable bytes of `length` bytes at `pointer`, every read and write cut to them, or none for null.
 ///
 /// # Safety
 /// The metadata promises `length` writable bytes at `pointer` (`Out`, a `MemorySize` count), which are also
 /// readable, from any thread while the view lives, and the view does not outlive the call.
 #[expect(unsafe_code, reason = "the promise of an output pointer and a length from the C side")]
-pub unsafe fn writable_at(pointer: *mut u8, length: usize) -> Option<PointerBytes> {
+pub unsafe fn writable_at(pointer: *mut u8, length: usize) -> Option<CheckedBytes> {
     #[deny(unsafe_code)]
     let body = move || {
         if pointer.is_null() {
@@ -119,12 +177,13 @@ pub unsafe fn writable_at(pointer: *mut u8, length: usize) -> Option<PointerByte
         #[expect(unsafe_code, reason = "an output pointer and a length from the C side")]
         // SAFETY: the caller's promise, which is the promise `PointerAndLength::new` asks for.
         let config = unsafe { PointerAndLength::new(pointer, length) };
-        Some(PointerBytes::new(config))
+        Some(CheckedBytes(PointerBytes::new(config)))
     };
     body()
 }
 
-/// Writes `bytes` to `pointer` and returns false for null.
+/// Writes `bytes` to `pointer` and returns false for null; the view is made exactly `bytes.len()` long, which `write`
+/// requires.
 ///
 /// # Safety
 /// As `writable_at`, for `bytes.len()` bytes.
@@ -137,7 +196,8 @@ pub unsafe fn write_bytes(pointer: *mut u8, bytes: &[u8]) -> bool {
         let Some(mut view) = (unsafe { writable_at(pointer, bytes.len()) }) else {
             return false;
         };
-        view.write(bytes) == bytes.len()
+        view.write(bytes);
+        true
     };
     body()
 }

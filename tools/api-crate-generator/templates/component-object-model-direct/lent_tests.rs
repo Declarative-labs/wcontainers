@@ -46,22 +46,85 @@ mod revoked_conformance {
     wcontainers_volatile_bytes_conformance::tests!(super::revoked());
 }
 
-/// Copies the bytes in from `bytes`, as many as both hold, as the C side writes them, and returns how many.
+/// The C side's bytes as an implementation is lent them, over the block at `address`.
+fn checked_at(address: usize) -> crate::pointers::CheckedBytes {
+    #[expect(unsafe_code, reason = "the test's own block, standing for the C side's output bytes")]
+    // SAFETY: `block` gave up the block, which is never freed, so it is readable and writable for life.
+    unsafe { crate::pointers::writable_at(core::ptr::with_exposed_provenance_mut::<u8>(address), LENGTH) }.expect("not null")
+}
+
+mod checked_conformance {
+    wcontainers_volatile_bytes_conformance::tests!(super::checked_at(super::block()));
+}
+
+/// An implementation lent the C side's bytes may ask past their end, which the trait forbids: only the bytes inside
+/// are read or written. The block is one byte longer than the view, so a write one past the end shows in it.
+#[test]
+fn the_c_side_s_bytes_lent_to_an_implementation_reach_only_the_bytes_inside() {
+    let address = Box::into_raw(vec![FILL; LENGTH + 1].into_boxed_slice()).cast::<u8>().expose_provenance();
+    let mut bytes = checked_at(address);
+    let whole = lent_keeping_length(address, LENGTH + 1);
+    let end = LENGTH as u64;
+    assert_eq!(bytes.len(), end);
+    let mut into = [0x11_u8; 4];
+    bytes.read_at(end - 2, &mut into);
+    assert_eq!(into, [FILL, FILL, 0x11, 0x11], "the two bytes inside, and nothing past them");
+    for offset in [end, end + 1, u64::MAX] {
+        let mut into = [0x11_u8; 4];
+        bytes.read_at(offset, &mut into);
+        assert_eq!(into, [0x11; 4], "offset {offset}");
+    }
+    assert_eq!(bytes.read_array_at::<4>(end - 2), [u8::MIN; 4], "an array that does not fit reads nothing");
+    assert_eq!(bytes.read_array_at::<2>(end - 2), [FILL; 2]);
+    bytes.write_at(end - 1, &[1, 2, 3]);
+    bytes.write_array_at(end - 1, [4, 5]);
+    bytes.write_at(end, &[6]);
+    bytes.write_at(u64::MAX, &[6]);
+    bytes.write_array_at(u64::MAX, [6]);
+    let mut source = checked_at(block());
+    source.write(&[7; LENGTH]);
+    bytes.copy_from(end - 1, &source, 0, 4);
+    assert_eq!(bytes.read_array_at::<1>(end - 1), [7], "a copy past the end copies the byte inside");
+    bytes.copy_from(0, &source, end - 1, 4);
+    bytes.copy_from(end, &source, 0, 4);
+    bytes.copy_from(0, &source, u64::MAX, 4);
+    let mut expected = vec![FILL; LENGTH + 1];
+    expected[0] = 7;
+    expected[LENGTH - 1] = 7;
+    let mut seen = vec![u8::MIN; LENGTH + 1];
+    whole.read(&mut seen);
+    assert_eq!(seen, expected, "the byte past the view was never written");
+}
+
+/// Lent memory of `length` bytes over the block at `address`.
+fn lent_keeping_length(address: usize, length: usize) -> ForeignLent {
+    #[expect(unsafe_code, reason = "the test's own block, standing for memory the system lends")]
+    // SAFETY: the caller's block was given up and is never freed, so its `length` bytes are readable and writable.
+    unsafe {
+        ForeignLent::new(address, length, Vec::new())
+    }
+}
+
+/// Copies the bytes in from `bytes`, as many as both hold, as the C side writes them, and returns how many: the
+/// shadow's view is cut to first, which `write_at` requires.
 fn fill(shadow: &mut Shadow, bytes: &[u8]) -> usize {
-    shadow.1.write_at(u64::MIN, bytes)
+    let count = bytes.len().min(shadow.length());
+    shadow.1.write_at(u64::MIN, &bytes[..count]);
+    count
 }
 
 /// Returns a copy of the bytes lent, as the C side reads them.
 fn contents(shadow: &Shadow) -> Vec<u8> {
     let mut bytes = vec![u8::MIN; shadow.length()];
-    assert_eq!(shadow.1.read_at(u64::MIN, &mut bytes), bytes.len());
+    shadow.1.read_at(u64::MIN, &mut bytes);
     bytes
 }
 
 /// Returns every byte of the view, read from the start.
 fn all(bytes: &impl VolatileBytes) -> Vec<u8> {
+    assert_eq!(bytes.len(), LENGTH as u64, "every view here is the block's length, which `read` requires");
     let mut into = vec![u8::MIN; LENGTH];
-    assert_eq!(bytes.read(&mut into), LENGTH);
+    bytes.read(&mut into);
     into
 }
 
@@ -71,21 +134,22 @@ fn a_clone_held_through_a_revoke_keeps_the_length_and_the_bytes_as_they_were() {
     let glue = lent_at(address);
     let mut caller = glue.clone();
     let mut other = glue.clone();
-    assert_eq!(caller.write_at(10, &[1, 2, 3]), 3);
+    caller.write_at(10, &[1, 2, 3]);
     glue.revoke(GlueKey::OWN);
     let mut expected = vec![FILL; LENGTH];
     expected[10..13].copy_from_slice(&[1, 2, 3]);
     assert_eq!(caller.len(), LENGTH as u64);
     assert_eq!(all(&caller), expected);
     // A write after the revoke reaches the copy, which every clone sees, and never the system's memory.
-    assert_eq!(caller.write_at(0, &[7; 4]), 4);
-    assert_eq!(other.read_array_at::<4>(0), Some([7; 4]));
+    caller.write_at(0, &[7; 4]);
+    assert_eq!(other.read_array_at::<4>(0), [7; 4]);
     assert_eq!(all(&lent_at(address)), expected);
     // A second revoke, of another clone, keeps the copy.
     caller.clone().revoke(GlueKey::OWN);
-    assert_eq!(caller.read_array_at::<4>(0), Some([7; 4]));
-    assert_eq!(other.write_at(LENGTH as u64 - 1, &[9, 9]), 1);
-    assert_eq!(caller.read_array_at::<1>(LENGTH as u64 - 1), Some([9]));
+    assert_eq!(caller.read_array_at::<4>(0), [7; 4]);
+    // Past the end, which the trait's requirement forbids and an implementation may still ask: only the byte inside.
+    other.write_at(LENGTH as u64 - 1, &[9, 9]);
+    assert_eq!(caller.read_array_at::<1>(LENGTH as u64 - 1), [9]);
     assert_eq!(all(&lent_at(address)), expected);
 }
 
@@ -112,8 +176,10 @@ fn a_revoke_of_the_only_handle_lets_go_of_what_it_keeps() {
     assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 2, "a revoke of the only handle lets go of them at once");
 }
 
+/// The trait requires every read and write to lie inside; the implementation the glue lends this view to is not
+/// trusted to keep that, so a call past the end touches only the bytes inside, and none past them.
 #[test]
-fn reads_and_writes_follow_the_owner_rules_at_the_end() {
+fn reads_and_writes_past_the_end_reach_only_the_bytes_inside() {
     for revoked in [false, true] {
         let mut bytes = lent_at(block());
         let held = bytes.clone();
@@ -121,26 +187,33 @@ fn reads_and_writes_follow_the_owner_rules_at_the_end() {
             bytes.clone().revoke(GlueKey::OWN);
         }
         let end = LENGTH as u64;
-        assert_eq!(bytes.read_array_at::<4>(end - 4), Some([FILL; 4]), "revoked {revoked}");
-        assert_eq!(bytes.read_array_at::<4>(end - 3), None, "revoked {revoked}");
-        assert_eq!(bytes.read_array_at::<0>(end), Some([]), "revoked {revoked}");
-        assert_eq!(bytes.read_array_at::<1>(end), None, "revoked {revoked}");
+        assert_eq!(bytes.read_array_at::<4>(end - 4), [FILL; 4], "revoked {revoked}");
+        // An array that does not fit reads nothing and gives zeros.
+        assert_eq!(bytes.read_array_at::<4>(end - 3), [u8::MIN; 4], "revoked {revoked}");
+        assert_eq!(bytes.read_array_at::<0>(end), [], "revoked {revoked}");
+        assert_eq!(bytes.read_array_at::<1>(end), [u8::MIN], "revoked {revoked}");
         let mut into = [u8::MIN; 8];
-        assert_eq!(bytes.read_at(end - 3, &mut into), 3, "revoked {revoked}");
+        bytes.read_at(end - 3, &mut into);
         assert_eq!(into, [FILL, FILL, FILL, 0, 0, 0, 0, 0], "revoked {revoked}");
-        assert_eq!(bytes.read_at(end, &mut into), 0, "revoked {revoked}");
-        assert_eq!(bytes.read_at(end + 1, &mut into), 0, "revoked {revoked}");
-        assert_eq!(bytes.read_at(u64::MAX, &mut into), 0, "revoked {revoked}");
+        for offset in [end, end + 1, u64::MAX] {
+            let mut into = [0x11_u8; 8];
+            bytes.read_at(offset, &mut into);
+            assert_eq!(into, [0x11; 8], "revoked {revoked}, offset {offset}");
+        }
         // A write that does not fit writes nothing.
-        assert!(!bytes.write_array_at(end - 1, [1, 2]), "revoked {revoked}");
-        assert_eq!(held.read_array_at::<1>(end - 1), Some([FILL]), "revoked {revoked}");
-        assert!(!bytes.write_array_at(u64::MAX, [1]), "revoked {revoked}");
-        assert!(bytes.write_array_at(end - 2, [1, 2]), "revoked {revoked}");
-        assert_eq!(held.read_array_at::<2>(end - 2), Some([1, 2]), "revoked {revoked}");
-        assert_eq!(bytes.write_at(end - 1, &[3, 4, 5]), 1, "revoked {revoked}");
-        assert_eq!(bytes.write_at(end, &[3]), 0, "revoked {revoked}");
-        assert_eq!(bytes.write_at(end + 1, &[3]), 0, "revoked {revoked}");
-        assert_eq!(held.read_array_at::<2>(end - 2), Some([1, 3]), "revoked {revoked}");
+        bytes.write_array_at(end - 1, [1, 2]);
+        assert_eq!(held.read_array_at::<2>(end - 2), [FILL; 2], "revoked {revoked}");
+        bytes.write_array_at(u64::MAX, [1]);
+        bytes.write_array_at(end - 2, [1, 2]);
+        assert_eq!(held.read_array_at::<2>(end - 2), [1, 2], "revoked {revoked}");
+        bytes.write_at(end - 1, &[3, 4, 5]);
+        bytes.write_at(end, &[6]);
+        bytes.write_at(end + 1, &[6]);
+        bytes.write_at(u64::MAX, &[6]);
+        assert_eq!(held.read_array_at::<2>(end - 2), [1, 3], "revoked {revoked}");
+        let mut expected = vec![FILL; LENGTH];
+        expected[LENGTH - 2..].copy_from_slice(&[1, 3]);
+        assert_eq!(all(&held), expected, "revoked {revoked}: nothing else written");
     }
 }
 
@@ -149,22 +222,27 @@ fn copy_from_moves_as_many_as_both_views_hold() {
     let source = lent_at(block());
     let mut source_writer = source.clone();
     let end = LENGTH as u64;
-    assert_eq!(source_writer.write_at(0, &[1, 2, 3, 4, 5, 6, 7, 8]), 8);
-    assert_eq!(source_writer.write_at(end - 3, &[9, 10, 11]), 3);
+    source_writer.write_at(0, &[1, 2, 3, 4, 5, 6, 7, 8]);
+    source_writer.write_at(end - 3, &[9, 10, 11]);
     let mut target = lent_at(block());
-    // Cut by the target's room, then by the source's.
-    assert_eq!(target.copy_from(end - 2, &source, 0, 5), 2);
-    assert_eq!(target.read_array_at::<2>(end - 2), Some([1, 2]));
-    assert_eq!(target.copy_from(0, &source, end - 3, 5), 3);
-    assert_eq!(target.read_array_at::<4>(0), Some([9, 10, 11, FILL]));
-    assert_eq!(target.copy_from(4, &source, 2, 3), 3);
-    assert_eq!(target.read_array_at::<4>(3), Some([FILL, 3, 4, 5]));
-    assert_eq!(target.copy_from(end + 1, &source, 0, 5), 0);
-    assert_eq!(target.copy_from(0, &source, end + 1, 5), 0);
+    // Past the end, which the trait forbids and an implementation may still ask: cut by the target's room, then by
+    // the source's.
+    target.copy_from(end - 2, &source, 0, 5);
+    assert_eq!(target.read_array_at::<3>(end - 3), [FILL, 1, 2]);
+    target.copy_from(0, &source, end - 3, 5);
+    assert_eq!(target.read_array_at::<4>(0), [9, 10, 11, FILL]);
+    target.copy_from(4, &source, 2, 3);
+    assert_eq!(target.read_array_at::<5>(3), [FILL, 3, 4, 5, FILL]);
+    let before = all(&target);
+    target.copy_from(end + 1, &source, 0, 5);
+    target.copy_from(0, &source, end + 1, 5);
+    target.copy_from(u64::MAX, &source, 0, 5);
+    target.copy_from(0, &source, u64::MAX, 5);
+    assert_eq!(all(&target), before, "an offset past the end copies nothing");
     // Between clones of one block, overlapping: as if every byte were read before any is written.
     let mut same = source.clone();
-    assert_eq!(same.copy_from(2, &source, 0, 4), 4);
-    assert_eq!(source.read_array_at::<8>(0), Some([1, 2, 1, 2, 3, 4, 7, 8]));
+    same.copy_from(2, &source, 0, 4);
+    assert_eq!(source.read_array_at::<8>(0), [1, 2, 1, 2, 3, 4, 7, 8]);
 }
 
 /// Held by each test that drops a block while lent, so that the abandoned blocks' sums are each test's own.
@@ -194,14 +272,14 @@ fn a_shadow_fills_from_one_read_and_empties_by_one_write_of_its_own_length() {
     shadow.clear();
     let source = lent_at(block());
     let mut writer = source.clone();
-    assert_eq!(writer.write_at(0, &[1, 2, 3]), 3);
+    writer.write_at(0, &[1, 2, 3]);
     shadow.fill_from(&source);
     let mut expected = vec![FILL; LENGTH - 1];
     expected[..3].copy_from_slice(&[1, 2, 3]);
     assert_eq!(contents(&shadow), expected.clone());
     // A target of other bytes than the shadow's, so that every byte the write leaves out shows.
     let mut target = lent_at(block());
-    assert_eq!(target.write(&[u8::MIN; LENGTH]), LENGTH);
+    target.write(&[u8::MIN; LENGTH]);
     shadow.empty_into(&mut target);
     expected.push(u8::MIN);
     assert_eq!(all(&target), expected);
@@ -213,13 +291,12 @@ fn a_shadow_fills_from_one_read_and_empties_by_one_write_of_its_own_length() {
 /// What an earlier lending left in a block: a byte no read or clear of a later lending may show.
 const EARLIER: u8 = 0xee;
 
-/// An implementation's view as a lying one may give it: its length, and a read that writes `wrote` bytes of `value`
-/// into the buffer it is given and answers `answered`, whatever it wrote.
+/// An implementation's view as a lying one may give it: its length, and a read that writes only `wrote` bytes of
+/// `value` into the buffer it is given, whatever the trait promises.
 struct ShortRead {
     length: u64,
     wrote: usize,
     value: u8,
-    answered: usize,
 }
 
 impl VolatileBytes for ShortRead {
@@ -227,14 +304,13 @@ impl VolatileBytes for ShortRead {
         self.length
     }
 
-    fn read_array_at<const COUNT: usize>(&self, _offset: u64) -> Option<[u8; COUNT]> {
-        None
+    fn read_array_at<const COUNT: usize>(&self, _offset: u64) -> [u8; COUNT] {
+        [u8::MIN; COUNT]
     }
 
-    fn read_at(&self, _offset: u64, into: &mut [u8]) -> usize {
+    fn read_at(&self, _offset: u64, into: &mut [u8]) {
         let wrote = self.wrote.min(into.len());
         into[..wrote].fill(self.value);
-        self.answered
     }
 }
 
@@ -255,21 +331,19 @@ fn a_short_read_at_map_shows_zeros_past_it_never_an_earlier_lending() {
     const LENT: usize = 300;
     const GIVEN: usize = 100;
     let mut shadow = on_an_earlier_lending(LENT);
-    // An honest short read: the bytes it gave, then zeros.
-    shadow.fill_from(&ShortRead { length: LENT as u64, wrote: GIVEN, value: 0x11, answered: GIVEN });
+    // A read that fills only part of the buffer: the bytes it gave, then zeros.
+    shadow.fill_from(&ShortRead { length: LENT as u64, wrote: GIVEN, value: 0x11 });
     let mut expected = vec![u8::MIN; LENT];
     expected[..GIVEN].fill(0x11);
     assert_eq!(contents(&shadow), expected);
-    // A read that answers fewer bytes than it wrote: every byte it left in our buffer, and none of the earlier lending.
+    // A whole read: every byte it left in our buffer, and none of the earlier lending.
     assert_eq!(fill(&mut shadow, &[EARLIER; LENT]), LENT);
-    shadow.fill_from(&ShortRead { length: LENT as u64, wrote: LENT, value: 0x22, answered: 7 });
+    shadow.fill_from(&ShortRead { length: LENT as u64, wrote: LENT, value: 0x22 });
     assert_eq!(contents(&shadow), vec![0x22; LENT]);
-    // A read that gives nothing, answering none or more than it was asked for: zeros.
-    for answered in [usize::MIN, LENT + 1, usize::MAX] {
-        assert_eq!(fill(&mut shadow, &[EARLIER; LENT]), LENT);
-        shadow.fill_from(&ShortRead { length: LENT as u64, wrote: 0, value: 0x33, answered });
-        assert_eq!(contents(&shadow), vec![u8::MIN; LENT], "answered {answered}");
-    }
+    // A read that gives nothing: zeros.
+    assert_eq!(fill(&mut shadow, &[EARLIER; LENT]), LENT);
+    shadow.fill_from(&ShortRead { length: LENT as u64, wrote: 0, value: 0x33 });
+    assert_eq!(contents(&shadow), vec![u8::MIN; LENT]);
     shadow.give_back();
 }
 

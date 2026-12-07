@@ -92,12 +92,13 @@ fn every_group_of_interfaces_keeps_the_facts_the_marks_rely_on() {
         }
         // The memory lent stays whole under its view: the system's until the glue's own Unmap, and after the group's
         // Unmap a copy of its own, of the same length.
-        let pattern = vec![0x3c_u8; length];
-        let written = lent.data.write(&pattern);
-        let mut back = vec![0_u8; length];
-        let read = lent.data.read(&mut back);
         let ended = hostile::reached("ID3D11DeviceContext::Unmap") != unmaps_before;
-        assert_eq!((written, read), (length, length), "{interfaces:?}: the memory lent was cut short (ended by an Unmap: {ended})");
+        assert_eq!(lent.data.len(), length as u64, "{interfaces:?}: the memory lent was cut short (ended by an Unmap: {ended})");
+        // The length just checked, which `write` and `read` require.
+        let pattern = vec![0x3c_u8; length];
+        lent.data.write(&pattern);
+        let mut back = vec![0_u8; length];
+        lent.data.read(&mut back);
         assert_eq!(back, pattern, "{interfaces:?}: the memory lent changed under its view (ended by an Unmap: {ended})");
         // The objects held before still answer as they did.
         assert_eq!(buffer.get_desc(), desc_before, "{interfaces:?}: the buffer's description changed");

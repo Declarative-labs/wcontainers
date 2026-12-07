@@ -35,7 +35,29 @@ step "build the crates written, in a workspace of their own"
 build=$work/build
 rm -rf "$build"; mkdir -p "$build/crates"
 cp -r "$work/first/crates/." "$build/crates/"
-for crate in volatile-bytes byte-sink byte-source; do cp -r "$repository/crates/$crate" "$build/crates/"; done
+# The repository crates the written ones name, and every crate those name by path in turn (the owner's crates change
+# what they depend on, so no fixed list is kept here).
+wanted="volatile-bytes byte-sink byte-source"
+while [ -n "$wanted" ]; do
+    next=""
+    for crate in $wanted; do
+        # The first folder under crates/ only: a path into a crate's own folders names that crate.
+        crate=${crate%%/*}
+        [ -e "$build/crates/$crate" ] && continue
+        cp -r "$repository/crates/$crate" "$build/crates/"
+        for manifest in $(find "$repository/crates/$crate" -name Cargo.toml); do
+            for path in $(sed -n 's#.*path = "\([^"]*\)".*#\1#p' "$manifest"); do
+                named=$(realpath -m "$(dirname "$manifest")/$path")
+                case $named in "$repository/crates/"*) next="$next ${named#"$repository/crates/"}" ;; esac
+            done
+        done
+    done
+    wanted=$next
+done
+echo "repository crates copied: $(cd "$build/crates" && for c in *; do [ -e "$work/first/crates/$c" ] || printf '%s ' "$c"; done)"
+# The repository's lock, so that the outside crates the copied ones name (vstd and what it brings) are the versions
+# the repository builds with.
+cp "$repository/Cargo.lock" "$build/"
 # The owner's pointer crate is what the direct crates copy bytes with; his other implementations are not needed.
 find "$build/crates/volatile-bytes/implementation" -mindepth 1 -maxdepth 1 -not -name pointer -exec rm -rf {} +
 mkdir -p "$build/.cargo"; cp "$repository/.cargo/config.toml" "$build/.cargo/"

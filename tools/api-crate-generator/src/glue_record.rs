@@ -96,42 +96,47 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64
     }
 
-    /// None when any byte would lie past the end, even for no bytes past it.
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+    /// Zeros, and nothing read, when any byte would lie past the end, which the trait forbids.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= wcontainers_volatile_bytes::VolatileBytes::len(self));
         let mut bytes = [u8::MIN; LENGTH];
-        (fits && self.read_at(offset, &mut bytes) == LENGTH).then_some(bytes)
+        if fits {
+            self.read_at(offset, &mut bytes);
+        }
+        bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
         let held = &self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get(start..)) else { return usize::MIN };
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get(start..)) else { return };
         let count = into.len().min(rest.len());
         into[..count].copy_from_slice(&rest[..count]);
-        count
     }
 }
 
 impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         let fits = usize::try_from(offset).ok().and_then(|start| start.checked_add(LENGTH)).is_some_and(|end| end as u64 <= wcontainers_volatile_bytes::VolatileBytes::len(self));
-        fits && self.write_at(offset, &bytes) == LENGTH
+        if fits {
+            self.write_at(offset, &bytes);
+        }
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)) else { return usize::MIN };
+        let Some(rest) = usize::try_from(offset).ok().and_then(|start| held.get_mut(start..)) else { return };
         let count = bytes.len().min(rest.len());
         rest[..count].copy_from_slice(&bytes[..count]);
-        count
     }
 
     /// Through a buffer of ours, so that a source sharing these bytes is not borrowed while they are written.
-    fn copy_from(&mut self, offset: u64, source: &RecordedBytes, source_offset: u64, length: usize) -> usize {
+    fn copy_from(&mut self, offset: u64, source: &RecordedBytes, source_offset: u64, length: usize) {
         let room = usize::try_from(offset).ok().and_then(|start| usize::try_from(wcontainers_volatile_bytes::VolatileBytes::len(self)).ok()?.checked_sub(start)).map_or(usize::MIN, |left| left.min(length));
-        let mut bytes = vec![u8::MIN; room];
-        let read = wcontainers_volatile_bytes::VolatileBytes::read_at(source, source_offset, &mut bytes);
-        self.write_at(offset, &bytes[..read])
+        // Cut to what the source holds from its offset too, which `read_at` requires.
+        let count = usize::try_from(source_offset).ok().and_then(|start| usize::try_from(wcontainers_volatile_bytes::VolatileBytes::len(source)).ok()?.checked_sub(start)).map_or(usize::MIN, |left| left.min(room));
+        let mut bytes = vec![u8::MIN; count];
+        wcontainers_volatile_bytes::VolatileBytes::read_at(source, source_offset, &mut bytes);
+        self.write_at(offset, &bytes);
     }
 }
 "#;

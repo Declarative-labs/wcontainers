@@ -478,20 +478,29 @@ fn use_mapped(
         mapped += 1;
         let lent_length = lent.data.len();
         let length = usize::try_from(lent_length).unwrap_or(0).min(1 << 20);
-        let _ = lent.data.write(&vec![0x5a; length]);
+        // Within the length (cut to it first, which the trait requires), and then past it, which the trait forbids
+        // and a program may still ask: the glue's view must hold either way.
+        lent.data.write(&vec![0x5a; length]);
         let mut back = vec![0; length];
-        let _ = lent.data.read(&mut back);
-        let _ = lent.data.read_at(1, &mut back);
-        let _ = lent.data.write_at(1, &[0x3c; 16]);
-        let _ = lent.data.read_array_at::<4>(0);
-        let _ = lent.data.write_array_at(0, [0x3c_u8; 4]);
+        lent.data.read(&mut back);
+        lent.data.read_at(1, &mut back[..length.saturating_sub(1)]);
+        lent.data.write_at(1, &[0x3c; 16][..16.min(length.saturating_sub(1))]);
+        if length >= 4 {
+            let _ = lent.data.read_array_at::<4>(0);
+            lent.data.write_array_at(0, [0x3c_u8; 4]);
+        }
+        lent.data.read_at(1, &mut back);
+        lent.data.write_at(1, &[0x3c; 16]);
+        let _ = lent.data.read_array_at::<4>(lent_length);
+        lent.data.write_array_at(lent_length, [0x3c_u8; 4]);
         context.unmap(ResourceRef::Buffer(buffer), 0);
         // After its Unmap the view keeps its length and reaches a copy of its own, which keeps what is written to it.
         assert_eq!(lent.data.len(), lent_length, "lent memory's length after its Unmap");
-        assert_eq!(lent.data.write(&[1; 16]), 16.min(length), "lent memory written after its Unmap");
+        let count = 16.min(length);
+        lent.data.write(&[1; 16][..count]);
         let mut kept = [0_u8; 16];
-        assert_eq!(lent.data.read(&mut kept), 16.min(length), "lent memory read after its Unmap");
-        assert_eq!(kept[..16.min(length)], [1; 16][..16.min(length)], "lent memory after its Unmap keeps what was written");
+        lent.data.read(&mut kept[..count]);
+        assert_eq!(kept[..count], [1; 16][..count], "lent memory after its Unmap keeps what was written");
     }
     mapped
 }
