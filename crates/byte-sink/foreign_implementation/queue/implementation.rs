@@ -17,19 +17,23 @@ impl ByteSink for VecDeque<u8> {
     fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<usize, TryReserveError> {
         let held = self.len();
         let free = usize::MAX - held;
-        let length = if bytes.len() <= free as u64 { bytes.len() as usize } else { free };
+        let length = if bytes.len() <= free as u64 {
+            bytes.len() as usize
+        } else {
+            free
+        };
         self.try_reserve(length)?;
         self.resize(held + length, u8::MIN);
         let (front, back) = self.as_mut_slices();
         let (count, rest) = if held < front.len() {
-            let from_front = bytes.read(&mut front[held..]);
-            (from_front, back)
+            let from_front = &mut front[held..];
+            bytes.read(from_front);
+            (from_front.len(), back)
         } else {
             (usize::MIN, &mut back[held - front.len()..])
         };
-        let count = count + bytes.read_at(count as u64, rest);
-        self.truncate(held + count);
-        Ok(count)
+        bytes.read_at(count as u64, rest);
+        Ok(length)
     }
 }
 

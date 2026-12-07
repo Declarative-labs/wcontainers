@@ -16,13 +16,16 @@ impl ByteSink for Vec<u8> {
     fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<usize, TryReserveError> {
         let held = self.len();
         let free = usize::MAX - held;
-        let length = if bytes.len() <= free as u64 { bytes.len() as usize } else { free };
+        let length = if bytes.len() <= free as u64 {
+            bytes.len() as usize
+        } else {
+            free
+        };
         self.try_reserve(length)?;
         self.resize(held + length, u8::MIN);
         let (_, room) = self.as_mut_slice().split_at_mut(held);
-        let count = bytes.read(room);
-        self.truncate(held + count);
-        Ok(count)
+        bytes.read(room);
+        Ok(length)
     }
 }
 

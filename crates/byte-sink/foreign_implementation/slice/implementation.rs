@@ -21,8 +21,13 @@ impl ByteSink for &mut [u8] {
         }
         let mut whole: &mut [u8] = &mut [];
         mem::swap(self, &mut whole);
-        let count = bytes.read(whole);
-        let (_, rest) = whole.split_at_mut(count);
+        let count = if bytes.len() <= whole.len() as u64 {
+            bytes.len() as usize
+        } else {
+            whole.len()
+        };
+        let (written, rest) = whole.split_at_mut(count);
+        bytes.read(written);
         *self = rest;
         Ok(count)
     }
