@@ -390,11 +390,13 @@ fn a_clear_zeroes_every_byte_lent_and_no_byte_past_them() {
 
 #[test]
 fn a_block_is_lent_only_for_lengths_of_its_size_class() {
-    // A size class no other test lends.
+    // Size classes no other test lends (the pool is shared by the tests running at once: a block of a class another test
+    // lends could leave the pool before it is looked for).
     const LENT: usize = 100_000;
+    const SMALL: usize = 1024;
     std::thread::spawn(|| {
         // Five small blocks given back: four stay the thread's spares, the fifth goes to the pool.
-        let small: Vec<Shadow> = (0..5).map(|_| Shadow::allocate(LENGTH).expect("a small block")).collect();
+        let small: Vec<Shadow> = (0..5).map(|_| Shadow::allocate(SMALL).expect("a small block")).collect();
         let addresses: Vec<usize> = small.iter().map(Shadow::address).collect();
         small.into_iter().for_each(Shadow::give_back);
         let spares: Vec<usize> = super::SPARE.with(|spare| spare.borrow().0.iter().map(|block| block.address).collect());
@@ -424,8 +426,10 @@ fn abandoned(address: usize) -> bool {
 
 #[test]
 fn a_thread_gives_its_spare_blocks_to_the_pool_when_it_ends() {
+    // A size class no other test lends, so that no other test takes the block from the pool before it is looked for.
+    const LENT: usize = 2048;
     let address = std::thread::spawn(|| {
-        let shadow = Shadow::allocate(LENGTH).expect("a small block");
+        let shadow = Shadow::allocate(LENT).expect("a small block");
         let address = shadow.address();
         shadow.give_back();
         assert!(!pooled(address), "a block given back first stays the thread's spare");
