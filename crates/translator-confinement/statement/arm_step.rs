@@ -8,7 +8,8 @@
 //!
 //! WHAT IT COVERS: the integer encoding classes of Arm's index (add/subtract, logical, move wide, bitfield, extract,
 //! with carry, RMIF and SETF, conditional compare and select, data processing of one, two and three sources: every
-//! listed variant of the integer family but the PSTATE flag writes) and BR, BLR and RET. A word the list does not give an
+//! listed variant of the integer family but the PSTATE flag writes), and the branches B, BL, B.cond, CBZ, CBNZ, TBZ, TBNZ,
+//! BR, BLR and RET. A word the list does not give an
 //! instruction is left unstated (`arbitrary`): a theorem about a piece holding one proves nothing of it, as the model
 //! states no step for it. arm_complete.rs proves the integer rows COMPLETE: every word the model's integer decode gives
 //! an operation holds a row, but the words Arm leaves unallocated and the PSTATE flag writes, which it names.

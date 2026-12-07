@@ -7,12 +7,16 @@
 //! The proof goes through the word's bits: [`class_bits`] is the decode's case analysis written over `w`'s fields
 //! ([`lemma_decoded_class`] proves it the model's own), and arm_rows.rs `lemma_partition_bits` has the bit-vector solver
 //! split it into the rows' words and [`outside_rows`].
+//!
+//! THE BRANCH ROWS ARE COMPLETE the same way ([`lemma_branch_rows_complete`]): every word to which the model's branch
+//! decode (`decoded_branch`) gives a family holds a branch row, or is one of the encodings [`outside_branch_rows`] names.
 
 use super::*;
 use super::arm_step::*;
 use super::arm_rows::*;
 use super::model::word_bits;
 use wcontainers_processor_architecture_arm64::integer::{decoded_data_processing, decoded_integer, one_source, two_source};
+use wcontainers_processor_architecture_arm64::branch::decoded_branch;
 
 verus! {
 
@@ -358,6 +362,105 @@ proof fn lemma_complete_examples()
     assert(class_bits(MOVN_W0_HW_2) && outside_rows(MOVN_W0_HW_2)) by (compute_only);
     assert(class_bits(0xd500_401fu32) && outside_rows(0xd500_401fu32)) by (compute_only);
     assert(class_bits(0x9bc2_7c20u32) && !outside_rows(0x9bc2_7c20u32)) by (compute_only);
+}
+
+/// THE ENCODINGS OF THE BRANCH DECODE NO ROW HOLDS: ADR and ADRP (PC-relative addressing, which the decode gives the
+/// branch family, but which no row of the statement's list steps), and the pointer-authenticated register branches
+/// BRAAZ, BRABZ, BLRAAZ, BLRABZ, RETAA, RETAB, BRAA, BRAB, BLRAA and BLRAB (FEAT_PAuth; the model's list gives each its
+/// own variant).
+pub open spec fn outside_branch_rows(w: u32) -> bool {
+                w & 0x9f00_0000u32 == 0x1000_0000u32 || w & 0x9f00_0000u32 == 0x9000_0000u32
+                || w & 0xffff_f81fu32 == 0xd61f_081fu32 || w & 0xffff_f81fu32 == 0xd63f_081fu32
+                || w & 0xffff_fbffu32 == 0xd65f_0bffu32
+                || w & 0xffff_f800u32 == 0xd71f_0800u32 || w & 0xffff_f800u32 == 0xd73f_0800u32
+}
+
+/// THE MODEL'S BRANCH DECODE OVER THE WORD'S FIELDS: branch.rs `decoded_branch` and `decoded_branch_or_address`, case by
+/// case (op0; PC-relative addressing; unconditional branch (immediate); B.cond; compare and branch; test and branch;
+/// the register branches by opc, op3 and op4), true where it gives a family.
+pub open spec fn branch_class_bits(w: u32) -> bool {
+                ((w >> 26u32) & 7u32 == 5u32 || (w >> 24u32) & 31u32 == 16u32) && (
+                (w >> 24u32) & 31u32 == 16u32
+                || (w >> 26u32) & 31u32 == 5u32
+                || ((w >> 24u32) & 255u32 == 0x54u32 && (w >> 4u32) & 1u32 == 0u32)
+                || (w >> 25u32) & 63u32 == 0x1au32 || (w >> 25u32) & 63u32 == 0x1bu32
+                || ((w >> 25u32) & 127u32 == 0x6bu32 && (w >> 16u32) & 31u32 == 31u32 && (
+                    (((w >> 21u32) & 15u32 == 0u32 || (w >> 21u32) & 15u32 == 1u32 || (w >> 21u32) & 15u32 == 2u32)
+                        && (w >> 10u32) & 63u32 == 0u32 && w & 31u32 == 0u32)
+                    || (((w >> 21u32) & 15u32 == 0u32 || (w >> 21u32) & 15u32 == 1u32)
+                        && ((w >> 10u32) & 63u32 == 2u32 || (w >> 10u32) & 63u32 == 3u32) && w & 31u32 == 31u32)
+                    || (((w >> 21u32) & 15u32 == 8u32 || (w >> 21u32) & 15u32 == 9u32)
+                        && ((w >> 10u32) & 63u32 == 2u32 || (w >> 10u32) & 63u32 == 3u32))
+                    || ((w >> 21u32) & 15u32 == 2u32 && ((w >> 10u32) & 63u32 == 2u32 || (w >> 10u32) & 63u32 == 3u32)
+                        && w & 31u32 == 31u32 && (w >> 5u32) & 31u32 == 31u32))))
+}
+
+/// [`branch_class_bits`] IS THE MODEL'S BRANCH DECODE: it gives the word's own bits a family exactly where the formula
+/// holds.
+pub proof fn lemma_decoded_branch_class(w: u32)
+    ensures
+        (decoded_branch(word_bits(w)) is Some) == branch_class_bits(w),
+{
+    reveal(decoded_branch);
+    assert(u32::MAX >> 29u32 == 7u32 && u32::MAX >> 27u32 == 31u32 && u32::MAX >> 31u32 == 1u32 && u32::MAX >> 26u32 == 63u32
+        && u32::MAX >> 24u32 == 255u32 && u32::MAX >> 25u32 == 127u32 && u32::MAX >> 28u32 == 15u32) by (bit_vector);
+    lemma_field_is(w, 28, 26, 26, 29, 7);
+    lemma_field_is(w, 28, 24, 24, 27, 31);
+    lemma_field_is(w, 31, 31, 31, 31, 1);
+    lemma_field_is(w, 30, 26, 26, 27, 31);
+    lemma_field_is(w, 30, 25, 25, 26, 63);
+    lemma_field_is(w, 31, 24, 24, 24, 255);
+    lemma_field_is(w, 4, 4, 4, 31, 1);
+    lemma_field_is(w, 24, 24, 24, 31, 1);
+    lemma_field_is(w, 31, 25, 25, 25, 127);
+    lemma_field_is(w, 24, 21, 21, 28, 15);
+    lemma_field_is(w, 20, 16, 16, 27, 31);
+    lemma_field_is(w, 15, 10, 10, 26, 63);
+    lemma_field_is(w, 4, 0, 0, 27, 31);
+    lemma_field_is(w, 9, 5, 5, 27, 31);
+    assert((w >> 0u32) & 31u32 == w & 31u32) by (bit_vector);
+    assert(((w >> 26u32) & 31u32 == 5u32 && ((w >> 31u32) & 1u32 == 0u32 || (w >> 31u32) & 1u32 == 1u32))
+        == ((w >> 26u32) & 31u32 == 5u32)) by (bit_vector);
+    assert(((w >> 24u32) & 31u32 == 16u32 && ((w >> 31u32) & 1u32 == 0u32 || (w >> 31u32) & 1u32 == 1u32))
+        == ((w >> 24u32) & 31u32 == 16u32)) by (bit_vector);
+    assert((((w >> 25u32) & 63u32 == 0x1au32 || (w >> 25u32) & 63u32 == 0x1bu32) && ((w >> 24u32) & 1u32 == 0u32
+        || (w >> 24u32) & 1u32 == 1u32)) == ((w >> 25u32) & 63u32 == 0x1au32 || (w >> 25u32) & 63u32 == 0x1bu32))
+        by (bit_vector);
+}
+
+/// A word holding a branch row's fixed bits.
+pub open spec fn is_branch_row_word(w: u32) -> bool {
+    exists|k: int| 0 <= k < row_count() && row_is_branch(k) && w & row_fixed(k).mask == row_fixed(k).value
+}
+
+/// THE BRANCH ROWS ARE COMPLETE: the words to which the model's branch decode gives a family are exactly the words
+/// holding a branch row and the words [`outside_branch_rows`] names, and no word is both.
+pub proof fn lemma_branch_rows_complete(w: u32)
+    ensures
+        (decoded_branch(word_bits(w)) is Some) == (is_branch_row_word(w) || outside_branch_rows(w)),
+        !(is_branch_row_word(w) && outside_branch_rows(w)),
+{
+    lemma_decoded_branch_class(w);
+    lemma_branch_row_bits(w);
+    lemma_branch_partition_bits(w);
+}
+
+/// `adr x0, .` and `braaz x1` are words of the branch decode outside the rows; `tbnz x3, #40, .+8` is a row's.
+proof fn lemma_branch_complete_examples()
+    ensures
+        outside_branch_rows(0x1000_0000u32) && !is_branch_row_word(0x1000_0000u32),
+        outside_branch_rows(0xd61f_083fu32) && !is_branch_row_word(0xd61f_083fu32),
+        is_branch_row_word(0xb740_0043u32) && !outside_branch_rows(0xb740_0043u32),
+{
+    lemma_branch_rows_complete(0x1000_0000u32);
+    lemma_branch_rows_complete(0xd61f_083fu32);
+    lemma_branch_rows_complete(0xb740_0043u32);
+    lemma_decoded_branch_class(0x1000_0000u32);
+    lemma_decoded_branch_class(0xd61f_083fu32);
+    lemma_decoded_branch_class(0xb740_0043u32);
+    assert(branch_class_bits(0x1000_0000u32) && outside_branch_rows(0x1000_0000u32)) by (compute_only);
+    assert(branch_class_bits(0xd61f_083fu32) && outside_branch_rows(0xd61f_083fu32)) by (compute_only);
+    assert(branch_class_bits(0xb740_0043u32) && !outside_branch_rows(0xb740_0043u32)) by (compute_only);
 }
 
 } // verus!

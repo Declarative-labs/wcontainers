@@ -841,7 +841,8 @@ pub open spec fn two_fields(f: Field, g: Field) -> &'static [Field] {
     vstd::array::spec_array_as_slice(&vstd::array::spec_array_update(vstd::array::spec_array_fill_for_copy_type::<Field, 2>(f), 1, g))
 }
 
-proof fn lemma_fields(f: Field, g: Field)
+/// The views of [`one_field`] and [`two_fields`]: their fields.
+pub proof fn lemma_fields(f: Field, g: Field)
     ensures
         one_field(f)@ == seq![f],
         two_fields(f, g)@ == seq![f, g],

@@ -14,12 +14,15 @@ use wcontainers_processor_architecture_arm64::integer::decoded_integer;
 use wcontainers_processor_architecture_arm64::operand::*;
 use wcontainers_processor_architecture_arm64::step::{decodes_as, is_applied, is_hint_without_feature};
 use wcontainers_processor_architecture_arm64::encoding::fixed_bits;
+use super::model::{one_field, two_fields};
 
 verus! {
 
-/// How many rows there are: 133.
+broadcast use vstd::slice::group_slice_axioms;
+
+/// How many rows there are: 142.
 pub open spec fn row_count() -> int {
-    133
+    142
 }
 
 /// The instruction of each row.
@@ -85,210 +88,228 @@ pub open spec fn row_instruction(j: int) -> Instruction<Infallible> {
     } else if j == 29 {
         Instruction::UbfmImmediate64
     } else if j == 30 {
-        Instruction::Br
+        Instruction::BCond
     } else if j == 31 {
-        Instruction::Blr
+        Instruction::Br
     } else if j == 32 {
-        Instruction::Ret
+        Instruction::Blr
     } else if j == 33 {
-        Instruction::Udiv32
+        Instruction::Ret
     } else if j == 34 {
-        Instruction::Sdiv32
+        Instruction::B
     } else if j == 35 {
-        Instruction::Lslv32
+        Instruction::Bl
     } else if j == 36 {
-        Instruction::Lsrv32
+        Instruction::Cbz32
     } else if j == 37 {
-        Instruction::Asrv32
+        Instruction::Cbnz32
     } else if j == 38 {
-        Instruction::Rorv32
+        Instruction::Cbz64
     } else if j == 39 {
-        Instruction::Crc32b
+        Instruction::Cbnz64
     } else if j == 40 {
-        Instruction::Crc32h
+        Instruction::Tbz
     } else if j == 41 {
-        Instruction::Crc32w
+        Instruction::Tbnz
     } else if j == 42 {
-        Instruction::Crc32cb
+        Instruction::Udiv32
     } else if j == 43 {
-        Instruction::Crc32ch
+        Instruction::Sdiv32
     } else if j == 44 {
-        Instruction::Crc32cw
+        Instruction::Lslv32
     } else if j == 45 {
-        Instruction::Udiv64
+        Instruction::Lsrv32
     } else if j == 46 {
-        Instruction::Sdiv64
+        Instruction::Asrv32
     } else if j == 47 {
-        Instruction::Lslv64
+        Instruction::Rorv32
     } else if j == 48 {
-        Instruction::Lsrv64
+        Instruction::Crc32b
     } else if j == 49 {
-        Instruction::Asrv64
+        Instruction::Crc32h
     } else if j == 50 {
-        Instruction::Rorv64
+        Instruction::Crc32w
     } else if j == 51 {
-        Instruction::Crc32x
+        Instruction::Crc32cb
     } else if j == 52 {
-        Instruction::Crc32cx
+        Instruction::Crc32ch
     } else if j == 53 {
-        Instruction::Rbit32
+        Instruction::Crc32cw
     } else if j == 54 {
-        Instruction::Rev16Register32
+        Instruction::Udiv64
     } else if j == 55 {
-        Instruction::RevRegister32
+        Instruction::Sdiv64
     } else if j == 56 {
-        Instruction::Clz32
+        Instruction::Lslv64
     } else if j == 57 {
-        Instruction::Cls32
+        Instruction::Lsrv64
     } else if j == 58 {
-        Instruction::Rbit64
+        Instruction::Asrv64
     } else if j == 59 {
-        Instruction::Rev16Register64
+        Instruction::Rorv64
     } else if j == 60 {
-        Instruction::Rev32Register64
+        Instruction::Crc32x
     } else if j == 61 {
-        Instruction::RevRegister64
+        Instruction::Crc32cx
     } else if j == 62 {
-        Instruction::Clz64
+        Instruction::Rbit32
     } else if j == 63 {
-        Instruction::Cls64
+        Instruction::Rev16Register32
     } else if j == 64 {
-        Instruction::AndShiftedRegister32
+        Instruction::RevRegister32
     } else if j == 65 {
-        Instruction::BicShiftedRegister32
+        Instruction::Clz32
     } else if j == 66 {
-        Instruction::OrrShiftedRegister32
+        Instruction::Cls32
     } else if j == 67 {
-        Instruction::OrnShiftedRegister32
+        Instruction::Rbit64
     } else if j == 68 {
-        Instruction::EorShiftedRegister32
+        Instruction::Rev16Register64
     } else if j == 69 {
-        Instruction::EonShiftedRegister32
+        Instruction::Rev32Register64
     } else if j == 70 {
-        Instruction::AndsShiftedRegister32
+        Instruction::RevRegister64
     } else if j == 71 {
-        Instruction::BicsShiftedRegister32
+        Instruction::Clz64
     } else if j == 72 {
-        Instruction::AndShiftedRegister64
+        Instruction::Cls64
     } else if j == 73 {
-        Instruction::BicShiftedRegister64
+        Instruction::AndShiftedRegister32
     } else if j == 74 {
-        Instruction::OrrShiftedRegister64
+        Instruction::BicShiftedRegister32
     } else if j == 75 {
-        Instruction::OrnShiftedRegister64
+        Instruction::OrrShiftedRegister32
     } else if j == 76 {
-        Instruction::EorShiftedRegister64
+        Instruction::OrnShiftedRegister32
     } else if j == 77 {
-        Instruction::EonShiftedRegister64
+        Instruction::EorShiftedRegister32
     } else if j == 78 {
-        Instruction::AndsShiftedRegister64
+        Instruction::EonShiftedRegister32
     } else if j == 79 {
-        Instruction::BicsShiftedRegister64
+        Instruction::AndsShiftedRegister32
     } else if j == 80 {
-        Instruction::AddShiftedRegister32
+        Instruction::BicsShiftedRegister32
     } else if j == 81 {
-        Instruction::AddsShiftedRegister32
+        Instruction::AndShiftedRegister64
     } else if j == 82 {
-        Instruction::SubShiftedRegister32
+        Instruction::BicShiftedRegister64
     } else if j == 83 {
-        Instruction::SubsShiftedRegister32
+        Instruction::OrrShiftedRegister64
     } else if j == 84 {
-        Instruction::AddShiftedRegister64
+        Instruction::OrnShiftedRegister64
     } else if j == 85 {
-        Instruction::AddsShiftedRegister64
+        Instruction::EorShiftedRegister64
     } else if j == 86 {
-        Instruction::SubShiftedRegister64
+        Instruction::EonShiftedRegister64
     } else if j == 87 {
-        Instruction::SubsShiftedRegister64
+        Instruction::AndsShiftedRegister64
     } else if j == 88 {
-        Instruction::AddExtendedRegister32
+        Instruction::BicsShiftedRegister64
     } else if j == 89 {
-        Instruction::AddsExtendedRegister32
+        Instruction::AddShiftedRegister32
     } else if j == 90 {
-        Instruction::SubExtendedRegister32
+        Instruction::AddsShiftedRegister32
     } else if j == 91 {
-        Instruction::SubsExtendedRegister32
+        Instruction::SubShiftedRegister32
     } else if j == 92 {
-        Instruction::AddExtendedRegister64
+        Instruction::SubsShiftedRegister32
     } else if j == 93 {
-        Instruction::AddsExtendedRegister64
+        Instruction::AddShiftedRegister64
     } else if j == 94 {
-        Instruction::SubExtendedRegister64
+        Instruction::AddsShiftedRegister64
     } else if j == 95 {
-        Instruction::SubsExtendedRegister64
+        Instruction::SubShiftedRegister64
     } else if j == 96 {
-        Instruction::Adc32
+        Instruction::SubsShiftedRegister64
     } else if j == 97 {
-        Instruction::Adcs32
+        Instruction::AddExtendedRegister32
     } else if j == 98 {
-        Instruction::Sbc32
+        Instruction::AddsExtendedRegister32
     } else if j == 99 {
-        Instruction::Sbcs32
+        Instruction::SubExtendedRegister32
     } else if j == 100 {
-        Instruction::Adc64
+        Instruction::SubsExtendedRegister32
     } else if j == 101 {
-        Instruction::Adcs64
+        Instruction::AddExtendedRegister64
     } else if j == 102 {
-        Instruction::Sbc64
+        Instruction::AddsExtendedRegister64
     } else if j == 103 {
-        Instruction::Sbcs64
+        Instruction::SubExtendedRegister64
     } else if j == 104 {
-        Instruction::Rmif
+        Instruction::SubsExtendedRegister64
     } else if j == 105 {
-        Instruction::Setf8
+        Instruction::Adc32
     } else if j == 106 {
-        Instruction::Setf16
+        Instruction::Adcs32
     } else if j == 107 {
-        Instruction::Ccmn32
+        Instruction::Sbc32
     } else if j == 108 {
-        Instruction::Ccmp32
+        Instruction::Sbcs32
     } else if j == 109 {
-        Instruction::Ccmn64
+        Instruction::Adc64
     } else if j == 110 {
-        Instruction::Ccmp64
+        Instruction::Adcs64
     } else if j == 111 {
-        Instruction::CcmnImmediate32
+        Instruction::Sbc64
     } else if j == 112 {
-        Instruction::CcmpImmediate32
+        Instruction::Sbcs64
     } else if j == 113 {
-        Instruction::CcmnImmediate64
+        Instruction::Rmif
     } else if j == 114 {
-        Instruction::CcmpImmediate64
+        Instruction::Setf8
     } else if j == 115 {
-        Instruction::Csel32
+        Instruction::Setf16
     } else if j == 116 {
-        Instruction::Csinc32
+        Instruction::Ccmn32
     } else if j == 117 {
-        Instruction::Csinv32
+        Instruction::Ccmp32
     } else if j == 118 {
-        Instruction::Csneg32
+        Instruction::Ccmn64
     } else if j == 119 {
-        Instruction::Csel64
+        Instruction::Ccmp64
     } else if j == 120 {
-        Instruction::Csinc64
+        Instruction::CcmnImmediate32
     } else if j == 121 {
-        Instruction::Csinv64
+        Instruction::CcmpImmediate32
     } else if j == 122 {
-        Instruction::Csneg64
+        Instruction::CcmnImmediate64
     } else if j == 123 {
-        Instruction::Madd32
+        Instruction::CcmpImmediate64
     } else if j == 124 {
-        Instruction::Msub32
+        Instruction::Csel32
     } else if j == 125 {
-        Instruction::Madd64
+        Instruction::Csinc32
     } else if j == 126 {
-        Instruction::Msub64
+        Instruction::Csinv32
     } else if j == 127 {
-        Instruction::Smaddl
+        Instruction::Csneg32
     } else if j == 128 {
-        Instruction::Smsubl
+        Instruction::Csel64
     } else if j == 129 {
-        Instruction::Smulh64
+        Instruction::Csinc64
     } else if j == 130 {
-        Instruction::Umaddl
+        Instruction::Csinv64
     } else if j == 131 {
-        Instruction::Umsubl
+        Instruction::Csneg64
     } else if j == 132 {
+        Instruction::Madd32
+    } else if j == 133 {
+        Instruction::Msub32
+    } else if j == 134 {
+        Instruction::Madd64
+    } else if j == 135 {
+        Instruction::Msub64
+    } else if j == 136 {
+        Instruction::Smaddl
+    } else if j == 137 {
+        Instruction::Smsubl
+    } else if j == 138 {
+        Instruction::Smulh64
+    } else if j == 139 {
+        Instruction::Umaddl
+    } else if j == 140 {
+        Instruction::Umsubl
+    } else if j == 141 {
         Instruction::Umulh64
     } else {
         vstd::pervasive::arbitrary()
@@ -358,210 +379,228 @@ pub open spec fn row_fixed(j: int) -> FixedBits {
     } else if j == 29 {
         FixedBits { mask: 0xffc00000, value: 0xd3400000 }
     } else if j == 30 {
-        FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }
+        FixedBits { mask: 0xff000010, value: 0x54000000 }
     } else if j == 31 {
-        FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }
+        FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }
     } else if j == 32 {
-        FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }
+        FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }
     } else if j == 33 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }
+        FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }
     } else if j == 34 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }
+        FixedBits { mask: 0xfc000000, value: 0x14000000 }
     } else if j == 35 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }
+        FixedBits { mask: 0xfc000000, value: 0x94000000 }
     } else if j == 36 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }
+        FixedBits { mask: 0xff000000, value: 0x34000000 }
     } else if j == 37 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }
+        FixedBits { mask: 0xff000000, value: 0x35000000 }
     } else if j == 38 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }
+        FixedBits { mask: 0xff000000, value: 0xb4000000 }
     } else if j == 39 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }
+        FixedBits { mask: 0xff000000, value: 0xb5000000 }
     } else if j == 40 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }
+        FixedBits { mask: 0x7f000000, value: 0x36000000 }
     } else if j == 41 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }
+        FixedBits { mask: 0x7f000000, value: 0x37000000 }
     } else if j == 42 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }
+        FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }
     } else if j == 43 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }
+        FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }
     } else if j == 44 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }
+        FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }
     } else if j == 45 {
-        FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }
+        FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }
     } else if j == 46 {
-        FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }
+        FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }
     } else if j == 47 {
-        FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }
+        FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }
     } else if j == 48 {
-        FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }
+        FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }
     } else if j == 49 {
-        FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }
+        FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }
     } else if j == 50 {
-        FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }
+        FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }
     } else if j == 51 {
-        FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }
+        FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }
     } else if j == 52 {
-        FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }
+        FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }
     } else if j == 53 {
-        FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }
+        FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }
     } else if j == 54 {
-        FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }
+        FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }
     } else if j == 55 {
-        FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }
+        FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }
     } else if j == 56 {
-        FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }
+        FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }
     } else if j == 57 {
-        FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }
+        FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }
     } else if j == 58 {
-        FixedBits { mask: 0xfffffc00, value: 0xdac00000 }
+        FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }
     } else if j == 59 {
-        FixedBits { mask: 0xfffffc00, value: 0xdac00400 }
+        FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }
     } else if j == 60 {
-        FixedBits { mask: 0xfffffc00, value: 0xdac00800 }
+        FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }
     } else if j == 61 {
-        FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }
+        FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }
     } else if j == 62 {
-        FixedBits { mask: 0xfffffc00, value: 0xdac01000 }
+        FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }
     } else if j == 63 {
-        FixedBits { mask: 0xfffffc00, value: 0xdac01400 }
+        FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }
     } else if j == 64 {
-        FixedBits { mask: 0xff200000, value: 0x0a000000 }
+        FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }
     } else if j == 65 {
-        FixedBits { mask: 0xff200000, value: 0x0a200000 }
+        FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }
     } else if j == 66 {
-        FixedBits { mask: 0xff200000, value: 0x2a000000 }
+        FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }
     } else if j == 67 {
-        FixedBits { mask: 0xff200000, value: 0x2a200000 }
+        FixedBits { mask: 0xfffffc00, value: 0xdac00000 }
     } else if j == 68 {
-        FixedBits { mask: 0xff200000, value: 0x4a000000 }
+        FixedBits { mask: 0xfffffc00, value: 0xdac00400 }
     } else if j == 69 {
-        FixedBits { mask: 0xff200000, value: 0x4a200000 }
+        FixedBits { mask: 0xfffffc00, value: 0xdac00800 }
     } else if j == 70 {
-        FixedBits { mask: 0xff200000, value: 0x6a000000 }
+        FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }
     } else if j == 71 {
-        FixedBits { mask: 0xff200000, value: 0x6a200000 }
+        FixedBits { mask: 0xfffffc00, value: 0xdac01000 }
     } else if j == 72 {
-        FixedBits { mask: 0xff200000, value: 0x8a000000 }
+        FixedBits { mask: 0xfffffc00, value: 0xdac01400 }
     } else if j == 73 {
-        FixedBits { mask: 0xff200000, value: 0x8a200000 }
+        FixedBits { mask: 0xff200000, value: 0x0a000000 }
     } else if j == 74 {
-        FixedBits { mask: 0xff200000, value: 0xaa000000 }
+        FixedBits { mask: 0xff200000, value: 0x0a200000 }
     } else if j == 75 {
-        FixedBits { mask: 0xff200000, value: 0xaa200000 }
+        FixedBits { mask: 0xff200000, value: 0x2a000000 }
     } else if j == 76 {
-        FixedBits { mask: 0xff200000, value: 0xca000000 }
+        FixedBits { mask: 0xff200000, value: 0x2a200000 }
     } else if j == 77 {
-        FixedBits { mask: 0xff200000, value: 0xca200000 }
+        FixedBits { mask: 0xff200000, value: 0x4a000000 }
     } else if j == 78 {
-        FixedBits { mask: 0xff200000, value: 0xea000000 }
+        FixedBits { mask: 0xff200000, value: 0x4a200000 }
     } else if j == 79 {
-        FixedBits { mask: 0xff200000, value: 0xea200000 }
+        FixedBits { mask: 0xff200000, value: 0x6a000000 }
     } else if j == 80 {
-        FixedBits { mask: 0xff200000, value: 0x0b000000 }
+        FixedBits { mask: 0xff200000, value: 0x6a200000 }
     } else if j == 81 {
-        FixedBits { mask: 0xff200000, value: 0x2b000000 }
+        FixedBits { mask: 0xff200000, value: 0x8a000000 }
     } else if j == 82 {
-        FixedBits { mask: 0xff200000, value: 0x4b000000 }
+        FixedBits { mask: 0xff200000, value: 0x8a200000 }
     } else if j == 83 {
-        FixedBits { mask: 0xff200000, value: 0x6b000000 }
+        FixedBits { mask: 0xff200000, value: 0xaa000000 }
     } else if j == 84 {
-        FixedBits { mask: 0xff200000, value: 0x8b000000 }
+        FixedBits { mask: 0xff200000, value: 0xaa200000 }
     } else if j == 85 {
-        FixedBits { mask: 0xff200000, value: 0xab000000 }
+        FixedBits { mask: 0xff200000, value: 0xca000000 }
     } else if j == 86 {
-        FixedBits { mask: 0xff200000, value: 0xcb000000 }
+        FixedBits { mask: 0xff200000, value: 0xca200000 }
     } else if j == 87 {
-        FixedBits { mask: 0xff200000, value: 0xeb000000 }
+        FixedBits { mask: 0xff200000, value: 0xea000000 }
     } else if j == 88 {
-        FixedBits { mask: 0xffe00000, value: 0x0b200000 }
+        FixedBits { mask: 0xff200000, value: 0xea200000 }
     } else if j == 89 {
-        FixedBits { mask: 0xffe00000, value: 0x2b200000 }
+        FixedBits { mask: 0xff200000, value: 0x0b000000 }
     } else if j == 90 {
-        FixedBits { mask: 0xffe00000, value: 0x4b200000 }
+        FixedBits { mask: 0xff200000, value: 0x2b000000 }
     } else if j == 91 {
-        FixedBits { mask: 0xffe00000, value: 0x6b200000 }
+        FixedBits { mask: 0xff200000, value: 0x4b000000 }
     } else if j == 92 {
-        FixedBits { mask: 0xffe00000, value: 0x8b200000 }
+        FixedBits { mask: 0xff200000, value: 0x6b000000 }
     } else if j == 93 {
-        FixedBits { mask: 0xffe00000, value: 0xab200000 }
+        FixedBits { mask: 0xff200000, value: 0x8b000000 }
     } else if j == 94 {
-        FixedBits { mask: 0xffe00000, value: 0xcb200000 }
+        FixedBits { mask: 0xff200000, value: 0xab000000 }
     } else if j == 95 {
-        FixedBits { mask: 0xffe00000, value: 0xeb200000 }
+        FixedBits { mask: 0xff200000, value: 0xcb000000 }
     } else if j == 96 {
-        FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }
+        FixedBits { mask: 0xff200000, value: 0xeb000000 }
     } else if j == 97 {
-        FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }
+        FixedBits { mask: 0xffe00000, value: 0x0b200000 }
     } else if j == 98 {
-        FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }
+        FixedBits { mask: 0xffe00000, value: 0x2b200000 }
     } else if j == 99 {
-        FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }
+        FixedBits { mask: 0xffe00000, value: 0x4b200000 }
     } else if j == 100 {
-        FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }
+        FixedBits { mask: 0xffe00000, value: 0x6b200000 }
     } else if j == 101 {
-        FixedBits { mask: 0xffe0fc00, value: 0xba000000 }
+        FixedBits { mask: 0xffe00000, value: 0x8b200000 }
     } else if j == 102 {
-        FixedBits { mask: 0xffe0fc00, value: 0xda000000 }
+        FixedBits { mask: 0xffe00000, value: 0xab200000 }
     } else if j == 103 {
-        FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }
+        FixedBits { mask: 0xffe00000, value: 0xcb200000 }
     } else if j == 104 {
-        FixedBits { mask: 0xffe07c10, value: 0xba000400 }
+        FixedBits { mask: 0xffe00000, value: 0xeb200000 }
     } else if j == 105 {
-        FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }
+        FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }
     } else if j == 106 {
-        FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }
+        FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }
     } else if j == 107 {
-        FixedBits { mask: 0xffe00c10, value: 0x3a400000 }
+        FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }
     } else if j == 108 {
-        FixedBits { mask: 0xffe00c10, value: 0x7a400000 }
+        FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }
     } else if j == 109 {
-        FixedBits { mask: 0xffe00c10, value: 0xba400000 }
+        FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }
     } else if j == 110 {
-        FixedBits { mask: 0xffe00c10, value: 0xfa400000 }
+        FixedBits { mask: 0xffe0fc00, value: 0xba000000 }
     } else if j == 111 {
-        FixedBits { mask: 0xffe00c10, value: 0x3a400800 }
+        FixedBits { mask: 0xffe0fc00, value: 0xda000000 }
     } else if j == 112 {
-        FixedBits { mask: 0xffe00c10, value: 0x7a400800 }
+        FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }
     } else if j == 113 {
-        FixedBits { mask: 0xffe00c10, value: 0xba400800 }
+        FixedBits { mask: 0xffe07c10, value: 0xba000400 }
     } else if j == 114 {
-        FixedBits { mask: 0xffe00c10, value: 0xfa400800 }
+        FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }
     } else if j == 115 {
-        FixedBits { mask: 0xffe00c00, value: 0x1a800000 }
+        FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }
     } else if j == 116 {
-        FixedBits { mask: 0xffe00c00, value: 0x1a800400 }
+        FixedBits { mask: 0xffe00c10, value: 0x3a400000 }
     } else if j == 117 {
-        FixedBits { mask: 0xffe00c00, value: 0x5a800000 }
+        FixedBits { mask: 0xffe00c10, value: 0x7a400000 }
     } else if j == 118 {
-        FixedBits { mask: 0xffe00c00, value: 0x5a800400 }
+        FixedBits { mask: 0xffe00c10, value: 0xba400000 }
     } else if j == 119 {
-        FixedBits { mask: 0xffe00c00, value: 0x9a800000 }
+        FixedBits { mask: 0xffe00c10, value: 0xfa400000 }
     } else if j == 120 {
-        FixedBits { mask: 0xffe00c00, value: 0x9a800400 }
+        FixedBits { mask: 0xffe00c10, value: 0x3a400800 }
     } else if j == 121 {
-        FixedBits { mask: 0xffe00c00, value: 0xda800000 }
+        FixedBits { mask: 0xffe00c10, value: 0x7a400800 }
     } else if j == 122 {
-        FixedBits { mask: 0xffe00c00, value: 0xda800400 }
+        FixedBits { mask: 0xffe00c10, value: 0xba400800 }
     } else if j == 123 {
-        FixedBits { mask: 0xffe08000, value: 0x1b000000 }
+        FixedBits { mask: 0xffe00c10, value: 0xfa400800 }
     } else if j == 124 {
-        FixedBits { mask: 0xffe08000, value: 0x1b008000 }
+        FixedBits { mask: 0xffe00c00, value: 0x1a800000 }
     } else if j == 125 {
-        FixedBits { mask: 0xffe08000, value: 0x9b000000 }
+        FixedBits { mask: 0xffe00c00, value: 0x1a800400 }
     } else if j == 126 {
-        FixedBits { mask: 0xffe08000, value: 0x9b008000 }
+        FixedBits { mask: 0xffe00c00, value: 0x5a800000 }
     } else if j == 127 {
-        FixedBits { mask: 0xffe08000, value: 0x9b200000 }
+        FixedBits { mask: 0xffe00c00, value: 0x5a800400 }
     } else if j == 128 {
-        FixedBits { mask: 0xffe08000, value: 0x9b208000 }
+        FixedBits { mask: 0xffe00c00, value: 0x9a800000 }
     } else if j == 129 {
-        FixedBits { mask: 0xffe08000, value: 0x9b400000 }
+        FixedBits { mask: 0xffe00c00, value: 0x9a800400 }
     } else if j == 130 {
-        FixedBits { mask: 0xffe08000, value: 0x9ba00000 }
+        FixedBits { mask: 0xffe00c00, value: 0xda800000 }
     } else if j == 131 {
-        FixedBits { mask: 0xffe08000, value: 0x9ba08000 }
+        FixedBits { mask: 0xffe00c00, value: 0xda800400 }
     } else if j == 132 {
+        FixedBits { mask: 0xffe08000, value: 0x1b000000 }
+    } else if j == 133 {
+        FixedBits { mask: 0xffe08000, value: 0x1b008000 }
+    } else if j == 134 {
+        FixedBits { mask: 0xffe08000, value: 0x9b000000 }
+    } else if j == 135 {
+        FixedBits { mask: 0xffe08000, value: 0x9b008000 }
+    } else if j == 136 {
+        FixedBits { mask: 0xffe08000, value: 0x9b200000 }
+    } else if j == 137 {
+        FixedBits { mask: 0xffe08000, value: 0x9b208000 }
+    } else if j == 138 {
+        FixedBits { mask: 0xffe08000, value: 0x9b400000 }
+    } else if j == 139 {
+        FixedBits { mask: 0xffe08000, value: 0x9ba00000 }
+    } else if j == 140 {
+        FixedBits { mask: 0xffe08000, value: 0x9ba08000 }
+    } else if j == 141 {
         FixedBits { mask: 0xffe08000, value: 0x9bc00000 }
     } else {
         vstd::pervasive::arbitrary()
@@ -699,87 +738,87 @@ pub open spec fn row_reserved(j: int) -> Seq<FixedBits> {
     } else if j == 63 {
         seq![]
     } else if j == 64 {
-        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
+        seq![]
     } else if j == 65 {
-        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
+        seq![]
     } else if j == 66 {
-        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
+        seq![]
     } else if j == 67 {
-        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
+        seq![]
     } else if j == 68 {
-        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
+        seq![]
     } else if j == 69 {
-        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
+        seq![]
     } else if j == 70 {
-        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
+        seq![]
     } else if j == 71 {
-        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
+        seq![]
     } else if j == 72 {
         seq![]
     } else if j == 73 {
-        seq![]
+        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
     } else if j == 74 {
-        seq![]
+        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
     } else if j == 75 {
-        seq![]
+        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
     } else if j == 76 {
-        seq![]
+        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
     } else if j == 77 {
-        seq![]
+        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
     } else if j == 78 {
-        seq![]
+        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
     } else if j == 79 {
-        seq![]
+        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
     } else if j == 80 {
-        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
+        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]
     } else if j == 81 {
-        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
+        seq![]
     } else if j == 82 {
-        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
+        seq![]
     } else if j == 83 {
-        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
+        seq![]
     } else if j == 84 {
-        seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
+        seq![]
     } else if j == 85 {
-        seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
+        seq![]
     } else if j == 86 {
-        seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
+        seq![]
     } else if j == 87 {
-        seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
+        seq![]
     } else if j == 88 {
-        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
+        seq![]
     } else if j == 89 {
-        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
+        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
     } else if j == 90 {
-        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
+        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
     } else if j == 91 {
-        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
+        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
     } else if j == 92 {
-        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
+        seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
     } else if j == 93 {
-        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
+        seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
     } else if j == 94 {
-        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
+        seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
     } else if j == 95 {
-        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
+        seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
     } else if j == 96 {
-        seq![]
+        seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]
     } else if j == 97 {
-        seq![]
+        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
     } else if j == 98 {
-        seq![]
+        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
     } else if j == 99 {
-        seq![]
+        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
     } else if j == 100 {
-        seq![]
+        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
     } else if j == 101 {
-        seq![]
+        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
     } else if j == 102 {
-        seq![]
+        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
     } else if j == 103 {
-        seq![]
+        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
     } else if j == 104 {
-        seq![]
+        seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]
     } else if j == 105 {
         seq![]
     } else if j == 106 {
@@ -835,6 +874,24 @@ pub open spec fn row_reserved(j: int) -> Seq<FixedBits> {
     } else if j == 131 {
         seq![]
     } else if j == 132 {
+        seq![]
+    } else if j == 133 {
+        seq![]
+    } else if j == 134 {
+        seq![]
+    } else if j == 135 {
+        seq![]
+    } else if j == 136 {
+        seq![]
+    } else if j == 137 {
+        seq![]
+    } else if j == 138 {
+        seq![]
+    } else if j == 139 {
+        seq![]
+    } else if j == 140 {
+        seq![]
+    } else if j == 141 {
         seq![]
     } else {
         vstd::pervasive::arbitrary()
@@ -904,29 +961,29 @@ pub open spec fn row_operands(j: int) -> Seq<Operand> {
     } else if j == 29 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }), Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })]
     } else if j == 30 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::Condition(Field { lowest_bit: 0, width: 4 }), Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 }]
     } else if j == 31 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 32 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 33 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 34 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 0, width: 26 }), scale: 2 }]
     } else if j == 35 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 0, width: 26 }), scale: 2 }]
     } else if j == 36 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 }]
     } else if j == 37 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 }]
     } else if j == 38 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 }]
     } else if j == 39 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 }]
     } else if j == 40 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::SplitImmediate(two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 })), Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 14 }), scale: 2 }]
     } else if j == 41 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::SplitImmediate(two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 })), Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 14 }), scale: 2 }]
     } else if j == 42 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 43 {
@@ -934,180 +991,198 @@ pub open spec fn row_operands(j: int) -> Seq<Operand> {
     } else if j == 44 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 45 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 46 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 47 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 48 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 49 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 50 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 51 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 52 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 53 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 54 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 55 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 56 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 57 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 58 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 59 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 60 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 61 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 62 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 63 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 64 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 65 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 66 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 67 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 68 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 69 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 70 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 71 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 72 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 73 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
     } else if j == 74 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
     } else if j == 75 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
     } else if j == 76 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
     } else if j == 77 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
     } else if j == 78 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
     } else if j == 79 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
     } else if j == 80 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }]
     } else if j == 81 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
     } else if j == 82 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
     } else if j == 83 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
     } else if j == 84 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
     } else if j == 85 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
     } else if j == 86 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
     } else if j == 87 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
     } else if j == 88 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }]
     } else if j == 89 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }]
     } else if j == 90 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }]
     } else if j == 91 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }]
     } else if j == 92 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }]
     } else if j == 93 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }]
     } else if j == 94 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }]
     } else if j == 95 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }]
     } else if j == 96 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }]
     } else if j == 97 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }]
     } else if j == 98 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }]
     } else if j == 99 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }]
     } else if j == 100 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }]
     } else if j == 101 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }]
     } else if j == 102 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }]
     } else if j == 103 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }]
     } else if j == 104 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 15, width: 6 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read }, Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }]
     } else if j == 105 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 106 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 107 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 108 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 109 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 110 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 111 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 112 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 113 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 114 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 115 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 116 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 117 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 118 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 119 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 120 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 121 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 122 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
-    } else if j == 123 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
-    } else if j == 124 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
-    } else if j == 125 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
-    } else if j == 126 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
-    } else if j == 127 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
-    } else if j == 128 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
-    } else if j == 129 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 110 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 111 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 112 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 113 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 15, width: 6 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 })]
+    } else if j == 114 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 115 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 116 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 117 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 118 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 119 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 120 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 121 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 122 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 123 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 124 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 125 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 126 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 127 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 128 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+    } else if j == 129 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 130 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 131 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 132 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 133 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 134 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 135 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 136 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 137 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 138 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 139 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 140 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 141 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else {
         vstd::pervasive::arbitrary()
@@ -1147,9 +1222,18 @@ pub open spec fn row_patterns() -> Seq<FixedBits> {
         FixedBits { mask: 0xffc00000, value: 0x93400000 },
         FixedBits { mask: 0xffc00000, value: 0xb3400000 },
         FixedBits { mask: 0xffc00000, value: 0xd3400000 },
+        FixedBits { mask: 0xff000010, value: 0x54000000 },
         FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 },
         FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 },
         FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 },
+        FixedBits { mask: 0xfc000000, value: 0x14000000 },
+        FixedBits { mask: 0xfc000000, value: 0x94000000 },
+        FixedBits { mask: 0xff000000, value: 0x34000000 },
+        FixedBits { mask: 0xff000000, value: 0x35000000 },
+        FixedBits { mask: 0xff000000, value: 0xb4000000 },
+        FixedBits { mask: 0xff000000, value: 0xb5000000 },
+        FixedBits { mask: 0x7f000000, value: 0x36000000 },
+        FixedBits { mask: 0x7f000000, value: 0x37000000 },
         FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 },
         FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 },
         FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 },
@@ -1255,12 +1339,17 @@ pub open spec fn row_patterns() -> Seq<FixedBits> {
 
 /// The row of Blr.
 pub open spec fn row_of_blr() -> int {
-    31
+    32
+}
+
+/// The row of B.
+pub open spec fn row_of_b() -> int {
+    34
 }
 
 /// Whether the row is of the branch family (the others are integer).
 pub open spec fn row_is_branch(j: int) -> bool {
-    j == 30 || j == 31 || j == 32
+    j == 30 || j == 31 || j == 32 || j == 33 || j == 34 || j == 35 || j == 36 || j == 37 || j == 38 || j == 39 || j == 40 || j == 41
 }
 
 /// Row 0: Extr32 (extract).
@@ -1272,6 +1361,7 @@ proof fn lemma_row_0()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x13800000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(0) == Instruction::<Infallible>::Extr32 && row_fixed(0) == FixedBits { mask: 0xffe08000, value: 0x13800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Extr32) == FixedBits { mask: 0xffe08000, value: 0x13800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Extr32, FixedBits { mask: 0xffe08000, value: 0x13800000 })) by (compute_only);
     assert(writes_only_rd(row_operands(0))) by (compute_only);
@@ -1288,6 +1378,7 @@ proof fn lemma_row_1()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x93c00000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(1) == Instruction::<Infallible>::Extr64 && row_fixed(1) == FixedBits { mask: 0xffe00000, value: 0x93c00000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Extr64) == FixedBits { mask: 0xffe00000, value: 0x93c00000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Extr64, FixedBits { mask: 0xffe00000, value: 0x93c00000 })) by (compute_only);
     assert(writes_only_rd(row_operands(1))) by (compute_only);
@@ -1304,6 +1395,7 @@ proof fn lemma_row_2()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x11000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(2) == Instruction::<Infallible>::AddImmediate32 && row_fixed(2) == FixedBits { mask: 0xff800000, value: 0x11000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddImmediate32) == FixedBits { mask: 0xff800000, value: 0x11000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddImmediate32, FixedBits { mask: 0xff800000, value: 0x11000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(2))) by (compute_only);
@@ -1320,6 +1412,7 @@ proof fn lemma_row_3()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x31000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(3) == Instruction::<Infallible>::AddsImmediate32 && row_fixed(3) == FixedBits { mask: 0xff800000, value: 0x31000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddsImmediate32) == FixedBits { mask: 0xff800000, value: 0x31000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddsImmediate32, FixedBits { mask: 0xff800000, value: 0x31000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(3))) by (compute_only);
@@ -1336,6 +1429,7 @@ proof fn lemma_row_4()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x51000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(4) == Instruction::<Infallible>::SubImmediate32 && row_fixed(4) == FixedBits { mask: 0xff800000, value: 0x51000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubImmediate32) == FixedBits { mask: 0xff800000, value: 0x51000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubImmediate32, FixedBits { mask: 0xff800000, value: 0x51000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(4))) by (compute_only);
@@ -1352,6 +1446,7 @@ proof fn lemma_row_5()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x71000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(5) == Instruction::<Infallible>::SubsImmediate32 && row_fixed(5) == FixedBits { mask: 0xff800000, value: 0x71000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubsImmediate32) == FixedBits { mask: 0xff800000, value: 0x71000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubsImmediate32, FixedBits { mask: 0xff800000, value: 0x71000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(5))) by (compute_only);
@@ -1368,6 +1463,7 @@ proof fn lemma_row_6()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x91000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(6) == Instruction::<Infallible>::AddImmediate64 && row_fixed(6) == FixedBits { mask: 0xff800000, value: 0x91000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddImmediate64) == FixedBits { mask: 0xff800000, value: 0x91000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddImmediate64, FixedBits { mask: 0xff800000, value: 0x91000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(6))) by (compute_only);
@@ -1384,6 +1480,7 @@ proof fn lemma_row_7()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xb1000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(7) == Instruction::<Infallible>::AddsImmediate64 && row_fixed(7) == FixedBits { mask: 0xff800000, value: 0xb1000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddsImmediate64) == FixedBits { mask: 0xff800000, value: 0xb1000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddsImmediate64, FixedBits { mask: 0xff800000, value: 0xb1000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(7))) by (compute_only);
@@ -1400,6 +1497,7 @@ proof fn lemma_row_8()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd1000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(8) == Instruction::<Infallible>::SubImmediate64 && row_fixed(8) == FixedBits { mask: 0xff800000, value: 0xd1000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubImmediate64) == FixedBits { mask: 0xff800000, value: 0xd1000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubImmediate64, FixedBits { mask: 0xff800000, value: 0xd1000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(8))) by (compute_only);
@@ -1416,6 +1514,7 @@ proof fn lemma_row_9()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf1000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(9) == Instruction::<Infallible>::SubsImmediate64 && row_fixed(9) == FixedBits { mask: 0xff800000, value: 0xf1000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubsImmediate64) == FixedBits { mask: 0xff800000, value: 0xf1000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubsImmediate64, FixedBits { mask: 0xff800000, value: 0xf1000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(9))) by (compute_only);
@@ -1432,6 +1531,7 @@ proof fn lemma_row_10()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x12000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(10) == Instruction::<Infallible>::AndImmediate32 && row_fixed(10) == FixedBits { mask: 0xffc00000, value: 0x12000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AndImmediate32) == FixedBits { mask: 0xffc00000, value: 0x12000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AndImmediate32, FixedBits { mask: 0xffc00000, value: 0x12000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(10))) by (compute_only);
@@ -1448,6 +1548,7 @@ proof fn lemma_row_11()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x32000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(11) == Instruction::<Infallible>::OrrImmediate32 && row_fixed(11) == FixedBits { mask: 0xffc00000, value: 0x32000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::OrrImmediate32) == FixedBits { mask: 0xffc00000, value: 0x32000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::OrrImmediate32, FixedBits { mask: 0xffc00000, value: 0x32000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(11))) by (compute_only);
@@ -1464,6 +1565,7 @@ proof fn lemma_row_12()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x52000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(12) == Instruction::<Infallible>::EorImmediate32 && row_fixed(12) == FixedBits { mask: 0xffc00000, value: 0x52000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::EorImmediate32) == FixedBits { mask: 0xffc00000, value: 0x52000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::EorImmediate32, FixedBits { mask: 0xffc00000, value: 0x52000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(12))) by (compute_only);
@@ -1480,6 +1582,7 @@ proof fn lemma_row_13()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x72000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(13) == Instruction::<Infallible>::AndsImmediate32 && row_fixed(13) == FixedBits { mask: 0xffc00000, value: 0x72000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AndsImmediate32) == FixedBits { mask: 0xffc00000, value: 0x72000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AndsImmediate32, FixedBits { mask: 0xffc00000, value: 0x72000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(13))) by (compute_only);
@@ -1496,6 +1599,7 @@ proof fn lemma_row_14()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x92000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(14) == Instruction::<Infallible>::AndImmediate64 && row_fixed(14) == FixedBits { mask: 0xff800000, value: 0x92000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AndImmediate64) == FixedBits { mask: 0xff800000, value: 0x92000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AndImmediate64, FixedBits { mask: 0xff800000, value: 0x92000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(14))) by (compute_only);
@@ -1512,6 +1616,7 @@ proof fn lemma_row_15()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xb2000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(15) == Instruction::<Infallible>::OrrImmediate64 && row_fixed(15) == FixedBits { mask: 0xff800000, value: 0xb2000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::OrrImmediate64) == FixedBits { mask: 0xff800000, value: 0xb2000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::OrrImmediate64, FixedBits { mask: 0xff800000, value: 0xb2000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(15))) by (compute_only);
@@ -1528,6 +1633,7 @@ proof fn lemma_row_16()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd2000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(16) == Instruction::<Infallible>::EorImmediate64 && row_fixed(16) == FixedBits { mask: 0xff800000, value: 0xd2000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::EorImmediate64) == FixedBits { mask: 0xff800000, value: 0xd2000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::EorImmediate64, FixedBits { mask: 0xff800000, value: 0xd2000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(16))) by (compute_only);
@@ -1544,6 +1650,7 @@ proof fn lemma_row_17()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf2000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(17) == Instruction::<Infallible>::AndsImmediate64 && row_fixed(17) == FixedBits { mask: 0xff800000, value: 0xf2000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AndsImmediate64) == FixedBits { mask: 0xff800000, value: 0xf2000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AndsImmediate64, FixedBits { mask: 0xff800000, value: 0xf2000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(17))) by (compute_only);
@@ -1560,6 +1667,7 @@ proof fn lemma_row_18()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x12800000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(18) == Instruction::<Infallible>::MovnImmediate32 && row_fixed(18) == FixedBits { mask: 0xffc00000, value: 0x12800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::MovnImmediate32) == FixedBits { mask: 0xffc00000, value: 0x12800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::MovnImmediate32, FixedBits { mask: 0xffc00000, value: 0x12800000 })) by (compute_only);
     assert(writes_only_rd(row_operands(18))) by (compute_only);
@@ -1576,6 +1684,7 @@ proof fn lemma_row_19()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x52800000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(19) == Instruction::<Infallible>::MovzImmediate32 && row_fixed(19) == FixedBits { mask: 0xffc00000, value: 0x52800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::MovzImmediate32) == FixedBits { mask: 0xffc00000, value: 0x52800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::MovzImmediate32, FixedBits { mask: 0xffc00000, value: 0x52800000 })) by (compute_only);
     assert(writes_only_rd(row_operands(19))) by (compute_only);
@@ -1592,6 +1701,7 @@ proof fn lemma_row_20()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x72800000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(20) == Instruction::<Infallible>::MovkImmediate32 && row_fixed(20) == FixedBits { mask: 0xffc00000, value: 0x72800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::MovkImmediate32) == FixedBits { mask: 0xffc00000, value: 0x72800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::MovkImmediate32, FixedBits { mask: 0xffc00000, value: 0x72800000 })) by (compute_only);
     assert(writes_only_rd(row_operands(20))) by (compute_only);
@@ -1608,6 +1718,7 @@ proof fn lemma_row_21()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x92800000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(21) == Instruction::<Infallible>::MovnImmediate64 && row_fixed(21) == FixedBits { mask: 0xff800000, value: 0x92800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::MovnImmediate64) == FixedBits { mask: 0xff800000, value: 0x92800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::MovnImmediate64, FixedBits { mask: 0xff800000, value: 0x92800000 })) by (compute_only);
     assert(writes_only_rd(row_operands(21))) by (compute_only);
@@ -1624,6 +1735,7 @@ proof fn lemma_row_22()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd2800000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(22) == Instruction::<Infallible>::MovzImmediate64 && row_fixed(22) == FixedBits { mask: 0xff800000, value: 0xd2800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::MovzImmediate64) == FixedBits { mask: 0xff800000, value: 0xd2800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::MovzImmediate64, FixedBits { mask: 0xff800000, value: 0xd2800000 })) by (compute_only);
     assert(writes_only_rd(row_operands(22))) by (compute_only);
@@ -1640,6 +1752,7 @@ proof fn lemma_row_23()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf2800000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(23) == Instruction::<Infallible>::MovkImmediate64 && row_fixed(23) == FixedBits { mask: 0xff800000, value: 0xf2800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::MovkImmediate64) == FixedBits { mask: 0xff800000, value: 0xf2800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::MovkImmediate64, FixedBits { mask: 0xff800000, value: 0xf2800000 })) by (compute_only);
     assert(writes_only_rd(row_operands(23))) by (compute_only);
@@ -1656,6 +1769,7 @@ proof fn lemma_row_24()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x13000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(24) == Instruction::<Infallible>::SbfmImmediate32 && row_fixed(24) == FixedBits { mask: 0xffc00000, value: 0x13000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SbfmImmediate32) == FixedBits { mask: 0xffc00000, value: 0x13000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SbfmImmediate32, FixedBits { mask: 0xffc00000, value: 0x13000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(24))) by (compute_only);
@@ -1672,6 +1786,7 @@ proof fn lemma_row_25()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x33000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(25) == Instruction::<Infallible>::BfmImmediate32 && row_fixed(25) == FixedBits { mask: 0xffc00000, value: 0x33000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::BfmImmediate32) == FixedBits { mask: 0xffc00000, value: 0x33000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::BfmImmediate32, FixedBits { mask: 0xffc00000, value: 0x33000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(25))) by (compute_only);
@@ -1688,6 +1803,7 @@ proof fn lemma_row_26()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x53000000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(26) == Instruction::<Infallible>::UbfmImmediate32 && row_fixed(26) == FixedBits { mask: 0xffc00000, value: 0x53000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::UbfmImmediate32) == FixedBits { mask: 0xffc00000, value: 0x53000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::UbfmImmediate32, FixedBits { mask: 0xffc00000, value: 0x53000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(26))) by (compute_only);
@@ -1704,6 +1820,7 @@ proof fn lemma_row_27()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x93400000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(27) == Instruction::<Infallible>::SbfmImmediate64 && row_fixed(27) == FixedBits { mask: 0xffc00000, value: 0x93400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SbfmImmediate64) == FixedBits { mask: 0xffc00000, value: 0x93400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SbfmImmediate64, FixedBits { mask: 0xffc00000, value: 0x93400000 })) by (compute_only);
     assert(writes_only_rd(row_operands(27))) by (compute_only);
@@ -1720,6 +1837,7 @@ proof fn lemma_row_28()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0xb3400000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(28) == Instruction::<Infallible>::BfmImmediate64 && row_fixed(28) == FixedBits { mask: 0xffc00000, value: 0xb3400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::BfmImmediate64) == FixedBits { mask: 0xffc00000, value: 0xb3400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::BfmImmediate64, FixedBits { mask: 0xffc00000, value: 0xb3400000 })) by (compute_only);
     assert(writes_only_rd(row_operands(28))) by (compute_only);
@@ -1736,6 +1854,7 @@ proof fn lemma_row_29()
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0xd3400000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(29) == Instruction::<Infallible>::UbfmImmediate64 && row_fixed(29) == FixedBits { mask: 0xffc00000, value: 0xd3400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::UbfmImmediate64) == FixedBits { mask: 0xffc00000, value: 0xd3400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::UbfmImmediate64, FixedBits { mask: 0xffc00000, value: 0xd3400000 })) by (compute_only);
     assert(writes_only_rd(row_operands(29))) by (compute_only);
@@ -1743,1652 +1862,1952 @@ proof fn lemma_row_29()
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(29)) == (v & row_fixed(29).mask == row_fixed(29).value));
 }
 
-/// Row 30: Br (branch-register).
+/// Row 30: BCond (conditional-branch-immediate).
 proof fn lemma_row_30()
     ensures
         row_meaning(30),
+{
+    assert(decoded_integer(FixedBits { mask: 0xff000010, value: 0x54000000 }) is None && decoded_branch(FixedBits { mask: 0xff000010, value: 0x54000000 }) is Some) by {
+        reveal(decoded_integer);
+        reveal(decoded_branch);
+        assert(decoded_integer(FixedBits { mask: 0xff000010, value: 0x54000000 }) is None && decoded_branch(FixedBits { mask: 0xff000010, value: 0x54000000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(30) == Instruction::<Infallible>::BCond && row_fixed(30) == FixedBits { mask: 0xff000010, value: 0x54000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::BCond) == FixedBits { mask: 0xff000010, value: 0x54000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::BCond, FixedBits { mask: 0xff000010, value: 0x54000000 })) by (compute_only);
+    super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }];
+    assert(s0@ == seq![Field { lowest_bit: 5, width: 19 }]);
+    assert(s0 =~= one_field(Field { lowest_bit: 5, width: 19 }));
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(30)) == (v & row_fixed(30).mask == row_fixed(30).value));
+}
+
+/// Row 31: Br (branch-register).
+proof fn lemma_row_31()
+    ensures
+        row_meaning(31),
 {
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) is None && decoded_branch(FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
         assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) is None && decoded_branch(FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(31) == Instruction::<Infallible>::Br && row_fixed(31) == FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Br) == FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Br, FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 })) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(30)) == (v & row_fixed(30).mask == row_fixed(30).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(31)) == (v & row_fixed(31).mask == row_fixed(31).value));
 }
 
-/// Row 31: Blr (branch-register).
-proof fn lemma_row_31()
+/// Row 32: Blr (branch-register).
+proof fn lemma_row_32()
     ensures
-        row_meaning(31),
+        row_meaning(32),
 {
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) is None && decoded_branch(FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
         assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) is None && decoded_branch(FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(32) == Instruction::<Infallible>::Blr && row_fixed(32) == FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Blr) == FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Blr, FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 })) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(31)) == (v & row_fixed(31).mask == row_fixed(31).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(32)) == (v & row_fixed(32).mask == row_fixed(32).value));
 }
 
-/// Row 32: Ret (branch-register).
-proof fn lemma_row_32()
+/// Row 33: Ret (branch-register).
+proof fn lemma_row_33()
     ensures
-        row_meaning(32),
+        row_meaning(33),
 {
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) is None && decoded_branch(FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
         assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) is None && decoded_branch(FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(33) == Instruction::<Infallible>::Ret && row_fixed(33) == FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Ret) == FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Ret, FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 })) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(32)) == (v & row_fixed(32).mask == row_fixed(32).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(33)) == (v & row_fixed(33).mask == row_fixed(33).value));
 }
 
-/// Row 33: Udiv32 (two-source).
-proof fn lemma_row_33()
+/// Row 34: B (unconditional-branch-immediate).
+proof fn lemma_row_34()
     ensures
-        row_meaning(33),
+        row_meaning(34),
+{
+    assert(decoded_integer(FixedBits { mask: 0xfc000000, value: 0x14000000 }) is None && decoded_branch(FixedBits { mask: 0xfc000000, value: 0x14000000 }) is Some) by {
+        reveal(decoded_integer);
+        reveal(decoded_branch);
+        assert(decoded_integer(FixedBits { mask: 0xfc000000, value: 0x14000000 }) is None && decoded_branch(FixedBits { mask: 0xfc000000, value: 0x14000000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(34) == Instruction::<Infallible>::B && row_fixed(34) == FixedBits { mask: 0xfc000000, value: 0x14000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::B) == FixedBits { mask: 0xfc000000, value: 0x14000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::B, FixedBits { mask: 0xfc000000, value: 0x14000000 })) by (compute_only);
+    super::model::lemma_fields(Field { lowest_bit: 0, width: 26 }, Field { lowest_bit: 0, width: 26 });
+    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 0, width: 26 }];
+    assert(s0@ == seq![Field { lowest_bit: 0, width: 26 }]);
+    assert(s0 =~= one_field(Field { lowest_bit: 0, width: 26 }));
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(34)) == (v & row_fixed(34).mask == row_fixed(34).value));
+}
+
+/// Row 35: Bl (unconditional-branch-immediate).
+proof fn lemma_row_35()
+    ensures
+        row_meaning(35),
+{
+    assert(decoded_integer(FixedBits { mask: 0xfc000000, value: 0x94000000 }) is None && decoded_branch(FixedBits { mask: 0xfc000000, value: 0x94000000 }) is Some) by {
+        reveal(decoded_integer);
+        reveal(decoded_branch);
+        assert(decoded_integer(FixedBits { mask: 0xfc000000, value: 0x94000000 }) is None && decoded_branch(FixedBits { mask: 0xfc000000, value: 0x94000000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(35) == Instruction::<Infallible>::Bl && row_fixed(35) == FixedBits { mask: 0xfc000000, value: 0x94000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Bl) == FixedBits { mask: 0xfc000000, value: 0x94000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Bl, FixedBits { mask: 0xfc000000, value: 0x94000000 })) by (compute_only);
+    super::model::lemma_fields(Field { lowest_bit: 0, width: 26 }, Field { lowest_bit: 0, width: 26 });
+    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 0, width: 26 }];
+    assert(s0@ == seq![Field { lowest_bit: 0, width: 26 }]);
+    assert(s0 =~= one_field(Field { lowest_bit: 0, width: 26 }));
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(35)) == (v & row_fixed(35).mask == row_fixed(35).value));
+}
+
+/// Row 36: Cbz32 (compare-and-branch-immediate).
+proof fn lemma_row_36()
+    ensures
+        row_meaning(36),
+{
+    assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0x34000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0x34000000 }) is Some) by {
+        reveal(decoded_integer);
+        reveal(decoded_branch);
+        assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0x34000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0x34000000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(36) == Instruction::<Infallible>::Cbz32 && row_fixed(36) == FixedBits { mask: 0xff000000, value: 0x34000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Cbz32) == FixedBits { mask: 0xff000000, value: 0x34000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Cbz32, FixedBits { mask: 0xff000000, value: 0x34000000 })) by (compute_only);
+    super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }];
+    assert(s0@ == seq![Field { lowest_bit: 5, width: 19 }]);
+    assert(s0 =~= one_field(Field { lowest_bit: 5, width: 19 }));
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(36)) == (v & row_fixed(36).mask == row_fixed(36).value));
+}
+
+/// Row 37: Cbnz32 (compare-and-branch-immediate).
+proof fn lemma_row_37()
+    ensures
+        row_meaning(37),
+{
+    assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0x35000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0x35000000 }) is Some) by {
+        reveal(decoded_integer);
+        reveal(decoded_branch);
+        assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0x35000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0x35000000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(37) == Instruction::<Infallible>::Cbnz32 && row_fixed(37) == FixedBits { mask: 0xff000000, value: 0x35000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Cbnz32) == FixedBits { mask: 0xff000000, value: 0x35000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Cbnz32, FixedBits { mask: 0xff000000, value: 0x35000000 })) by (compute_only);
+    super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }];
+    assert(s0@ == seq![Field { lowest_bit: 5, width: 19 }]);
+    assert(s0 =~= one_field(Field { lowest_bit: 5, width: 19 }));
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(37)) == (v & row_fixed(37).mask == row_fixed(37).value));
+}
+
+/// Row 38: Cbz64 (compare-and-branch-immediate).
+proof fn lemma_row_38()
+    ensures
+        row_meaning(38),
+{
+    assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0xb4000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0xb4000000 }) is Some) by {
+        reveal(decoded_integer);
+        reveal(decoded_branch);
+        assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0xb4000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0xb4000000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(38) == Instruction::<Infallible>::Cbz64 && row_fixed(38) == FixedBits { mask: 0xff000000, value: 0xb4000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Cbz64) == FixedBits { mask: 0xff000000, value: 0xb4000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Cbz64, FixedBits { mask: 0xff000000, value: 0xb4000000 })) by (compute_only);
+    super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }];
+    assert(s0@ == seq![Field { lowest_bit: 5, width: 19 }]);
+    assert(s0 =~= one_field(Field { lowest_bit: 5, width: 19 }));
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(38)) == (v & row_fixed(38).mask == row_fixed(38).value));
+}
+
+/// Row 39: Cbnz64 (compare-and-branch-immediate).
+proof fn lemma_row_39()
+    ensures
+        row_meaning(39),
+{
+    assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0xb5000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0xb5000000 }) is Some) by {
+        reveal(decoded_integer);
+        reveal(decoded_branch);
+        assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0xb5000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0xb5000000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(39) == Instruction::<Infallible>::Cbnz64 && row_fixed(39) == FixedBits { mask: 0xff000000, value: 0xb5000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Cbnz64) == FixedBits { mask: 0xff000000, value: 0xb5000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Cbnz64, FixedBits { mask: 0xff000000, value: 0xb5000000 })) by (compute_only);
+    super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }];
+    assert(s0@ == seq![Field { lowest_bit: 5, width: 19 }]);
+    assert(s0 =~= one_field(Field { lowest_bit: 5, width: 19 }));
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(39)) == (v & row_fixed(39).mask == row_fixed(39).value));
+}
+
+/// Row 40: Tbz (test-and-branch-immediate).
+proof fn lemma_row_40()
+    ensures
+        row_meaning(40),
+{
+    assert(decoded_integer(FixedBits { mask: 0x7f000000, value: 0x36000000 }) is None && decoded_branch(FixedBits { mask: 0x7f000000, value: 0x36000000 }) is Some) by {
+        reveal(decoded_integer);
+        reveal(decoded_branch);
+        assert(decoded_integer(FixedBits { mask: 0x7f000000, value: 0x36000000 }) is None && decoded_branch(FixedBits { mask: 0x7f000000, value: 0x36000000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(40) == Instruction::<Infallible>::Tbz && row_fixed(40) == FixedBits { mask: 0x7f000000, value: 0x36000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Tbz) == FixedBits { mask: 0x7f000000, value: 0x36000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Tbz, FixedBits { mask: 0x7f000000, value: 0x36000000 })) by (compute_only);
+    super::model::lemma_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 });
+    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }];
+    assert(s0@ == seq![Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }]);
+    assert(s0 =~= two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }));
+    super::model::lemma_fields(Field { lowest_bit: 5, width: 14 }, Field { lowest_bit: 5, width: 14 });
+    let s1 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 14 }];
+    assert(s1@ == seq![Field { lowest_bit: 5, width: 14 }]);
+    assert(s1 =~= one_field(Field { lowest_bit: 5, width: 14 }));
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(40)) == (v & row_fixed(40).mask == row_fixed(40).value));
+}
+
+/// Row 41: Tbnz (test-and-branch-immediate).
+proof fn lemma_row_41()
+    ensures
+        row_meaning(41),
+{
+    assert(decoded_integer(FixedBits { mask: 0x7f000000, value: 0x37000000 }) is None && decoded_branch(FixedBits { mask: 0x7f000000, value: 0x37000000 }) is Some) by {
+        reveal(decoded_integer);
+        reveal(decoded_branch);
+        assert(decoded_integer(FixedBits { mask: 0x7f000000, value: 0x37000000 }) is None && decoded_branch(FixedBits { mask: 0x7f000000, value: 0x37000000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(41) == Instruction::<Infallible>::Tbnz && row_fixed(41) == FixedBits { mask: 0x7f000000, value: 0x37000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Tbnz) == FixedBits { mask: 0x7f000000, value: 0x37000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Tbnz, FixedBits { mask: 0x7f000000, value: 0x37000000 })) by (compute_only);
+    super::model::lemma_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 });
+    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }];
+    assert(s0@ == seq![Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }]);
+    assert(s0 =~= two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }));
+    super::model::lemma_fields(Field { lowest_bit: 5, width: 14 }, Field { lowest_bit: 5, width: 14 });
+    let s1 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 14 }];
+    assert(s1@ == seq![Field { lowest_bit: 5, width: 14 }]);
+    assert(s1 =~= one_field(Field { lowest_bit: 5, width: 14 }));
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(41)) == (v & row_fixed(41).mask == row_fixed(41).value));
+}
+
+/// Row 42: Udiv32 (two-source).
+proof fn lemma_row_42()
+    ensures
+        row_meaning(42),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }) is Some) by (compute_only);
     }
+    assert(row_instruction(42) == Instruction::<Infallible>::Udiv32 && row_fixed(42) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Udiv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Udiv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 })) by (compute_only);
-    assert(writes_only_rd(row_operands(33))) by (compute_only);
-    reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(33)) == (v & row_fixed(33).mask == row_fixed(33).value));
-}
-
-/// Row 34: Sdiv32 (two-source).
-proof fn lemma_row_34()
-    ensures
-        row_meaning(34),
-{
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) is Some) by {
-        reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) is Some) by (compute_only);
-    }
-    assert(fixed_bits(Instruction::<Infallible>::Sdiv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Sdiv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 })) by (compute_only);
-    assert(writes_only_rd(row_operands(34))) by (compute_only);
-    reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(34)) == (v & row_fixed(34).mask == row_fixed(34).value));
-}
-
-/// Row 35: Lslv32 (two-source).
-proof fn lemma_row_35()
-    ensures
-        row_meaning(35),
-{
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) is Some) by {
-        reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) is Some) by (compute_only);
-    }
-    assert(fixed_bits(Instruction::<Infallible>::Lslv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Lslv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(35))) by (compute_only);
-    reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(35)) == (v & row_fixed(35).mask == row_fixed(35).value));
-}
-
-/// Row 36: Lsrv32 (two-source).
-proof fn lemma_row_36()
-    ensures
-        row_meaning(36),
-{
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) is Some) by {
-        reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) is Some) by (compute_only);
-    }
-    assert(fixed_bits(Instruction::<Infallible>::Lsrv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Lsrv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 })) by (compute_only);
-    assert(writes_only_rd(row_operands(36))) by (compute_only);
-    reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(36)) == (v & row_fixed(36).mask == row_fixed(36).value));
-}
-
-/// Row 37: Asrv32 (two-source).
-proof fn lemma_row_37()
-    ensures
-        row_meaning(37),
-{
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) is Some) by {
-        reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) is Some) by (compute_only);
-    }
-    assert(fixed_bits(Instruction::<Infallible>::Asrv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Asrv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 })) by (compute_only);
-    assert(writes_only_rd(row_operands(37))) by (compute_only);
-    reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(37)) == (v & row_fixed(37).mask == row_fixed(37).value));
-}
-
-/// Row 38: Rorv32 (two-source).
-proof fn lemma_row_38()
-    ensures
-        row_meaning(38),
-{
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) is Some) by {
-        reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) is Some) by (compute_only);
-    }
-    assert(fixed_bits(Instruction::<Infallible>::Rorv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Rorv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 })) by (compute_only);
-    assert(writes_only_rd(row_operands(38))) by (compute_only);
-    reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(38)) == (v & row_fixed(38).mask == row_fixed(38).value));
-}
-
-/// Row 39: Crc32b (two-source).
-proof fn lemma_row_39()
-    ensures
-        row_meaning(39),
-{
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) is Some) by {
-        reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) is Some) by (compute_only);
-    }
-    assert(fixed_bits(Instruction::<Infallible>::Crc32b) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32b, FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(39))) by (compute_only);
-    reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(39)) == (v & row_fixed(39).mask == row_fixed(39).value));
-}
-
-/// Row 40: Crc32h (two-source).
-proof fn lemma_row_40()
-    ensures
-        row_meaning(40),
-{
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) is Some) by {
-        reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) is Some) by (compute_only);
-    }
-    assert(fixed_bits(Instruction::<Infallible>::Crc32h) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32h, FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 })) by (compute_only);
-    assert(writes_only_rd(row_operands(40))) by (compute_only);
-    reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(40)) == (v & row_fixed(40).mask == row_fixed(40).value));
-}
-
-/// Row 41: Crc32w (two-source).
-proof fn lemma_row_41()
-    ensures
-        row_meaning(41),
-{
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) is Some) by {
-        reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) is Some) by (compute_only);
-    }
-    assert(fixed_bits(Instruction::<Infallible>::Crc32w) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32w, FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 })) by (compute_only);
-    assert(writes_only_rd(row_operands(41))) by (compute_only);
-    reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(41)) == (v & row_fixed(41).mask == row_fixed(41).value));
-}
-
-/// Row 42: Crc32cb (two-source).
-proof fn lemma_row_42()
-    ensures
-        row_meaning(42),
-{
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) is Some) by {
-        reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) is Some) by (compute_only);
-    }
-    assert(fixed_bits(Instruction::<Infallible>::Crc32cb) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32cb, FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 })) by (compute_only);
     assert(writes_only_rd(row_operands(42))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(42)) == (v & row_fixed(42).mask == row_fixed(42).value));
 }
 
-/// Row 43: Crc32ch (two-source).
+/// Row 43: Sdiv32 (two-source).
 proof fn lemma_row_43()
     ensures
         row_meaning(43),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Crc32ch) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32ch, FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 })) by (compute_only);
+    assert(row_instruction(43) == Instruction::<Infallible>::Sdiv32 && row_fixed(43) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Sdiv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Sdiv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 })) by (compute_only);
     assert(writes_only_rd(row_operands(43))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(43)) == (v & row_fixed(43).mask == row_fixed(43).value));
 }
 
-/// Row 44: Crc32cw (two-source).
+/// Row 44: Lslv32 (two-source).
 proof fn lemma_row_44()
     ensures
         row_meaning(44),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Crc32cw) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32cw, FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 })) by (compute_only);
+    assert(row_instruction(44) == Instruction::<Infallible>::Lslv32 && row_fixed(44) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Lslv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Lslv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 })) by (compute_only);
     assert(writes_only_rd(row_operands(44))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(44)) == (v & row_fixed(44).mask == row_fixed(44).value));
 }
 
-/// Row 45: Udiv64 (two-source).
+/// Row 45: Lsrv32 (two-source).
 proof fn lemma_row_45()
     ensures
         row_meaning(45),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Udiv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Udiv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 })) by (compute_only);
+    assert(row_instruction(45) == Instruction::<Infallible>::Lsrv32 && row_fixed(45) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Lsrv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Lsrv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 })) by (compute_only);
     assert(writes_only_rd(row_operands(45))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(45)) == (v & row_fixed(45).mask == row_fixed(45).value));
 }
 
-/// Row 46: Sdiv64 (two-source).
+/// Row 46: Asrv32 (two-source).
 proof fn lemma_row_46()
     ensures
         row_meaning(46),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Sdiv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Sdiv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 })) by (compute_only);
+    assert(row_instruction(46) == Instruction::<Infallible>::Asrv32 && row_fixed(46) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Asrv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Asrv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 })) by (compute_only);
     assert(writes_only_rd(row_operands(46))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(46)) == (v & row_fixed(46).mask == row_fixed(46).value));
 }
 
-/// Row 47: Lslv64 (two-source).
+/// Row 47: Rorv32 (two-source).
 proof fn lemma_row_47()
     ensures
         row_meaning(47),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Lslv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Lslv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 })) by (compute_only);
+    assert(row_instruction(47) == Instruction::<Infallible>::Rorv32 && row_fixed(47) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rorv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Rorv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 })) by (compute_only);
     assert(writes_only_rd(row_operands(47))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(47)) == (v & row_fixed(47).mask == row_fixed(47).value));
 }
 
-/// Row 48: Lsrv64 (two-source).
+/// Row 48: Crc32b (two-source).
 proof fn lemma_row_48()
     ensures
         row_meaning(48),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Lsrv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Lsrv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 })) by (compute_only);
+    assert(row_instruction(48) == Instruction::<Infallible>::Crc32b && row_fixed(48) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32b) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32b, FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 })) by (compute_only);
     assert(writes_only_rd(row_operands(48))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(48)) == (v & row_fixed(48).mask == row_fixed(48).value));
 }
 
-/// Row 49: Asrv64 (two-source).
+/// Row 49: Crc32h (two-source).
 proof fn lemma_row_49()
     ensures
         row_meaning(49),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Asrv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Asrv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 })) by (compute_only);
+    assert(row_instruction(49) == Instruction::<Infallible>::Crc32h && row_fixed(49) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32h) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32h, FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 })) by (compute_only);
     assert(writes_only_rd(row_operands(49))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(49)) == (v & row_fixed(49).mask == row_fixed(49).value));
 }
 
-/// Row 50: Rorv64 (two-source).
+/// Row 50: Crc32w (two-source).
 proof fn lemma_row_50()
     ensures
         row_meaning(50),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Rorv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Rorv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 })) by (compute_only);
+    assert(row_instruction(50) == Instruction::<Infallible>::Crc32w && row_fixed(50) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32w) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32w, FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 })) by (compute_only);
     assert(writes_only_rd(row_operands(50))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(50)) == (v & row_fixed(50).mask == row_fixed(50).value));
 }
 
-/// Row 51: Crc32x (two-source).
+/// Row 51: Crc32cb (two-source).
 proof fn lemma_row_51()
     ensures
         row_meaning(51),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Crc32x) == FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32x, FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 })) by (compute_only);
+    assert(row_instruction(51) == Instruction::<Infallible>::Crc32cb && row_fixed(51) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32cb) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32cb, FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 })) by (compute_only);
     assert(writes_only_rd(row_operands(51))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(51)) == (v & row_fixed(51).mask == row_fixed(51).value));
 }
 
-/// Row 52: Crc32cx (two-source).
+/// Row 52: Crc32ch (two-source).
 proof fn lemma_row_52()
     ensures
         row_meaning(52),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Crc32cx) == FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32cx, FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 })) by (compute_only);
+    assert(row_instruction(52) == Instruction::<Infallible>::Crc32ch && row_fixed(52) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32ch) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32ch, FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 })) by (compute_only);
     assert(writes_only_rd(row_operands(52))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(52)) == (v & row_fixed(52).mask == row_fixed(52).value));
 }
 
-/// Row 53: Rbit32 (one-source).
+/// Row 53: Crc32cw (two-source).
 proof fn lemma_row_53()
     ensures
         row_meaning(53),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Rbit32) == FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Rbit32, FixedBits { mask: 0xfffffc00, value: 0x5ac00000 })) by (compute_only);
+    assert(row_instruction(53) == Instruction::<Infallible>::Crc32cw && row_fixed(53) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32cw) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32cw, FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 })) by (compute_only);
     assert(writes_only_rd(row_operands(53))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(53)) == (v & row_fixed(53).mask == row_fixed(53).value));
 }
 
-/// Row 54: Rev16Register32 (one-source).
+/// Row 54: Udiv64 (two-source).
 proof fn lemma_row_54()
     ensures
         row_meaning(54),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Rev16Register32) == FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Rev16Register32, FixedBits { mask: 0xfffffc00, value: 0x5ac00400 })) by (compute_only);
+    assert(row_instruction(54) == Instruction::<Infallible>::Udiv64 && row_fixed(54) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Udiv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Udiv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 })) by (compute_only);
     assert(writes_only_rd(row_operands(54))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(54)) == (v & row_fixed(54).mask == row_fixed(54).value));
 }
 
-/// Row 55: RevRegister32 (one-source).
+/// Row 55: Sdiv64 (two-source).
 proof fn lemma_row_55()
     ensures
         row_meaning(55),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::RevRegister32) == FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::RevRegister32, FixedBits { mask: 0xfffffc00, value: 0x5ac00800 })) by (compute_only);
+    assert(row_instruction(55) == Instruction::<Infallible>::Sdiv64 && row_fixed(55) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Sdiv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Sdiv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 })) by (compute_only);
     assert(writes_only_rd(row_operands(55))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(55)) == (v & row_fixed(55).mask == row_fixed(55).value));
 }
 
-/// Row 56: Clz32 (one-source).
+/// Row 56: Lslv64 (two-source).
 proof fn lemma_row_56()
     ensures
         row_meaning(56),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Clz32) == FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Clz32, FixedBits { mask: 0xfffffc00, value: 0x5ac01000 })) by (compute_only);
+    assert(row_instruction(56) == Instruction::<Infallible>::Lslv64 && row_fixed(56) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Lslv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Lslv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 })) by (compute_only);
     assert(writes_only_rd(row_operands(56))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(56)) == (v & row_fixed(56).mask == row_fixed(56).value));
 }
 
-/// Row 57: Cls32 (one-source).
+/// Row 57: Lsrv64 (two-source).
 proof fn lemma_row_57()
     ensures
         row_meaning(57),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Cls32) == FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Cls32, FixedBits { mask: 0xfffffc00, value: 0x5ac01400 })) by (compute_only);
+    assert(row_instruction(57) == Instruction::<Infallible>::Lsrv64 && row_fixed(57) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Lsrv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Lsrv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 })) by (compute_only);
     assert(writes_only_rd(row_operands(57))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(57)) == (v & row_fixed(57).mask == row_fixed(57).value));
 }
 
-/// Row 58: Rbit64 (one-source).
+/// Row 58: Asrv64 (two-source).
 proof fn lemma_row_58()
     ensures
         row_meaning(58),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Rbit64) == FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Rbit64, FixedBits { mask: 0xfffffc00, value: 0xdac00000 })) by (compute_only);
+    assert(row_instruction(58) == Instruction::<Infallible>::Asrv64 && row_fixed(58) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Asrv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Asrv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 })) by (compute_only);
     assert(writes_only_rd(row_operands(58))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(58)) == (v & row_fixed(58).mask == row_fixed(58).value));
 }
 
-/// Row 59: Rev16Register64 (one-source).
+/// Row 59: Rorv64 (two-source).
 proof fn lemma_row_59()
     ensures
         row_meaning(59),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Rev16Register64) == FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Rev16Register64, FixedBits { mask: 0xfffffc00, value: 0xdac00400 })) by (compute_only);
+    assert(row_instruction(59) == Instruction::<Infallible>::Rorv64 && row_fixed(59) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rorv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Rorv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 })) by (compute_only);
     assert(writes_only_rd(row_operands(59))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(59)) == (v & row_fixed(59).mask == row_fixed(59).value));
 }
 
-/// Row 60: Rev32Register64 (one-source).
+/// Row 60: Crc32x (two-source).
 proof fn lemma_row_60()
     ensures
         row_meaning(60),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Rev32Register64) == FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Rev32Register64, FixedBits { mask: 0xfffffc00, value: 0xdac00800 })) by (compute_only);
+    assert(row_instruction(60) == Instruction::<Infallible>::Crc32x && row_fixed(60) == FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32x) == FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32x, FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 })) by (compute_only);
     assert(writes_only_rd(row_operands(60))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(60)) == (v & row_fixed(60).mask == row_fixed(60).value));
 }
 
-/// Row 61: RevRegister64 (one-source).
+/// Row 61: Crc32cx (two-source).
 proof fn lemma_row_61()
     ensures
         row_meaning(61),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::RevRegister64) == FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::RevRegister64, FixedBits { mask: 0xfffffc00, value: 0xdac00c00 })) by (compute_only);
+    assert(row_instruction(61) == Instruction::<Infallible>::Crc32cx && row_fixed(61) == FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32cx) == FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32cx, FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 })) by (compute_only);
     assert(writes_only_rd(row_operands(61))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(61)) == (v & row_fixed(61).mask == row_fixed(61).value));
 }
 
-/// Row 62: Clz64 (one-source).
+/// Row 62: Rbit32 (one-source).
 proof fn lemma_row_62()
     ensures
         row_meaning(62),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Clz64) == FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Clz64, FixedBits { mask: 0xfffffc00, value: 0xdac01000 })) by (compute_only);
+    assert(row_instruction(62) == Instruction::<Infallible>::Rbit32 && row_fixed(62) == FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rbit32) == FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Rbit32, FixedBits { mask: 0xfffffc00, value: 0x5ac00000 })) by (compute_only);
     assert(writes_only_rd(row_operands(62))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(62)) == (v & row_fixed(62).mask == row_fixed(62).value));
 }
 
-/// Row 63: Cls64 (one-source).
+/// Row 63: Rev16Register32 (one-source).
 proof fn lemma_row_63()
     ensures
         row_meaning(63),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Cls64) == FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Cls64, FixedBits { mask: 0xfffffc00, value: 0xdac01400 })) by (compute_only);
+    assert(row_instruction(63) == Instruction::<Infallible>::Rev16Register32 && row_fixed(63) == FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rev16Register32) == FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Rev16Register32, FixedBits { mask: 0xfffffc00, value: 0x5ac00400 })) by (compute_only);
     assert(writes_only_rd(row_operands(63))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(63)) == (v & row_fixed(63).mask == row_fixed(63).value));
 }
 
-/// Row 64: AndShiftedRegister32 (logical-shifted).
+/// Row 64: RevRegister32 (one-source).
 proof fn lemma_row_64()
     ensures
         row_meaning(64),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::AndShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x0a000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::AndShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x0a000000 })) by (compute_only);
+    assert(row_instruction(64) == Instruction::<Infallible>::RevRegister32 && row_fixed(64) == FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::RevRegister32) == FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::RevRegister32, FixedBits { mask: 0xfffffc00, value: 0x5ac00800 })) by (compute_only);
     assert(writes_only_rd(row_operands(64))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(64)) == (v & row_fixed(64).mask == row_fixed(64).value));
 }
 
-/// Row 65: BicShiftedRegister32 (logical-shifted).
+/// Row 65: Clz32 (one-source).
 proof fn lemma_row_65()
     ensures
         row_meaning(65),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::BicShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x0a200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::BicShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x0a200000 })) by (compute_only);
+    assert(row_instruction(65) == Instruction::<Infallible>::Clz32 && row_fixed(65) == FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Clz32) == FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Clz32, FixedBits { mask: 0xfffffc00, value: 0x5ac01000 })) by (compute_only);
     assert(writes_only_rd(row_operands(65))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(65)) == (v & row_fixed(65).mask == row_fixed(65).value));
 }
 
-/// Row 66: OrrShiftedRegister32 (logical-shifted).
+/// Row 66: Cls32 (one-source).
 proof fn lemma_row_66()
     ensures
         row_meaning(66),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::OrrShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x2a000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::OrrShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x2a000000 })) by (compute_only);
+    assert(row_instruction(66) == Instruction::<Infallible>::Cls32 && row_fixed(66) == FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Cls32) == FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Cls32, FixedBits { mask: 0xfffffc00, value: 0x5ac01400 })) by (compute_only);
     assert(writes_only_rd(row_operands(66))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(66)) == (v & row_fixed(66).mask == row_fixed(66).value));
 }
 
-/// Row 67: OrnShiftedRegister32 (logical-shifted).
+/// Row 67: Rbit64 (one-source).
 proof fn lemma_row_67()
     ensures
         row_meaning(67),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::OrnShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x2a200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::OrnShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x2a200000 })) by (compute_only);
+    assert(row_instruction(67) == Instruction::<Infallible>::Rbit64 && row_fixed(67) == FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rbit64) == FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Rbit64, FixedBits { mask: 0xfffffc00, value: 0xdac00000 })) by (compute_only);
     assert(writes_only_rd(row_operands(67))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(67)) == (v & row_fixed(67).mask == row_fixed(67).value));
 }
 
-/// Row 68: EorShiftedRegister32 (logical-shifted).
+/// Row 68: Rev16Register64 (one-source).
 proof fn lemma_row_68()
     ensures
         row_meaning(68),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::EorShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x4a000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::EorShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x4a000000 })) by (compute_only);
+    assert(row_instruction(68) == Instruction::<Infallible>::Rev16Register64 && row_fixed(68) == FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rev16Register64) == FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Rev16Register64, FixedBits { mask: 0xfffffc00, value: 0xdac00400 })) by (compute_only);
     assert(writes_only_rd(row_operands(68))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(68)) == (v & row_fixed(68).mask == row_fixed(68).value));
 }
 
-/// Row 69: EonShiftedRegister32 (logical-shifted).
+/// Row 69: Rev32Register64 (one-source).
 proof fn lemma_row_69()
     ensures
         row_meaning(69),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::EonShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x4a200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::EonShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x4a200000 })) by (compute_only);
+    assert(row_instruction(69) == Instruction::<Infallible>::Rev32Register64 && row_fixed(69) == FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rev32Register64) == FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Rev32Register64, FixedBits { mask: 0xfffffc00, value: 0xdac00800 })) by (compute_only);
     assert(writes_only_rd(row_operands(69))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(69)) == (v & row_fixed(69).mask == row_fixed(69).value));
 }
 
-/// Row 70: AndsShiftedRegister32 (logical-shifted).
+/// Row 70: RevRegister64 (one-source).
 proof fn lemma_row_70()
     ensures
         row_meaning(70),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::AndsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x6a000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::AndsShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x6a000000 })) by (compute_only);
+    assert(row_instruction(70) == Instruction::<Infallible>::RevRegister64 && row_fixed(70) == FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::RevRegister64) == FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::RevRegister64, FixedBits { mask: 0xfffffc00, value: 0xdac00c00 })) by (compute_only);
     assert(writes_only_rd(row_operands(70))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(70)) == (v & row_fixed(70).mask == row_fixed(70).value));
 }
 
-/// Row 71: BicsShiftedRegister32 (logical-shifted).
+/// Row 71: Clz64 (one-source).
 proof fn lemma_row_71()
     ensures
         row_meaning(71),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::BicsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x6a200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::BicsShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x6a200000 })) by (compute_only);
+    assert(row_instruction(71) == Instruction::<Infallible>::Clz64 && row_fixed(71) == FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Clz64) == FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Clz64, FixedBits { mask: 0xfffffc00, value: 0xdac01000 })) by (compute_only);
     assert(writes_only_rd(row_operands(71))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(71)) == (v & row_fixed(71).mask == row_fixed(71).value));
 }
 
-/// Row 72: AndShiftedRegister64 (logical-shifted).
+/// Row 72: Cls64 (one-source).
 proof fn lemma_row_72()
     ensures
         row_meaning(72),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::AndShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0x8a000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::AndShiftedRegister64, FixedBits { mask: 0xff200000, value: 0x8a000000 })) by (compute_only);
+    assert(row_instruction(72) == Instruction::<Infallible>::Cls64 && row_fixed(72) == FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Cls64) == FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Cls64, FixedBits { mask: 0xfffffc00, value: 0xdac01400 })) by (compute_only);
     assert(writes_only_rd(row_operands(72))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(72)) == (v & row_fixed(72).mask == row_fixed(72).value));
 }
 
-/// Row 73: BicShiftedRegister64 (logical-shifted).
+/// Row 73: AndShiftedRegister32 (logical-shifted).
 proof fn lemma_row_73()
     ensures
         row_meaning(73),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::BicShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0x8a200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::BicShiftedRegister64, FixedBits { mask: 0xff200000, value: 0x8a200000 })) by (compute_only);
+    assert(row_instruction(73) == Instruction::<Infallible>::AndShiftedRegister32 && row_fixed(73) == FixedBits { mask: 0xff200000, value: 0x0a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AndShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x0a000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::AndShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x0a000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(73))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(73)) == (v & row_fixed(73).mask == row_fixed(73).value));
 }
 
-/// Row 74: OrrShiftedRegister64 (logical-shifted).
+/// Row 74: BicShiftedRegister32 (logical-shifted).
 proof fn lemma_row_74()
     ensures
         row_meaning(74),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::OrrShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xaa000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::OrrShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xaa000000 })) by (compute_only);
+    assert(row_instruction(74) == Instruction::<Infallible>::BicShiftedRegister32 && row_fixed(74) == FixedBits { mask: 0xff200000, value: 0x0a200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::BicShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x0a200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::BicShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x0a200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(74))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(74)) == (v & row_fixed(74).mask == row_fixed(74).value));
 }
 
-/// Row 75: OrnShiftedRegister64 (logical-shifted).
+/// Row 75: OrrShiftedRegister32 (logical-shifted).
 proof fn lemma_row_75()
     ensures
         row_meaning(75),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::OrnShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xaa200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::OrnShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xaa200000 })) by (compute_only);
+    assert(row_instruction(75) == Instruction::<Infallible>::OrrShiftedRegister32 && row_fixed(75) == FixedBits { mask: 0xff200000, value: 0x2a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::OrrShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x2a000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::OrrShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x2a000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(75))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(75)) == (v & row_fixed(75).mask == row_fixed(75).value));
 }
 
-/// Row 76: EorShiftedRegister64 (logical-shifted).
+/// Row 76: OrnShiftedRegister32 (logical-shifted).
 proof fn lemma_row_76()
     ensures
         row_meaning(76),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::EorShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xca000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::EorShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xca000000 })) by (compute_only);
+    assert(row_instruction(76) == Instruction::<Infallible>::OrnShiftedRegister32 && row_fixed(76) == FixedBits { mask: 0xff200000, value: 0x2a200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::OrnShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x2a200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::OrnShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x2a200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(76))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(76)) == (v & row_fixed(76).mask == row_fixed(76).value));
 }
 
-/// Row 77: EonShiftedRegister64 (logical-shifted).
+/// Row 77: EorShiftedRegister32 (logical-shifted).
 proof fn lemma_row_77()
     ensures
         row_meaning(77),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::EonShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xca200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::EonShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xca200000 })) by (compute_only);
+    assert(row_instruction(77) == Instruction::<Infallible>::EorShiftedRegister32 && row_fixed(77) == FixedBits { mask: 0xff200000, value: 0x4a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::EorShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x4a000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::EorShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x4a000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(77))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(77)) == (v & row_fixed(77).mask == row_fixed(77).value));
 }
 
-/// Row 78: AndsShiftedRegister64 (logical-shifted).
+/// Row 78: EonShiftedRegister32 (logical-shifted).
 proof fn lemma_row_78()
     ensures
         row_meaning(78),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::AndsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xea000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::AndsShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xea000000 })) by (compute_only);
+    assert(row_instruction(78) == Instruction::<Infallible>::EonShiftedRegister32 && row_fixed(78) == FixedBits { mask: 0xff200000, value: 0x4a200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::EonShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x4a200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::EonShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x4a200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(78))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(78)) == (v & row_fixed(78).mask == row_fixed(78).value));
 }
 
-/// Row 79: BicsShiftedRegister64 (logical-shifted).
+/// Row 79: AndsShiftedRegister32 (logical-shifted).
 proof fn lemma_row_79()
     ensures
         row_meaning(79),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::BicsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xea200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::BicsShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xea200000 })) by (compute_only);
+    assert(row_instruction(79) == Instruction::<Infallible>::AndsShiftedRegister32 && row_fixed(79) == FixedBits { mask: 0xff200000, value: 0x6a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AndsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x6a000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::AndsShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x6a000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(79))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(79)) == (v & row_fixed(79).mask == row_fixed(79).value));
 }
 
-/// Row 80: AddShiftedRegister32 (add-sub-shifted).
+/// Row 80: BicsShiftedRegister32 (logical-shifted).
 proof fn lemma_row_80()
     ensures
         row_meaning(80),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0b000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0b000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::AddShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x0b000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::AddShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x0b000000 })) by (compute_only);
+    assert(row_instruction(80) == Instruction::<Infallible>::BicsShiftedRegister32 && row_fixed(80) == FixedBits { mask: 0xff200000, value: 0x6a200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::BicsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x6a200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::BicsShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x6a200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(80))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(80)) == (v & row_fixed(80).mask == row_fixed(80).value));
 }
 
-/// Row 81: AddsShiftedRegister32 (add-sub-shifted).
+/// Row 81: AndShiftedRegister64 (logical-shifted).
 proof fn lemma_row_81()
     ensures
         row_meaning(81),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2b000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2b000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::AddsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x2b000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::AddsShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x2b000000 })) by (compute_only);
+    assert(row_instruction(81) == Instruction::<Infallible>::AndShiftedRegister64 && row_fixed(81) == FixedBits { mask: 0xff200000, value: 0x8a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AndShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0x8a000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::AndShiftedRegister64, FixedBits { mask: 0xff200000, value: 0x8a000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(81))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(81)) == (v & row_fixed(81).mask == row_fixed(81).value));
 }
 
-/// Row 82: SubShiftedRegister32 (add-sub-shifted).
+/// Row 82: BicShiftedRegister64 (logical-shifted).
 proof fn lemma_row_82()
     ensures
         row_meaning(82),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4b000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4b000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::SubShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x4b000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::SubShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x4b000000 })) by (compute_only);
+    assert(row_instruction(82) == Instruction::<Infallible>::BicShiftedRegister64 && row_fixed(82) == FixedBits { mask: 0xff200000, value: 0x8a200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::BicShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0x8a200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::BicShiftedRegister64, FixedBits { mask: 0xff200000, value: 0x8a200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(82))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(82)) == (v & row_fixed(82).mask == row_fixed(82).value));
 }
 
-/// Row 83: SubsShiftedRegister32 (add-sub-shifted).
+/// Row 83: OrrShiftedRegister64 (logical-shifted).
 proof fn lemma_row_83()
     ensures
         row_meaning(83),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6b000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6b000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::SubsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x6b000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::SubsShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x6b000000 })) by (compute_only);
+    assert(row_instruction(83) == Instruction::<Infallible>::OrrShiftedRegister64 && row_fixed(83) == FixedBits { mask: 0xff200000, value: 0xaa000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::OrrShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xaa000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::OrrShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xaa000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(83))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(83)) == (v & row_fixed(83).mask == row_fixed(83).value));
 }
 
-/// Row 84: AddShiftedRegister64 (add-sub-shifted).
+/// Row 84: OrnShiftedRegister64 (logical-shifted).
 proof fn lemma_row_84()
     ensures
         row_meaning(84),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8b000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8b000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::AddShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0x8b000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::AddShiftedRegister64, FixedBits { mask: 0xff200000, value: 0x8b000000 })) by (compute_only);
+    assert(row_instruction(84) == Instruction::<Infallible>::OrnShiftedRegister64 && row_fixed(84) == FixedBits { mask: 0xff200000, value: 0xaa200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::OrnShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xaa200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::OrnShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xaa200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(84))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(84)) == (v & row_fixed(84).mask == row_fixed(84).value));
 }
 
-/// Row 85: AddsShiftedRegister64 (add-sub-shifted).
+/// Row 85: EorShiftedRegister64 (logical-shifted).
 proof fn lemma_row_85()
     ensures
         row_meaning(85),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xab000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xab000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::AddsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xab000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::AddsShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xab000000 })) by (compute_only);
+    assert(row_instruction(85) == Instruction::<Infallible>::EorShiftedRegister64 && row_fixed(85) == FixedBits { mask: 0xff200000, value: 0xca000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::EorShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xca000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::EorShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xca000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(85))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(85)) == (v & row_fixed(85).mask == row_fixed(85).value));
 }
 
-/// Row 86: SubShiftedRegister64 (add-sub-shifted).
+/// Row 86: EonShiftedRegister64 (logical-shifted).
 proof fn lemma_row_86()
     ensures
         row_meaning(86),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xcb000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xcb000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::SubShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xcb000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::SubShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xcb000000 })) by (compute_only);
+    assert(row_instruction(86) == Instruction::<Infallible>::EonShiftedRegister64 && row_fixed(86) == FixedBits { mask: 0xff200000, value: 0xca200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::EonShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xca200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::EonShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xca200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(86))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(86)) == (v & row_fixed(86).mask == row_fixed(86).value));
 }
 
-/// Row 87: SubsShiftedRegister64 (add-sub-shifted).
+/// Row 87: AndsShiftedRegister64 (logical-shifted).
 proof fn lemma_row_87()
     ensures
         row_meaning(87),
 {
-    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xeb000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xeb000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::SubsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xeb000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::SubsShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xeb000000 })) by (compute_only);
+    assert(row_instruction(87) == Instruction::<Infallible>::AndsShiftedRegister64 && row_fixed(87) == FixedBits { mask: 0xff200000, value: 0xea000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AndsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xea000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::AndsShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xea000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(87))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(87)) == (v & row_fixed(87).mask == row_fixed(87).value));
 }
 
-/// Row 88: AddExtendedRegister32 (add-sub-extended).
+/// Row 88: BicsShiftedRegister64 (logical-shifted).
 proof fn lemma_row_88()
     ensures
         row_meaning(88),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x0b200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x0b200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::AddExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x0b200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::AddExtendedRegister32, FixedBits { mask: 0xffe00000, value: 0x0b200000 })) by (compute_only);
+    assert(row_instruction(88) == Instruction::<Infallible>::BicsShiftedRegister64 && row_fixed(88) == FixedBits { mask: 0xff200000, value: 0xea200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::BicsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xea200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::BicsShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xea200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(88))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(88)) == (v & row_fixed(88).mask == row_fixed(88).value));
 }
 
-/// Row 89: AddsExtendedRegister32 (add-sub-extended).
+/// Row 89: AddShiftedRegister32 (add-sub-shifted).
 proof fn lemma_row_89()
     ensures
         row_meaning(89),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x2b200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0b000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x2b200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0b000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::AddsExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x2b200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::AddsExtendedRegister32, FixedBits { mask: 0xffe00000, value: 0x2b200000 })) by (compute_only);
+    assert(row_instruction(89) == Instruction::<Infallible>::AddShiftedRegister32 && row_fixed(89) == FixedBits { mask: 0xff200000, value: 0x0b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x0b000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::AddShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x0b000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(89))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(89)) == (v & row_fixed(89).mask == row_fixed(89).value));
 }
 
-/// Row 90: SubExtendedRegister32 (add-sub-extended).
+/// Row 90: AddsShiftedRegister32 (add-sub-shifted).
 proof fn lemma_row_90()
     ensures
         row_meaning(90),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x4b200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2b000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x4b200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2b000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::SubExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x4b200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::SubExtendedRegister32, FixedBits { mask: 0xffe00000, value: 0x4b200000 })) by (compute_only);
+    assert(row_instruction(90) == Instruction::<Infallible>::AddsShiftedRegister32 && row_fixed(90) == FixedBits { mask: 0xff200000, value: 0x2b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x2b000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::AddsShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x2b000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(90))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(90)) == (v & row_fixed(90).mask == row_fixed(90).value));
 }
 
-/// Row 91: SubsExtendedRegister32 (add-sub-extended).
+/// Row 91: SubShiftedRegister32 (add-sub-shifted).
 proof fn lemma_row_91()
     ensures
         row_meaning(91),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x6b200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4b000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x6b200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4b000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::SubsExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x6b200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::SubsExtendedRegister32, FixedBits { mask: 0xffe00000, value: 0x6b200000 })) by (compute_only);
+    assert(row_instruction(91) == Instruction::<Infallible>::SubShiftedRegister32 && row_fixed(91) == FixedBits { mask: 0xff200000, value: 0x4b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x4b000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::SubShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x4b000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(91))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(91)) == (v & row_fixed(91).mask == row_fixed(91).value));
 }
 
-/// Row 92: AddExtendedRegister64 (add-sub-extended).
+/// Row 92: SubsShiftedRegister32 (add-sub-shifted).
 proof fn lemma_row_92()
     ensures
         row_meaning(92),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x8b200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6b000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x8b200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6b000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::AddExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0x8b200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::AddExtendedRegister64, FixedBits { mask: 0xffe00000, value: 0x8b200000 })) by (compute_only);
+    assert(row_instruction(92) == Instruction::<Infallible>::SubsShiftedRegister32 && row_fixed(92) == FixedBits { mask: 0xff200000, value: 0x6b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x6b000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::SubsShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x6b000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(92))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(92)) == (v & row_fixed(92).mask == row_fixed(92).value));
 }
 
-/// Row 93: AddsExtendedRegister64 (add-sub-extended).
+/// Row 93: AddShiftedRegister64 (add-sub-shifted).
 proof fn lemma_row_93()
     ensures
         row_meaning(93),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xab200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8b000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xab200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8b000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::AddsExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0xab200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::AddsExtendedRegister64, FixedBits { mask: 0xffe00000, value: 0xab200000 })) by (compute_only);
+    assert(row_instruction(93) == Instruction::<Infallible>::AddShiftedRegister64 && row_fixed(93) == FixedBits { mask: 0xff200000, value: 0x8b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0x8b000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::AddShiftedRegister64, FixedBits { mask: 0xff200000, value: 0x8b000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(93))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(93)) == (v & row_fixed(93).mask == row_fixed(93).value));
 }
 
-/// Row 94: SubExtendedRegister64 (add-sub-extended).
+/// Row 94: AddsShiftedRegister64 (add-sub-shifted).
 proof fn lemma_row_94()
     ensures
         row_meaning(94),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xcb200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xab000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xcb200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xab000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::SubExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0xcb200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::SubExtendedRegister64, FixedBits { mask: 0xffe00000, value: 0xcb200000 })) by (compute_only);
+    assert(row_instruction(94) == Instruction::<Infallible>::AddsShiftedRegister64 && row_fixed(94) == FixedBits { mask: 0xff200000, value: 0xab000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xab000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::AddsShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xab000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(94))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(94)) == (v & row_fixed(94).mask == row_fixed(94).value));
 }
 
-/// Row 95: SubsExtendedRegister64 (add-sub-extended).
+/// Row 95: SubShiftedRegister64 (add-sub-shifted).
 proof fn lemma_row_95()
     ensures
         row_meaning(95),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xeb200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xcb000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xeb200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xcb000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::SubsExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0xeb200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::SubsExtendedRegister64, FixedBits { mask: 0xffe00000, value: 0xeb200000 })) by (compute_only);
+    assert(row_instruction(95) == Instruction::<Infallible>::SubShiftedRegister64 && row_fixed(95) == FixedBits { mask: 0xff200000, value: 0xcb000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xcb000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::SubShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xcb000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(95))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(95)) == (v & row_fixed(95).mask == row_fixed(95).value));
 }
 
-/// Row 96: Adc32 (with-carry).
+/// Row 96: SubsShiftedRegister64 (add-sub-shifted).
 proof fn lemma_row_96()
     ensures
         row_meaning(96),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xeb000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xeb000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Adc32) == FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Adc32, FixedBits { mask: 0xffe0fc00, value: 0x1a000000 })) by (compute_only);
+    assert(row_instruction(96) == Instruction::<Infallible>::SubsShiftedRegister64 && row_fixed(96) == FixedBits { mask: 0xff200000, value: 0xeb000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xeb000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::SubsShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xeb000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(96))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(96)) == (v & row_fixed(96).mask == row_fixed(96).value));
 }
 
-/// Row 97: Adcs32 (with-carry).
+/// Row 97: AddExtendedRegister32 (add-sub-extended).
 proof fn lemma_row_97()
     ensures
         row_meaning(97),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x0b200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x0b200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Adcs32) == FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Adcs32, FixedBits { mask: 0xffe0fc00, value: 0x3a000000 })) by (compute_only);
+    assert(row_instruction(97) == Instruction::<Infallible>::AddExtendedRegister32 && row_fixed(97) == FixedBits { mask: 0xffe00000, value: 0x0b200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x0b200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::AddExtendedRegister32, FixedBits { mask: 0xffe00000, value: 0x0b200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(97))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(97)) == (v & row_fixed(97).mask == row_fixed(97).value));
 }
 
-/// Row 98: Sbc32 (with-carry).
+/// Row 98: AddsExtendedRegister32 (add-sub-extended).
 proof fn lemma_row_98()
     ensures
         row_meaning(98),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x2b200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x2b200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Sbc32) == FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Sbc32, FixedBits { mask: 0xffe0fc00, value: 0x5a000000 })) by (compute_only);
+    assert(row_instruction(98) == Instruction::<Infallible>::AddsExtendedRegister32 && row_fixed(98) == FixedBits { mask: 0xffe00000, value: 0x2b200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddsExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x2b200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::AddsExtendedRegister32, FixedBits { mask: 0xffe00000, value: 0x2b200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(98))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(98)) == (v & row_fixed(98).mask == row_fixed(98).value));
 }
 
-/// Row 99: Sbcs32 (with-carry).
+/// Row 99: SubExtendedRegister32 (add-sub-extended).
 proof fn lemma_row_99()
     ensures
         row_meaning(99),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x4b200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x4b200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Sbcs32) == FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Sbcs32, FixedBits { mask: 0xffe0fc00, value: 0x7a000000 })) by (compute_only);
+    assert(row_instruction(99) == Instruction::<Infallible>::SubExtendedRegister32 && row_fixed(99) == FixedBits { mask: 0xffe00000, value: 0x4b200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x4b200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::SubExtendedRegister32, FixedBits { mask: 0xffe00000, value: 0x4b200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(99))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(99)) == (v & row_fixed(99).mask == row_fixed(99).value));
 }
 
-/// Row 100: Adc64 (with-carry).
+/// Row 100: SubsExtendedRegister32 (add-sub-extended).
 proof fn lemma_row_100()
     ensures
         row_meaning(100),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x6b200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x6b200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Adc64) == FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Adc64, FixedBits { mask: 0xffe0fc00, value: 0x9a000000 })) by (compute_only);
+    assert(row_instruction(100) == Instruction::<Infallible>::SubsExtendedRegister32 && row_fixed(100) == FixedBits { mask: 0xffe00000, value: 0x6b200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubsExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x6b200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::SubsExtendedRegister32, FixedBits { mask: 0xffe00000, value: 0x6b200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(100))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(100)) == (v & row_fixed(100).mask == row_fixed(100).value));
 }
 
-/// Row 101: Adcs64 (with-carry).
+/// Row 101: AddExtendedRegister64 (add-sub-extended).
 proof fn lemma_row_101()
     ensures
         row_meaning(101),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x8b200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x8b200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Adcs64) == FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Adcs64, FixedBits { mask: 0xffe0fc00, value: 0xba000000 })) by (compute_only);
+    assert(row_instruction(101) == Instruction::<Infallible>::AddExtendedRegister64 && row_fixed(101) == FixedBits { mask: 0xffe00000, value: 0x8b200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0x8b200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::AddExtendedRegister64, FixedBits { mask: 0xffe00000, value: 0x8b200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(101))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(101)) == (v & row_fixed(101).mask == row_fixed(101).value));
 }
 
-/// Row 102: Sbc64 (with-carry).
+/// Row 102: AddsExtendedRegister64 (add-sub-extended).
 proof fn lemma_row_102()
     ensures
         row_meaning(102),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xab200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xab200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Sbc64) == FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Sbc64, FixedBits { mask: 0xffe0fc00, value: 0xda000000 })) by (compute_only);
+    assert(row_instruction(102) == Instruction::<Infallible>::AddsExtendedRegister64 && row_fixed(102) == FixedBits { mask: 0xffe00000, value: 0xab200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddsExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0xab200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::AddsExtendedRegister64, FixedBits { mask: 0xffe00000, value: 0xab200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(102))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(102)) == (v & row_fixed(102).mask == row_fixed(102).value));
 }
 
-/// Row 103: Sbcs64 (with-carry).
+/// Row 103: SubExtendedRegister64 (add-sub-extended).
 proof fn lemma_row_103()
     ensures
         row_meaning(103),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xcb200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xcb200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Sbcs64) == FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Sbcs64, FixedBits { mask: 0xffe0fc00, value: 0xfa000000 })) by (compute_only);
+    assert(row_instruction(103) == Instruction::<Infallible>::SubExtendedRegister64 && row_fixed(103) == FixedBits { mask: 0xffe00000, value: 0xcb200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0xcb200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::SubExtendedRegister64, FixedBits { mask: 0xffe00000, value: 0xcb200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(103))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(103)) == (v & row_fixed(103).mask == row_fixed(103).value));
 }
 
-/// Row 104: Rmif (rotate-into-flags).
+/// Row 104: SubsExtendedRegister64 (add-sub-extended).
 proof fn lemma_row_104()
     ensures
         row_meaning(104),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe07c10, value: 0xba000400 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xeb200000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe07c10, value: 0xba000400 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xeb200000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Rmif) == FixedBits { mask: 0xffe07c10, value: 0xba000400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Rmif, FixedBits { mask: 0xffe07c10, value: 0xba000400 })) by (compute_only);
+    assert(row_instruction(104) == Instruction::<Infallible>::SubsExtendedRegister64 && row_fixed(104) == FixedBits { mask: 0xffe00000, value: 0xeb200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubsExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0xeb200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::SubsExtendedRegister64, FixedBits { mask: 0xffe00000, value: 0xeb200000 })) by (compute_only);
     assert(writes_only_rd(row_operands(104))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(104)) == (v & row_fixed(104).mask == row_fixed(104).value));
 }
 
-/// Row 105: Setf8 (evaluate-into-flags).
+/// Row 105: Adc32 (with-carry).
 proof fn lemma_row_105()
     ensures
         row_meaning(105),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Setf8) == FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Setf8, FixedBits { mask: 0xfffffc1f, value: 0x3a00080d })) by (compute_only);
+    assert(row_instruction(105) == Instruction::<Infallible>::Adc32 && row_fixed(105) == FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Adc32) == FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Adc32, FixedBits { mask: 0xffe0fc00, value: 0x1a000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(105))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(105)) == (v & row_fixed(105).mask == row_fixed(105).value));
 }
 
-/// Row 106: Setf16 (evaluate-into-flags).
+/// Row 106: Adcs32 (with-carry).
 proof fn lemma_row_106()
     ensures
         row_meaning(106),
 {
-    assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Setf16) == FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Setf16, FixedBits { mask: 0xfffffc1f, value: 0x3a00480d })) by (compute_only);
+    assert(row_instruction(106) == Instruction::<Infallible>::Adcs32 && row_fixed(106) == FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Adcs32) == FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Adcs32, FixedBits { mask: 0xffe0fc00, value: 0x3a000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(106))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(106)) == (v & row_fixed(106).mask == row_fixed(106).value));
 }
 
-/// Row 107: Ccmn32 (compare-register).
+/// Row 107: Sbc32 (with-carry).
 proof fn lemma_row_107()
     ensures
         row_meaning(107),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Ccmn32) == FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmn32, FixedBits { mask: 0xffe00c10, value: 0x3a400000 })) by (compute_only);
+    assert(row_instruction(107) == Instruction::<Infallible>::Sbc32 && row_fixed(107) == FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Sbc32) == FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Sbc32, FixedBits { mask: 0xffe0fc00, value: 0x5a000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(107))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(107)) == (v & row_fixed(107).mask == row_fixed(107).value));
 }
 
-/// Row 108: Ccmp32 (compare-register).
+/// Row 108: Sbcs32 (with-carry).
 proof fn lemma_row_108()
     ensures
         row_meaning(108),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Ccmp32) == FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmp32, FixedBits { mask: 0xffe00c10, value: 0x7a400000 })) by (compute_only);
+    assert(row_instruction(108) == Instruction::<Infallible>::Sbcs32 && row_fixed(108) == FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Sbcs32) == FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Sbcs32, FixedBits { mask: 0xffe0fc00, value: 0x7a000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(108))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(108)) == (v & row_fixed(108).mask == row_fixed(108).value));
 }
 
-/// Row 109: Ccmn64 (compare-register).
+/// Row 109: Adc64 (with-carry).
 proof fn lemma_row_109()
     ensures
         row_meaning(109),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Ccmn64) == FixedBits { mask: 0xffe00c10, value: 0xba400000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmn64, FixedBits { mask: 0xffe00c10, value: 0xba400000 })) by (compute_only);
+    assert(row_instruction(109) == Instruction::<Infallible>::Adc64 && row_fixed(109) == FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Adc64) == FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Adc64, FixedBits { mask: 0xffe0fc00, value: 0x9a000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(109))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(109)) == (v & row_fixed(109).mask == row_fixed(109).value));
 }
 
-/// Row 110: Ccmp64 (compare-register).
+/// Row 110: Adcs64 (with-carry).
 proof fn lemma_row_110()
     ensures
         row_meaning(110),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Ccmp64) == FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmp64, FixedBits { mask: 0xffe00c10, value: 0xfa400000 })) by (compute_only);
+    assert(row_instruction(110) == Instruction::<Infallible>::Adcs64 && row_fixed(110) == FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Adcs64) == FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Adcs64, FixedBits { mask: 0xffe0fc00, value: 0xba000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(110))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(110)) == (v & row_fixed(110).mask == row_fixed(110).value));
 }
 
-/// Row 111: CcmnImmediate32 (compare-immediate).
+/// Row 111: Sbc64 (with-carry).
 proof fn lemma_row_111()
     ensures
         row_meaning(111),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::CcmnImmediate32) == FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::CcmnImmediate32, FixedBits { mask: 0xffe00c10, value: 0x3a400800 })) by (compute_only);
+    assert(row_instruction(111) == Instruction::<Infallible>::Sbc64 && row_fixed(111) == FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Sbc64) == FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Sbc64, FixedBits { mask: 0xffe0fc00, value: 0xda000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(111))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(111)) == (v & row_fixed(111).mask == row_fixed(111).value));
 }
 
-/// Row 112: CcmpImmediate32 (compare-immediate).
+/// Row 112: Sbcs64 (with-carry).
 proof fn lemma_row_112()
     ensures
         row_meaning(112),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::CcmpImmediate32) == FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::CcmpImmediate32, FixedBits { mask: 0xffe00c10, value: 0x7a400800 })) by (compute_only);
+    assert(row_instruction(112) == Instruction::<Infallible>::Sbcs64 && row_fixed(112) == FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Sbcs64) == FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Sbcs64, FixedBits { mask: 0xffe0fc00, value: 0xfa000000 })) by (compute_only);
     assert(writes_only_rd(row_operands(112))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(112)) == (v & row_fixed(112).mask == row_fixed(112).value));
 }
 
-/// Row 113: CcmnImmediate64 (compare-immediate).
+/// Row 113: Rmif (rotate-into-flags).
 proof fn lemma_row_113()
     ensures
         row_meaning(113),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400800 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe07c10, value: 0xba000400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400800 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe07c10, value: 0xba000400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::CcmnImmediate64) == FixedBits { mask: 0xffe00c10, value: 0xba400800 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::CcmnImmediate64, FixedBits { mask: 0xffe00c10, value: 0xba400800 })) by (compute_only);
+    assert(row_instruction(113) == Instruction::<Infallible>::Rmif && row_fixed(113) == FixedBits { mask: 0xffe07c10, value: 0xba000400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rmif) == FixedBits { mask: 0xffe07c10, value: 0xba000400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Rmif, FixedBits { mask: 0xffe07c10, value: 0xba000400 })) by (compute_only);
     assert(writes_only_rd(row_operands(113))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(113)) == (v & row_fixed(113).mask == row_fixed(113).value));
 }
 
-/// Row 114: CcmpImmediate64 (compare-immediate).
+/// Row 114: Setf8 (evaluate-into-flags).
 proof fn lemma_row_114()
     ensures
         row_meaning(114),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::CcmpImmediate64) == FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::CcmpImmediate64, FixedBits { mask: 0xffe00c10, value: 0xfa400800 })) by (compute_only);
+    assert(row_instruction(114) == Instruction::<Infallible>::Setf8 && row_fixed(114) == FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Setf8) == FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Setf8, FixedBits { mask: 0xfffffc1f, value: 0x3a00080d })) by (compute_only);
     assert(writes_only_rd(row_operands(114))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(114)) == (v & row_fixed(114).mask == row_fixed(114).value));
 }
 
-/// Row 115: Csel32 (select).
+/// Row 115: Setf16 (evaluate-into-flags).
 proof fn lemma_row_115()
     ensures
         row_meaning(115),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Csel32) == FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Csel32, FixedBits { mask: 0xffe00c00, value: 0x1a800000 })) by (compute_only);
+    assert(row_instruction(115) == Instruction::<Infallible>::Setf16 && row_fixed(115) == FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Setf16) == FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Setf16, FixedBits { mask: 0xfffffc1f, value: 0x3a00480d })) by (compute_only);
     assert(writes_only_rd(row_operands(115))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(115)) == (v & row_fixed(115).mask == row_fixed(115).value));
 }
 
-/// Row 116: Csinc32 (select).
+/// Row 116: Ccmn32 (compare-register).
 proof fn lemma_row_116()
     ensures
         row_meaning(116),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Csinc32) == FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Csinc32, FixedBits { mask: 0xffe00c00, value: 0x1a800400 })) by (compute_only);
+    assert(row_instruction(116) == Instruction::<Infallible>::Ccmn32 && row_fixed(116) == FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Ccmn32) == FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmn32, FixedBits { mask: 0xffe00c10, value: 0x3a400000 })) by (compute_only);
     assert(writes_only_rd(row_operands(116))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(116)) == (v & row_fixed(116).mask == row_fixed(116).value));
 }
 
-/// Row 117: Csinv32 (select).
+/// Row 117: Ccmp32 (compare-register).
 proof fn lemma_row_117()
     ensures
         row_meaning(117),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Csinv32) == FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Csinv32, FixedBits { mask: 0xffe00c00, value: 0x5a800000 })) by (compute_only);
+    assert(row_instruction(117) == Instruction::<Infallible>::Ccmp32 && row_fixed(117) == FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Ccmp32) == FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmp32, FixedBits { mask: 0xffe00c10, value: 0x7a400000 })) by (compute_only);
     assert(writes_only_rd(row_operands(117))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(117)) == (v & row_fixed(117).mask == row_fixed(117).value));
 }
 
-/// Row 118: Csneg32 (select).
+/// Row 118: Ccmn64 (compare-register).
 proof fn lemma_row_118()
     ensures
         row_meaning(118),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Csneg32) == FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Csneg32, FixedBits { mask: 0xffe00c00, value: 0x5a800400 })) by (compute_only);
+    assert(row_instruction(118) == Instruction::<Infallible>::Ccmn64 && row_fixed(118) == FixedBits { mask: 0xffe00c10, value: 0xba400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Ccmn64) == FixedBits { mask: 0xffe00c10, value: 0xba400000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmn64, FixedBits { mask: 0xffe00c10, value: 0xba400000 })) by (compute_only);
     assert(writes_only_rd(row_operands(118))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(118)) == (v & row_fixed(118).mask == row_fixed(118).value));
 }
 
-/// Row 119: Csel64 (select).
+/// Row 119: Ccmp64 (compare-register).
 proof fn lemma_row_119()
     ensures
         row_meaning(119),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Csel64) == FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Csel64, FixedBits { mask: 0xffe00c00, value: 0x9a800000 })) by (compute_only);
+    assert(row_instruction(119) == Instruction::<Infallible>::Ccmp64 && row_fixed(119) == FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Ccmp64) == FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmp64, FixedBits { mask: 0xffe00c10, value: 0xfa400000 })) by (compute_only);
     assert(writes_only_rd(row_operands(119))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(119)) == (v & row_fixed(119).mask == row_fixed(119).value));
 }
 
-/// Row 120: Csinc64 (select).
+/// Row 120: CcmnImmediate32 (compare-immediate).
 proof fn lemma_row_120()
     ensures
         row_meaning(120),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Csinc64) == FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Csinc64, FixedBits { mask: 0xffe00c00, value: 0x9a800400 })) by (compute_only);
+    assert(row_instruction(120) == Instruction::<Infallible>::CcmnImmediate32 && row_fixed(120) == FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::CcmnImmediate32) == FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::CcmnImmediate32, FixedBits { mask: 0xffe00c10, value: 0x3a400800 })) by (compute_only);
     assert(writes_only_rd(row_operands(120))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(120)) == (v & row_fixed(120).mask == row_fixed(120).value));
 }
 
-/// Row 121: Csinv64 (select).
+/// Row 121: CcmpImmediate32 (compare-immediate).
 proof fn lemma_row_121()
     ensures
         row_meaning(121),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Csinv64) == FixedBits { mask: 0xffe00c00, value: 0xda800000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Csinv64, FixedBits { mask: 0xffe00c00, value: 0xda800000 })) by (compute_only);
+    assert(row_instruction(121) == Instruction::<Infallible>::CcmpImmediate32 && row_fixed(121) == FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::CcmpImmediate32) == FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::CcmpImmediate32, FixedBits { mask: 0xffe00c10, value: 0x7a400800 })) by (compute_only);
     assert(writes_only_rd(row_operands(121))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(121)) == (v & row_fixed(121).mask == row_fixed(121).value));
 }
 
-/// Row 122: Csneg64 (select).
+/// Row 122: CcmnImmediate64 (compare-immediate).
 proof fn lemma_row_122()
     ensures
         row_meaning(122),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800400 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400800 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800400 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400800 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Csneg64) == FixedBits { mask: 0xffe00c00, value: 0xda800400 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Csneg64, FixedBits { mask: 0xffe00c00, value: 0xda800400 })) by (compute_only);
+    assert(row_instruction(122) == Instruction::<Infallible>::CcmnImmediate64 && row_fixed(122) == FixedBits { mask: 0xffe00c10, value: 0xba400800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::CcmnImmediate64) == FixedBits { mask: 0xffe00c10, value: 0xba400800 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::CcmnImmediate64, FixedBits { mask: 0xffe00c10, value: 0xba400800 })) by (compute_only);
     assert(writes_only_rd(row_operands(122))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(122)) == (v & row_fixed(122).mask == row_fixed(122).value));
 }
 
-/// Row 123: Madd32 (three-source).
+/// Row 123: CcmpImmediate64 (compare-immediate).
 proof fn lemma_row_123()
     ensures
         row_meaning(123),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Madd32) == FixedBits { mask: 0xffe08000, value: 0x1b000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Madd32, FixedBits { mask: 0xffe08000, value: 0x1b000000 })) by (compute_only);
+    assert(row_instruction(123) == Instruction::<Infallible>::CcmpImmediate64 && row_fixed(123) == FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::CcmpImmediate64) == FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::CcmpImmediate64, FixedBits { mask: 0xffe00c10, value: 0xfa400800 })) by (compute_only);
     assert(writes_only_rd(row_operands(123))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(123)) == (v & row_fixed(123).mask == row_fixed(123).value));
 }
 
-/// Row 124: Msub32 (three-source).
+/// Row 124: Csel32 (select).
 proof fn lemma_row_124()
     ensures
         row_meaning(124),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b008000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b008000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Msub32) == FixedBits { mask: 0xffe08000, value: 0x1b008000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Msub32, FixedBits { mask: 0xffe08000, value: 0x1b008000 })) by (compute_only);
+    assert(row_instruction(124) == Instruction::<Infallible>::Csel32 && row_fixed(124) == FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csel32) == FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Csel32, FixedBits { mask: 0xffe00c00, value: 0x1a800000 })) by (compute_only);
     assert(writes_only_rd(row_operands(124))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(124)) == (v & row_fixed(124).mask == row_fixed(124).value));
 }
 
-/// Row 125: Madd64 (three-source).
+/// Row 125: Csinc32 (select).
 proof fn lemma_row_125()
     ensures
         row_meaning(125),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b000000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b000000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Madd64) == FixedBits { mask: 0xffe08000, value: 0x9b000000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Madd64, FixedBits { mask: 0xffe08000, value: 0x9b000000 })) by (compute_only);
+    assert(row_instruction(125) == Instruction::<Infallible>::Csinc32 && row_fixed(125) == FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csinc32) == FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Csinc32, FixedBits { mask: 0xffe00c00, value: 0x1a800400 })) by (compute_only);
     assert(writes_only_rd(row_operands(125))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(125)) == (v & row_fixed(125).mask == row_fixed(125).value));
 }
 
-/// Row 126: Msub64 (three-source).
+/// Row 126: Csinv32 (select).
 proof fn lemma_row_126()
     ensures
         row_meaning(126),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b008000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b008000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Msub64) == FixedBits { mask: 0xffe08000, value: 0x9b008000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Msub64, FixedBits { mask: 0xffe08000, value: 0x9b008000 })) by (compute_only);
+    assert(row_instruction(126) == Instruction::<Infallible>::Csinv32 && row_fixed(126) == FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csinv32) == FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Csinv32, FixedBits { mask: 0xffe00c00, value: 0x5a800000 })) by (compute_only);
     assert(writes_only_rd(row_operands(126))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(126)) == (v & row_fixed(126).mask == row_fixed(126).value));
 }
 
-/// Row 127: Smaddl (three-source).
+/// Row 127: Csneg32 (select).
 proof fn lemma_row_127()
     ensures
         row_meaning(127),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b200000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b200000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Smaddl) == FixedBits { mask: 0xffe08000, value: 0x9b200000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Smaddl, FixedBits { mask: 0xffe08000, value: 0x9b200000 })) by (compute_only);
+    assert(row_instruction(127) == Instruction::<Infallible>::Csneg32 && row_fixed(127) == FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csneg32) == FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Csneg32, FixedBits { mask: 0xffe00c00, value: 0x5a800400 })) by (compute_only);
     assert(writes_only_rd(row_operands(127))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(127)) == (v & row_fixed(127).mask == row_fixed(127).value));
 }
 
-/// Row 128: Smsubl (three-source).
+/// Row 128: Csel64 (select).
 proof fn lemma_row_128()
     ensures
         row_meaning(128),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b208000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b208000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Smsubl) == FixedBits { mask: 0xffe08000, value: 0x9b208000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Smsubl, FixedBits { mask: 0xffe08000, value: 0x9b208000 })) by (compute_only);
+    assert(row_instruction(128) == Instruction::<Infallible>::Csel64 && row_fixed(128) == FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csel64) == FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Csel64, FixedBits { mask: 0xffe00c00, value: 0x9a800000 })) by (compute_only);
     assert(writes_only_rd(row_operands(128))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(128)) == (v & row_fixed(128).mask == row_fixed(128).value));
 }
 
-/// Row 129: Smulh64 (three-source).
+/// Row 129: Csinc64 (select).
 proof fn lemma_row_129()
     ensures
         row_meaning(129),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b400000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b400000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Smulh64) == FixedBits { mask: 0xffe08000, value: 0x9b400000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Smulh64, FixedBits { mask: 0xffe08000, value: 0x9b400000 })) by (compute_only);
+    assert(row_instruction(129) == Instruction::<Infallible>::Csinc64 && row_fixed(129) == FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csinc64) == FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Csinc64, FixedBits { mask: 0xffe00c00, value: 0x9a800400 })) by (compute_only);
     assert(writes_only_rd(row_operands(129))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(129)) == (v & row_fixed(129).mask == row_fixed(129).value));
 }
 
-/// Row 130: Umaddl (three-source).
+/// Row 130: Csinv64 (select).
 proof fn lemma_row_130()
     ensures
         row_meaning(130),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800000 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800000 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Umaddl) == FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Umaddl, FixedBits { mask: 0xffe08000, value: 0x9ba00000 })) by (compute_only);
+    assert(row_instruction(130) == Instruction::<Infallible>::Csinv64 && row_fixed(130) == FixedBits { mask: 0xffe00c00, value: 0xda800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csinv64) == FixedBits { mask: 0xffe00c00, value: 0xda800000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Csinv64, FixedBits { mask: 0xffe00c00, value: 0xda800000 })) by (compute_only);
     assert(writes_only_rd(row_operands(130))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(130)) == (v & row_fixed(130).mask == row_fixed(130).value));
 }
 
-/// Row 131: Umsubl (three-source).
+/// Row 131: Csneg64 (select).
 proof fn lemma_row_131()
     ensures
         row_meaning(131),
 {
-    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) is Some) by {
+    assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800400 }) is Some) by {
         reveal(decoded_integer);
-        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) is Some) by (compute_only);
+        assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800400 }) is Some) by (compute_only);
     }
-    assert(fixed_bits(Instruction::<Infallible>::Umsubl) == FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) by (compute_only);
-    assert(!is_hint_without_feature(Instruction::<Infallible>::Umsubl, FixedBits { mask: 0xffe08000, value: 0x9ba08000 })) by (compute_only);
+    assert(row_instruction(131) == Instruction::<Infallible>::Csneg64 && row_fixed(131) == FixedBits { mask: 0xffe00c00, value: 0xda800400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csneg64) == FixedBits { mask: 0xffe00c00, value: 0xda800400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Csneg64, FixedBits { mask: 0xffe00c00, value: 0xda800400 })) by (compute_only);
     assert(writes_only_rd(row_operands(131))) by (compute_only);
     reveal(is_applied);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(131)) == (v & row_fixed(131).mask == row_fixed(131).value));
 }
 
-/// Row 132: Umulh64 (three-source).
+/// Row 132: Madd32 (three-source).
 proof fn lemma_row_132()
     ensures
         row_meaning(132),
+{
+    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b000000 }) is Some) by {
+        reveal(decoded_integer);
+        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b000000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(132) == Instruction::<Infallible>::Madd32 && row_fixed(132) == FixedBits { mask: 0xffe08000, value: 0x1b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Madd32) == FixedBits { mask: 0xffe08000, value: 0x1b000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Madd32, FixedBits { mask: 0xffe08000, value: 0x1b000000 })) by (compute_only);
+    assert(writes_only_rd(row_operands(132))) by (compute_only);
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(132)) == (v & row_fixed(132).mask == row_fixed(132).value));
+}
+
+/// Row 133: Msub32 (three-source).
+proof fn lemma_row_133()
+    ensures
+        row_meaning(133),
+{
+    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b008000 }) is Some) by {
+        reveal(decoded_integer);
+        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b008000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(133) == Instruction::<Infallible>::Msub32 && row_fixed(133) == FixedBits { mask: 0xffe08000, value: 0x1b008000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Msub32) == FixedBits { mask: 0xffe08000, value: 0x1b008000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Msub32, FixedBits { mask: 0xffe08000, value: 0x1b008000 })) by (compute_only);
+    assert(writes_only_rd(row_operands(133))) by (compute_only);
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(133)) == (v & row_fixed(133).mask == row_fixed(133).value));
+}
+
+/// Row 134: Madd64 (three-source).
+proof fn lemma_row_134()
+    ensures
+        row_meaning(134),
+{
+    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b000000 }) is Some) by {
+        reveal(decoded_integer);
+        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b000000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(134) == Instruction::<Infallible>::Madd64 && row_fixed(134) == FixedBits { mask: 0xffe08000, value: 0x9b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Madd64) == FixedBits { mask: 0xffe08000, value: 0x9b000000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Madd64, FixedBits { mask: 0xffe08000, value: 0x9b000000 })) by (compute_only);
+    assert(writes_only_rd(row_operands(134))) by (compute_only);
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(134)) == (v & row_fixed(134).mask == row_fixed(134).value));
+}
+
+/// Row 135: Msub64 (three-source).
+proof fn lemma_row_135()
+    ensures
+        row_meaning(135),
+{
+    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b008000 }) is Some) by {
+        reveal(decoded_integer);
+        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b008000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(135) == Instruction::<Infallible>::Msub64 && row_fixed(135) == FixedBits { mask: 0xffe08000, value: 0x9b008000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Msub64) == FixedBits { mask: 0xffe08000, value: 0x9b008000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Msub64, FixedBits { mask: 0xffe08000, value: 0x9b008000 })) by (compute_only);
+    assert(writes_only_rd(row_operands(135))) by (compute_only);
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(135)) == (v & row_fixed(135).mask == row_fixed(135).value));
+}
+
+/// Row 136: Smaddl (three-source).
+proof fn lemma_row_136()
+    ensures
+        row_meaning(136),
+{
+    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b200000 }) is Some) by {
+        reveal(decoded_integer);
+        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b200000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(136) == Instruction::<Infallible>::Smaddl && row_fixed(136) == FixedBits { mask: 0xffe08000, value: 0x9b200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Smaddl) == FixedBits { mask: 0xffe08000, value: 0x9b200000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Smaddl, FixedBits { mask: 0xffe08000, value: 0x9b200000 })) by (compute_only);
+    assert(writes_only_rd(row_operands(136))) by (compute_only);
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(136)) == (v & row_fixed(136).mask == row_fixed(136).value));
+}
+
+/// Row 137: Smsubl (three-source).
+proof fn lemma_row_137()
+    ensures
+        row_meaning(137),
+{
+    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b208000 }) is Some) by {
+        reveal(decoded_integer);
+        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b208000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(137) == Instruction::<Infallible>::Smsubl && row_fixed(137) == FixedBits { mask: 0xffe08000, value: 0x9b208000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Smsubl) == FixedBits { mask: 0xffe08000, value: 0x9b208000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Smsubl, FixedBits { mask: 0xffe08000, value: 0x9b208000 })) by (compute_only);
+    assert(writes_only_rd(row_operands(137))) by (compute_only);
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(137)) == (v & row_fixed(137).mask == row_fixed(137).value));
+}
+
+/// Row 138: Smulh64 (three-source).
+proof fn lemma_row_138()
+    ensures
+        row_meaning(138),
+{
+    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b400000 }) is Some) by {
+        reveal(decoded_integer);
+        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b400000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(138) == Instruction::<Infallible>::Smulh64 && row_fixed(138) == FixedBits { mask: 0xffe08000, value: 0x9b400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Smulh64) == FixedBits { mask: 0xffe08000, value: 0x9b400000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Smulh64, FixedBits { mask: 0xffe08000, value: 0x9b400000 })) by (compute_only);
+    assert(writes_only_rd(row_operands(138))) by (compute_only);
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(138)) == (v & row_fixed(138).mask == row_fixed(138).value));
+}
+
+/// Row 139: Umaddl (three-source).
+proof fn lemma_row_139()
+    ensures
+        row_meaning(139),
+{
+    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) is Some) by {
+        reveal(decoded_integer);
+        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(139) == Instruction::<Infallible>::Umaddl && row_fixed(139) == FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Umaddl) == FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Umaddl, FixedBits { mask: 0xffe08000, value: 0x9ba00000 })) by (compute_only);
+    assert(writes_only_rd(row_operands(139))) by (compute_only);
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(139)) == (v & row_fixed(139).mask == row_fixed(139).value));
+}
+
+/// Row 140: Umsubl (three-source).
+proof fn lemma_row_140()
+    ensures
+        row_meaning(140),
+{
+    assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) is Some) by {
+        reveal(decoded_integer);
+        assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) is Some) by (compute_only);
+    }
+    assert(row_instruction(140) == Instruction::<Infallible>::Umsubl && row_fixed(140) == FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Umsubl) == FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Umsubl, FixedBits { mask: 0xffe08000, value: 0x9ba08000 })) by (compute_only);
+    assert(writes_only_rd(row_operands(140))) by (compute_only);
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(140)) == (v & row_fixed(140).mask == row_fixed(140).value));
+}
+
+/// Row 141: Umulh64 (three-source).
+proof fn lemma_row_141()
+    ensures
+        row_meaning(141),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) is Some) by (compute_only);
     }
+    assert(row_instruction(141) == Instruction::<Infallible>::Umulh64 && row_fixed(141) == FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Umulh64) == FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Umulh64, FixedBits { mask: 0xffe08000, value: 0x9bc00000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(132))) by (compute_only);
+    assert(writes_only_rd(row_operands(141))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(132)) == (v & row_fixed(132).mask == row_fixed(132).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(141)) == (v & row_fixed(141).mask == row_fixed(141).value));
 }
 
 /// EVERY ROW IS THE MODEL'S OWN.
@@ -3664,6 +4083,24 @@ pub proof fn lemma_row(j: int)
         lemma_row_131();
     } else if j == 132 {
         lemma_row_132();
+    } else if j == 133 {
+        lemma_row_133();
+    } else if j == 134 {
+        lemma_row_134();
+    } else if j == 135 {
+        lemma_row_135();
+    } else if j == 136 {
+        lemma_row_136();
+    } else if j == 137 {
+        lemma_row_137();
+    } else if j == 138 {
+        lemma_row_138();
+    } else if j == 139 {
+        lemma_row_139();
+    } else if j == 140 {
+        lemma_row_140();
+    } else if j == 141 {
+        lemma_row_141();
     }
 }
 
@@ -3943,6 +4380,15 @@ proof fn lemma_row_bits_of(w: u32, k: int)
     } else if k == 130 {
     } else if k == 131 {
     } else if k == 132 {
+    } else if k == 133 {
+    } else if k == 134 {
+    } else if k == 135 {
+    } else if k == 136 {
+    } else if k == 137 {
+    } else if k == 138 {
+    } else if k == 139 {
+    } else if k == 140 {
+    } else if k == 141 {
     }
 }
 
@@ -4018,205 +4464,205 @@ pub proof fn lemma_integer_row_bits(w: u32)
         } else if w & 0xffc00000u32 == 0xd3400000u32 {
             assert(0 <= 29 < row_count() && !row_is_branch(29) && w & row_fixed(29).mask == row_fixed(29).value);
         } else if w & 0xffe0fc00u32 == 0x1ac00800u32 {
-            assert(0 <= 33 < row_count() && !row_is_branch(33) && w & row_fixed(33).mask == row_fixed(33).value);
-        } else if w & 0xffe0fc00u32 == 0x1ac00c00u32 {
-            assert(0 <= 34 < row_count() && !row_is_branch(34) && w & row_fixed(34).mask == row_fixed(34).value);
-        } else if w & 0xffe0fc00u32 == 0x1ac02000u32 {
-            assert(0 <= 35 < row_count() && !row_is_branch(35) && w & row_fixed(35).mask == row_fixed(35).value);
-        } else if w & 0xffe0fc00u32 == 0x1ac02400u32 {
-            assert(0 <= 36 < row_count() && !row_is_branch(36) && w & row_fixed(36).mask == row_fixed(36).value);
-        } else if w & 0xffe0fc00u32 == 0x1ac02800u32 {
-            assert(0 <= 37 < row_count() && !row_is_branch(37) && w & row_fixed(37).mask == row_fixed(37).value);
-        } else if w & 0xffe0fc00u32 == 0x1ac02c00u32 {
-            assert(0 <= 38 < row_count() && !row_is_branch(38) && w & row_fixed(38).mask == row_fixed(38).value);
-        } else if w & 0xffe0fc00u32 == 0x1ac04000u32 {
-            assert(0 <= 39 < row_count() && !row_is_branch(39) && w & row_fixed(39).mask == row_fixed(39).value);
-        } else if w & 0xffe0fc00u32 == 0x1ac04400u32 {
-            assert(0 <= 40 < row_count() && !row_is_branch(40) && w & row_fixed(40).mask == row_fixed(40).value);
-        } else if w & 0xffe0fc00u32 == 0x1ac04800u32 {
-            assert(0 <= 41 < row_count() && !row_is_branch(41) && w & row_fixed(41).mask == row_fixed(41).value);
-        } else if w & 0xffe0fc00u32 == 0x1ac05000u32 {
             assert(0 <= 42 < row_count() && !row_is_branch(42) && w & row_fixed(42).mask == row_fixed(42).value);
-        } else if w & 0xffe0fc00u32 == 0x1ac05400u32 {
+        } else if w & 0xffe0fc00u32 == 0x1ac00c00u32 {
             assert(0 <= 43 < row_count() && !row_is_branch(43) && w & row_fixed(43).mask == row_fixed(43).value);
-        } else if w & 0xffe0fc00u32 == 0x1ac05800u32 {
+        } else if w & 0xffe0fc00u32 == 0x1ac02000u32 {
             assert(0 <= 44 < row_count() && !row_is_branch(44) && w & row_fixed(44).mask == row_fixed(44).value);
-        } else if w & 0xffe0fc00u32 == 0x9ac00800u32 {
+        } else if w & 0xffe0fc00u32 == 0x1ac02400u32 {
             assert(0 <= 45 < row_count() && !row_is_branch(45) && w & row_fixed(45).mask == row_fixed(45).value);
-        } else if w & 0xffe0fc00u32 == 0x9ac00c00u32 {
+        } else if w & 0xffe0fc00u32 == 0x1ac02800u32 {
             assert(0 <= 46 < row_count() && !row_is_branch(46) && w & row_fixed(46).mask == row_fixed(46).value);
-        } else if w & 0xffe0fc00u32 == 0x9ac02000u32 {
+        } else if w & 0xffe0fc00u32 == 0x1ac02c00u32 {
             assert(0 <= 47 < row_count() && !row_is_branch(47) && w & row_fixed(47).mask == row_fixed(47).value);
-        } else if w & 0xffe0fc00u32 == 0x9ac02400u32 {
+        } else if w & 0xffe0fc00u32 == 0x1ac04000u32 {
             assert(0 <= 48 < row_count() && !row_is_branch(48) && w & row_fixed(48).mask == row_fixed(48).value);
-        } else if w & 0xffe0fc00u32 == 0x9ac02800u32 {
+        } else if w & 0xffe0fc00u32 == 0x1ac04400u32 {
             assert(0 <= 49 < row_count() && !row_is_branch(49) && w & row_fixed(49).mask == row_fixed(49).value);
-        } else if w & 0xffe0fc00u32 == 0x9ac02c00u32 {
+        } else if w & 0xffe0fc00u32 == 0x1ac04800u32 {
             assert(0 <= 50 < row_count() && !row_is_branch(50) && w & row_fixed(50).mask == row_fixed(50).value);
-        } else if w & 0xffe0fc00u32 == 0x9ac04c00u32 {
+        } else if w & 0xffe0fc00u32 == 0x1ac05000u32 {
             assert(0 <= 51 < row_count() && !row_is_branch(51) && w & row_fixed(51).mask == row_fixed(51).value);
-        } else if w & 0xffe0fc00u32 == 0x9ac05c00u32 {
+        } else if w & 0xffe0fc00u32 == 0x1ac05400u32 {
             assert(0 <= 52 < row_count() && !row_is_branch(52) && w & row_fixed(52).mask == row_fixed(52).value);
-        } else if w & 0xfffffc00u32 == 0x5ac00000u32 {
+        } else if w & 0xffe0fc00u32 == 0x1ac05800u32 {
             assert(0 <= 53 < row_count() && !row_is_branch(53) && w & row_fixed(53).mask == row_fixed(53).value);
-        } else if w & 0xfffffc00u32 == 0x5ac00400u32 {
+        } else if w & 0xffe0fc00u32 == 0x9ac00800u32 {
             assert(0 <= 54 < row_count() && !row_is_branch(54) && w & row_fixed(54).mask == row_fixed(54).value);
-        } else if w & 0xfffffc00u32 == 0x5ac00800u32 {
+        } else if w & 0xffe0fc00u32 == 0x9ac00c00u32 {
             assert(0 <= 55 < row_count() && !row_is_branch(55) && w & row_fixed(55).mask == row_fixed(55).value);
-        } else if w & 0xfffffc00u32 == 0x5ac01000u32 {
+        } else if w & 0xffe0fc00u32 == 0x9ac02000u32 {
             assert(0 <= 56 < row_count() && !row_is_branch(56) && w & row_fixed(56).mask == row_fixed(56).value);
-        } else if w & 0xfffffc00u32 == 0x5ac01400u32 {
+        } else if w & 0xffe0fc00u32 == 0x9ac02400u32 {
             assert(0 <= 57 < row_count() && !row_is_branch(57) && w & row_fixed(57).mask == row_fixed(57).value);
-        } else if w & 0xfffffc00u32 == 0xdac00000u32 {
+        } else if w & 0xffe0fc00u32 == 0x9ac02800u32 {
             assert(0 <= 58 < row_count() && !row_is_branch(58) && w & row_fixed(58).mask == row_fixed(58).value);
-        } else if w & 0xfffffc00u32 == 0xdac00400u32 {
+        } else if w & 0xffe0fc00u32 == 0x9ac02c00u32 {
             assert(0 <= 59 < row_count() && !row_is_branch(59) && w & row_fixed(59).mask == row_fixed(59).value);
-        } else if w & 0xfffffc00u32 == 0xdac00800u32 {
+        } else if w & 0xffe0fc00u32 == 0x9ac04c00u32 {
             assert(0 <= 60 < row_count() && !row_is_branch(60) && w & row_fixed(60).mask == row_fixed(60).value);
-        } else if w & 0xfffffc00u32 == 0xdac00c00u32 {
+        } else if w & 0xffe0fc00u32 == 0x9ac05c00u32 {
             assert(0 <= 61 < row_count() && !row_is_branch(61) && w & row_fixed(61).mask == row_fixed(61).value);
-        } else if w & 0xfffffc00u32 == 0xdac01000u32 {
+        } else if w & 0xfffffc00u32 == 0x5ac00000u32 {
             assert(0 <= 62 < row_count() && !row_is_branch(62) && w & row_fixed(62).mask == row_fixed(62).value);
-        } else if w & 0xfffffc00u32 == 0xdac01400u32 {
+        } else if w & 0xfffffc00u32 == 0x5ac00400u32 {
             assert(0 <= 63 < row_count() && !row_is_branch(63) && w & row_fixed(63).mask == row_fixed(63).value);
-        } else if w & 0xff200000u32 == 0x0a000000u32 {
+        } else if w & 0xfffffc00u32 == 0x5ac00800u32 {
             assert(0 <= 64 < row_count() && !row_is_branch(64) && w & row_fixed(64).mask == row_fixed(64).value);
-        } else if w & 0xff200000u32 == 0x0a200000u32 {
+        } else if w & 0xfffffc00u32 == 0x5ac01000u32 {
             assert(0 <= 65 < row_count() && !row_is_branch(65) && w & row_fixed(65).mask == row_fixed(65).value);
-        } else if w & 0xff200000u32 == 0x2a000000u32 {
+        } else if w & 0xfffffc00u32 == 0x5ac01400u32 {
             assert(0 <= 66 < row_count() && !row_is_branch(66) && w & row_fixed(66).mask == row_fixed(66).value);
-        } else if w & 0xff200000u32 == 0x2a200000u32 {
+        } else if w & 0xfffffc00u32 == 0xdac00000u32 {
             assert(0 <= 67 < row_count() && !row_is_branch(67) && w & row_fixed(67).mask == row_fixed(67).value);
-        } else if w & 0xff200000u32 == 0x4a000000u32 {
+        } else if w & 0xfffffc00u32 == 0xdac00400u32 {
             assert(0 <= 68 < row_count() && !row_is_branch(68) && w & row_fixed(68).mask == row_fixed(68).value);
-        } else if w & 0xff200000u32 == 0x4a200000u32 {
+        } else if w & 0xfffffc00u32 == 0xdac00800u32 {
             assert(0 <= 69 < row_count() && !row_is_branch(69) && w & row_fixed(69).mask == row_fixed(69).value);
-        } else if w & 0xff200000u32 == 0x6a000000u32 {
+        } else if w & 0xfffffc00u32 == 0xdac00c00u32 {
             assert(0 <= 70 < row_count() && !row_is_branch(70) && w & row_fixed(70).mask == row_fixed(70).value);
-        } else if w & 0xff200000u32 == 0x6a200000u32 {
+        } else if w & 0xfffffc00u32 == 0xdac01000u32 {
             assert(0 <= 71 < row_count() && !row_is_branch(71) && w & row_fixed(71).mask == row_fixed(71).value);
-        } else if w & 0xff200000u32 == 0x8a000000u32 {
+        } else if w & 0xfffffc00u32 == 0xdac01400u32 {
             assert(0 <= 72 < row_count() && !row_is_branch(72) && w & row_fixed(72).mask == row_fixed(72).value);
-        } else if w & 0xff200000u32 == 0x8a200000u32 {
+        } else if w & 0xff200000u32 == 0x0a000000u32 {
             assert(0 <= 73 < row_count() && !row_is_branch(73) && w & row_fixed(73).mask == row_fixed(73).value);
-        } else if w & 0xff200000u32 == 0xaa000000u32 {
+        } else if w & 0xff200000u32 == 0x0a200000u32 {
             assert(0 <= 74 < row_count() && !row_is_branch(74) && w & row_fixed(74).mask == row_fixed(74).value);
-        } else if w & 0xff200000u32 == 0xaa200000u32 {
+        } else if w & 0xff200000u32 == 0x2a000000u32 {
             assert(0 <= 75 < row_count() && !row_is_branch(75) && w & row_fixed(75).mask == row_fixed(75).value);
-        } else if w & 0xff200000u32 == 0xca000000u32 {
+        } else if w & 0xff200000u32 == 0x2a200000u32 {
             assert(0 <= 76 < row_count() && !row_is_branch(76) && w & row_fixed(76).mask == row_fixed(76).value);
-        } else if w & 0xff200000u32 == 0xca200000u32 {
+        } else if w & 0xff200000u32 == 0x4a000000u32 {
             assert(0 <= 77 < row_count() && !row_is_branch(77) && w & row_fixed(77).mask == row_fixed(77).value);
-        } else if w & 0xff200000u32 == 0xea000000u32 {
+        } else if w & 0xff200000u32 == 0x4a200000u32 {
             assert(0 <= 78 < row_count() && !row_is_branch(78) && w & row_fixed(78).mask == row_fixed(78).value);
-        } else if w & 0xff200000u32 == 0xea200000u32 {
+        } else if w & 0xff200000u32 == 0x6a000000u32 {
             assert(0 <= 79 < row_count() && !row_is_branch(79) && w & row_fixed(79).mask == row_fixed(79).value);
-        } else if w & 0xff200000u32 == 0x0b000000u32 {
+        } else if w & 0xff200000u32 == 0x6a200000u32 {
             assert(0 <= 80 < row_count() && !row_is_branch(80) && w & row_fixed(80).mask == row_fixed(80).value);
-        } else if w & 0xff200000u32 == 0x2b000000u32 {
+        } else if w & 0xff200000u32 == 0x8a000000u32 {
             assert(0 <= 81 < row_count() && !row_is_branch(81) && w & row_fixed(81).mask == row_fixed(81).value);
-        } else if w & 0xff200000u32 == 0x4b000000u32 {
+        } else if w & 0xff200000u32 == 0x8a200000u32 {
             assert(0 <= 82 < row_count() && !row_is_branch(82) && w & row_fixed(82).mask == row_fixed(82).value);
-        } else if w & 0xff200000u32 == 0x6b000000u32 {
+        } else if w & 0xff200000u32 == 0xaa000000u32 {
             assert(0 <= 83 < row_count() && !row_is_branch(83) && w & row_fixed(83).mask == row_fixed(83).value);
-        } else if w & 0xff200000u32 == 0x8b000000u32 {
+        } else if w & 0xff200000u32 == 0xaa200000u32 {
             assert(0 <= 84 < row_count() && !row_is_branch(84) && w & row_fixed(84).mask == row_fixed(84).value);
-        } else if w & 0xff200000u32 == 0xab000000u32 {
+        } else if w & 0xff200000u32 == 0xca000000u32 {
             assert(0 <= 85 < row_count() && !row_is_branch(85) && w & row_fixed(85).mask == row_fixed(85).value);
-        } else if w & 0xff200000u32 == 0xcb000000u32 {
+        } else if w & 0xff200000u32 == 0xca200000u32 {
             assert(0 <= 86 < row_count() && !row_is_branch(86) && w & row_fixed(86).mask == row_fixed(86).value);
-        } else if w & 0xff200000u32 == 0xeb000000u32 {
+        } else if w & 0xff200000u32 == 0xea000000u32 {
             assert(0 <= 87 < row_count() && !row_is_branch(87) && w & row_fixed(87).mask == row_fixed(87).value);
-        } else if w & 0xffe00000u32 == 0x0b200000u32 {
+        } else if w & 0xff200000u32 == 0xea200000u32 {
             assert(0 <= 88 < row_count() && !row_is_branch(88) && w & row_fixed(88).mask == row_fixed(88).value);
-        } else if w & 0xffe00000u32 == 0x2b200000u32 {
+        } else if w & 0xff200000u32 == 0x0b000000u32 {
             assert(0 <= 89 < row_count() && !row_is_branch(89) && w & row_fixed(89).mask == row_fixed(89).value);
-        } else if w & 0xffe00000u32 == 0x4b200000u32 {
+        } else if w & 0xff200000u32 == 0x2b000000u32 {
             assert(0 <= 90 < row_count() && !row_is_branch(90) && w & row_fixed(90).mask == row_fixed(90).value);
-        } else if w & 0xffe00000u32 == 0x6b200000u32 {
+        } else if w & 0xff200000u32 == 0x4b000000u32 {
             assert(0 <= 91 < row_count() && !row_is_branch(91) && w & row_fixed(91).mask == row_fixed(91).value);
-        } else if w & 0xffe00000u32 == 0x8b200000u32 {
+        } else if w & 0xff200000u32 == 0x6b000000u32 {
             assert(0 <= 92 < row_count() && !row_is_branch(92) && w & row_fixed(92).mask == row_fixed(92).value);
-        } else if w & 0xffe00000u32 == 0xab200000u32 {
+        } else if w & 0xff200000u32 == 0x8b000000u32 {
             assert(0 <= 93 < row_count() && !row_is_branch(93) && w & row_fixed(93).mask == row_fixed(93).value);
-        } else if w & 0xffe00000u32 == 0xcb200000u32 {
+        } else if w & 0xff200000u32 == 0xab000000u32 {
             assert(0 <= 94 < row_count() && !row_is_branch(94) && w & row_fixed(94).mask == row_fixed(94).value);
-        } else if w & 0xffe00000u32 == 0xeb200000u32 {
+        } else if w & 0xff200000u32 == 0xcb000000u32 {
             assert(0 <= 95 < row_count() && !row_is_branch(95) && w & row_fixed(95).mask == row_fixed(95).value);
-        } else if w & 0xffe0fc00u32 == 0x1a000000u32 {
+        } else if w & 0xff200000u32 == 0xeb000000u32 {
             assert(0 <= 96 < row_count() && !row_is_branch(96) && w & row_fixed(96).mask == row_fixed(96).value);
-        } else if w & 0xffe0fc00u32 == 0x3a000000u32 {
+        } else if w & 0xffe00000u32 == 0x0b200000u32 {
             assert(0 <= 97 < row_count() && !row_is_branch(97) && w & row_fixed(97).mask == row_fixed(97).value);
-        } else if w & 0xffe0fc00u32 == 0x5a000000u32 {
+        } else if w & 0xffe00000u32 == 0x2b200000u32 {
             assert(0 <= 98 < row_count() && !row_is_branch(98) && w & row_fixed(98).mask == row_fixed(98).value);
-        } else if w & 0xffe0fc00u32 == 0x7a000000u32 {
+        } else if w & 0xffe00000u32 == 0x4b200000u32 {
             assert(0 <= 99 < row_count() && !row_is_branch(99) && w & row_fixed(99).mask == row_fixed(99).value);
-        } else if w & 0xffe0fc00u32 == 0x9a000000u32 {
+        } else if w & 0xffe00000u32 == 0x6b200000u32 {
             assert(0 <= 100 < row_count() && !row_is_branch(100) && w & row_fixed(100).mask == row_fixed(100).value);
-        } else if w & 0xffe0fc00u32 == 0xba000000u32 {
+        } else if w & 0xffe00000u32 == 0x8b200000u32 {
             assert(0 <= 101 < row_count() && !row_is_branch(101) && w & row_fixed(101).mask == row_fixed(101).value);
-        } else if w & 0xffe0fc00u32 == 0xda000000u32 {
+        } else if w & 0xffe00000u32 == 0xab200000u32 {
             assert(0 <= 102 < row_count() && !row_is_branch(102) && w & row_fixed(102).mask == row_fixed(102).value);
-        } else if w & 0xffe0fc00u32 == 0xfa000000u32 {
+        } else if w & 0xffe00000u32 == 0xcb200000u32 {
             assert(0 <= 103 < row_count() && !row_is_branch(103) && w & row_fixed(103).mask == row_fixed(103).value);
-        } else if w & 0xffe07c10u32 == 0xba000400u32 {
+        } else if w & 0xffe00000u32 == 0xeb200000u32 {
             assert(0 <= 104 < row_count() && !row_is_branch(104) && w & row_fixed(104).mask == row_fixed(104).value);
-        } else if w & 0xfffffc1fu32 == 0x3a00080du32 {
+        } else if w & 0xffe0fc00u32 == 0x1a000000u32 {
             assert(0 <= 105 < row_count() && !row_is_branch(105) && w & row_fixed(105).mask == row_fixed(105).value);
-        } else if w & 0xfffffc1fu32 == 0x3a00480du32 {
+        } else if w & 0xffe0fc00u32 == 0x3a000000u32 {
             assert(0 <= 106 < row_count() && !row_is_branch(106) && w & row_fixed(106).mask == row_fixed(106).value);
-        } else if w & 0xffe00c10u32 == 0x3a400000u32 {
+        } else if w & 0xffe0fc00u32 == 0x5a000000u32 {
             assert(0 <= 107 < row_count() && !row_is_branch(107) && w & row_fixed(107).mask == row_fixed(107).value);
-        } else if w & 0xffe00c10u32 == 0x7a400000u32 {
+        } else if w & 0xffe0fc00u32 == 0x7a000000u32 {
             assert(0 <= 108 < row_count() && !row_is_branch(108) && w & row_fixed(108).mask == row_fixed(108).value);
-        } else if w & 0xffe00c10u32 == 0xba400000u32 {
+        } else if w & 0xffe0fc00u32 == 0x9a000000u32 {
             assert(0 <= 109 < row_count() && !row_is_branch(109) && w & row_fixed(109).mask == row_fixed(109).value);
-        } else if w & 0xffe00c10u32 == 0xfa400000u32 {
+        } else if w & 0xffe0fc00u32 == 0xba000000u32 {
             assert(0 <= 110 < row_count() && !row_is_branch(110) && w & row_fixed(110).mask == row_fixed(110).value);
-        } else if w & 0xffe00c10u32 == 0x3a400800u32 {
+        } else if w & 0xffe0fc00u32 == 0xda000000u32 {
             assert(0 <= 111 < row_count() && !row_is_branch(111) && w & row_fixed(111).mask == row_fixed(111).value);
-        } else if w & 0xffe00c10u32 == 0x7a400800u32 {
+        } else if w & 0xffe0fc00u32 == 0xfa000000u32 {
             assert(0 <= 112 < row_count() && !row_is_branch(112) && w & row_fixed(112).mask == row_fixed(112).value);
-        } else if w & 0xffe00c10u32 == 0xba400800u32 {
+        } else if w & 0xffe07c10u32 == 0xba000400u32 {
             assert(0 <= 113 < row_count() && !row_is_branch(113) && w & row_fixed(113).mask == row_fixed(113).value);
-        } else if w & 0xffe00c10u32 == 0xfa400800u32 {
+        } else if w & 0xfffffc1fu32 == 0x3a00080du32 {
             assert(0 <= 114 < row_count() && !row_is_branch(114) && w & row_fixed(114).mask == row_fixed(114).value);
-        } else if w & 0xffe00c00u32 == 0x1a800000u32 {
+        } else if w & 0xfffffc1fu32 == 0x3a00480du32 {
             assert(0 <= 115 < row_count() && !row_is_branch(115) && w & row_fixed(115).mask == row_fixed(115).value);
-        } else if w & 0xffe00c00u32 == 0x1a800400u32 {
+        } else if w & 0xffe00c10u32 == 0x3a400000u32 {
             assert(0 <= 116 < row_count() && !row_is_branch(116) && w & row_fixed(116).mask == row_fixed(116).value);
-        } else if w & 0xffe00c00u32 == 0x5a800000u32 {
+        } else if w & 0xffe00c10u32 == 0x7a400000u32 {
             assert(0 <= 117 < row_count() && !row_is_branch(117) && w & row_fixed(117).mask == row_fixed(117).value);
-        } else if w & 0xffe00c00u32 == 0x5a800400u32 {
+        } else if w & 0xffe00c10u32 == 0xba400000u32 {
             assert(0 <= 118 < row_count() && !row_is_branch(118) && w & row_fixed(118).mask == row_fixed(118).value);
-        } else if w & 0xffe00c00u32 == 0x9a800000u32 {
+        } else if w & 0xffe00c10u32 == 0xfa400000u32 {
             assert(0 <= 119 < row_count() && !row_is_branch(119) && w & row_fixed(119).mask == row_fixed(119).value);
-        } else if w & 0xffe00c00u32 == 0x9a800400u32 {
+        } else if w & 0xffe00c10u32 == 0x3a400800u32 {
             assert(0 <= 120 < row_count() && !row_is_branch(120) && w & row_fixed(120).mask == row_fixed(120).value);
-        } else if w & 0xffe00c00u32 == 0xda800000u32 {
+        } else if w & 0xffe00c10u32 == 0x7a400800u32 {
             assert(0 <= 121 < row_count() && !row_is_branch(121) && w & row_fixed(121).mask == row_fixed(121).value);
-        } else if w & 0xffe00c00u32 == 0xda800400u32 {
+        } else if w & 0xffe00c10u32 == 0xba400800u32 {
             assert(0 <= 122 < row_count() && !row_is_branch(122) && w & row_fixed(122).mask == row_fixed(122).value);
-        } else if w & 0xffe08000u32 == 0x1b000000u32 {
+        } else if w & 0xffe00c10u32 == 0xfa400800u32 {
             assert(0 <= 123 < row_count() && !row_is_branch(123) && w & row_fixed(123).mask == row_fixed(123).value);
-        } else if w & 0xffe08000u32 == 0x1b008000u32 {
+        } else if w & 0xffe00c00u32 == 0x1a800000u32 {
             assert(0 <= 124 < row_count() && !row_is_branch(124) && w & row_fixed(124).mask == row_fixed(124).value);
-        } else if w & 0xffe08000u32 == 0x9b000000u32 {
+        } else if w & 0xffe00c00u32 == 0x1a800400u32 {
             assert(0 <= 125 < row_count() && !row_is_branch(125) && w & row_fixed(125).mask == row_fixed(125).value);
-        } else if w & 0xffe08000u32 == 0x9b008000u32 {
+        } else if w & 0xffe00c00u32 == 0x5a800000u32 {
             assert(0 <= 126 < row_count() && !row_is_branch(126) && w & row_fixed(126).mask == row_fixed(126).value);
-        } else if w & 0xffe08000u32 == 0x9b200000u32 {
+        } else if w & 0xffe00c00u32 == 0x5a800400u32 {
             assert(0 <= 127 < row_count() && !row_is_branch(127) && w & row_fixed(127).mask == row_fixed(127).value);
-        } else if w & 0xffe08000u32 == 0x9b208000u32 {
+        } else if w & 0xffe00c00u32 == 0x9a800000u32 {
             assert(0 <= 128 < row_count() && !row_is_branch(128) && w & row_fixed(128).mask == row_fixed(128).value);
-        } else if w & 0xffe08000u32 == 0x9b400000u32 {
+        } else if w & 0xffe00c00u32 == 0x9a800400u32 {
             assert(0 <= 129 < row_count() && !row_is_branch(129) && w & row_fixed(129).mask == row_fixed(129).value);
-        } else if w & 0xffe08000u32 == 0x9ba00000u32 {
+        } else if w & 0xffe00c00u32 == 0xda800000u32 {
             assert(0 <= 130 < row_count() && !row_is_branch(130) && w & row_fixed(130).mask == row_fixed(130).value);
-        } else if w & 0xffe08000u32 == 0x9ba08000u32 {
+        } else if w & 0xffe00c00u32 == 0xda800400u32 {
             assert(0 <= 131 < row_count() && !row_is_branch(131) && w & row_fixed(131).mask == row_fixed(131).value);
-        } else if w & 0xffe08000u32 == 0x9bc00000u32 {
+        } else if w & 0xffe08000u32 == 0x1b000000u32 {
             assert(0 <= 132 < row_count() && !row_is_branch(132) && w & row_fixed(132).mask == row_fixed(132).value);
+        } else if w & 0xffe08000u32 == 0x1b008000u32 {
+            assert(0 <= 133 < row_count() && !row_is_branch(133) && w & row_fixed(133).mask == row_fixed(133).value);
+        } else if w & 0xffe08000u32 == 0x9b000000u32 {
+            assert(0 <= 134 < row_count() && !row_is_branch(134) && w & row_fixed(134).mask == row_fixed(134).value);
+        } else if w & 0xffe08000u32 == 0x9b008000u32 {
+            assert(0 <= 135 < row_count() && !row_is_branch(135) && w & row_fixed(135).mask == row_fixed(135).value);
+        } else if w & 0xffe08000u32 == 0x9b200000u32 {
+            assert(0 <= 136 < row_count() && !row_is_branch(136) && w & row_fixed(136).mask == row_fixed(136).value);
+        } else if w & 0xffe08000u32 == 0x9b208000u32 {
+            assert(0 <= 137 < row_count() && !row_is_branch(137) && w & row_fixed(137).mask == row_fixed(137).value);
+        } else if w & 0xffe08000u32 == 0x9b400000u32 {
+            assert(0 <= 138 < row_count() && !row_is_branch(138) && w & row_fixed(138).mask == row_fixed(138).value);
+        } else if w & 0xffe08000u32 == 0x9ba00000u32 {
+            assert(0 <= 139 < row_count() && !row_is_branch(139) && w & row_fixed(139).mask == row_fixed(139).value);
+        } else if w & 0xffe08000u32 == 0x9ba08000u32 {
+            assert(0 <= 140 < row_count() && !row_is_branch(140) && w & row_fixed(140).mask == row_fixed(140).value);
+        } else if w & 0xffe08000u32 == 0x9bc00000u32 {
+            assert(0 <= 141 < row_count() && !row_is_branch(141) && w & row_fixed(141).mask == row_fixed(141).value);
         }
     }
 }
@@ -4429,6 +4875,262 @@ pub proof fn lemma_partition_bits(w: u32)
                 || w & 0xffe0_0000u32 == 0x1ba0_0000u32 || w & 0xffe0_8000u32 == 0x1bc0_0000u32
                 || w & 0xffff_f0ffu32 == 0xd500_401fu32 || w & 0xffff_f0ffu32 == 0xd500_403fu32
                 || w & 0xffff_f0ffu32 == 0xd500_405fu32
+            );
+}
+
+/// THE BRANCH ROWS OVER THE WORD'S BITS: the word holds a branch row's fixed bits.
+pub open spec fn branch_row_bits(w: u32) -> bool {
+    w & 0xff000010u32 == 0x54000000u32
+    || w & 0xfffffc1fu32 == 0xd61f0000u32
+    || w & 0xfffffc1fu32 == 0xd63f0000u32
+    || w & 0xfffffc1fu32 == 0xd65f0000u32
+    || w & 0xfc000000u32 == 0x14000000u32
+    || w & 0xfc000000u32 == 0x94000000u32
+    || w & 0xff000000u32 == 0x34000000u32
+    || w & 0xff000000u32 == 0x35000000u32
+    || w & 0xff000000u32 == 0xb4000000u32
+    || w & 0xff000000u32 == 0xb5000000u32
+    || w & 0x7f000000u32 == 0x36000000u32
+    || w & 0x7f000000u32 == 0x37000000u32
+}
+
+/// A word holding row `k`'s fixed bits, `k` a branch row, holds [`branch_row_bits`].
+proof fn lemma_branch_row_bits_of(w: u32, k: int)
+    requires
+        0 <= k < row_count(),
+        row_is_branch(k),
+        w & row_fixed(k).mask == row_fixed(k).value,
+    ensures
+        branch_row_bits(w),
+{
+    if k == 0 {
+    } else if k == 1 {
+    } else if k == 2 {
+    } else if k == 3 {
+    } else if k == 4 {
+    } else if k == 5 {
+    } else if k == 6 {
+    } else if k == 7 {
+    } else if k == 8 {
+    } else if k == 9 {
+    } else if k == 10 {
+    } else if k == 11 {
+    } else if k == 12 {
+    } else if k == 13 {
+    } else if k == 14 {
+    } else if k == 15 {
+    } else if k == 16 {
+    } else if k == 17 {
+    } else if k == 18 {
+    } else if k == 19 {
+    } else if k == 20 {
+    } else if k == 21 {
+    } else if k == 22 {
+    } else if k == 23 {
+    } else if k == 24 {
+    } else if k == 25 {
+    } else if k == 26 {
+    } else if k == 27 {
+    } else if k == 28 {
+    } else if k == 29 {
+    } else if k == 30 {
+    } else if k == 31 {
+    } else if k == 32 {
+    } else if k == 33 {
+    } else if k == 34 {
+    } else if k == 35 {
+    } else if k == 36 {
+    } else if k == 37 {
+    } else if k == 38 {
+    } else if k == 39 {
+    } else if k == 40 {
+    } else if k == 41 {
+    } else if k == 42 {
+    } else if k == 43 {
+    } else if k == 44 {
+    } else if k == 45 {
+    } else if k == 46 {
+    } else if k == 47 {
+    } else if k == 48 {
+    } else if k == 49 {
+    } else if k == 50 {
+    } else if k == 51 {
+    } else if k == 52 {
+    } else if k == 53 {
+    } else if k == 54 {
+    } else if k == 55 {
+    } else if k == 56 {
+    } else if k == 57 {
+    } else if k == 58 {
+    } else if k == 59 {
+    } else if k == 60 {
+    } else if k == 61 {
+    } else if k == 62 {
+    } else if k == 63 {
+    } else if k == 64 {
+    } else if k == 65 {
+    } else if k == 66 {
+    } else if k == 67 {
+    } else if k == 68 {
+    } else if k == 69 {
+    } else if k == 70 {
+    } else if k == 71 {
+    } else if k == 72 {
+    } else if k == 73 {
+    } else if k == 74 {
+    } else if k == 75 {
+    } else if k == 76 {
+    } else if k == 77 {
+    } else if k == 78 {
+    } else if k == 79 {
+    } else if k == 80 {
+    } else if k == 81 {
+    } else if k == 82 {
+    } else if k == 83 {
+    } else if k == 84 {
+    } else if k == 85 {
+    } else if k == 86 {
+    } else if k == 87 {
+    } else if k == 88 {
+    } else if k == 89 {
+    } else if k == 90 {
+    } else if k == 91 {
+    } else if k == 92 {
+    } else if k == 93 {
+    } else if k == 94 {
+    } else if k == 95 {
+    } else if k == 96 {
+    } else if k == 97 {
+    } else if k == 98 {
+    } else if k == 99 {
+    } else if k == 100 {
+    } else if k == 101 {
+    } else if k == 102 {
+    } else if k == 103 {
+    } else if k == 104 {
+    } else if k == 105 {
+    } else if k == 106 {
+    } else if k == 107 {
+    } else if k == 108 {
+    } else if k == 109 {
+    } else if k == 110 {
+    } else if k == 111 {
+    } else if k == 112 {
+    } else if k == 113 {
+    } else if k == 114 {
+    } else if k == 115 {
+    } else if k == 116 {
+    } else if k == 117 {
+    } else if k == 118 {
+    } else if k == 119 {
+    } else if k == 120 {
+    } else if k == 121 {
+    } else if k == 122 {
+    } else if k == 123 {
+    } else if k == 124 {
+    } else if k == 125 {
+    } else if k == 126 {
+    } else if k == 127 {
+    } else if k == 128 {
+    } else if k == 129 {
+    } else if k == 130 {
+    } else if k == 131 {
+    } else if k == 132 {
+    } else if k == 133 {
+    } else if k == 134 {
+    } else if k == 135 {
+    } else if k == 136 {
+    } else if k == 137 {
+    } else if k == 138 {
+    } else if k == 139 {
+    } else if k == 140 {
+    } else if k == 141 {
+    }
+}
+
+/// [`branch_row_bits`] IS ARM_COMPLETE.RS'S `is_branch_row_word`.
+pub proof fn lemma_branch_row_bits(w: u32)
+    ensures
+        is_branch_row_word(w) == branch_row_bits(w),
+{
+    if is_branch_row_word(w) {
+        let k = choose|k: int| 0 <= k < row_count() && row_is_branch(k) && w & row_fixed(k).mask == row_fixed(k).value;
+        lemma_branch_row_bits_of(w, k);
+    }
+    if branch_row_bits(w) {
+        if w & 0xff000010u32 == 0x54000000u32 {
+            assert(0 <= 30 < row_count() && row_is_branch(30) && w & row_fixed(30).mask == row_fixed(30).value);
+        } else if w & 0xfffffc1fu32 == 0xd61f0000u32 {
+            assert(0 <= 31 < row_count() && row_is_branch(31) && w & row_fixed(31).mask == row_fixed(31).value);
+        } else if w & 0xfffffc1fu32 == 0xd63f0000u32 {
+            assert(0 <= 32 < row_count() && row_is_branch(32) && w & row_fixed(32).mask == row_fixed(32).value);
+        } else if w & 0xfffffc1fu32 == 0xd65f0000u32 {
+            assert(0 <= 33 < row_count() && row_is_branch(33) && w & row_fixed(33).mask == row_fixed(33).value);
+        } else if w & 0xfc000000u32 == 0x14000000u32 {
+            assert(0 <= 34 < row_count() && row_is_branch(34) && w & row_fixed(34).mask == row_fixed(34).value);
+        } else if w & 0xfc000000u32 == 0x94000000u32 {
+            assert(0 <= 35 < row_count() && row_is_branch(35) && w & row_fixed(35).mask == row_fixed(35).value);
+        } else if w & 0xff000000u32 == 0x34000000u32 {
+            assert(0 <= 36 < row_count() && row_is_branch(36) && w & row_fixed(36).mask == row_fixed(36).value);
+        } else if w & 0xff000000u32 == 0x35000000u32 {
+            assert(0 <= 37 < row_count() && row_is_branch(37) && w & row_fixed(37).mask == row_fixed(37).value);
+        } else if w & 0xff000000u32 == 0xb4000000u32 {
+            assert(0 <= 38 < row_count() && row_is_branch(38) && w & row_fixed(38).mask == row_fixed(38).value);
+        } else if w & 0xff000000u32 == 0xb5000000u32 {
+            assert(0 <= 39 < row_count() && row_is_branch(39) && w & row_fixed(39).mask == row_fixed(39).value);
+        } else if w & 0x7f000000u32 == 0x36000000u32 {
+            assert(0 <= 40 < row_count() && row_is_branch(40) && w & row_fixed(40).mask == row_fixed(40).value);
+        } else if w & 0x7f000000u32 == 0x37000000u32 {
+            assert(0 <= 41 < row_count() && row_is_branch(41) && w & row_fixed(41).mask == row_fixed(41).value);
+        }
+    }
+}
+
+/// THE BRANCH PARTITION OVER THE WORD'S BITS (arm_complete.rs's formulas, copied: each copy is tied to its formula
+/// where the call proves the requires).
+pub proof fn lemma_branch_partition_bits(w: u32)
+    ensures
+        branch_class_bits(w) == (branch_row_bits(w) || outside_branch_rows(w)),
+        !(branch_row_bits(w) && outside_branch_rows(w)),
+{
+    let (c, r, e) = (branch_class_bits(w), branch_row_bits(w), outside_branch_rows(w));
+    assert(c == (r || e) && !(r && e)) by (bit_vector)
+        requires
+            c == (
+                ((w >> 26u32) & 7u32 == 5u32 || (w >> 24u32) & 31u32 == 16u32) && (
+                (w >> 24u32) & 31u32 == 16u32
+                || (w >> 26u32) & 31u32 == 5u32
+                || ((w >> 24u32) & 255u32 == 0x54u32 && (w >> 4u32) & 1u32 == 0u32)
+                || (w >> 25u32) & 63u32 == 0x1au32 || (w >> 25u32) & 63u32 == 0x1bu32
+                || ((w >> 25u32) & 127u32 == 0x6bu32 && (w >> 16u32) & 31u32 == 31u32 && (
+                    (((w >> 21u32) & 15u32 == 0u32 || (w >> 21u32) & 15u32 == 1u32 || (w >> 21u32) & 15u32 == 2u32)
+                        && (w >> 10u32) & 63u32 == 0u32 && w & 31u32 == 0u32)
+                    || (((w >> 21u32) & 15u32 == 0u32 || (w >> 21u32) & 15u32 == 1u32)
+                        && ((w >> 10u32) & 63u32 == 2u32 || (w >> 10u32) & 63u32 == 3u32) && w & 31u32 == 31u32)
+                    || (((w >> 21u32) & 15u32 == 8u32 || (w >> 21u32) & 15u32 == 9u32)
+                        && ((w >> 10u32) & 63u32 == 2u32 || (w >> 10u32) & 63u32 == 3u32))
+                    || ((w >> 21u32) & 15u32 == 2u32 && ((w >> 10u32) & 63u32 == 2u32 || (w >> 10u32) & 63u32 == 3u32)
+                        && w & 31u32 == 31u32 && (w >> 5u32) & 31u32 == 31u32))))
+            ),
+            r == (
+                w & 0xff000010u32 == 0x54000000u32
+                || w & 0xfffffc1fu32 == 0xd61f0000u32
+                || w & 0xfffffc1fu32 == 0xd63f0000u32
+                || w & 0xfffffc1fu32 == 0xd65f0000u32
+                || w & 0xfc000000u32 == 0x14000000u32
+                || w & 0xfc000000u32 == 0x94000000u32
+                || w & 0xff000000u32 == 0x34000000u32
+                || w & 0xff000000u32 == 0x35000000u32
+                || w & 0xff000000u32 == 0xb4000000u32
+                || w & 0xff000000u32 == 0xb5000000u32
+                || w & 0x7f000000u32 == 0x36000000u32
+                || w & 0x7f000000u32 == 0x37000000u32
+            ),
+            e == (
+                w & 0x9f00_0000u32 == 0x1000_0000u32 || w & 0x9f00_0000u32 == 0x9000_0000u32
+                || w & 0xffff_f81fu32 == 0xd61f_081fu32 || w & 0xffff_f81fu32 == 0xd63f_081fu32
+                || w & 0xffff_fbffu32 == 0xd65f_0bffu32
+                || w & 0xffff_f800u32 == 0xd71f_0800u32 || w & 0xffff_f800u32 == 0xd73f_0800u32
             );
 }
 
