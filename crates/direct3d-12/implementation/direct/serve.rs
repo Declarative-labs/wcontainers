@@ -6032,7 +6032,6 @@ pub(crate) unsafe extern "system" fn graphics_command_list_clear_render_target_v
             )]
             // SAFETY: the metadata's `NativeArrayInfo` gives `ColorRGBA` 4 elements of 4 bytes (16 bytes), readable for the call, or null.
             let color_rgba_bytes = unsafe { read_only_at(color_rgba, 16) };
-            let color_rgba_null = color_rgba.is_null();
             let color_rgba = color_rgba_bytes.map(|bytes| {
                 core::array::from_fn(|index| {
                     get_f32(&bytes[index * size_of::<f32>()..], usize::MIN)

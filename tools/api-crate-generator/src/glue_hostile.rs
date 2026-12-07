@@ -16,10 +16,10 @@ use super::{Part, Writer, direct_alias, snake};
 use crate::api::Exception;
 use crate::emit::{alias, package};
 
-/// A call of the conformance suite's limit drive: its label, the method's place, the lines it needs, the call, the limit
-/// (src/glue.rs `MOST_ELEMENTS` or `MOST_BYTES`), the answer a glue's refusal gives, and whether the implementation is
-/// asked how many first.
-type LimitCall<'limit> = (String, String, String, String, &'limit str, Option<String>, bool);
+/// A call of the conformance suite's limit drive: its label, the method's place, the lines it needs, the call, the limit's
+/// number (src/glue.rs `MOST_ELEMENTS` or `MOST_BYTES`, or a header's range, src/api.rs `CountRange`), the answer a
+/// glue's refusal gives, and whether the implementation is asked how many first.
+type LimitCall = (String, String, String, String, u64, Option<String>, bool);
 
 /// A structure of structures.rs being read: its path, its fields (name and type), and whether it is a C union.
 type ListBeingRead = (String, Vec<(String, String)>, bool);
@@ -1089,6 +1089,9 @@ impl Writer<'_, '_> {
         if let Some(how) = limited {
             if how == super::Limited::Count {
                 return Some("at_u32".to_string());
+            }
+            if let super::Limited::Value(value) = how {
+                return Some(value);
             }
             let saved = self.suite_limit.replace(Vec::new());
             let value = self.argument(place, name, ty, scope, codecs, prelude, counter, skip, riid);
@@ -2560,7 +2563,7 @@ impl Writer<'_, '_> {
         let mut makers: Vec<Maker> = Vec::new();
         // The limit drive's calls (label, place, prelude, call, the limit, the answer a refused call gives) and the limits
         // it cannot reach, each with why.
-        let mut limit_calls: Vec<LimitCall<'_>> = Vec::new();
+        let mut limit_calls: Vec<LimitCall> = Vec::new();
         let mut limits_skipped: Vec<String> = Vec::new();
         let check = |result: &str, call: &str, scope: &[usize]| -> String {
             if result.starts_with("Result<") {
@@ -2685,7 +2688,41 @@ impl Writer<'_, '_> {
                         limits_skipped.push(format!("{label}: answered by a glue, not compared"));
                         continue;
                     }
-                    limit_calls.push((label, place.clone(), prelude, logged, most, refused_answer(&result), asked_first));
+                    limit_calls.push((label, place.clone(), prelude, logged, super::limit_number(most), refused_answer(&result), asked_first));
+                }
+                // The same for each count a header's range bounds (src/api.rs `CountRange`): its arrays at the range's end,
+                // the range's start (if any) zero, or one past the end, which both glues refuse.
+                for (count, most, start, ..) in glued.iter().flat_map(|glued| glued.ranges.iter()) {
+                    let Some(glued) = glued.as_ref() else { continue };
+                    let label = format!("{place} range {}", method.params[*count].name);
+                    if g.kinds[k].api != api {
+                        limits_skipped.push(format!("{label}: an object of {}'s, whose suite drives it", g.apis[g.kinds[k].api].folder));
+                        continue;
+                    }
+                    let mut limited: Vec<(String, super::Limited)> = glued.parts.iter().filter_map(|(name, part)| match part {
+                        Part::ValuesIn { count: c, .. } | Part::ObjectsIn { count: c, .. } if *c == *count => Some((name.clone(), super::Limited::Array)),
+                        _ => None,
+                    }).collect();
+                    if limited.is_empty() || !limited.iter().all(|(name, _)| inputs.iter().any(|(input, _)| input == name)) {
+                        limits_skipped.push(format!("{label}: no argument of the trait carries it"));
+                        continue;
+                    }
+                    limited.extend(start.map(|start| (glued.parts[start].0.clone(), super::Limited::Value("u32::MIN".to_string()))));
+                    *self.suite_limit.borrow_mut() = limited;
+                    *self.seconds.borrow_mut() = Some(Vec::new());
+                    let driven = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                    *self.seconds.borrow_mut() = None;
+                    self.suite_limit.borrow_mut().clear();
+                    let Some((prelude, call)) = driven else {
+                        limits_skipped.push(format!("{label}: the suite makes no element of its array"));
+                        continue;
+                    };
+                    let logged = compared(&place, true, &result, &prelude, &call);
+                    if logged == call {
+                        limits_skipped.push(format!("{label}: answered by a glue, not compared"));
+                        continue;
+                    }
+                    limit_calls.push((label, place.clone(), prelude, logged, u64::from(*most), refused_answer(&result), false));
                 }
                 // The same for each field of a structure in that points at elements of its own counted by another field
                 // (src/glue.rs `Indirect`): its elements at the glue's limit on them (`most_of`), or one past it.
@@ -2717,7 +2754,7 @@ impl Writer<'_, '_> {
                         limits_skipped.push(format!("{label}: answered by a glue, not compared"));
                         continue;
                     }
-                    limit_calls.push((label, place.clone(), prelude, logged, most, refused_answer(&result), false));
+                    limit_calls.push((label, place.clone(), prelude, logged, super::limit_number(most), refused_answer(&result), false));
                 }
                 if let Some(glued) = glued {
                     makers.extend(self.makers_of(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &result, &glued, &scope, codecs));
@@ -2803,8 +2840,9 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "    let mut driven = Driven::default();");
         }
         for (label, _, prelude, call, most, _, asked_first) in &limit_calls {
-            // The suite depends on no direct crate: the limit as the shift its number is (`1 << n`).
-            let most = format!("1 << {}", super::limit_number(most).trailing_zeros());
+            // The suite depends on no direct crate: the limit as the shift its number is (`1 << n`), or the number of a
+            // range's end that is no power of two.
+            let most = if most.is_power_of_two() { format!("1 << {}", most.trailing_zeros()) } else { most.to_string() };
             let (set, reset) = if *asked_first { ("        lists(Some(at_u32));\n", "        lists(None);\n") } else { ("", "") };
             let _ = writeln!(text, "    // {label}\n    {{\n        let at: usize = ({most}) + usize::from(past);\n        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);\n{set}        let noted = answers.len();\n        answers.start();\n        driven.attempt(|| {{\n{prelude}        let _ = {call};\n        true\n        }});\n{reset}        answers.not_called_since(noted, \"{label}\");\n    }}");
         }

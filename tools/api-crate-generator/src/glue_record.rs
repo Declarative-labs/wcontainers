@@ -114,6 +114,22 @@ pub fn answer_none(none: bool) {
     ANSWER_NONE.store(none, Ordering::SeqCst);
 }
 
+/// The value every method whose answer must be one of a list the caller passed answers when the list is empty, in place
+/// of its own (`answer_one_of`); `i64::MIN` for none.
+static ONE_OF: AtomicI64 = AtomicI64::new(i64::MIN);
+
+/// Sets the value every method whose answer must be one of a list the caller passed (src/api.rs `Exception::OneOf`: a
+/// feature level) answers when the list is empty, from now on; none for its own answer, the defaults' first.
+pub fn answer_one_of(value: Option<i32>) {
+    ONE_OF.store(value.map_or(i64::MIN, i64::from), Ordering::SeqCst);
+}
+
+/// The value set by `answer_one_of`, if any.
+#[allow(dead_code, reason = "a recorder with no answer that must be one of a list reads none")]
+fn answered_one_of() -> Option<i32> {
+    i32::try_from(ONE_OF.load(Ordering::SeqCst)).ok()
+}
+
 /// Whether the recorder answers none where it may (`answer_none`).
 #[allow(dead_code, reason = "a recorder with no method that may answer none reads none")]
 fn answering_none() -> bool {
@@ -793,7 +809,9 @@ impl Writer<'_, '_> {
                 Part::ValueOut { element, .. } => match (one_of, element.as_ref()) {
                     (Some((value, list, default)), Part::Value { rust, .. }) if param.name == value => {
                         let list = crate::names::value_name(list);
-                        let first = format!("{list}.first().copied().unwrap_or({rust}({}))", default.first().copied().unwrap_or(0));
+                        // A level by the header's constant of that value (D3D_FEATURE_LEVEL_11_0), its number where none.
+                        let level = |number: i32| self.g.pointed_enum_constant(place, value, number).unwrap_or_else(|| format!("{rust}({number:#x})"));
+                        let first = format!("{list}.first().copied().unwrap_or({})", level(default.first().copied().unwrap_or(0)));
                         // The hostile implementation answers a value none of a list of two or more names (1 is no
                         // feature level), so that the serving glue's check of it is reached; one value asked, it answers
                         // that one, as the recorder does. Asked none, it answers in turn the first default and the value one
@@ -801,9 +819,10 @@ impl Writer<'_, '_> {
                         // the check against the defaults is reached and an honest caller still gets every other object.
                         let past_defaults = default.iter().copied().max().unwrap_or(0) + PAST_DEFAULTS;
                         answers.push(if self.hostile.get() {
-                            format!("if {list}.is_empty() {{ static EMPTY_LIST_TURN: AtomicU64 = AtomicU64::new(0); if EMPTY_LIST_TURN.fetch_add(1, Ordering::SeqCst).is_multiple_of(2) {{ {first} }} else {{ {rust}({past_defaults:#x}) }} }} else if {list}.len() > 1 {{ {rust}({NOT_ASKED}) }} else {{ {first} }}")
+                            format!("if {list}.is_empty() {{ static EMPTY_LIST_TURN: AtomicU64 = AtomicU64::new(0); if EMPTY_LIST_TURN.fetch_add(1, Ordering::SeqCst).is_multiple_of(2) {{ {first} }} else {{ {} }} }} else if {list}.len() > 1 {{ {rust}({NOT_ASKED}) }} else {{ {first} }}", level(past_defaults))
                         } else {
-                            first
+                            // The recorder answers the value a test sets when the list is empty (`answer_one_of`).
+                            format!("if {list}.is_empty() && let Some(set) = answered_one_of() {{ {rust}(set) }} else {{ {first} }}")
                         });
                     }
                     _ => answers.push(if known { KNOWN_MARK.to_string() } else { "Default::default()".to_string() }),
@@ -831,7 +850,12 @@ impl Writer<'_, '_> {
                 Part::ObjectsOut { kind, count } => {
                     let new = format!("{}::new()", self.recorded_type(*kind, from));
                     // As many as asked for (the recorder answers what a system answers; a known count is at most 126).
-                    answers.push(format!("(0..{}).map(|_| Some({new})).collect()", glued.parts[*count].0));
+                    // Every element none when a test asks it to (`answer_none`).
+                    answers.push(if self.hostile.get() {
+                        format!("(0..{}).map(|_| Some({new})).collect()", glued.parts[*count].0)
+                    } else {
+                        format!("(0..{}).map(|_| if answering_none() {{ None }} else {{ Some({new}) }}).collect()", glued.parts[*count].0)
+                    });
                 }
                 Part::InterfaceOut { riid } => {
                     // An object of the kind the interface id names, of the API whose interface holds the method.

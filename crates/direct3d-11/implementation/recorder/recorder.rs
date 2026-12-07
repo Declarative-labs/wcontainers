@@ -86,6 +86,25 @@ pub fn answer_none(none: bool) {
     ANSWER_NONE.store(none, Ordering::SeqCst);
 }
 
+/// The value every method whose answer must be one of a list the caller passed answers when the list is empty, in place
+/// of its own (`answer_one_of`); `i64::MIN` for none.
+static ONE_OF: AtomicI64 = AtomicI64::new(i64::MIN);
+
+/// Sets the value every method whose answer must be one of a list the caller passed (src/api.rs `Exception::OneOf`: a
+/// feature level) answers when the list is empty, from now on; none for its own answer, the defaults' first.
+pub fn answer_one_of(value: Option<i32>) {
+    ONE_OF.store(value.map_or(i64::MIN, i64::from), Ordering::SeqCst);
+}
+
+/// The value set by `answer_one_of`, if any.
+#[allow(
+    dead_code,
+    reason = "a recorder with no answer that must be one of a list reads none"
+)]
+fn answered_one_of() -> Option<i32> {
+    i32::try_from(ONE_OF.load(Ordering::SeqCst)).ok()
+}
+
 /// Whether the recorder answers none where it may (`answer_none`).
 #[allow(
     dead_code,
@@ -9564,7 +9583,13 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
             desc, num_surfaces, usage, shared_resource
         ));
         Ok((0..num_surfaces)
-            .map(|_| Some(directx_graphics_infrastructure_recorder::RecordedSurface::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(directx_graphics_infrastructure_recorder::RecordedSurface::new())
+                }
+            })
             .collect())
     }
     fn query_resource_residency(
@@ -10663,7 +10688,13 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         ));
         (
             (0..num_buffers)
-                .map(|_| Some(RecordedBuffer::new()))
+                .map(|_| {
+                    if answering_none() {
+                        None
+                    } else {
+                        Some(RecordedBuffer::new())
+                    }
+                })
                 .collect(),
             (0..num_buffers).map(|_| 52_u32).collect(),
             (0..num_buffers).map(|_| 59_u32).collect(),
@@ -10690,7 +10721,13 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         ));
         (
             (0..num_buffers)
-                .map(|_| Some(RecordedBuffer::new()))
+                .map(|_| {
+                    if answering_none() {
+                        None
+                    } else {
+                        Some(RecordedBuffer::new())
+                    }
+                })
                 .collect(),
             (0..num_buffers).map(|_| 36_u32).collect(),
             (0..num_buffers).map(|_| 43_u32).collect(),
@@ -10717,7 +10754,13 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         ));
         (
             (0..num_buffers)
-                .map(|_| Some(RecordedBuffer::new()))
+                .map(|_| {
+                    if answering_none() {
+                        None
+                    } else {
+                        Some(RecordedBuffer::new())
+                    }
+                })
                 .collect(),
             (0..num_buffers).map(|_| 116_u32).collect(),
             (0..num_buffers).map(|_| 123_u32).collect(),
@@ -10744,7 +10787,13 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         ));
         (
             (0..num_buffers)
-                .map(|_| Some(RecordedBuffer::new()))
+                .map(|_| {
+                    if answering_none() {
+                        None
+                    } else {
+                        Some(RecordedBuffer::new())
+                    }
+                })
                 .collect(),
             (0..num_buffers).map(|_| 125_u32).collect(),
             (0..num_buffers).map(|_| 6_u32).collect(),
@@ -10771,7 +10820,13 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         ));
         (
             (0..num_buffers)
-                .map(|_| Some(RecordedBuffer::new()))
+                .map(|_| {
+                    if answering_none() {
+                        None
+                    } else {
+                        Some(RecordedBuffer::new())
+                    }
+                })
                 .collect(),
             (0..num_buffers).map(|_| 65_u32).collect(),
             (0..num_buffers).map(|_| 72_u32).collect(),
@@ -10798,7 +10853,13 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         ));
         (
             (0..num_buffers)
-                .map(|_| Some(RecordedBuffer::new()))
+                .map(|_| {
+                    if answering_none() {
+                        None
+                    } else {
+                        Some(RecordedBuffer::new())
+                    }
+                })
                 .collect(),
             (0..num_buffers).map(|_| 122_u32).collect(),
             (0..num_buffers).map(|_| 3_u32).collect(),
@@ -12360,7 +12421,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (0..num_buffers)
-            .map(|_| Some(RecordedBuffer::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedBuffer::new())
+                }
+            })
             .collect()
     }
     fn ps_get_shader_resources(
@@ -12379,7 +12446,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_views
         ));
         (0..num_views)
-            .map(|_| Some(RecordedShaderResourceView::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedShaderResourceView::new())
+                }
+            })
             .collect()
     }
     fn ps_get_shader(
@@ -12408,7 +12481,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_samplers
         ));
         (0..num_samplers)
-            .map(|_| Some(RecordedSamplerState::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedSamplerState::new())
+                }
+            })
             .collect()
     }
     fn vs_get_shader(
@@ -12437,7 +12516,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (0..num_buffers)
-            .map(|_| Some(RecordedBuffer::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedBuffer::new())
+                }
+            })
             .collect()
     }
     fn ia_get_input_layout(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::InputLayout> {
@@ -12470,7 +12555,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         ));
         (
             (0..num_buffers)
-                .map(|_| Some(RecordedBuffer::new()))
+                .map(|_| {
+                    if answering_none() {
+                        None
+                    } else {
+                        Some(RecordedBuffer::new())
+                    }
+                })
                 .collect(),
             (0..num_buffers).map(|_| 39_u32).collect(),
             (0..num_buffers).map(|_| 46_u32).collect(),
@@ -12511,7 +12602,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (0..num_buffers)
-            .map(|_| Some(RecordedBuffer::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedBuffer::new())
+                }
+            })
             .collect()
     }
     fn gs_get_shader(
@@ -12545,7 +12642,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_views
         ));
         (0..num_views)
-            .map(|_| Some(RecordedShaderResourceView::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedShaderResourceView::new())
+                }
+            })
             .collect()
     }
     fn vs_get_samplers(
@@ -12564,7 +12667,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_samplers
         ));
         (0..num_samplers)
-            .map(|_| Some(RecordedSamplerState::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedSamplerState::new())
+                }
+            })
             .collect()
     }
     fn get_predication(
@@ -12600,7 +12709,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_views
         ));
         (0..num_views)
-            .map(|_| Some(RecordedShaderResourceView::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedShaderResourceView::new())
+                }
+            })
             .collect()
     }
     fn gs_get_samplers(
@@ -12619,7 +12734,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_samplers
         ));
         (0..num_samplers)
-            .map(|_| Some(RecordedSamplerState::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedSamplerState::new())
+                }
+            })
             .collect()
     }
     fn om_get_render_targets(
@@ -12640,7 +12761,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         ));
         (
             (0..num_views)
-                .map(|_| Some(RecordedRenderTargetView::new()))
+                .map(|_| {
+                    if answering_none() {
+                        None
+                    } else {
+                        Some(RecordedRenderTargetView::new())
+                    }
+                })
                 .collect(),
             if answering_none() {
                 None
@@ -12672,7 +12799,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         ));
         (
             (0..num_rt_vs)
-                .map(|_| Some(RecordedRenderTargetView::new()))
+                .map(|_| {
+                    if answering_none() {
+                        None
+                    } else {
+                        Some(RecordedRenderTargetView::new())
+                    }
+                })
                 .collect(),
             if answering_none() {
                 None
@@ -12680,7 +12813,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
                 Some(RecordedDepthStencilView::new())
             },
             (0..num_ua_vs)
-                .map(|_| Some(RecordedUnorderedAccessView::new()))
+                .map(|_| {
+                    if answering_none() {
+                        None
+                    } else {
+                        Some(RecordedUnorderedAccessView::new())
+                    }
+                })
                 .collect(),
         )
     }
@@ -12734,7 +12873,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             num_buffers
         ));
         (0..num_buffers)
-            .map(|_| Some(RecordedBuffer::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedBuffer::new())
+                }
+            })
             .collect()
     }
     fn rs_get_state(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::RasterizerState> {
@@ -12788,7 +12933,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_views
         ));
         (0..num_views)
-            .map(|_| Some(RecordedShaderResourceView::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedShaderResourceView::new())
+                }
+            })
             .collect()
     }
     fn hs_get_shader(
@@ -12817,7 +12968,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_samplers
         ));
         (0..num_samplers)
-            .map(|_| Some(RecordedSamplerState::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedSamplerState::new())
+                }
+            })
             .collect()
     }
     fn hs_get_constant_buffers(
@@ -12836,7 +12993,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (0..num_buffers)
-            .map(|_| Some(RecordedBuffer::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedBuffer::new())
+                }
+            })
             .collect()
     }
     fn ds_get_shader_resources(
@@ -12855,7 +13018,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_views
         ));
         (0..num_views)
-            .map(|_| Some(RecordedShaderResourceView::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedShaderResourceView::new())
+                }
+            })
             .collect()
     }
     fn ds_get_shader(
@@ -12884,7 +13053,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_samplers
         ));
         (0..num_samplers)
-            .map(|_| Some(RecordedSamplerState::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedSamplerState::new())
+                }
+            })
             .collect()
     }
     fn ds_get_constant_buffers(
@@ -12903,7 +13078,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (0..num_buffers)
-            .map(|_| Some(RecordedBuffer::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedBuffer::new())
+                }
+            })
             .collect()
     }
     fn cs_get_shader_resources(
@@ -12922,7 +13103,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_views
         ));
         (0..num_views)
-            .map(|_| Some(RecordedShaderResourceView::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedShaderResourceView::new())
+                }
+            })
             .collect()
     }
     fn cs_get_unordered_access_views(
@@ -12941,7 +13128,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_ua_vs
         ));
         (0..num_ua_vs)
-            .map(|_| Some(RecordedUnorderedAccessView::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedUnorderedAccessView::new())
+                }
+            })
             .collect()
     }
     fn cs_get_shader(
@@ -12970,7 +13163,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_samplers
         ));
         (0..num_samplers)
-            .map(|_| Some(RecordedSamplerState::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedSamplerState::new())
+                }
+            })
             .collect()
     }
     fn cs_get_constant_buffers(
@@ -12989,7 +13188,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_slot, num_buffers
         ));
         (0..num_buffers)
-            .map(|_| Some(RecordedBuffer::new()))
+            .map(|_| {
+                if answering_none() {
+                    None
+                } else {
+                    Some(RecordedBuffer::new())
+                }
+            })
             .collect()
     }
     fn clear_state(&self) {
@@ -24424,10 +24629,16 @@ impl direct3d_11::Direct3D11 for Recorder {
         ));
         Ok((
             RecordedDevice::new(),
-            feature_levels
-                .first()
-                .copied()
-                .unwrap_or(direct3d_common::enumerations::FeatureLevel(45056)),
+            if feature_levels.is_empty()
+                && let Some(set) = answered_one_of()
+            {
+                direct3d_common::enumerations::FeatureLevel(set)
+            } else {
+                feature_levels
+                    .first()
+                    .copied()
+                    .unwrap_or(direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0)
+            },
             RecordedDeviceContext::new(),
         ))
     }
@@ -24481,10 +24692,16 @@ impl direct3d_11::Direct3D11 for Recorder {
         Ok((
             directx_graphics_infrastructure_recorder::RecordedSwapChain::new(),
             RecordedDevice::new(),
-            feature_levels
-                .first()
-                .copied()
-                .unwrap_or(direct3d_common::enumerations::FeatureLevel(45056)),
+            if feature_levels.is_empty()
+                && let Some(set) = answered_one_of()
+            {
+                direct3d_common::enumerations::FeatureLevel(set)
+            } else {
+                feature_levels
+                    .first()
+                    .copied()
+                    .unwrap_or(direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0)
+            },
             RecordedDeviceContext::new(),
         ))
     }

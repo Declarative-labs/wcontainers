@@ -617,6 +617,17 @@ impl<'a> Generator<'a> {
         Some(self.data_path(self.record_owner(&kind_key), Module::Enumerations, &value.name, usize::MAX))
     }
 
+    /// The path, named from outside the crates, of the constant whose value is `value` in the enumeration that export
+    /// `function`'s parameter `param` points at (D3D11CreateDevice's pFeatureLevel: D3D_FEATURE_LEVEL); none when the
+    /// parameter points at no enumeration or no constant has the value.
+    pub(crate) fn pointed_enum_constant(&self, function: &str, param: &str, value: i32) -> Option<String> {
+        let method = self.read.functions.iter().find(|((_, name), _)| name == function)?.1;
+        let (inner, _, _) = pointee(&method.params.iter().find(|p| p.name == param)?.ty)?;
+        let kind_key = named(inner)?;
+        let constant = self.read.records.get(&kind_key)?.fields.iter().find(|f| matches!(f.constant, Some(crate::metadata::Literal::Integer(v)) if v == i128::from(value)))?;
+        Some(self.data_path(self.record_owner(&kind_key), Module::Enumerations, &constant.name, usize::MAX))
+    }
+
     /// The path, named from outside the crates, of the API's constant `name` (the most of a list of descriptors).
     fn descriptor_constant(&self, name: &str) -> Option<String> {
         Some(self.data_path(self.descriptor_api()?, Module::Constants, name, usize::MAX))

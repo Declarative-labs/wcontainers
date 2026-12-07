@@ -85,6 +85,25 @@ pub fn answer_none(none: bool) {
     ANSWER_NONE.store(none, Ordering::SeqCst);
 }
 
+/// The value every method whose answer must be one of a list the caller passed answers when the list is empty, in place
+/// of its own (`answer_one_of`); `i64::MIN` for none.
+static ONE_OF: AtomicI64 = AtomicI64::new(i64::MIN);
+
+/// Sets the value every method whose answer must be one of a list the caller passed (src/api.rs `Exception::OneOf`: a
+/// feature level) answers when the list is empty, from now on; none for its own answer, the defaults' first.
+pub fn answer_one_of(value: Option<i32>) {
+    ONE_OF.store(value.map_or(i64::MIN, i64::from), Ordering::SeqCst);
+}
+
+/// The value set by `answer_one_of`, if any.
+#[allow(
+    dead_code,
+    reason = "a recorder with no answer that must be one of a list reads none"
+)]
+fn answered_one_of() -> Option<i32> {
+    i32::try_from(ONE_OF.load(Ordering::SeqCst)).ok()
+}
+
 /// Whether the recorder answers none where it may (`answer_none`).
 #[allow(
     dead_code,

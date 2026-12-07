@@ -16549,9 +16549,9 @@ impl direct3d_11::Direct3D11 for HostileLibrary {
                     feature_levels
                         .first()
                         .copied()
-                        .unwrap_or(direct3d_common::enumerations::FeatureLevel(45056))
+                        .unwrap_or(direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0)
                 } else {
-                    direct3d_common::enumerations::FeatureLevel(0xb100)
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_1
                 }
             } else if feature_levels.len() > 1 {
                 direct3d_common::enumerations::FeatureLevel(1)
@@ -16559,7 +16559,7 @@ impl direct3d_11::Direct3D11 for HostileLibrary {
                 feature_levels
                     .first()
                     .copied()
-                    .unwrap_or(direct3d_common::enumerations::FeatureLevel(45056))
+                    .unwrap_or(direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0)
             },
             HostileDeviceContext::new(),
         ))
@@ -16607,9 +16607,9 @@ impl direct3d_11::Direct3D11 for HostileLibrary {
                     feature_levels
                         .first()
                         .copied()
-                        .unwrap_or(direct3d_common::enumerations::FeatureLevel(45056))
+                        .unwrap_or(direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0)
                 } else {
-                    direct3d_common::enumerations::FeatureLevel(0xb100)
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_1
                 }
             } else if feature_levels.len() > 1 {
                 direct3d_common::enumerations::FeatureLevel(1)
@@ -16617,7 +16617,7 @@ impl direct3d_11::Direct3D11 for HostileLibrary {
                 feature_levels
                     .first()
                     .copied()
-                    .unwrap_or(direct3d_common::enumerations::FeatureLevel(45056))
+                    .unwrap_or(direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0)
             },
             HostileDeviceContext::new(),
         ))

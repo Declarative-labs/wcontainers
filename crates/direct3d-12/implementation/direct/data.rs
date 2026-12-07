@@ -137,6 +137,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_descriptor_heap_d
     value: &direct3d_12::structures::DescriptorHeapDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12DescriptorHeapDescLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -222,6 +223,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_command_queue_des
     value: &direct3d_12::structures::CommandQueueDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12CommandQueueDescLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -279,7 +281,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
     value: &direct3d_12::structures::ShaderBytecode,
     bytes: &mut [u8],
 ) {
-    let _ = (value, bytes);
+    let _ = value;
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()].fill(u8::MIN);
 }
 
 /// `D3D12_SO_DECLARATION_ENTRY` as C lays it out: its offsets and size are this type's.
@@ -352,6 +355,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_so_declaration_en
     value: &direct3d_12::structures::SoDeclarationEntry,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -438,6 +442,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_des
     value: &direct3d_12::structures::StreamOutputDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -547,6 +552,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_render_target_ble
     value: &direct3d_12::structures::RenderTargetBlendDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout>()]
+        .fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -682,6 +689,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_blend_desc(
     value: &direct3d_12::structures::BlendDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -823,6 +831,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_rasterizer_desc(
     value: &direct3d_12::structures::RasterizerDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -964,6 +973,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencilop_d
     value: &direct3d_12::structures::DepthStencilopDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -1087,6 +1097,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_des
     value: &direct3d_12::structures::DepthStencilDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -1237,6 +1248,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_input_element_des
     value: &direct3d_12::structures::InputElementDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout>()].fill(u8::MIN);
     put_usize(
         bytes,
         offset_of!(
@@ -1318,7 +1330,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_input_layout_desc
     value: &direct3d_12::structures::InputLayoutDesc,
     bytes: &mut [u8],
 ) {
-    let _ = (value, bytes);
+    let _ = value;
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12InputLayoutDescLayout>()].fill(u8::MIN);
 }
 
 /// `DXGI_SAMPLE_DESC` as C lays it out: its offsets and size are this type's.
@@ -1350,6 +1363,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(
     value: &directx_graphics_infrastructure::structures::SampleDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout, count),
@@ -1385,7 +1399,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_cached_pipeline_s
     value: &direct3d_12::structures::CachedPipelineState,
     bytes: &mut [u8],
 ) {
-    let _ = (value, bytes);
+    let _ = value;
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout>()]
+        .fill(u8::MIN);
 }
 
 /// `D3D12_GRAPHICS_PIPELINE_STATE_DESC` as C lays it out: its offsets and size are this type's.
@@ -1612,6 +1628,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_graphics_pipeline
     value: &direct3d_12::structures::GraphicsPipelineStateDesc<'_, A>,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout>()]
+        .fill(u8::MIN);
     encode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
         &value.vs,
         &mut bytes[offset_of!(
@@ -2035,6 +2053,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_compute_pipeline_
     value: &direct3d_12::structures::ComputePipelineStateDesc<'_, A>,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout>()]
+        .fill(u8::MIN);
     encode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
         &value.cs,
         &mut bytes[offset_of!(
@@ -2170,6 +2190,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_buffer_srv(
     value: &direct3d_12::structures::BufferSrv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferSrvLayout>()].fill(u8::MIN);
     put_u64(
         bytes,
         offset_of!(
@@ -2244,6 +2265,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_srv(
     value: &direct3d_12::structures::Tex1DSrv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dSrvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -2329,6 +2351,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_srv(
     value: &direct3d_12::structures::Tex1DArraySrv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArraySrvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -2422,6 +2445,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_srv(
     value: &direct3d_12::structures::Tex2DSrv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dSrvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -2523,6 +2547,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_srv(
     value: &direct3d_12::structures::Tex2DArraySrv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArraySrvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -2600,6 +2625,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_srv(
     value: &direct3d_12::structures::Tex2DmsSrv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsSrvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -2645,6 +2671,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_sr
     value: &direct3d_12::structures::Tex2DmsArraySrv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArraySrvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -2706,6 +2733,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_3d_srv(
     value: &direct3d_12::structures::Tex3DSrv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dSrvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -2775,6 +2803,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_texcube_srv(
     value: &direct3d_12::structures::TexcubeSrv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeSrvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -2860,6 +2889,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_texcube_array_srv
     value: &direct3d_12::structures::TexcubeArraySrv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeArraySrvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -2929,6 +2959,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_raytracing_accele
     value: &direct3d_12::structures::RaytracingAccelerationStructureSrv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12RaytracingAccelerationStructureSrvLayout>(
+    )]
+        .fill(u8::MIN);
     put_u64(
         bytes,
         offset_of!(
@@ -3083,6 +3116,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_shader_resource_view_des
     value: &direct3d_12::structures::ShaderResourceViewDescAnonymous,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+        .fill(u8::MIN);
     let mut chosen = (
         usize::MIN,
         [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()],
@@ -3459,6 +3494,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_shader_resource_v
     value: &direct3d_12::structures::ShaderResourceViewDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderResourceViewDescLayout>()]
+        .fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -3531,6 +3568,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_buffer_rtv(
     value: &direct3d_12::structures::BufferRtv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferRtvLayout>()].fill(u8::MIN);
     put_u64(
         bytes,
         offset_of!(
@@ -3573,6 +3611,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_rtv(
     value: &direct3d_12::structures::Tex1DRtv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dRtvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32GraphicsDirect3d12D3d12Tex1dRtvLayout, mip_slice),
@@ -3623,6 +3662,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_rtv(
     value: &direct3d_12::structures::Tex1DArrayRtv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArrayRtvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -3681,6 +3721,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_rtv(
     value: &direct3d_12::structures::Tex2DRtv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dRtvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32GraphicsDirect3d12D3d12Tex2dRtvLayout, mip_slice),
@@ -3747,6 +3788,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_rtv(
     value: &direct3d_12::structures::Tex2DArrayRtv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArrayRtvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -3808,6 +3850,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_rtv(
     value: &direct3d_12::structures::Tex2DmsRtv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsRtvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -3853,6 +3896,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_rt
     value: &direct3d_12::structures::Tex2DmsArrayRtv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArrayRtvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -3908,6 +3952,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_tex_3d_rtv(
     value: &direct3d_12::structures::Tex3DRtv,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dRtvLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32GraphicsDirect3d12D3d12Tex3dRtvLayout, mip_slice),
@@ -4035,6 +4080,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_render_target_view_desc_
     value: &direct3d_12::structures::RenderTargetViewDescAnonymous,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+        .fill(u8::MIN);
     let mut chosen = (
         usize::MIN,
         [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()],
@@ -4314,6 +4361,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_render_target_vie
     value: &direct3d_12::structures::RenderTargetViewDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetViewDescLayout>()]
+        .fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -4402,6 +4451,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_heap_properties(
     value: &direct3d_12::structures::HeapProperties,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12HeapPropertiesLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -4540,6 +4590,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_resource_desc(
     value: &direct3d_12::structures::ResourceDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceDescLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -4654,6 +4705,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_val
     value: &direct3d_12::structures::DepthStencilValue,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilValueLayout>()].fill(u8::MIN);
     put_f32(
         bytes,
         offset_of!(
@@ -4712,6 +4764,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_clear_value_anonymous(
     value: &direct3d_12::structures::ClearValueAnonymous,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()].fill(u8::MIN);
     let mut chosen = (
         usize::MIN,
         [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()],
@@ -4805,6 +4858,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_clear_value(
     value: &direct3d_12::structures::ClearValue,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12ClearValueLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(WindowsWin32GraphicsDirect3d12D3d12ClearValueLayout, format),
@@ -4882,6 +4936,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_subresource_footp
     value: &direct3d_12::structures::SubresourceFootprint,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12SubresourceFootprintLayout>()]
+        .fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -4962,6 +5018,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresourc
     value: &direct3d_12::structures::PlacedSubresourceFootprint,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>()]
+        .fill(u8::MIN);
     put_u64(
         bytes,
         offset_of!(
@@ -5026,6 +5084,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_query_heap_desc(
     value: &direct3d_12::structures::QueryHeapDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12QueryHeapDescLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -5093,6 +5152,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_texture_copy_location_an
     value: &direct3d_12::structures::TextureCopyLocationAnonymous,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()]
+        .fill(u8::MIN);
     let mut chosen = (
         usize::MIN,
         [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()],
@@ -5200,6 +5261,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_texture_copy_loca
     value: &direct3d_12::structures::TextureCopyLocation<'_, A>,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout>()]
+        .fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -5282,6 +5345,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_box(
     value: &direct3d_12::structures::Box,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12BoxLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, left),
@@ -5364,6 +5428,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_resource_transiti
     value: &direct3d_12::structures::ResourceTransitionBarrier<'_, A>,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout>()]
+        .fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -5419,7 +5485,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_resource_aliasing
     value: &direct3d_12::structures::ResourceAliasingBarrier<'_, A>,
     bytes: &mut [u8],
 ) {
-    let _ = (value, bytes);
+    let _ = value;
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceAliasingBarrierLayout>()]
+        .fill(u8::MIN);
 }
 
 /// `D3D12_RESOURCE_UAV_BARRIER` as C lays it out: its offsets and size are this type's.
@@ -5447,7 +5515,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_resource_uav_barr
     value: &direct3d_12::structures::ResourceUavBarrier<'_, A>,
     bytes: &mut [u8],
 ) {
-    let _ = (value, bytes);
+    let _ = value;
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceUavBarrierLayout>()].fill(u8::MIN);
 }
 
 /// `D3D12_RESOURCE_BARRIER` as C lays it out: its offsets and size are this type's.
@@ -5609,6 +5678,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier<
     value: &direct3d_12::structures::ResourceBarrier<'_, A>,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -5731,6 +5801,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_index_buffer_view
     value: &direct3d_12::structures::IndexBufferView<u64>,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12IndexBufferViewLayout>()].fill(u8::MIN);
     put_u64(
         bytes,
         offset_of!(
@@ -5800,6 +5871,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_vertex_buffer_vie
     value: &direct3d_12::structures::VertexBufferView<u64>,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12VertexBufferViewLayout>()].fill(u8::MIN);
     put_u64(
         bytes,
         offset_of!(
@@ -5869,6 +5941,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_buf
     value: &direct3d_12::structures::StreamOutputBufferView<u64>,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputBufferViewLayout>()]
+        .fill(u8::MIN);
     put_u64(
         bytes,
         offset_of!(
@@ -5922,6 +5996,7 @@ pub(crate) fn encode_windows_win32_foundation_rect(
     value: &component_object_model::structures::Rect,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32FoundationRectLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(WindowsWin32FoundationRectLayout, left),
@@ -5957,6 +6032,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_range(
     value: &direct3d_12::structures::Range,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12D3d12RangeLayout>()].fill(u8::MIN);
     put_usize(
         bytes,
         offset_of!(WindowsWin32GraphicsDirect3d12D3d12RangeLayout, begin),
@@ -5967,6 +6043,381 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_range(
         offset_of!(WindowsWin32GraphicsDirect3d12D3d12RangeLayout, end),
         value.end,
     );
+}
+
+/// `D3D12_DESCRIPTOR_HEAP_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_descriptor_heap_desc_writes_every_byte_of_its_layout()
+{
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_descriptor_heap_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12DescriptorHeapDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12DescriptorHeapDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12DescriptorHeapDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_descriptor_heap_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_descriptor_heap_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_COMMAND_QUEUE_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_command_queue_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_command_queue_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12CommandQueueDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12CommandQueueDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12CommandQueueDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_command_queue_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_command_queue_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_SHADER_BYTECODE`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_STREAM_OUTPUT_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_stream_output_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_RENDER_TARGET_BLEND_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_render_target_blend_desc_writes_every_byte_of_its_layout()
+ {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_render_target_blend_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_render_target_blend_desc(
+        &value,
+        &mut over_zeros,
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_render_target_blend_desc(
+        &value,
+        &mut over_ones,
+    );
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_BLEND_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_blend_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_blend_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_blend_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_blend_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_RASTERIZER_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_rasterizer_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_rasterizer_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_rasterizer_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_rasterizer_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_DEPTH_STENCILOP_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_depth_stencilop_desc_writes_every_byte_of_its_layout()
+{
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencilop_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencilop_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencilop_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_DEPTH_STENCIL_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_INPUT_LAYOUT_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_input_layout_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_input_layout_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12InputLayoutDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12InputLayoutDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12InputLayoutDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_input_layout_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_input_layout_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_SAMPLE_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_common_dxgi_sample_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout>()];
+    encode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_CACHED_PIPELINE_STATE`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_cached_pipeline_state_writes_every_byte_of_its_layout()
+{
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_cached_pipeline_state(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_cached_pipeline_state(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_cached_pipeline_state(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_BUFFER_SRV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_buffer_srv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_buffer_srv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferSrvLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferSrvLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferSrvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_buffer_srv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_buffer_srv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX1D_SRV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_1d_srv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_srv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dSrvLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dSrvLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dSrvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_srv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_srv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX1D_ARRAY_SRV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_srv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_srv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArraySrvLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArraySrvLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArraySrvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_srv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_srv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX2D_SRV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_2d_srv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_srv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dSrvLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dSrvLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dSrvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_srv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_srv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX2D_ARRAY_SRV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_srv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_srv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArraySrvLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArraySrvLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArraySrvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_srv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_srv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX2DMS_SRV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_srv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_srv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsSrvLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsSrvLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsSrvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_srv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_srv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX2DMS_ARRAY_SRV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_srv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_srv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArraySrvLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArraySrvLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArraySrvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_srv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_srv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX3D_SRV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_3d_srv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_3d_srv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dSrvLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dSrvLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dSrvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_3d_srv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_3d_srv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEXCUBE_SRV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_texcube_srv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_texcube_srv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeSrvLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeSrvLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeSrvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_texcube_srv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_texcube_srv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEXCUBE_ARRAY_SRV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_texcube_array_srv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_texcube_array_srv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeArraySrvLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeArraySrvLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeArraySrvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_texcube_array_srv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_texcube_array_srv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_RAYTRACING_ACCELERATION_STRUCTURE_SRV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_raytracing_acceleration_structure_srv_writes_every_byte_of_its_layout()
+ {
+    let value =
+        decode_windows_win32_graphics_direct_3d12_d_3d12_raytracing_acceleration_structure_srv(
+            &[u8::MAX;
+                size_of::<
+                    WindowsWin32GraphicsDirect3d12D3d12RaytracingAccelerationStructureSrvLayout,
+                >()],
+        );
+    let mut over_zeros = [u8::MIN;
+        size_of::<WindowsWin32GraphicsDirect3d12D3d12RaytracingAccelerationStructureSrvLayout>()];
+    let mut over_ones = [u8::MAX;
+        size_of::<WindowsWin32GraphicsDirect3d12D3d12RaytracingAccelerationStructureSrvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_raytracing_acceleration_structure_srv(
+        &value,
+        &mut over_zeros,
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_raytracing_acceleration_structure_srv(
+        &value,
+        &mut over_ones,
+    );
+    assert_eq!(over_zeros, over_ones);
 }
 
 /// `_Anonymous_e__Union`: each member alone, the others zero, is the member written.
@@ -6150,6 +6601,172 @@ fn windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous_writes
     );
 }
 
+/// `_Anonymous_e__Union`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous_writes_every_byte_of_its_layout()
+ {
+    let value = decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
+        &[u8::MAX;
+            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
+        &value,
+        &mut over_zeros,
+    );
+    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
+        &value,
+        &mut over_ones,
+    );
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_SHADER_RESOURCE_VIEW_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_shader_resource_view_desc_writes_every_byte_of_its_layout()
+ {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_shader_resource_view_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderResourceViewDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderResourceViewDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderResourceViewDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_shader_resource_view_desc(
+        &value,
+        &mut over_zeros,
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_shader_resource_view_desc(
+        &value,
+        &mut over_ones,
+    );
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_BUFFER_RTV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_buffer_rtv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_buffer_rtv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferRtvLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferRtvLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferRtvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_buffer_rtv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_buffer_rtv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX1D_RTV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_1d_rtv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_rtv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dRtvLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dRtvLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dRtvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_rtv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_rtv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX1D_ARRAY_RTV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_rtv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_rtv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArrayRtvLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArrayRtvLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArrayRtvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_rtv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_rtv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX2D_RTV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_2d_rtv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_rtv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dRtvLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dRtvLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dRtvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_rtv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_rtv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX2D_ARRAY_RTV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_rtv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_rtv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArrayRtvLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArrayRtvLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArrayRtvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_rtv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_rtv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX2DMS_RTV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_rtv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_rtv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsRtvLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsRtvLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsRtvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_rtv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_rtv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX2DMS_ARRAY_RTV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_rtv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_rtv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArrayRtvLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArrayRtvLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArrayRtvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_rtv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_rtv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_TEX3D_RTV`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_tex_3d_rtv_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_tex_3d_rtv(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dRtvLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dRtvLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dRtvLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_3d_rtv(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_tex_3d_rtv(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
 /// `_Anonymous_e__Union`: each member alone, the others zero, is the member written.
 #[cfg(test)]
 #[test]
@@ -6267,6 +6884,100 @@ fn windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous_writes_e
     );
 }
 
+/// `_Anonymous_e__Union`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous_writes_every_byte_of_its_layout()
+ {
+    let value = decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(
+        &value,
+        &mut over_zeros,
+    );
+    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(
+        &value,
+        &mut over_ones,
+    );
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_RENDER_TARGET_VIEW_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_render_target_view_desc_writes_every_byte_of_its_layout()
+ {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_render_target_view_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetViewDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetViewDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetViewDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_render_target_view_desc(
+        &value,
+        &mut over_zeros,
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_render_target_view_desc(
+        &value,
+        &mut over_ones,
+    );
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_HEAP_PROPERTIES`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_heap_properties_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_heap_properties(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12HeapPropertiesLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12HeapPropertiesLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12HeapPropertiesLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_heap_properties(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_heap_properties(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_RESOURCE_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_resource_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_resource_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_resource_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_resource_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_DEPTH_STENCIL_VALUE`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_value_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_value(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilValueLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilValueLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilValueLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_value(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_value(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
 /// `_Anonymous_e__Union`: each member alone, the others zero, is the member written.
 #[cfg(test)]
 #[test]
@@ -6299,6 +7010,94 @@ fn windows_win32_graphics_direct_3d12_clear_value_anonymous_writes_each_member_a
         full.depth_stencil,
         "_Anonymous_e__Union member depth_stencil alone"
     );
+}
+
+/// `_Anonymous_e__Union`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_clear_value_anonymous_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_CLEAR_VALUE`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_clear_value_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_clear_value(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12ClearValueLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12ClearValueLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12ClearValueLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_clear_value(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_clear_value(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_SUBRESOURCE_FOOTPRINT`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_subresource_footprint_writes_every_byte_of_its_layout()
+{
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_subresource_footprint(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12SubresourceFootprintLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12SubresourceFootprintLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12SubresourceFootprintLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_subresource_footprint(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_subresource_footprint(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_PLACED_SUBRESOURCE_FOOTPRINT`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint_writes_every_byte_of_its_layout()
+ {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint(
+        &[u8::MAX;
+            size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint(
+        &value,
+        &mut over_zeros,
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint(
+        &value,
+        &mut over_ones,
+    );
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_QUERY_HEAP_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_query_heap_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_query_heap_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12QueryHeapDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12QueryHeapDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12QueryHeapDescLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_query_heap_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_query_heap_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
 }
 
 /// `_Anonymous_e__Union`: each member alone, the others zero, is the member written.
@@ -6338,4 +7137,110 @@ fn windows_win32_graphics_direct_3d12_texture_copy_location_anonymous_writes_eac
         full.subresource_index,
         "_Anonymous_e__Union member subresource_index alone"
     );
+}
+
+/// `_Anonymous_e__Union`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_texture_copy_location_anonymous_writes_every_byte_of_its_layout()
+ {
+    let value = decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(
+        &value,
+        &mut over_zeros,
+    );
+    encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(
+        &value,
+        &mut over_ones,
+    );
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_BOX`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_box_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_box(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12BoxLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12BoxLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12BoxLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_box(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_box(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_INDEX_BUFFER_VIEW`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_index_buffer_view_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_index_buffer_view(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12IndexBufferViewLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12IndexBufferViewLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12IndexBufferViewLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_index_buffer_view(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_index_buffer_view(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_VERTEX_BUFFER_VIEW`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_vertex_buffer_view_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_vertex_buffer_view(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12VertexBufferViewLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12VertexBufferViewLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12VertexBufferViewLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_vertex_buffer_view(&value, &mut over_zeros);
+    encode_windows_win32_graphics_direct_3d12_d_3d12_vertex_buffer_view(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `D3D12_STREAM_OUTPUT_BUFFER_VIEW`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_d_3d12_stream_output_buffer_view_writes_every_byte_of_its_layout()
+ {
+    let value = decode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_buffer_view(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputBufferViewLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputBufferViewLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputBufferViewLayout>()];
+    encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_buffer_view(
+        &value,
+        &mut over_zeros,
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_buffer_view(
+        &value,
+        &mut over_ones,
+    );
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `RECT`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_foundation_rect_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_foundation_rect(
+        &[u8::MAX; size_of::<WindowsWin32FoundationRectLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32FoundationRectLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32FoundationRectLayout>()];
+    encode_windows_win32_foundation_rect(&value, &mut over_zeros);
+    encode_windows_win32_foundation_rect(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
 }

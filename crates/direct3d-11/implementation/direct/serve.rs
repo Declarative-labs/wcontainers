@@ -17018,15 +17018,11 @@ pub unsafe extern "system" fn device_context_om_set_blend_state<V: direct3d_11::
             )]
             // SAFETY: the metadata's `NativeArrayInfo` gives `BlendFactor` 4 elements of 4 bytes (16 bytes), readable for the call, or null.
             let blend_factor_bytes = unsafe { read_only_at(blend_factor, 16) };
-            let blend_factor_null = blend_factor.is_null();
             let blend_factor = blend_factor_bytes.map(|bytes| {
                 core::array::from_fn(|index| {
                     get_f32(&bytes[index * size_of::<f32>()..], usize::MIN)
                 })
             });
-            if blend_factor.is_none() && !blend_factor_null {
-                return None;
-            }
             let sample_mask = sample_mask;
             let () = found.value().om_set_blend_state(
                 blend_state_found.as_ref().map(|held| held.value()),
@@ -17684,7 +17680,6 @@ pub unsafe extern "system" fn device_context_clear_render_target_view<
             )]
             // SAFETY: the metadata's `NativeArrayInfo` gives `ColorRGBA` 4 elements of 4 bytes (16 bytes), readable for the call, or null.
             let color_rgba_bytes = unsafe { read_only_at(color_rgba, 16) };
-            let color_rgba_null = color_rgba.is_null();
             let color_rgba = color_rgba_bytes.map(|bytes| {
                 core::array::from_fn(|index| {
                     get_f32(&bytes[index * size_of::<f32>()..], usize::MIN)
@@ -17730,7 +17725,6 @@ pub unsafe extern "system" fn device_context_clear_unordered_access_view_uint<
             )]
             // SAFETY: the metadata's `NativeArrayInfo` gives `Values` 4 elements of 4 bytes (16 bytes), readable for the call, or null.
             let values_bytes = unsafe { read_only_at(values, 16) };
-            let values_null = values.is_null();
             let values = values_bytes.map(|bytes| {
                 core::array::from_fn(|index| {
                     get_u32(&bytes[index * size_of::<u32>()..], usize::MIN)
@@ -17776,7 +17770,6 @@ pub unsafe extern "system" fn device_context_clear_unordered_access_view_float<
             )]
             // SAFETY: the metadata's `NativeArrayInfo` gives `Values` 4 elements of 4 bytes (16 bytes), readable for the call, or null.
             let values_bytes = unsafe { read_only_at(values, 16) };
-            let values_null = values.is_null();
             let values = values_bytes.map(|bytes| {
                 core::array::from_fn(|index| {
                     get_f32(&bytes[index * size_of::<f32>()..], usize::MIN)
@@ -23872,7 +23865,6 @@ pub unsafe extern "system" fn device_context1_clear_view<V: direct3d_11::DeviceC
             )]
             // SAFETY: the metadata's `NativeArrayInfo` gives `Color` 4 elements of 4 bytes (16 bytes), readable for the call, or null.
             let color_bytes = unsafe { read_only_at(color, 16) };
-            let color_null = color.is_null();
             let color = color_bytes.map(|bytes| {
                 core::array::from_fn(|index| {
                     get_f32(&bytes[index * size_of::<f32>()..], usize::MIN)
@@ -33880,7 +33872,15 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device<M: direct3d_11:
             let device_value = Shield::new(device_value);
             let immediate_context_value = Shield::new(immediate_context_value);
             let one_of = if feature_levels.is_empty() {
-                [0xb000, 0xa100, 0xa000, 0x9300, 0x9200, 0x9100].contains(&feature_level_value.0)
+                [
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0.0,
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_1.0,
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_0.0,
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_3.0,
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_2.0,
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_1.0,
+                ]
+                .contains(&feature_level_value.0)
             } else {
                 feature_levels.contains(&feature_level_value)
             };
@@ -34068,7 +34068,15 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device_and_swap_chain<
             let device_value = Shield::new(device_value);
             let immediate_context_value = Shield::new(immediate_context_value);
             let one_of = if feature_levels.is_empty() {
-                [0xb000, 0xa100, 0xa000, 0x9300, 0x9200, 0x9100].contains(&feature_level_value.0)
+                [
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0.0,
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_1.0,
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_0.0,
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_3.0,
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_2.0,
+                    direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_1.0,
+                ]
+                .contains(&feature_level_value.0)
             } else {
                 feature_levels.contains(&feature_level_value)
             };

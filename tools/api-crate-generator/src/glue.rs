@@ -158,6 +158,9 @@ enum Limited {
     /// A structure whose field at this Rust path (`vs.shader_bytecode`) points at elements: the elements the suite puts
     /// there, repeated to `at`.
     Field(String),
+    /// An argument the drive sets to this expression: the start of a count a header's range bounds with its start (zero,
+    /// so that the count alone reaches the range's end).
+    Value(String),
 }
 
 /// A field of a structure passed in that points at memory of its own, or is an object, at any depth of the structures it
@@ -758,8 +761,15 @@ impl<'g, 'a> Writer<'g, 'a> {
         if !decode_only {
             let left = if indirect.is_empty() { "" } else { "; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them)" };
             let _ = writeln!(text, "/// Writes `{}` as the {size} bytes C lays it out in{left}.", record.name);
-            let unwritten = if encode.trim().is_empty() { "    let _ = (value, bytes);\n" } else { "" };
-            let _ = writeln!(text, "pub fn encode_{ident}{encode_bound}(value: &{encode_typed}, bytes: &mut [u8]) {{\n{unwritten}{encode}}}\n");
+            let unwritten = if encode.trim().is_empty() { "    let _ = value;\n" } else { "" };
+            // Every byte of the layout is written: zeros first, so that no byte a field does not cover (padding, a union's
+            // rest, a field the calling glue fills) holds what the buffer held before.
+            let _ = writeln!(text, "pub fn encode_{ident}{encode_bound}(value: &{encode_typed}, bytes: &mut [u8]) {{\n{unwritten}    bytes[..size_of::<{mirror}>()].fill(u8::MIN);\n{encode}}}\n");
+            if selected_kind.is_none() {
+                // The same value written over a buffer of zeros and one of ones gives the same bytes.
+                let test = format!("/// `{}`: every byte of its layout is written, whatever the buffer held.\n#[cfg(test)]\n#[test]\nfn {ident}_writes_every_byte_of_its_layout() {{\n    let value = decode_{ident}(&[u8::MAX; size_of::<{mirror}>()]);\n    let mut over_zeros = [u8::MIN; size_of::<{mirror}>()];\n    let mut over_ones = [u8::MAX; size_of::<{mirror}>()];\n    encode_{ident}(&value, &mut over_zeros);\n    encode_{ident}(&value, &mut over_ones);\n    assert_eq!(over_zeros, over_ones);\n}}\n", record.name);
+                self.union_tests.borrow_mut().push((ident.to_string(), test));
+            }
         }
         self.codecs.borrow_mut().push_str(&text);
         let coded = Coded { size, mirror, ident: ident.to_string(), path: path.to_string(), decode_only, texts, fields: rust_fields, addresses, indirect, selected: selected_kind.zip(selector_at.as_ref()).map(|(kind, (_, at))| Selected { kind, at: *at, members: selected_members }) };

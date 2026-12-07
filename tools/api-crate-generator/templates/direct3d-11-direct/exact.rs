@@ -85,6 +85,10 @@ unsafe extern "C" {
     fn exact_input_layout(device: usize, name: *const core::ffi::c_char, out: *mut usize) -> i32;
     fn exact_stream_output(device: usize, name: *const core::ffi::c_char, out: *mut usize) -> i32;
     fn exact_get(object: usize, slot: u32) -> usize;
+    fn exact_set_targets_and_views(context: usize, targets: u32, target_views: *const usize, depth_view: usize, start: u32, views: u32, access_views: *const usize, counts: *const u32);
+    fn exact_set_blend(context: usize, state: usize, factor: *const f32, mask: u32);
+    fn exact_get_objects(context: usize, slot: u32, start: u32, count: u32, out: *mut usize);
+    fn exact_get_viewports(context: usize, count: *mut u32, viewports: *mut u8);
     fn exact_class_instance(device: usize, linkage: *mut usize, instance: *mut usize) -> i32;
 }
 
@@ -856,6 +860,36 @@ fn seventeen_feature_levels_never_reach_the_system() {
     assert_eq!(seen()[6], made + 1, "and reach the system");
 }
 
+/// OMSetRenderTargetsAndUnorderedAccessViews' page: NumRTVs is at most D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT (8),
+/// UAVStartSlot + NumUAVs at most D3D11_1_UAV_SLOT_COUNT (64), and pUAVInitialCounts, when given, holds NumUAVs counts.
+/// The calling glue passes a call within each to the system and refuses one past it before the system sees it (exact.c's
+/// stand-in counts the call as a slot it does not serve, `seen()[4]`).
+#[test]
+fn targets_and_views_past_their_ranges_never_reach_the_system() {
+    let _serial = serial();
+    let (_device, context) = stand_in();
+    let reached = || seen()[4];
+    // (render targets, start slot, unordered access views, initial counts, reaches the system)
+    let cases: [(usize, u32, usize, Option<usize>, bool); 8] = [
+        (8, 0, 0, None, true),
+        (9, 0, 0, None, false),
+        (0, 60, 4, None, true),
+        (0, 60, 5, None, false),
+        (0, 0, 64, None, true),
+        (0, 1, 64, None, false),
+        (0, 0, 2, Some(2), true),
+        (0, 0, 2, Some(1), false),
+    ];
+    for (targets, start, views, counts, reaches) in cases {
+        let target_views = vec![None; targets];
+        let access_views = vec![None; views];
+        let initial = counts.map(|length| vec![u32::MAX; length]);
+        let before = reached();
+        context.om_set_render_targets_and_unordered_access_views(Some(&target_views), None, start, Some(&access_views), initial.as_deref());
+        assert_eq!(reached(), before + u64::from(reaches), "{targets} targets, {views} views from {start}, {counts:?} counts");
+    }
+}
+
 /// The calling glue refuses a resource description past d3d11.h's ranges (lengths.rs `checked_buffer` and
 /// `checked_texture_*`: a buffer of no byte, a texture of no texel across) with E_INVALIDARG before the system reads it,
 /// and passes the same description one wide.
@@ -1224,6 +1258,183 @@ fn the_serving_glue_passes_the_calls_the_calling_glue_never_makes() {
         received_since(from, "IDXGISurface1::ReleaseDC"),
         ["IDXGISurface1::ReleaseDC(dirty_rect=Some(Rect { left: 1, top: 2, right: 3, bottom: 4 }))", "IDXGISurface1::ReleaseDC(dirty_rect=None)"]
     );
+}
+
+/// A device and its immediate context made through the serving glue over the recorder: the library, the device and the
+/// context.
+fn device_and_context() -> (Library, usize, usize) {
+    let library = exports(Recorder);
+    let (mut device, mut context) = (0_usize, 0_usize);
+    #[expect(unsafe_code, reason = "exact.c's caller, given the serving glue's own D3D11CreateDevice")]
+    // SAFETY: `create` is the serving glue's export, which takes what d3d11.h declares; the outs are ours.
+    let status = unsafe { exact_create_device(library.d_3d11_create_device as usize, &mut device, &mut context) };
+    assert!(status >= 0 && device != 0 && context != 0, "a device and its context: {status:#x}");
+    (library, device, context)
+}
+
+/// OMSetRenderTargetsAndUnorderedAccessViews' page: NumRTVs D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL keeps the render
+/// targets and the depth stencil view, ppRenderTargetViews and pDepthStencilView then ignored; NumUAVs
+/// D3D11_KEEP_UNORDERED_ACCESS_VIEWS keeps the unordered access views, ppUnorderedAccessViews and pUAVInitialCounts then
+/// ignored. Given both, with a depth stencil view and initial counts that are no object and no memory, the call reaches
+/// the implementation; given no render target and a null depth stencil view (pDepthStencilView may be NULL), it does too.
+#[test]
+fn what_a_kept_count_ignores_is_never_read_and_a_null_depth_view_is_none() {
+    const KEEP: u32 = u32::MAX;
+    /// An address that is no object of ours and no memory the call may read.
+    const NOWHERE: usize = 1 << 6;
+    let (_library, device, context) = device_and_context();
+    let place = "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews";
+    let reached = || wcontainers_direct3d_11_recorder::calls(place).len();
+    let before = reached();
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` is the serving glue's; both counts keep, so the header has the call read no pointer given.
+    unsafe { exact_set_targets_and_views(context, KEEP, core::ptr::null(), NOWHERE, 0, KEEP, core::ptr::null(), NOWHERE as *const u32) };
+    assert_eq!(reached(), before + 1, "both counts kept: the call reached the implementation");
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` is the serving glue's; no render target, no depth stencil view, no unordered access view.
+    unsafe { exact_set_targets_and_views(context, 0, core::ptr::null(), 0, 0, 0, core::ptr::null(), core::ptr::null()) };
+    assert_eq!(reached(), before + 2, "a null depth stencil view: the call reached the implementation");
+    released(context);
+    released(device);
+}
+
+/// OMSetBlendState's page: BlendFactor may be NULL ("the runtime uses ... { 1, 1, 1, 1 }"); the call reaches the
+/// implementation with no blend factor, and with one given, that one.
+#[test]
+fn a_null_blend_factor_reaches_the_implementation_as_none() {
+    let (_library, device, context) = device_and_context();
+    let place = "ID3D11DeviceContext::OMSetBlendState";
+    let from = wcontainers_direct3d_11_recorder::arguments_logged();
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` is the serving glue's; no blend state and no blend factor, which the header lets C pass.
+    unsafe { exact_set_blend(context, 0, core::ptr::null(), u32::MAX) };
+    let factor = [0.25_f32, 0.5, 0.75, 1.0];
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: as above, the blend factor four floats of ours.
+    unsafe { exact_set_blend(context, 0, factor.as_ptr(), u32::MAX) };
+    let received = received_since(from, place);
+    assert_eq!(received.len(), 2, "both calls reached the implementation: {received:?}");
+    assert!(received[0].contains("blend_factor=None"), "{received:?}");
+    assert!(received[1].contains("blend_factor=Some([0.25, 0.5, 0.75, 1.0])"), "{received:?}");
+    released(context);
+    released(device);
+}
+
+/// A getter of objects writes, for each element the implementation answers none, null (COM: no object), and through a
+/// null array nothing, the implementation's objects given back (ID3D11DeviceContext::VSGetConstantBuffers, slot 72).
+#[test]
+fn a_getter_of_objects_writes_null_for_none_and_nothing_through_null() {
+    const VS_GET_CONSTANT_BUFFERS: u32 = 72;
+    let (_library, device, context) = device_and_context();
+    let mut out = [usize::from_ne_bytes([0xa5; size_of::<usize>()]); 2];
+    let answering = AnsweringNone::on();
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` is the serving glue's; `out` holds the two pointers asked for.
+    unsafe { exact_get_objects(context, VS_GET_CONSTANT_BUFFERS, 0, 2, out.as_mut_ptr()) };
+    drop(answering);
+    assert_eq!(out, [0, 0], "both answered none");
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: as above, now through a null array, which the header lets C pass.
+    unsafe { exact_get_objects(context, VS_GET_CONSTANT_BUFFERS, 0, 2, core::ptr::null_mut()) };
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: as above.
+    unsafe { exact_get_objects(context, VS_GET_CONSTANT_BUFFERS, 0, 2, out.as_mut_ptr()) };
+    assert!(out.iter().all(|object| *object != 0 && *object != usize::from_ne_bytes([0xa5; size_of::<usize>()])), "both answered an object: {out:?}");
+    for object in out {
+        released(object);
+    }
+    released(context);
+    released(device);
+}
+
+/// RSGetViewports' page: with pViewports NULL, *pNumViewports is set to the number of viewports bound; with an array of
+/// *pNumViewports, that many are written and *pNumViewports is the number written (here the implementation's five cut to
+/// the room of two, and its five whole in a room of eight).
+#[test]
+fn a_list_asked_how_many_of_answers_its_length_through_null_and_the_number_written_otherwise() {
+    /// D3D11_VIEWPORT's bytes: six floats.
+    const VIEWPORT: usize = 6 * size_of::<f32>();
+    let (_library, device, context) = device_and_context();
+    wcontainers_direct3d_11_recorder::answer_lists_of(Some(5));
+    let mut asked = 2_u32;
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` is the serving glue's; no array, which the header lets C pass.
+    unsafe { exact_get_viewports(context, &mut asked, core::ptr::null_mut()) };
+    let through_null = asked;
+    let mut room = [0xa5_u8; 2 * VIEWPORT];
+    asked = 2;
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: as above, `room` holding two viewports.
+    unsafe { exact_get_viewports(context, &mut asked, room.as_mut_ptr()) };
+    let cut = asked;
+    let mut wide = [0xa5_u8; 8 * VIEWPORT];
+    asked = 8;
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: as above, `wide` holding eight viewports.
+    unsafe { exact_get_viewports(context, &mut asked, wide.as_mut_ptr()) };
+    wcontainers_direct3d_11_recorder::answer_lists_of(None);
+    assert_eq!((through_null, cut, asked), (5, 2, 5), "through null, in a room of two, in a room of eight");
+    released(context);
+    released(device);
+}
+
+/// D3D11CreateDevice and D3D11CreateDeviceAndSwapChain given no levels take "the default array" of D3D11CreateDevice's
+/// page (https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-d3d11createdevice): 11_0, 10_1, 10_0, 9_3, 9_2
+/// and 9_1. A device the implementation made at one of these crosses, answering that level; one made at any other level
+/// d3dcommon.h declares is refused (E_FAIL) and nothing crosses.
+#[test]
+fn a_device_made_at_a_level_the_defaults_name_crosses_and_one_at_any_other_is_refused() {
+    use wcontainers_direct3d_common::enumerations as levels;
+    let defaults = [
+        levels::D3D_FEATURE_LEVEL_11_0,
+        levels::D3D_FEATURE_LEVEL_10_1,
+        levels::D3D_FEATURE_LEVEL_10_0,
+        levels::D3D_FEATURE_LEVEL_9_3,
+        levels::D3D_FEATURE_LEVEL_9_2,
+        levels::D3D_FEATURE_LEVEL_9_1,
+    ];
+    let others = [
+        levels::D3D_FEATURE_LEVEL_1_0_GENERIC,
+        levels::D3D_FEATURE_LEVEL_1_0_CORE,
+        levels::D3D_FEATURE_LEVEL_11_1,
+        levels::D3D_FEATURE_LEVEL_12_0,
+        levels::D3D_FEATURE_LEVEL_12_1,
+        levels::D3D_FEATURE_LEVEL_12_2,
+    ];
+    let library = exports(Recorder);
+    let made = || wcontainers_direct3d_11_recorder::calls("D3D11CreateDevice").len() + wcontainers_direct3d_11_recorder::calls("D3D11CreateDeviceAndSwapChain").len();
+    let devices = || wcontainers_direct3d_11_recorder::calls("D3D11CreateDevice").len();
+    for (level, crosses) in defaults.iter().map(|level| (level, true)).chain(others.iter().map(|level| (level, false))) {
+        wcontainers_direct3d_11_recorder::answer_one_of(Some(level.0));
+        let before = devices();
+        let (mut answered, mut device, mut context) = (0_i32, 0_usize, 0_usize);
+        #[expect(unsafe_code, reason = "exact.c's caller, given the serving glue's own D3D11CreateDevice")]
+        // SAFETY: `create` is the serving glue's export, which takes what d3d11.h declares; no levels; the outs are ours.
+        let status = unsafe { exact_create_device_levels(library.d_3d11_create_device as usize, 0, &mut answered, &mut device, &mut context) };
+        assert!(devices() > before, "D3D11CreateDevice reached the implementation at {level:?}");
+        let before = made();
+        let (mut chain_answered, mut swap_chain, mut chain_device, mut chain_context) = (0_i32, 0_usize, 0_usize, 0_usize);
+        #[expect(unsafe_code, reason = "exact.c's caller, given the serving glue's own D3D11CreateDeviceAndSwapChain")]
+        // SAFETY: as above, no levels and no swap chain description.
+        let chain_status = unsafe { exact_create_device_and_swap_chain(library.d_3d11_create_device_and_swap_chain as usize, &mut chain_answered, &mut swap_chain, &mut chain_device, &mut chain_context) };
+        wcontainers_direct3d_11_recorder::answer_one_of(None);
+        assert!(made() > before, "D3D11CreateDeviceAndSwapChain reached the implementation at {level:?}");
+        if crosses {
+            assert_eq!((status, answered), (0, level.0), "D3D11CreateDevice made at {level:?}");
+            assert_eq!((chain_status, chain_answered), (0, level.0), "D3D11CreateDeviceAndSwapChain made at {level:?}");
+            assert!(device != 0 && context != 0 && chain_device != 0 && chain_context != 0, "the objects crossed at {level:?}");
+            #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+            // SAFETY: references the serving glue handed out, each released once.
+            let _ = unsafe { (exact_release(context), exact_release(device), exact_release(chain_context), exact_release(chain_device)) };
+            if swap_chain != 0 {
+                released(swap_chain);
+            }
+        } else {
+            let refused = wcontainers_component_object_model::constants::E_FAIL.0;
+            assert_eq!((status, chain_status), (refused, refused), "both made at {level:?} refused");
+            assert_eq!((device, context, chain_device, chain_context, swap_chain), (0, 0, 0, 0, 0), "nothing crossed at {level:?}");
+        }
+    }
 }
 
 /// The serving glue's D3D11CreateDevice refuses a list of 17 levels as E_INVALIDARG before the implementation sees it,

@@ -114,6 +114,7 @@ pub(crate) fn encode_windows_win32_foundation_luid(
     value: &component_object_model::structures::Luid,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32FoundationLuidLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32FoundationLuidLayout, low_part),
@@ -203,6 +204,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_adapter_desc(
     value: &directx_graphics_infrastructure::structures::AdapterDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDescLayout>()].fill(u8::MIN);
     for (index, item) in value.description.iter().enumerate() {
         put_u16(
             bytes,
@@ -345,6 +347,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_adapter_desc1(
     value: &directx_graphics_infrastructure::structures::AdapterDesc1,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDesc1Layout>()].fill(u8::MIN);
     for (index, item) in value.description.iter().enumerate() {
         put_u16(
             bytes,
@@ -510,6 +513,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_adapter_desc2(
     value: &directx_graphics_infrastructure::structures::AdapterDesc2,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDesc2Layout>()].fill(u8::MIN);
     for (index, item) in value.description.iter().enumerate() {
         put_u16(
             bytes,
@@ -642,6 +646,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_query_video_memory_info(
     value: &directx_graphics_infrastructure::structures::QueryVideoMemoryInfo,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiQueryVideoMemoryInfoLayout>()].fill(u8::MIN);
     put_u64(
         bytes,
         offset_of!(
@@ -776,6 +781,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_adapter_desc3(
     value: &directx_graphics_infrastructure::structures::AdapterDesc3,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDesc3Layout>()].fill(u8::MIN);
     for (index, item) in value.description.iter().enumerate() {
         put_u16(
             bytes,
@@ -884,6 +890,7 @@ pub(crate) fn encode_windows_win32_foundation_rect(
     value: &component_object_model::structures::Rect,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32FoundationRectLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(WindowsWin32FoundationRectLayout, left),
@@ -935,6 +942,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(
     value: &directx_graphics_infrastructure::structures::SampleDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout, count),
@@ -987,6 +995,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_surface_desc(
     value: &directx_graphics_infrastructure::structures::SurfaceDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiSurfaceDescLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32GraphicsDxgiDxgiSurfaceDescLayout, width),
@@ -1034,6 +1043,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_shared_resource(
     value: &directx_graphics_infrastructure::structures::SharedResource,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiSharedResourceLayout>()].fill(u8::MIN);
     put_usize(
         bytes,
         offset_of!(WindowsWin32GraphicsDxgiDxgiSharedResourceLayout, handle),
@@ -1073,6 +1083,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_rational(
     value: &directx_graphics_infrastructure::structures::Rational,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiCommonDxgiRationalLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32GraphicsDxgiCommonDxgiRationalLayout, numerator),
@@ -1148,6 +1159,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(
     value: &directx_graphics_infrastructure::structures::ModeDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout, width),
@@ -1259,6 +1271,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc(
     value: &directx_graphics_infrastructure::structures::SwapChainDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout>()].fill(u8::MIN);
     encode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(
         &value.buffer_desc,
         &mut bytes[offset_of!(WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout, buffer_desc)
@@ -1401,6 +1414,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc1(
     value: &directx_graphics_infrastructure::structures::SwapChainDesc1,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout, width),
@@ -1529,6 +1543,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_swap_chain_fullscreen_desc
     value: &directx_graphics_infrastructure::structures::SwapChainFullscreenDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainFullscreenDescLayout>()].fill(u8::MIN);
     encode_windows_win32_graphics_dxgi_common_dxgi_rational(
         &value.refresh_rate,
         &mut bytes[offset_of!(
@@ -1590,6 +1605,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_decode_swap_chain_desc(
     value: &directx_graphics_infrastructure::structures::DecodeSwapChainDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiDecodeSwapChainDescLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32GraphicsDxgiDxgiDecodeSwapChainDescLayout, flags),
@@ -1653,6 +1669,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_output_desc(
     value: &directx_graphics_infrastructure::structures::OutputDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiOutputDescLayout>()].fill(u8::MIN);
     for (index, item) in value.device_name.iter().enumerate() {
         put_u16(
             bytes,
@@ -1753,6 +1770,8 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_gamma_control_capab
     value: &directx_graphics_infrastructure::structures::GammaControlCapabilities,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiCommonDxgiGammaControlCapabilitiesLayout>()]
+        .fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(
@@ -1831,6 +1850,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_rgb(
     value: &directx_graphics_infrastructure::structures::Rgb,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiCommonDxgiRgbLayout>()].fill(u8::MIN);
     put_f32(
         bytes,
         offset_of!(WindowsWin32GraphicsDxgiCommonDxgiRgbLayout, red),
@@ -1893,6 +1913,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_gamma_control(
     value: &directx_graphics_infrastructure::structures::GammaControl,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiCommonDxgiGammaControlLayout>()].fill(u8::MIN);
     encode_windows_win32_graphics_dxgi_common_dxgi_rgb(
         &value.scale,
         &mut bytes[offset_of!(WindowsWin32GraphicsDxgiCommonDxgiGammaControlLayout, scale)
@@ -1980,6 +2001,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_frame_statistics(
     value: &directx_graphics_infrastructure::structures::FrameStatistics,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiFrameStatisticsLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -2082,6 +2104,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_mode_desc1(
     value: &directx_graphics_infrastructure::structures::ModeDesc1,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(WindowsWin32GraphicsDxgiDxgiModeDesc1Layout, width),
@@ -2242,6 +2265,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_output_desc1(
     value: &directx_graphics_infrastructure::structures::OutputDesc1,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiOutputDesc1Layout>()].fill(u8::MIN);
     for (index, item) in value.device_name.iter().enumerate() {
         put_u16(
             bytes,
@@ -2382,6 +2406,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_outdupl_desc(
     value: &directx_graphics_infrastructure::structures::OutduplDesc,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiOutduplDescLayout>()].fill(u8::MIN);
     encode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(
         &value.mode_desc,
         &mut bytes[offset_of!(WindowsWin32GraphicsDxgiDxgiOutduplDescLayout, mode_desc)
@@ -2426,6 +2451,7 @@ pub(crate) fn encode_windows_win32_foundation_point(
     value: &component_object_model::structures::Point,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32FoundationPointLayout>()].fill(u8::MIN);
     put_i32(
         bytes,
         offset_of!(WindowsWin32FoundationPointLayout, x),
@@ -2476,6 +2502,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_outdupl_pointer_position(
     value: &directx_graphics_infrastructure::structures::OutduplPointerPosition,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiOutduplPointerPositionLayout>()].fill(u8::MIN);
     encode_windows_win32_foundation_point(
         &value.position,
         &mut bytes[offset_of!(
@@ -2583,6 +2610,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_outdupl_frame_info(
     value: &directx_graphics_infrastructure::structures::OutduplFrameInfo,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiOutduplFrameInfoLayout>()].fill(u8::MIN);
     put_i64(
         bytes,
         offset_of!(
@@ -2722,6 +2750,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_outdupl_pointer_shape_info
     value: &directx_graphics_infrastructure::structures::OutduplPointerShapeInfo,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiOutduplPointerShapeInfoLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -2794,6 +2823,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_rgba(
     value: &directx_graphics_infrastructure::structures::Rgba,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiRgbaLayout>()].fill(u8::MIN);
     put_f32(
         bytes,
         offset_of!(WindowsWin32GraphicsDxgiDxgiRgbaLayout, r),
@@ -2865,6 +2895,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_matrix_3_x2_f(
     value: &directx_graphics_infrastructure::structures::Matrix3x2F,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiMatrix3X2FLayout>()].fill(u8::MIN);
     put_f32(
         bytes,
         offset_of!(WindowsWin32GraphicsDxgiDxgiMatrix3X2FLayout, _11),
@@ -2974,6 +3005,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_frame_statistics_media(
     value: &directx_graphics_infrastructure::structures::FrameStatisticsMedia,
     bytes: &mut [u8],
 ) {
+    bytes[..size_of::<WindowsWin32GraphicsDxgiDxgiFrameStatisticsMediaLayout>()].fill(u8::MIN);
     put_u32(
         bytes,
         offset_of!(
@@ -3030,4 +3062,461 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_frame_statistics_media(
         ),
         value.approved_present_duration,
     );
+}
+
+/// `LUID`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_foundation_luid_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_foundation_luid(
+        &[u8::MAX; size_of::<WindowsWin32FoundationLuidLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32FoundationLuidLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32FoundationLuidLayout>()];
+    encode_windows_win32_foundation_luid(&value, &mut over_zeros);
+    encode_windows_win32_foundation_luid(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_ADAPTER_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_adapter_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_adapter_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDescLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDescLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDescLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_adapter_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_adapter_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_ADAPTER_DESC1`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_adapter_desc1_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_adapter_desc1(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDesc1Layout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDesc1Layout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDesc1Layout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_adapter_desc1(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_adapter_desc1(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_ADAPTER_DESC2`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_adapter_desc2_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_adapter_desc2(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDesc2Layout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDesc2Layout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDesc2Layout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_adapter_desc2(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_adapter_desc2(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_QUERY_VIDEO_MEMORY_INFO`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_query_video_memory_info_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_query_video_memory_info(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiQueryVideoMemoryInfoLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiQueryVideoMemoryInfoLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiQueryVideoMemoryInfoLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_query_video_memory_info(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_query_video_memory_info(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_ADAPTER_DESC3`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_adapter_desc3_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_adapter_desc3(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDesc3Layout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDesc3Layout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiAdapterDesc3Layout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_adapter_desc3(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_adapter_desc3(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `RECT`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_foundation_rect_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_foundation_rect(
+        &[u8::MAX; size_of::<WindowsWin32FoundationRectLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32FoundationRectLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32FoundationRectLayout>()];
+    encode_windows_win32_foundation_rect(&value, &mut over_zeros);
+    encode_windows_win32_foundation_rect(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_SAMPLE_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_common_dxgi_sample_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout>()];
+    encode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_SURFACE_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_surface_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_surface_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiSurfaceDescLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSurfaceDescLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiSurfaceDescLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_surface_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_surface_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_SHARED_RESOURCE`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_shared_resource_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_shared_resource(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiSharedResourceLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSharedResourceLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiSharedResourceLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_shared_resource(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_shared_resource(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_RATIONAL`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_common_dxgi_rational_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_common_dxgi_rational(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiRationalLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiRationalLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiRationalLayout>()];
+    encode_windows_win32_graphics_dxgi_common_dxgi_rational(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_common_dxgi_rational(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_MODE_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_common_dxgi_mode_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>()];
+    encode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_SWAP_CHAIN_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_swap_chain_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_SWAP_CHAIN_DESC1`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_swap_chain_desc1_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc1(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc1(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc1(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_SWAP_CHAIN_FULLSCREEN_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_swap_chain_fullscreen_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_swap_chain_fullscreen_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainFullscreenDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainFullscreenDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainFullscreenDescLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_swap_chain_fullscreen_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_swap_chain_fullscreen_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_DECODE_SWAP_CHAIN_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_decode_swap_chain_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_decode_swap_chain_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiDecodeSwapChainDescLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiDecodeSwapChainDescLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiDecodeSwapChainDescLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_decode_swap_chain_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_decode_swap_chain_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_OUTPUT_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_output_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_output_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiOutputDescLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiOutputDescLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiOutputDescLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_output_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_output_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_GAMMA_CONTROL_CAPABILITIES`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_common_dxgi_gamma_control_capabilities_writes_every_byte_of_its_layout()
+ {
+    let value = decode_windows_win32_graphics_dxgi_common_dxgi_gamma_control_capabilities(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiGammaControlCapabilitiesLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiGammaControlCapabilitiesLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiGammaControlCapabilitiesLayout>()];
+    encode_windows_win32_graphics_dxgi_common_dxgi_gamma_control_capabilities(
+        &value,
+        &mut over_zeros,
+    );
+    encode_windows_win32_graphics_dxgi_common_dxgi_gamma_control_capabilities(
+        &value,
+        &mut over_ones,
+    );
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_RGB`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_common_dxgi_rgb_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_common_dxgi_rgb(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiRgbLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiRgbLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiRgbLayout>()];
+    encode_windows_win32_graphics_dxgi_common_dxgi_rgb(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_common_dxgi_rgb(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_GAMMA_CONTROL`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_common_dxgi_gamma_control_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_common_dxgi_gamma_control(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiGammaControlLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiGammaControlLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDxgiCommonDxgiGammaControlLayout>()];
+    encode_windows_win32_graphics_dxgi_common_dxgi_gamma_control(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_common_dxgi_gamma_control(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_FRAME_STATISTICS`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_frame_statistics_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_frame_statistics(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiFrameStatisticsLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiFrameStatisticsLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiFrameStatisticsLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_frame_statistics(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_frame_statistics(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_MODE_DESC1`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_mode_desc1_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_mode_desc1(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_mode_desc1(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_mode_desc1(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_OUTPUT_DESC1`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_output_desc1_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_output_desc1(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiOutputDesc1Layout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiOutputDesc1Layout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiOutputDesc1Layout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_output_desc1(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_output_desc1(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_OUTDUPL_DESC`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_outdupl_desc_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_outdupl_desc(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiOutduplDescLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiOutduplDescLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiOutduplDescLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_outdupl_desc(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_outdupl_desc(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `POINT`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_foundation_point_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_foundation_point(
+        &[u8::MAX; size_of::<WindowsWin32FoundationPointLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32FoundationPointLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32FoundationPointLayout>()];
+    encode_windows_win32_foundation_point(&value, &mut over_zeros);
+    encode_windows_win32_foundation_point(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_OUTDUPL_POINTER_POSITION`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_outdupl_pointer_position_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_outdupl_pointer_position(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiOutduplPointerPositionLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiOutduplPointerPositionLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiOutduplPointerPositionLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_outdupl_pointer_position(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_outdupl_pointer_position(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_OUTDUPL_FRAME_INFO`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_outdupl_frame_info_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_outdupl_frame_info(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiOutduplFrameInfoLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiOutduplFrameInfoLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiOutduplFrameInfoLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_outdupl_frame_info(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_outdupl_frame_info(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_OUTDUPL_POINTER_SHAPE_INFO`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_outdupl_pointer_shape_info_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_outdupl_pointer_shape_info(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiOutduplPointerShapeInfoLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiOutduplPointerShapeInfoLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiOutduplPointerShapeInfoLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_outdupl_pointer_shape_info(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_outdupl_pointer_shape_info(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_RGBA`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_rgba_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_rgba(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiRgbaLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiRgbaLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiRgbaLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_rgba(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_rgba(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_MATRIX_3X2_F`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_matrix_3_x2_f_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_matrix_3_x2_f(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiMatrix3X2FLayout>()],
+    );
+    let mut over_zeros = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiMatrix3X2FLayout>()];
+    let mut over_ones = [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiMatrix3X2FLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_matrix_3_x2_f(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_matrix_3_x2_f(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
+}
+
+/// `DXGI_FRAME_STATISTICS_MEDIA`: every byte of its layout is written, whatever the buffer held.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_dxgi_dxgi_frame_statistics_media_writes_every_byte_of_its_layout() {
+    let value = decode_windows_win32_graphics_dxgi_dxgi_frame_statistics_media(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiFrameStatisticsMediaLayout>()],
+    );
+    let mut over_zeros =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiFrameStatisticsMediaLayout>()];
+    let mut over_ones =
+        [u8::MAX; size_of::<WindowsWin32GraphicsDxgiDxgiFrameStatisticsMediaLayout>()];
+    encode_windows_win32_graphics_dxgi_dxgi_frame_statistics_media(&value, &mut over_zeros);
+    encode_windows_win32_graphics_dxgi_dxgi_frame_statistics_media(&value, &mut over_ones);
+    assert_eq!(over_zeros, over_ones);
 }

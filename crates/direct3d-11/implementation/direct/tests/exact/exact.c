@@ -201,6 +201,34 @@ HRESULT exact_class_instance(void *device, void **linkage, void **instance) {
     return SLOT(*linkage, 8, CreateInstanceFunction)(*linkage, "known", 0, 0, 0, 0, instance);
 }
 
+/* ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews (slot 34, d3d11.h's order) of `context`, as given. */
+typedef void (*SetTargetsAndViewsFunction)(void *, uint32_t, void *const *, void *, uint32_t, uint32_t, void *const *,
+                                           const uint32_t *);
+void exact_set_targets_and_views(void *context, uint32_t targets, void *const *target_views, void *depth_view,
+                                 uint32_t start, uint32_t views, void *const *access_views, const uint32_t *counts) {
+    SLOT(context, 34, SetTargetsAndViewsFunction)(context, targets, target_views, depth_view, start, views, access_views,
+                                                  counts);
+}
+
+/* ID3D11DeviceContext::OMSetBlendState (slot 35) of `context`, as given. */
+typedef void (*SetBlendFunction)(void *, void *, const float *, uint32_t);
+void exact_set_blend(void *context, void *state, const float *factor, uint32_t mask) {
+    SLOT(context, 35, SetBlendFunction)(context, state, factor, mask);
+}
+
+/* A getter of `count` objects from `start` (ID3D11DeviceContext::VSGetConstantBuffers, slot 72, and its like), `out` as
+   given. */
+typedef void (*GetObjectsFunction)(void *, uint32_t, uint32_t, void **);
+void exact_get_objects(void *context, uint32_t slot, uint32_t start, uint32_t count, void **out) {
+    SLOT(context, slot, GetObjectsFunction)(context, start, count, out);
+}
+
+/* ID3D11DeviceContext::RSGetViewports (slot 95): `*count` in, the number answered out; `viewports` as given. */
+typedef void (*GetCountedFunction)(void *, uint32_t *, void *);
+void exact_get_viewports(void *context, uint32_t *count, void *viewports) {
+    SLOT(context, 95, GetCountedFunction)(context, count, viewports);
+}
+
 /* The entries of `object`'s own table called with `this` in its place (a C program's wrong pointer): IUnknown's
    QueryInterface, AddRef and Release, and, for a context's table, Map of `resource` (writing where Map lent). */
 HRESULT exact_query_as(void *object, void *this, const void *iid, void **out) {

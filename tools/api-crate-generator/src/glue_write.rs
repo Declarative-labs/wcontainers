@@ -620,10 +620,11 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            // SAFETY: the metadata's `NativeArrayInfo` gives `{metadata}` {length} elements of {size} bytes ({total} bytes), readable for the call, or null.");
                     let _ = writeln!(inner, "            let {name}_bytes = unsafe {{ read_only_at({name}, {total}) }};");
                     let read = Self::element_read(element, &format!("&bytes[index * {}..]", super::size_text(element, *size)));
-                    let _ = writeln!(inner, "            let {name}_null = {name}.is_null();");
+                    // (`read_only_at` answers none only for null: a fixed array is a few bytes, which the allocator always
+                    // gives.)
                     let _ = writeln!(inner, "            let {name} = {name}_bytes.map(|bytes| core::array::from_fn(|index| {read}));");
                     if *optional {
-                        let _ = writeln!(inner, "            if {name}.is_none() && !{name}_null {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                        // An optional array the caller passes as null reaches the trait as none.
                         args.push(format!("{name}.as_ref()"));
                     } else {
                         let _ = writeln!(inner, "            let {name} = {};", fail(name, "E_INVALIDARG"));
@@ -880,9 +881,10 @@ impl Writer<'_, '_> {
                 if let Exception::OneOf { method: m, value, list, default } = exception
                     && *m == place
                 {
+                    // Each default by the header's constant of that value (D3D_FEATURE_LEVEL_11_0), its number where none.
+                    let default: Vec<String> = default.iter().map(|level| self.g.pointed_enum_constant(m, value, *level).map_or_else(|| format!("{level:#x}"), |constant| format!("{constant}.0"))).collect();
                     let value = format!("{}_value", names::value_name(value));
                     let list = names::value_name(list);
-                    let default: Vec<String> = default.iter().map(|level| format!("{level:#x}")).collect();
                     let _ = writeln!(inner, "            let one_of = if {list}.is_empty() {{ [{}].contains(&{value}.0) }} else {{ {list}.contains(&{value}) }};", default.join(", "));
                     let _ = writeln!(inner, "            if !one_of {{ return {}; }}", if status { "Err(E_FAIL)" } else { "None" });
                 }
@@ -2030,7 +2032,8 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let users = format!("{lib}{abi_text}{serving}{calling}");
     let mut data = without_unused_codecs(&data, &users);
     for (ident, test) in writer.union_tests.replace(Vec::new()) {
-        if data.contains(&format!("fn encode_{ident}(")) {
+        // (A test reads its value with the record's decode, which a crate reading no such record does not hold.)
+        if data.contains(&format!("fn encode_{ident}(")) && data.contains(&format!("fn decode_{ident}(")) {
             data.push('\n');
             data.push_str(&test);
         }

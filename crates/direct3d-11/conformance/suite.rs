@@ -56873,6 +56873,34 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
             "ID3D11DeviceContext::PSSetConstantBuffers count NumBuffers",
         );
     }
+    // ID3D11DeviceContext::IASetVertexBuffers range NumBuffers
+    {
+        let at: usize = (1 << 5) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::ia_set_vertex_buffers(
+                    this,
+                    u32::MIN,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 86_u32).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 92_u32).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::IASetVertexBuffers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::IASetVertexBuffers range NumBuffers",
+        );
+    }
     // ID3D11DeviceContext::GSSetConstantBuffers count NumBuffers
     {
         let at: usize = (1 << 16) + usize::from(past);
@@ -57053,6 +57081,72 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
         answers.not_called_since(
             noted,
             "ID3D11DeviceContext::OMSetRenderTargets count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews range NumRTVs
+    {
+        let at: usize = (1 << 3) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::om_set_render_targets_and_unordered_access_views(
+                        this,
+                        Some(&(0..at).map(|_| o.k29.as_ref()).collect::<Vec<_>>()[..]),
+                        o.k13.as_ref(),
+                        1_u32,
+                        Some(&[o.k39.as_ref()]),
+                        Some(&[120_u32]),
+                    );
+                answers.push(
+                    "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews -> nothing"
+                        .to_string(),
+                );
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews range NumRTVs",
+        );
+    }
+    // ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews range NumUAVs
+    {
+        let at: usize = (1 << 6) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::om_set_render_targets_and_unordered_access_views(
+                        this,
+                        Some(&[o.k29.as_ref()]),
+                        o.k13.as_ref(),
+                        u32::MIN,
+                        Some(&(0..at).map(|_| o.k39.as_ref()).collect::<Vec<_>>()[..]),
+                        Some(&(0..at).map(|_| 120_u32).collect::<Vec<_>>()[..]),
+                    );
+                answers.push(
+                    "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews -> nothing"
+                        .to_string(),
+                );
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews range NumUAVs",
         );
     }
     // ID3D11DeviceContext::SOSetTargets count NumBuffers
@@ -59724,7 +59818,7 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
 /// The limit drive's calls, in its order: the label each notes what the implementation received under, the method, and
 /// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation
 /// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).
-const LIMITS: [(&str, &str, Option<&str>, bool); 139] = [
+const LIMITS: [(&str, &str, Option<&str>, bool); 142] = [
     (
         "ID3D11DeviceChild::SetPrivateData count DataSize",
         "ID3D11DeviceChild::SetPrivateData",
@@ -60014,6 +60108,12 @@ const LIMITS: [(&str, &str, Option<&str>, bool); 139] = [
         false,
     ),
     (
+        "ID3D11DeviceContext::IASetVertexBuffers range NumBuffers",
+        "ID3D11DeviceContext::IASetVertexBuffers",
+        Some("nothing"),
+        false,
+    ),
+    (
         "ID3D11DeviceContext::GSSetConstantBuffers count NumBuffers",
         "ID3D11DeviceContext::GSSetConstantBuffers",
         Some("nothing"),
@@ -60052,6 +60152,18 @@ const LIMITS: [(&str, &str, Option<&str>, bool); 139] = [
     (
         "ID3D11DeviceContext::OMSetRenderTargets count NumViews",
         "ID3D11DeviceContext::OMSetRenderTargets",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews range NumRTVs",
+        "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews range NumUAVs",
+        "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews",
         Some("nothing"),
         false,
     ),
@@ -60733,7 +60845,7 @@ pub fn every_limit_holds_through_both_glues<
 }
 
 /// The number of counts a glue limits, of methods the suite calls, that its limit drive drives.
-pub const LIMITS_DRIVEN: usize = 139;
+pub const LIMITS_DRIVEN: usize = 142;
 
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
 const CALLS: usize = 1055;
