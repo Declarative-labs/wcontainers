@@ -44,7 +44,7 @@ use crate::scalable::decoded_scalable;
 use crate::scalable::{ScalableOperation, simulate_scalable, to_scalable_operation};
 #[cfg(verus_keep_ghost)]
 use crate::simd::decoded_vector;
-use crate::simd::{VectorOperation, simulate_vector, to_vector_operation};
+use crate::simd::{VectorOperation, to_vector_operation};
 use crate::step::simulate_stated;
 #[cfg(verus_keep_ghost)]
 use crate::sve_remaining::decoded_remaining;
@@ -596,9 +596,6 @@ impl DocumentedInstruction {
             DocumentedOperation::FloatingPoint(operation) => {
                 simulate_floating_point(processor, word, record.operands, operation).map(|()| None)
             }
-            DocumentedOperation::Vector(operation) => {
-                simulate_vector(processor, word, record.operands, operation).map(|()| None)
-            }
             DocumentedOperation::AdvancedSimd(operation) => {
                 simulate_advanced_simd(processor, word, operation).map(|()| None)
             }
@@ -617,7 +614,8 @@ impl DocumentedInstruction {
             | DocumentedOperation::NoOperation
             | DocumentedOperation::Undefined
             | DocumentedOperation::SupervisorCall
-            | DocumentedOperation::Cryptography(_) => {
+            | DocumentedOperation::Cryptography(_)
+            | DocumentedOperation::Vector(_) => {
                 unreachable!(
                     "`simulate_stated` simulates every operation whose simulation is proven"
                 )

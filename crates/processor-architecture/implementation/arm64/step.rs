@@ -38,6 +38,9 @@ use crate::operand::RegisterThirtyOne;
 #[cfg(verus_keep_ghost)]
 use crate::pointer_authentication::pointer_authentication_effect;
 use crate::pointer_authentication::simulate_pointer_authentication;
+#[cfg(verus_keep_ghost)]
+use crate::simd::vector_effect;
+use crate::simd::{VectorOperation, simulate_stated_vector};
 use crate::{
     AccessDirection, Exception, ExclusiveMonitor, FaultStatus, INSTRUCTION_SIZE, Instruction,
     InstructionFetch, Nzcv, PagePermission, Processor, WaitInstruction,
@@ -157,8 +160,8 @@ pub struct StatedEffect {
 }
 
 /// What the documented instruction does with this word, where its family's simulation is proven: integer, branch,
-/// pointer authentication, the hints, barriers, SVC and what is undefined at EL0, and the cryptography instructions
-/// ([`cryptography_value`]); none for the others.
+/// pointer authentication, the hints, barriers, SVC and what is undefined at EL0, the cryptography instructions
+/// ([`cryptography_value`]) and the Advanced SIMD instructions of `simd` ([`vector_effect`]); none for the others.
 pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processor: Processor<L>, word: u32)
     -> Option<Result<StatedEffect, Exception>>
 {
@@ -218,6 +221,12 @@ pub open spec fn operation_effect<L>(
             opens_exclusive_monitor: false,
             vector: Some(cryptography_effect(processor, word, operation)),
         })),
+        Some(DocumentedOperation::Vector(operation)) => Some(
+            match vector_effect(processor, word, operands, operation) {
+                Ok(vector) => Ok(StatedEffect { write: None, flags: None, target: None, opens_exclusive_monitor: false, vector }),
+                Err(exception) => Err(exception),
+            },
+        ),
         Some(DocumentedOperation::Undefined) => Some(Err(Exception::UndefinedInstruction)),
         Some(DocumentedOperation::SupervisorCall) => Some(Err(Exception::SupervisorCall { immediate: IMM16.value(word) as u16 })),
         _ => None,
@@ -306,6 +315,7 @@ fn simulate_operation<LevelSpecific>(
         Some(DocumentedOperation::Undefined) => Some(simulate_undefined(word)),
         Some(DocumentedOperation::SupervisorCall) => Some(simulate_supervisor_call(word)),
         Some(DocumentedOperation::Cryptography(operation)) => Some(simulate_cryptography_outcome(processor, word, operation)),
+        Some(DocumentedOperation::Vector(operation)) => Some(simulate_vector_outcome(processor, word, operands, operation)),
         _ => None,
     }
 }
@@ -373,6 +383,32 @@ fn simulate_cryptography_outcome<LevelSpecific>(
 {
     simulate_stated_cryptography(processor, word, operation);
     Ok(None)
+}
+
+/// An Advanced SIMD instruction of `simd`: Vd written whole where it names one, and no branch.
+fn simulate_vector_outcome<LevelSpecific>(
+    processor: &mut Processor<LevelSpecific>,
+    word: u32,
+    operands: &[crate::operand::Operand],
+    operation: VectorOperation,
+) -> (outcome: Result<Option<u64>, Exception>)
+    ensures
+        match vector_effect(*old(processor), word, operands@, operation) {
+            Err(exception) => outcome == Err::<Option<u64>, Exception>(exception) && *final(processor) == *old(processor),
+            Ok(vector) => {
+                &&& outcome == Ok::<Option<u64>, Exception>(None)
+                &&& final(processor).vector_registers@ == match vector {
+                    Some((number, value)) => old(processor).vector_registers@.update(number as int, value),
+                    None => old(processor).vector_registers@,
+                }
+                &&& *final(processor) == (Processor { vector_registers: final(processor).vector_registers, ..*old(processor) })
+            },
+        },
+{
+    match simulate_stated_vector(processor, word, operands, operation) {
+        Ok(()) => Ok(None),
+        Err(exception) => Err(exception),
+    }
 }
 
 /// A hint or barrier: CLREX opens the exclusive monitor, every other one changes nothing a single instruction's state

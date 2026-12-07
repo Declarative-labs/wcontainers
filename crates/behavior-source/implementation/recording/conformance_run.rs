@@ -90,16 +90,17 @@ wcontainers_behavior_source_conformance::tests!(
 
 /// The deciding states the step relation states the step of, by their instruction's class: those of the integer,
 /// branch and pointer authentication instructions, the hints, barriers and SVC, the instructions undefined at EL0, the
-/// words of any instruction the list marks unallocated, and the one state of each of the 22 cryptography instructions
-/// (247 in all, as on a chip that lacks no encoding); and the one state of each instruction the Neoverse V2 lacks
-/// (`LACKED_CASES`), but the 10 hints among them, stated already.
+/// words of any instruction the list marks unallocated, the one state of each of the 22 cryptography instructions
+/// (247 in all, as on a chip that lacks no encoding) and of each instruction of the vector table (`VECTOR_CASES`); and
+/// the one state of each instruction the Neoverse V2 lacks (`LACKED_CASES`), but the 10 hints among them, stated
+/// already.
 const STEPPED: [(InstructionClass, usize); 11] = [
     (InstructionClass::DataProcessingImmediate, 32 + 8),
     (InstructionClass::DataProcessingRegister, 100 + 18),
     (InstructionClass::LoadsAndStores, 1 + 406 - 1),
     (InstructionClass::BranchesExceptionsAndSystem, 49 + 85 - 8),
     (InstructionClass::FloatingPoint, 72),
-    (InstructionClass::AdvancedSimd, 38),
+    (InstructionClass::AdvancedSimd, 38 + VECTOR_CASES),
     (InstructionClass::Sve, 313),
     (InstructionClass::Sme, 842),
     (InstructionClass::Cryptography, 22 + 9),
@@ -115,9 +116,16 @@ const OTHER_DECODINGS: usize = 3;
 /// The states whose one instruction Arm's decode gives the word, the inner one of those it decodes as, is stated: the
 /// recorded one's 247 less those of HINT whose hint number names an instruction of its own, plus those of that
 /// instruction (XPACLRI); and among them the words MSR (immediate), RETAASPPCR, RETABSPPCR and PRFM (register) hold but
-/// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take (250 on a chip that lacks no encoding); and the states of the
-/// instructions the Neoverse V2 lacks but the 10 hints among them.
-const STEPPED_BY_DECODE: usize = 250 + LACKED_CASES - 10;
+/// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take (250 on a chip that lacks no encoding); the states of the vector
+/// table's instructions; and the states of the instructions the Neoverse V2 lacks but the 10 hints among them.
+const STEPPED_BY_DECODE: usize = 250 + VECTOR_CASES + LACKED_CASES - 10;
+
+/// The deciding state of each Advanced SIMD instruction of `simd.rs`'s vector table: ADD, SUB, MUL, PMUL, AND, BIC,
+/// ORR, ORN, EOR, CMEQ, CMGT, CMHI, CMGE, CMHS, CMTST, SMAX, UMAX, SMIN, UMIN, SABD, UABD, SHADD, UHADD, SHSUB, UHSUB,
+/// SRHADD, URHADD, SSHL, USHL, ADDP, SMAXP, UMAXP, SMINP, UMINP, UZP1, UZP2, TRN1, TRN2, ZIP1 and ZIP2 of vectors (40);
+/// CMGT, CMEQ, CMGE, CMLT and CMLE with zero, ABS, NEG, SRSHL and URSHL, each of vectors and scalar (18); and ADD, SUB,
+/// CMEQ, CMGT, CMHI, CMGE, CMHS, CMTST, SSHL and USHL scalar (10).
+const VECTOR_CASES: usize = 40 + 18 + 10;
 
 /// The deciding state of each of the 1835 listed instructions the Neoverse V2 lacks: 1825 undefined, and 10 hints that
 /// change nothing.
