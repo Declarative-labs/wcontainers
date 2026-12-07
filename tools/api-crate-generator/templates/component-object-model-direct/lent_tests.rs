@@ -96,6 +96,26 @@ fn the_c_side_s_bytes_lent_to_an_implementation_reach_only_the_bytes_inside() {
     assert_eq!(seen, expected, "the byte past the view was never written");
 }
 
+/// A text the C side passes is read up to its first zero unit, without it, for units of one byte and of two, within the
+/// glue's own most (MOST_TEXT_UNITS, 2^16 units); with no zero unit within the most it is refused.
+#[test]
+fn a_text_is_read_to_its_zero_unit_within_the_most() {
+    let read = |bytes: &[u8], unit: usize, most: usize| {
+        #[expect(unsafe_code, reason = "the test's own block of bytes, each text with a zero unit inside it")]
+        // SAFETY: every unit up to and including the first zero unit lies inside `bytes`, live for the call; a call with
+        // fewer units than that reads no further than its most.
+        unsafe {
+            crate::pointers::read_text(bytes.as_ptr(), unit, most)
+        }
+    };
+    let narrow = [b'a', b'b', b'c', 0, b'd'];
+    let wide = [1, 0, 2, 0, 0, 0, 3, 0];
+    assert_eq!(read(&narrow, 1, crate::pointers::MOST_TEXT_UNITS), Some(b"abc".to_vec()));
+    assert_eq!(read(&wide, 2, crate::pointers::MOST_TEXT_UNITS), Some(vec![1, 0, 2, 0]));
+    assert_eq!(read(&narrow, 1, 3), None, "no zero unit within three units");
+    assert_eq!(read(&narrow, 1, 4), Some(b"abc".to_vec()), "the zero unit is the fourth");
+}
+
 /// Lent memory of `length` bytes over the block at `address`.
 fn lent_keeping_length(address: usize, length: usize) -> ForeignLent {
     #[expect(unsafe_code, reason = "the test's own block, standing for memory the system lends")]
