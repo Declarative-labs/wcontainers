@@ -640,9 +640,17 @@ mod tests {
             length,
             "the capacity is the length, not the guard"
         );
-        // Growths to no bytes, to an odd count of bytes and to a count of pages that is no power of two are taken too.
+        // Growths to no bytes, to an odd count of bytes, to the guard's length, to a count of pages that is no power of
+        // two and to the size it has are taken too.
         let host_page = rustix::param::page_size();
-        for inside in [usize::MIN, host_page + 1, length - host_page, length] {
+        for inside in [
+            usize::MIN,
+            host_page + 1,
+            wasm_page(),
+            length - host_page,
+            length,
+            length,
+        ] {
             assert!(
                 memory.grow_to(inside).is_ok(),
                 "a growth to {inside:#x}, inside the length"
@@ -660,6 +668,33 @@ mod tests {
             length,
             "the size after a refused growth"
         );
+    }
+
+    #[test]
+    fn store_memory_over_a_guard_as_long_or_longer_grows_only_inside_its_length() {
+        let (page, host_page) = (wasm_page(), rustix::param::page_size());
+        for guard in [page, 2 * page] {
+            let file = sealed_file(page);
+            let reservation = DirectWasmtime::default()
+                .new_host_memory(file.as_fd(), page, guard)
+                .expect("a host memory")
+                .0;
+            let mut memory = StoreMemory {
+                reservation,
+                size: usize::MIN,
+            };
+            for inside in [host_page + 1, page] {
+                assert!(
+                    memory.grow_to(inside).is_ok(),
+                    "a growth to {inside:#x}, inside a length of {page:#x} with a guard of {guard:#x}"
+                );
+                assert_eq!(memory.byte_size(), inside, "the size after a growth");
+            }
+            assert!(
+                memory.grow_to(page + 1).is_err(),
+                "a growth past a length of {page:#x} with a guard of {guard:#x}"
+            );
+        }
     }
 
     /// Checks each row of a minimum, a maximum, a reservation and a guard asked over the host memory: whether it fits.

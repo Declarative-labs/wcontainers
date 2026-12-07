@@ -1,6 +1,7 @@
 //! The tests every implementation of wcontainers-wasmtime runs, written against its trait alone.
 #![cfg(target_os = "linux")]
 
+use std::ops::Range;
 use std::os::fd::{AsFd, OwnedFd};
 
 use rustix::fs::{MemfdFlags, Mode, OFlags, SealFlags};
@@ -180,6 +181,16 @@ pub fn host_memory_shows_its_file<W: Wasmtime>(wasmtime: W) {
         .host_memory_bytes(&memory, at..at)
         .expect("no bytes inside the length");
     assert_eq!(none.len(), u64::MIN, "no bytes");
+    // Offsets that end where the guard would, were it at the start, are lent as any inside the length.
+    let to_the_guard = (GUARD_PAGES * page()) as u64;
+    let lent = wasmtime
+        .host_memory_bytes(&memory, at..to_the_guard)
+        .expect("offsets inside the length that end at the guard's length");
+    assert_eq!(
+        lent.len(),
+        to_the_guard - at,
+        "the bytes up to the guard's length"
+    );
     assert!(
         wasmtime
             .host_memory_bytes(&memory, at + size_of::<u64>() as u64..at)
@@ -448,43 +459,78 @@ pub fn whole_host_pages_of_any_count_are_taken<W: Wasmtime>(wasmtime: W) {
             "a byte past a length of {length:#x}, inside a file of {file_pages} pages, was lent"
         );
     }
-    let pages = PAGES + 1;
-    let file = sealed_file(pages * page());
-    let memory = wasmtime
-        .new_host_memory(file.as_fd(), pages * page(), GUARD_PAGES * page())
-        .expect("a host memory");
-    // Each row: the first and the end page of the addresses, the offset page and the file's pages.
-    for (start, end, offset, file_pages) in [
-        (ONE_PAGE, PAGES, usize::MIN, PAGES - 1),
-        (usize::MIN, PAGES + 1, usize::MIN, PAGES + 1),
-        (PAGES - 1, PAGES, PAGES - 1, PAGES + 1),
-        (usize::MIN, PAGES - 1, ONE_PAGE, PAGES + 1),
-        // A file offset past the memory's length, from a file longer than the memory.
-        (usize::MIN, ONE_PAGE, PAGES + 2, PAGES + 3),
-        // A file offset inside the memory's length whose end lies past it.
-        (usize::MIN, PAGES - 1, PAGES - 1, 2 * PAGES - 2),
-        // A file offset exactly at the memory's length, at the memory's last page.
-        (PAGES, PAGES + 1, PAGES + 1, PAGES + 2),
+    // Each memory: its length and its guard in host pages, the length longer than the guard, shorter and equal; each
+    // row: the first and the end page of the addresses, the offset page and the file's pages.
+    for (pages, guard_pages, rows) in [
+        (PAGES + 1, GUARD_PAGES, &LONGER_THAN_ITS_GUARD[..]),
+        (
+            ONE_PAGE,
+            GUARD_PAGES,
+            &[(usize::MIN, ONE_PAGE, ONE_PAGE, PAGES - 1)][..],
+        ),
+        (
+            GUARD_PAGES,
+            GUARD_PAGES,
+            &[(ONE_PAGE, GUARD_PAGES, PAGES, PAGES + 1)][..],
+        ),
     ] {
-        let mapped = numbered_file(file_pages);
-        let addresses = (start * page()) as u64..(end * page()) as u64;
-        assert_eq!(
-            wasmtime.map_file(
-                &memory,
-                addresses.clone(),
-                mapped.as_fd(),
-                (offset * page()) as u64
-            ),
-            Ok(()),
-            "{addresses:#x?} from page {offset} of a file of {file_pages} pages"
-        );
-        for index in start..end {
-            assert_eq!(
-                read_word(&wasmtime, &memory, (index * page()) as u64),
-                WORD ^ (offset + index - start) as u64,
-                "page {index} after {addresses:#x?} was mapped from page {offset}"
-            );
+        let file = sealed_file(pages * page());
+        let memory = wasmtime
+            .new_host_memory(file.as_fd(), pages * page(), guard_pages * page())
+            .expect("a host memory");
+        for &(start, end, offset, file_pages) in rows {
+            assert_maps(&wasmtime, &memory, start..end, offset, file_pages);
         }
+    }
+}
+
+/// The rows of mappings into a memory of one page more than [`PAGES`] and a guard of [`GUARD_PAGES`]: the first and the
+/// end page of the addresses, the offset page and the file's pages.
+const LONGER_THAN_ITS_GUARD: [(usize, usize, usize, usize); 10] = [
+    (ONE_PAGE, PAGES, usize::MIN, PAGES - 1),
+    (usize::MIN, PAGES + 1, usize::MIN, PAGES + 1),
+    (PAGES - 1, PAGES, PAGES - 1, PAGES + 1),
+    (usize::MIN, PAGES - 1, ONE_PAGE, PAGES + 1),
+    // A file offset past the memory's length, from a file longer than the memory.
+    (usize::MIN, ONE_PAGE, PAGES + 2, PAGES + 3),
+    // A file offset inside the memory's length whose end lies past it.
+    (usize::MIN, PAGES - 1, PAGES - 1, 2 * PAGES - 2),
+    // A file offset exactly at the memory's length, at the memory's last page.
+    (PAGES, PAGES + 1, PAGES + 1, PAGES + 2),
+    // Addresses past the end of a file shorter than the guard.
+    (PAGES, PAGES + 1, usize::MIN, ONE_PAGE),
+    // Addresses that start at the end of a file as long as the guard.
+    (GUARD_PAGES, PAGES - 1, usize::MIN, GUARD_PAGES),
+    // A file offset as long as the guard.
+    (ONE_PAGE, GUARD_PAGES, GUARD_PAGES, PAGES),
+];
+
+/// Checks that the pages of the file from the offset page are taken over the pages of the memory, each where it belongs.
+fn assert_maps<W: Wasmtime>(
+    wasmtime: &W,
+    memory: &W::HostMemory,
+    pages: Range<usize>,
+    offset: usize,
+    file_pages: usize,
+) {
+    let mapped = numbered_file(file_pages);
+    let addresses = (pages.start * page()) as u64..(pages.end * page()) as u64;
+    assert_eq!(
+        wasmtime.map_file(
+            memory,
+            addresses.clone(),
+            mapped.as_fd(),
+            (offset * page()) as u64
+        ),
+        Ok(()),
+        "{addresses:#x?} from page {offset} of a file of {file_pages} pages"
+    );
+    for index in pages.clone() {
+        assert_eq!(
+            read_word(wasmtime, memory, (index * page()) as u64),
+            WORD ^ (offset + index - pages.start) as u64,
+            "page {index} after {addresses:#x?} was mapped from page {offset}"
+        );
     }
 }
 
