@@ -2198,6 +2198,50 @@ const CLEAR_SURFACE_TESTS: &str = r#"
     }
 "#;
 
+/// The unit test of serve.rs for the shader images' entry, called directly.
+const IMAGE_TESTS: &str = r#"
+    /// `set_shader_images` refuses a key not held and the byte saying whether views are given at other than 0 or 1, and
+    /// carries the rest whole: two views given (a count of 2), then none given with a count of 3, the stage negative too.
+    #[test]
+    fn images_refuse_each_key_not_held() {
+        use crate::flat::{FlatImageView, FlatImageViewU, FlatImageViewUBuf, FlatImageViewUTex, FlatTex2dFromBuf};
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        assert!(context != 0, "a context made");
+        let resource = resource_create::<Recording>(key, 0, crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(resource != 0, "a resource made");
+        let made = log.calls().len();
+        let union = FlatImageViewU { tex: FlatImageViewUTex { first_layer: 0, last_layer: 0, level: 0, single_layer_view: 0, is_2d_view_of_3d: 0 }, buf: FlatImageViewUBuf { offset: 0x8001_0003, size: 0x8001_0004 }, tex2d_from_buf: FlatTex2dFromBuf { offset: 0, row_stride: 0, width: 0, height: 0 } };
+        let views = |held: usize| [FlatImageView { resource: held, format: 0x8001_0001, access: 0x8002, shader_access: 0x8003, u: union }, FlatImageView { resource: 0, format: 0x8001_0002, access: 0x8004, shader_access: 0x8005, u: union }];
+        let images = |screen: usize, through: usize, count: u32, given: u8, list: [FlatImageView; 2]| super::set_shader_images::<Recording>(screen, through, -3, 0x8001_0007, count, 0x8001_0008, given, list.as_ptr());
+        images(NEVER_HANDED_OUT, context, 2, 1, views(resource));
+        images(key, NEVER_HANDED_OUT, 2, 1, views(resource));
+        images(key, context, 2, 1, views(NEVER_HANDED_OUT));
+        images(key, context, 2, 2, views(resource));
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        images(key, context, 2, 1, views(resource));
+        images(key, context, 3, 0, views(NEVER_HANDED_OUT));
+        let object = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
+        let owned_union = wcontainers_gallium::ImageViewU { tex: wcontainers_gallium::ImageViewUTex { first_layer: 0, last_layer: 0, level: 0, single_layer_view: false, is_2d_view_of_3d: false }, buf: wcontainers_gallium::ImageViewUBuf { offset: 0x8001_0003, size: 0x8001_0004 }, tex2d_from_buf: wcontainers_gallium::Tex2dFromBuf { offset: 0, row_stride: 0, width: 0, height: 0 } };
+        let set = [
+            wcontainers_gallium::ImageView { resource: Some(&object), format: wcontainers_gallium::values::Format(0x8001_0001), access: 0x8002, shader_access: 0x8003, u: owned_union },
+            wcontainers_gallium::ImageView { resource: None, format: wcontainers_gallium::values::Format(0x8001_0002), access: 0x8004, shader_access: 0x8005, u: owned_union },
+        ];
+        let none: Option<&[wcontainers_gallium::ImageView<'_, wcontainers_gallium_recording::Object>]> = None;
+        let expected = [
+            format!("set_shader_images shader MesaShaderStage(-3) start_slot 2147549191 count 2 unbind_num_trailing_slots 2147549192 images {:?}", Some(&set[..])),
+            format!("set_shader_images shader MesaShaderStage(-3) start_slot 2147549191 count 3 unbind_num_trailing_slots 2147549192 images {none:?}"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+"#;
+
 /// The unit test of serve.rs for the vertex buffers' and the shader buffers' entries, called directly.
 const BUFFER_TESTS: &str = r#"
     /// `set_vertex_buffers` and `set_shader_buffers` refuse each key not held, a vertex buffer's user flag and the byte
@@ -2359,7 +2403,7 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
         "{header_rust}//! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the\n//! screen's names, the readers of plain answers, the resources, sampler views and stream output targets made, bound and let go, the framebuffer, the programs of each stage, the draws and the blits. Each entry of\n//! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,\n//! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.\n//! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the\n//! implementation's call alone), and every value of the implementation is dropped under a guard: a panic of the\n//! implementation is answered as a refusal and never reaches C.\n\nuse std::sync::Arc;\n\nuse wcontainers_gallium::{{Gallium, GalliumContext, values}};\n\nuse crate::flat::*;\nuse crate::held::{{Held, Keys, ObjectKind, flag}};\nuse crate::registry::{{self, Map, Shield}};\n\n/// An implementation the glue can serve: its objects may be used from Mesa's threads.\n///\n/// Its programs are the Mesa compiler bridge's: Mesa gives a driver its own `nir_shader`, which only the bridge's received\n/// program holds.\npub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, {}> + Send + Sync + 'static {{}}\n\nimpl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, {}> + Send + Sync + 'static> Servable for G {{}}\n\n/// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES).\n///\n/// Mesa's own drivers keep their names in buffers of fixed size too.\npub const BYTES: usize = 256;\n\n/// The bytes the implementation gives Mesa (a name), as serve.c's `struct wc_bytes`.\n///\n/// C keeps all BYTES and reads them as text, which ends at the first zero byte.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct Bytes {{\n    /// The bytes, zero after those given.\n    pub bytes: [u8; BYTES],\n}}\n\nimpl Bytes {{\n    /// The first BYTES of `given`, zero after them.\n    pub fn of(given: &[u8]) -> Bytes {{\n        let mut bytes = [0; BYTES];\n        for (to, from) in bytes.iter_mut().zip(given) {{\n            *to = *from;\n        }}\n        Bytes {{ bytes }}\n    }}\n}}\n\n/// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).\n#[repr(C)]\npub struct Table {{\n{table}}}\n\n/// A screen being served.\n///\n/// The objects Mesa holds by key, the implementation, and the table its trampolines call. Its fields drop as declared:\n/// the states, the contexts' counted objects (Mesa ends each while its context lives), the contexts, the screen's\n/// counted objects they may use, the screen.\npub struct Served<G: Servable> {{\n{maps}{context_counted}    /// Each context Mesa holds, by key.\n    pub contexts: Map<G::Context>,\n{screen_counted}    /// The implementation (dropped under a guard).\n    pub screen: Shield<G>,\n    /// The table serve.c's trampolines call; it lives as long as the screen is served.\n    pub table: Table,\n}}\n\nimpl<G: Servable> Served<G> {{\n    /// A screen of the implementation, with nothing held yet.\n    pub fn new(screen: G) -> Served<G> {{\n        Served {{\n{new_maps}{new_context_counted}            contexts: Map::default(),\n{new_screen_counted}            screen: Shield::new(screen),\n            table: Table {{\n{filled}            }},\n        }}\n    }}\n\n    /// The objects a call's plain data names (`keys`) that the glue holds, each by its handle.\n    ///\n    /// An object not held here, or of a kind no map lends (a context), is not: the owned value naming one is refused.\n    /// Client memory is held apart, by the entry that copied it.\n    pub fn held(&self, keys: &Keys) -> Held<G> {{\n        let mut held = Held::new();\n        for &(kind, key) in &keys.objects {{\n            match kind {{\n{held_arms}            }}\n        }}\n        held\n    }}\n}}\n\n#[cfg(mesa)]\n#[expect(unsafe_code, reason = \"serve.c defines wc_screen_create as declared here\")]\nunsafe extern \"C\" {{\n    fn wc_screen_create(key: usize, table: *const Table) -> usize;\n}}\n\n/// Serves an implementation: the address of the `struct pipe_screen` Mesa calls (a number Rust never follows), or None\n/// where C could not allocate it.\n#[cfg(mesa)]\npub fn serve<G: Servable>(screen: G) -> Option<usize> {{\n    let served = Arc::new(Served::new(screen));\n    let key = registry::keep_screen(Arc::clone(&served));\n    #[expect(unsafe_code, reason = \"serve.c: wc_screen_create takes the screen's key and a pointer to its table, which lives as long as the screen is served (the Arc kept in the registry until the screen's destroy), reads only the table's address and allocates the C screen\")]\n    // SAFETY: our own C function, given a number and a pointer to our own table, kept alive by the registry.\n    let address = unsafe {{ wc_screen_create(key, &raw const served.table) }};\n    if address == 0 {{\n        let _ = registry::take_screen::<Served<G>>(key);\n        return None;\n    }}\n    Some(address)\n}}\n\n{rust}",
         kinds_bound.join(", "),
         kinds_bound.join(", "),
-    ) + UNIT_TESTS.strip_suffix("}\n").unwrap_or(UNIT_TESTS) + &deleting_tests() + DRAW_TESTS + TARGET_TESTS + BLIT_TESTS + READS_TESTS + QUERY_TESTS + FENCE_TESTS + SUBDATA_TESTS + TEXTURE_SUBDATA_TESTS + MIPMAP_TESTS + CLEAR_TESTS + CLEAR_SURFACE_TESTS + BUFFER_TESTS + "}\n";
+    ) + UNIT_TESTS.strip_suffix("}\n").unwrap_or(UNIT_TESTS) + &deleting_tests() + DRAW_TESTS + TARGET_TESTS + BLIT_TESTS + READS_TESTS + QUERY_TESTS + FENCE_TESTS + SUBDATA_TESTS + TEXTURE_SUBDATA_TESTS + MIPMAP_TESTS + CLEAR_TESTS + CLEAR_SURFACE_TESTS + BUFFER_TESTS + IMAGE_TESTS + "}\n";
     // C.
     let mut c = String::new();
     let _ = writeln!(c, "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n/* The serving glue's first slice: one trampoline per pointer, flattening what Mesa passes and calling Rust's table\n * by value; C frees what it allocated only when Rust answers that it was live. */\n#include <stdatomic.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\n#include \"pipe/p_context.h\"\n#include \"pipe/p_defines.h\"\n#include \"pipe/p_screen.h\"\n#include \"pipe/p_state.h\"\n#include \"compiler/nir/nir.h\"\n#include \"util/ralloc.h\"\n#include \"util/format/u_format.h\"\n\n#include \"flat.h\"\n#include \"table.h\"\n");

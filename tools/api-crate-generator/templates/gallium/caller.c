@@ -1451,7 +1451,8 @@ int wc_caller_buffers(uintptr_t first, uintptr_t second)
 /* Shader images set through a context of the first screen (tests/served.rs's `images_run`): four views of a stage past
  * Mesa's table, each number a value of its own: a view of the first screen's texture (`tex` read), of its buffer
  * (`buf`), of the buffer with PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER (`tex2d_from_buf`), and of no resource whose union
- * holds numbers (none read); then a count with none given (the slots unbound). Then each refused (reaching nothing): the
+ * holds numbers (none read); then a count with none given (the slots unbound), and views given with a count of 0 while
+ * the next allocation is refused (none is made). Then each refused (reaching nothing): the
  * allocation of C's copy refused, and as Mesa never would, a view of the second screen's resource. 0 when the context
  * and the three resources were made, else 2; everything is let go of and both screens destroyed. */
 int wc_caller_images(uintptr_t first, uintptr_t second)
@@ -1496,6 +1497,9 @@ int wc_caller_images(uintptr_t first, uintptr_t second)
         const mesa_shader_stage stage = (mesa_shader_stage)(WC_PAST_16_BITS + 5);
         ctx->set_shader_images(ctx, stage, top + 61, 4, top + 62, images);
         ctx->set_shader_images(ctx, stage, top + 63, 2, top + 64, NULL);
+        /* Views given with a count of 0 copy none: with the next allocation refused the call still reaches. */
+        wc_gallium_refuse_allocation(0);
+        ctx->set_shader_images(ctx, stage, top + 65, 0, top + 66, images);
         /* Out of memory for a copy: refused. */
         wc_gallium_refuse_allocation(0);
         ctx->set_shader_images(ctx, stage, top + 61, 4, top + 62, images);

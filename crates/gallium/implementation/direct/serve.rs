@@ -3026,4 +3026,45 @@ mod tests {
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.alive(), 0, "nothing of the implementation left");
     }
+
+    /// `set_shader_images` refuses a key not held and the byte saying whether views are given at other than 0 or 1, and
+    /// carries the rest whole: two views given (a count of 2), then none given with a count of 3, the stage negative too.
+    #[test]
+    fn images_refuse_each_key_not_held() {
+        use crate::flat::{FlatImageView, FlatImageViewU, FlatImageViewUBuf, FlatImageViewUTex, FlatTex2dFromBuf};
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        assert!(context != 0, "a context made");
+        let resource = resource_create::<Recording>(key, 0, crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(resource != 0, "a resource made");
+        let made = log.calls().len();
+        let union = FlatImageViewU { tex: FlatImageViewUTex { first_layer: 0, last_layer: 0, level: 0, single_layer_view: 0, is_2d_view_of_3d: 0 }, buf: FlatImageViewUBuf { offset: 0x8001_0003, size: 0x8001_0004 }, tex2d_from_buf: FlatTex2dFromBuf { offset: 0, row_stride: 0, width: 0, height: 0 } };
+        let views = |held: usize| [FlatImageView { resource: held, format: 0x8001_0001, access: 0x8002, shader_access: 0x8003, u: union }, FlatImageView { resource: 0, format: 0x8001_0002, access: 0x8004, shader_access: 0x8005, u: union }];
+        let images = |screen: usize, through: usize, count: u32, given: u8, list: [FlatImageView; 2]| super::set_shader_images::<Recording>(screen, through, -3, 0x8001_0007, count, 0x8001_0008, given, list.as_ptr());
+        images(NEVER_HANDED_OUT, context, 2, 1, views(resource));
+        images(key, NEVER_HANDED_OUT, 2, 1, views(resource));
+        images(key, context, 2, 1, views(NEVER_HANDED_OUT));
+        images(key, context, 2, 2, views(resource));
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        images(key, context, 2, 1, views(resource));
+        images(key, context, 3, 0, views(NEVER_HANDED_OUT));
+        let object = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
+        let owned_union = wcontainers_gallium::ImageViewU { tex: wcontainers_gallium::ImageViewUTex { first_layer: 0, last_layer: 0, level: 0, single_layer_view: false, is_2d_view_of_3d: false }, buf: wcontainers_gallium::ImageViewUBuf { offset: 0x8001_0003, size: 0x8001_0004 }, tex2d_from_buf: wcontainers_gallium::Tex2dFromBuf { offset: 0, row_stride: 0, width: 0, height: 0 } };
+        let set = [
+            wcontainers_gallium::ImageView { resource: Some(&object), format: wcontainers_gallium::values::Format(0x8001_0001), access: 0x8002, shader_access: 0x8003, u: owned_union },
+            wcontainers_gallium::ImageView { resource: None, format: wcontainers_gallium::values::Format(0x8001_0002), access: 0x8004, shader_access: 0x8005, u: owned_union },
+        ];
+        let none: Option<&[wcontainers_gallium::ImageView<'_, wcontainers_gallium_recording::Object>]> = None;
+        let expected = [
+            format!("set_shader_images shader MesaShaderStage(-3) start_slot 2147549191 count 2 unbind_num_trailing_slots 2147549192 images {:?}", Some(&set[..])),
+            format!("set_shader_images shader MesaShaderStage(-3) start_slot 2147549191 count 3 unbind_num_trailing_slots 2147549192 images {none:?}"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
 }

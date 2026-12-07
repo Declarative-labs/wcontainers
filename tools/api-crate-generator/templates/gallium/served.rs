@@ -1295,7 +1295,7 @@ fn vertex_and_shader_buffers_set_as_given() {
 /// Shader images set reach the implementation as given: each resource by the glue's handle of it, every number whole,
 /// the stage past Mesa's table too, and of each view's union the member Mesa's readers read (`tex` for a texture, `buf`
 /// for a buffer, `tex2d_from_buf` for a buffer with PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER, none for no resource), the others
-/// zero; then a count with none given. A list whose copy's allocation is refused and a view of a resource its screen
+/// zero; then a count with none given, and views given with a count of 0 (no allocation made). A list whose copy's allocation is refused and a view of a resource its screen
 /// never made reach nothing; nothing is left. A process of its own.
 #[test]
 fn shader_images_set_as_given() {
@@ -1338,6 +1338,7 @@ fn images_run(run: &str) -> Option<Result<(), String>> {
             buffer_made.clone(),
             format!("set_shader_images shader {stage:?} start_slot {} count 4 unbind_num_trailing_slots {} images {:?}", top + 61, top + 62, Some(&images[..])),
             format!("set_shader_images shader {stage:?} start_slot {} count 2 unbind_num_trailing_slots {} images {none:?}", top + 63, top + 64),
+            format!("set_shader_images shader {stage:?} start_slot {} count 0 unbind_num_trailing_slots {} images {:?}", top + 65, top + 66, Some(&images[..0])),
             "destroy".to_string(),
             "destroy".to_string(),
         ];
