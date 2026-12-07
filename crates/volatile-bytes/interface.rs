@@ -208,6 +208,9 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
 pub trait ExtendableVolatileBytesMut: VolatileBytesMut {
     type Error;
 
+    /// Whether the bytes are in the state that this error reports, for moving their end to the length.
+    spec fn set_length_error_is_applicable(&self, length: u64, error: Self::Error) -> bool;
+
     /// The value each byte an extension reveals held at some moment, if the store promises one.
     spec fn revealed_byte_expectation() -> Option<u8>;
 
@@ -216,6 +219,7 @@ pub trait ExtendableVolatileBytesMut: VolatileBytesMut {
         ensures
             set is Ok ==> views_bytes_of(*final(self), *old(self), 0, length as int),
             set is Err ==> *final(self) == *old(self),
+            set matches Err(error) ==> old(self).set_length_error_is_applicable(length, error),
             final(self).spec_view_target().ownership == old(self).spec_view_target().ownership,
             writes_only_between(
                 old(self).write_log_sequence(),

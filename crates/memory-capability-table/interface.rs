@@ -53,9 +53,12 @@ pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwne
             forall|start: u64| #[trigger]
                 self.state().contains_key(start) ==> self.state().index(start).machine()
                     == self.machine(),
-            forall|capability: <Self::AddressSpace as AddressSpace<Memory>>::AddressSpaceCapability|
-             #[trigger]
-                self.create_requirements(capability) == (capability.machine() == self.machine()),
+            forall|
+                start: u64,
+                capability: <Self::AddressSpace as AddressSpace<Memory>>::AddressSpaceCapability,
+            | #[trigger]
+                self.create_requirements(start, capability) == (capability.machine()
+                    == self.machine()),
             forall|other: &Self| #[trigger]
                 self.duplicate_from_requirements(other) == (other.machine() == self.machine()),
     ;
