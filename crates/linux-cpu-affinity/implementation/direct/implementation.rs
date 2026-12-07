@@ -317,4 +317,153 @@ mod tests {
             );
         }
     }
+
+    /// Reads the field of /proc/thread-self/stat that names the CPU the thread last ran on, a source apart from sched_getcpu(3).
+    ///
+    /// https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html (field 39, `processor`)
+    fn cpu_in_thread_stat() -> u64 {
+        const PROCESSOR_FIELD: usize = 39;
+        // The fields after the command's closing parenthesis start at field 3.
+        const FIRST_FIELD_AFTER_COMMAND: usize = 3;
+        let stat =
+            fs::read_to_string("/proc/thread-self/stat").expect("the thread's stat is readable");
+        let (_, after_command) = stat.rsplit_once(')').expect("the stat names the command");
+        after_command
+            .split_whitespace()
+            .nth(PROCESSOR_FIELD - FIRST_FIELD_AFTER_COMMAND)
+            .expect("the stat has a processor field")
+            .parse()
+            .expect("the processor field is a number")
+    }
+
+    /// Reads the CPUs the thread may run on from /proc/thread-self/status, a source apart from sched_getaffinity(2).
+    ///
+    /// https://man7.org/linux/man-pages/man5/proc_pid_status.5.html (`Cpus_allowed_list`)
+    fn cpus_in_thread_status() -> Vec<u64> {
+        let status = fs::read_to_string("/proc/thread-self/status")
+            .expect("the thread's status is readable");
+        let list = status
+            .lines()
+            .find_map(|line| line.strip_prefix("Cpus_allowed_list:"))
+            .expect("the status lists the allowed CPUs");
+        let mut cpus = Vec::new();
+        for range in list.trim().split(',') {
+            let mut ends = range
+                .split('-')
+                .map(|end| end.parse::<u64>().expect("a CPU number"));
+            let first = ends.next().expect("a first CPU");
+            let last = ends.next().unwrap_or(first);
+            cpus.extend(first..=last);
+        }
+        cpus
+    }
+
+    /// The CPUs of a set, in order.
+    fn cpus_of(set: &CpuSet) -> Vec<u64> {
+        (0..CpuSet::MAX_CPU)
+            .filter(|cpu| set.is_set(*cpu))
+            .map(|cpu| cpu as u64)
+            .collect()
+    }
+
+    /// Runs the check on a thread of its own, so the test thread's CPUs never change.
+    fn on_a_thread_of_its_own(check: impl FnOnce() + Send) {
+        std::thread::scope(|scope| scope.spawn(check).join().expect("the check's thread ended"));
+    }
+
+    #[test]
+    fn reads_the_cpus_the_thread_may_run_on_as_the_kernel_reports_them() {
+        on_a_thread_of_its_own(|| {
+            let online: Vec<u64> = identifications_from_cpu_information()
+                .into_iter()
+                .map(|(cpu, _)| cpu)
+                .collect();
+            let held = DirectCpuAffinity
+                .thread_cpus()
+                .expect("the thread's CPUs are read");
+            assert_eq!(cpus_of(&held), cpus_in_thread_status());
+            let (first, last) = (online[0], online[online.len() - 1]);
+            let mut both = CpuSet::new();
+            both.set(first as usize);
+            both.set(last as usize);
+            assert!(DirectCpuAffinity.set_thread_cpus(&both).is_ok());
+            assert_eq!(cpus_in_thread_status(), cpus_of(&both));
+            let read = DirectCpuAffinity
+                .thread_cpus()
+                .expect("the thread's CPUs are read");
+            assert_eq!(cpus_of(&read), cpus_in_thread_status());
+            assert!(DirectCpuAffinity.set_thread_cpus(&held).is_ok());
+            assert_eq!(cpus_in_thread_status(), cpus_of(&held));
+        });
+    }
+
+    #[test]
+    fn refuses_a_set_that_holds_no_online_cpu_and_keeps_the_threads_cpus() {
+        on_a_thread_of_its_own(|| {
+            let online: Vec<u64> = identifications_from_cpu_information()
+                .into_iter()
+                .map(|(cpu, _)| cpu)
+                .collect();
+            let offline = (0..CpuSet::MAX_CPU as u64)
+                .rev()
+                .find(|cpu| !online.contains(cpu))
+                .expect("some CPU a set can hold is not online");
+            let before = cpus_in_thread_status();
+            let only = set_of_one(offline).expect("a set holds the CPU");
+            // sched_setaffinity(2): EINVAL when the set holds no CPU that is online and permitted to the thread.
+            assert_eq!(
+                DirectCpuAffinity.set_thread_cpus(&only),
+                Err(Errno::INVAL),
+                "a set of CPU {offline}, which is not online, was not refused as invalid"
+            );
+            assert_eq!(cpus_in_thread_status(), before);
+            let read = DirectCpuAffinity
+                .thread_cpus()
+                .expect("the thread's CPUs are read");
+            assert_eq!(cpus_of(&read), before);
+        });
+    }
+
+    #[test]
+    fn reads_the_cpu_the_kernel_says_the_thread_runs_on() {
+        on_a_thread_of_its_own(|| {
+            let online: Vec<u64> = identifications_from_cpu_information()
+                .into_iter()
+                .map(|(cpu, _)| cpu)
+                .collect();
+            assert!(online.len() > 1, "the check needs two online CPUs");
+            let (lowest, other) = (online[0], online[online.len() - 1]);
+            let mut both = CpuSet::new();
+            both.set(lowest as usize);
+            both.set(other as usize);
+            let (mut agreed, mut away_from_lowest) = (0, 0);
+            for _ in u8::MIN..u8::MAX {
+                // Moving the thread to the higher CPU first, then letting it run on both, leaves it on the higher one.
+                assert!(
+                    DirectCpuAffinity
+                        .set_thread_cpus(&set_of_one(other).expect("a set"))
+                        .is_ok()
+                );
+                assert!(DirectCpuAffinity.set_thread_cpus(&both).is_ok());
+                let before = cpu_in_thread_stat();
+                let current = DirectCpuAffinity.current_cpu();
+                let after = cpu_in_thread_stat();
+                if before == after {
+                    assert_eq!(
+                        current, before,
+                        "the CPU read is not the one the kernel reports"
+                    );
+                    agreed += 1;
+                    if before != lowest {
+                        away_from_lowest += 1;
+                    }
+                }
+            }
+            assert!(agreed > 0, "the thread moved during every read");
+            assert!(
+                away_from_lowest > 0,
+                "the thread never ran on a CPU other than the lowest it may run on"
+            );
+        });
+    }
 }
