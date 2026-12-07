@@ -210,8 +210,15 @@ fn run(
         });
     let mut processor = ZERO_PROCESSOR;
     processor.vector_registers[0] = ABOVE;
-    processor.vector_registers[1] = (ABOVE << 64) | u128::from(first);
-    processor.vector_registers[2] = (ABOVE << 64) | u128::from(second);
+    // Each operand register holds other bits above the precision's: ftype 00 single, 01 double, 11 half.
+    let width = match FTYPE.read(word) {
+        0b00 => 32,
+        0b11 => 16,
+        _ => 64,
+    };
+    let above = ABOVE & !((1_u128 << width) - 1);
+    processor.vector_registers[1] = above | u128::from(first);
+    processor.vector_registers[2] = above | u128::from(second);
     processor.floating_point_control = fpcr;
     processor.floating_point_status = KEPT;
     processor.condition_flags = flags;

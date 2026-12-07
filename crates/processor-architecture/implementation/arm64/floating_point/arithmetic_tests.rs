@@ -30,8 +30,15 @@ fn run(instruction: Instruction<Infallible>, first: u64, second: u64, fpcr: u64)
         });
     let mut processor = ZERO_PROCESSOR;
     processor.vector_registers[0] = u128::MAX;
-    processor.vector_registers[1] = (u128::MAX << 64) | u128::from(first);
-    processor.vector_registers[2] = (u128::MAX << 64) | u128::from(second);
+    // Each operand register holds ones above the precision's bits: ftype 00 single, 01 double, 11 half.
+    let width = match FTYPE.read(word) {
+        0b00 => 32,
+        0b11 => 16,
+        _ => 64,
+    };
+    let above = u128::MAX << width;
+    processor.vector_registers[1] = above | u128::from(first);
+    processor.vector_registers[2] = above | u128::from(second);
     processor.floating_point_control = fpcr;
     processor.floating_point_status = KEPT;
     assert_eq!(
