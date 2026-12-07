@@ -7,14 +7,16 @@
 //! None of them reads FPCR or raises a floating-point exception.
 
 #[cfg(verus_keep_ghost)]
-use vstd::arithmetic::power2::{lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_strictly_increases, lemma2_to64, pow2};
+use vstd::arithmetic::power2::{
+    lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_strictly_increases, lemma2_to64, pow2,
+};
 #[cfg(verus_keep_ghost)]
 use vstd::bits::lemma_u128_shl_is_mul;
 use vstd::prelude::*;
 
+use super::{Q, to_element, to_integer, to_masked, to_truncated};
 #[cfg(verus_keep_ghost)]
 use super::{element_of, is_element_size, lemma_powers};
-use super::{Q, to_element, to_integer, to_masked, to_truncated};
 use crate::Processor;
 use crate::advanced_simd::AdvancedSimdOperation;
 use crate::encoding::{Field, RD, RN};

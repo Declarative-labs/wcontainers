@@ -102,7 +102,10 @@ const STEPPED: [(InstructionClass, usize); 11] = [
     (InstructionClass::LoadsAndStores, 1 + 406 - 1),
     (InstructionClass::BranchesExceptionsAndSystem, 49 + 85 - 8),
     (InstructionClass::FloatingPoint, 72 + MOVE_CASES),
-    (InstructionClass::AdvancedSimd, 38 + VECTOR_CASES + COPY_CASES + BYTE_CASES),
+    (
+        InstructionClass::AdvancedSimd,
+        38 + VECTOR_CASES + COPY_CASES + BYTE_CASES,
+    ),
     (InstructionClass::Sve, 313),
     (InstructionClass::Sme, 842),
     (InstructionClass::Cryptography, 22 + 9),
@@ -121,7 +124,8 @@ const OTHER_DECODINGS: usize = 3;
 /// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take (250 on a chip that lacks no encoding); the states of the vector
 /// table's instructions, of the floating-point moves, of the Advanced SIMD copies and modified immediates and of the
 /// bytewise ones; and the states of the instructions the Neoverse V2 lacks but the 10 hints among them.
-const STEPPED_BY_DECODE: usize = 250 + VECTOR_CASES + MOVE_CASES + COPY_CASES + BYTE_CASES + LACKED_CASES - 10;
+const STEPPED_BY_DECODE: usize =
+    250 + VECTOR_CASES + MOVE_CASES + COPY_CASES + BYTE_CASES + LACKED_CASES - 10;
 
 /// The deciding state of each Advanced SIMD instruction of `simd.rs`'s vector table: ADD, SUB, MUL, PMUL, AND, BIC,
 /// ORR, ORN, EOR, CMEQ, CMGT, CMHI, CMGE, CMHS, CMTST, SMAX, UMAX, SMIN, UMIN, SABD, UABD, SHADD, UHADD, SHSUB, UHSUB,

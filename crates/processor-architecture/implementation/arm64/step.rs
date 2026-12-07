@@ -9,6 +9,7 @@ use vstd::prelude::*;
 use wcontainers_processor_architecture::{Assignment, Memory, apply_all, memory_of, receives};
 use wcontainers_processor_architecture::{MemoryDelta, MemorySink, ProcessorArchitecture};
 
+use crate::advanced_simd::AdvancedSimdOperation;
 #[cfg(verus_keep_ghost)]
 use crate::branch::{branch_effect, is_outside_lower};
 use crate::branch::{is_outside_lower_addresses, simulate_branch};
@@ -42,7 +43,6 @@ use crate::operand::RegisterThirtyOne;
 #[cfg(verus_keep_ghost)]
 use crate::pointer_authentication::pointer_authentication_effect;
 use crate::pointer_authentication::simulate_pointer_authentication;
-use crate::advanced_simd::AdvancedSimdOperation;
 #[cfg(verus_keep_ghost)]
 use crate::simd::copy::copy_effect;
 use crate::simd::copy::simulate_stated_copy;

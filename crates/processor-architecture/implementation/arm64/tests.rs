@@ -4146,6 +4146,31 @@ fn run_saturating(
     (after.vector_registers[0], after.floating_point_status & QC)
 }
 
+/// CNT and RBIT (vector) of every byte value: each byte of Vd is `BitCount` of Vn's byte, or its bits in the opposite
+/// order, as Rust's own `u8::count_ones` and `u8::reverse_bits` give them, a reference that shares no code with the model:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/CNT--Population-count-per-byte-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/RBIT--vector---Reverse-bit-order--vector--
+#[test]
+fn cnt_and_rbit_give_every_byte_value_its_count_and_reversal() {
+    let bytes = |values: [u8; 16]| u128::from_le_bytes(values);
+    for first in (0..=u8::MAX).step_by(16) {
+        let source: [u8; 16] = core::array::from_fn(|index| first + index as u8);
+        for (instruction, expected) in [
+            (
+                Instruction::CntVector,
+                source.map(|byte| byte.count_ones() as u8),
+            ),
+            (Instruction::RbitVector, source.map(u8::reverse_bits)),
+        ] {
+            assert_eq!(
+                run_saturating(instruction, &[(Q, 1)], [u128::MAX, bytes(source), 0]),
+                (bytes(expected), 0),
+                "{instruction:?} from {first}"
+            );
+        }
+    }
+}
+
 /// SQADD, UQADD, SQSUB and UQSUB (vector): each element pair summed or subtracted as integers, signed or not, then
 /// clamped to the element (`SatQ`), setting FPSR.QC where any element was clamped; Q clear keeps only the lower half:
 /// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SQADD--Signed-saturating-add-

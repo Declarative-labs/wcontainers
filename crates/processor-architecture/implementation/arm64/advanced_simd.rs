@@ -3197,7 +3197,9 @@ pub fn simulate_advanced_simd<LevelSpecific>(
         | AdvancedSimdOperation::ModifiedImmediate
         | AdvancedSimdOperation::Table { .. }
         | AdvancedSimdOperation::Extract => {
-            unreachable!("`simd::copy` and `simd::rearrange` take every copy, modified immediate, EXT, TBL and TBX")
+            unreachable!(
+                "`simd::copy` and `simd::rearrange` take every copy, modified immediate, EXT, TBL and TBX"
+            )
         }
         AdvancedSimdOperation::Dot { first, second } => {
             let (n, m) = (
