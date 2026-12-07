@@ -173,8 +173,10 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
 
     fn set_permissions(&mut self, address: &u64, permissions: MemoryPermissions) -> (set: Result<
         (),
-        SetPermissionsError,
+        MemoryError,
     >)
+        requires
+            old(self).state().contains_key(*address),
         ensures
             old(self).ensures_on_change(final(self)),
             ({
@@ -185,22 +187,21 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                         let shard = before.index(*address);
                         let changed = after.index(*address);
 
-                        &&& before.contains_key(*address)
                         &&& after.contains_key(*address)
                         &&& after.remove(*address) == before.remove(*address)
                         &&& changed.backing == shard.backing
                         &&& changed.permissions == permissions
                     },
-                    Err(SetPermissionsError::NothingHeld) => !before.contains_key(*address) && after
-                        == before,
-                    Err(SetPermissionsError::Failed(_)) => before.contains_key(*address) && after
-                        == before,
+                    Err(_) => after == before,
                 }
             }),
     ;
 
     /// Splits a shard `offset` bytes in, into two views of its allocation with its permissions.
-    fn split(&mut self, address: &u64, offset: u64) -> (split: Result<(), SplitError>)
+    fn split(&mut self, address: &u64, offset: u64) -> (split: Result<(), MemoryError>)
+        requires
+            old(self).state().contains_key(*address),
+            0 < offset < old(self).state().index(*address).backing.spec_view_target().length,
         ensures
             old(self).ensures_on_change(final(self)),
             ({
@@ -213,8 +214,6 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                         let first = after.index(*address);
                         let second = after.index(second_address);
 
-                        &&& before.contains_key(*address)
-                        &&& 0 < offset < shard.backing.spec_view_target().length
                         &&& *address + offset <= u64::MAX
                         &&& after.contains_key(*address)
                         &&& after.contains_key(second_address)
@@ -237,12 +236,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                             + second.backing.spec_view_target().ownership.frac()
                             == shard.backing.spec_view_target().ownership.frac()
                     },
-                    Err(SplitError::NothingHeld) => !before.contains_key(*address) && after
-                        == before,
-                    Err(SplitError::OutsideShard) => before.contains_key(*address) && !(0 < offset
-                        < before.index(*address).backing.spec_view_target().length) && after
-                        == before,
-                    Err(SplitError::Failed(_)) => before.contains_key(*address) && after == before,
+                    Err(_) => after == before,
                 }
             }),
     ;
@@ -440,26 +434,6 @@ pub enum MemoryError {
     Overlap,
     #[error("no memory is left")]
     OutOfMemory,
-}
-
-#[derive(Debug, Error)]
-#[verifier::external_derive]
-pub enum SetPermissionsError {
-    #[error("no shard is held at the address")]
-    NothingHeld,
-    #[error(transparent)]
-    Failed(MemoryError),
-}
-
-#[derive(Debug, Error)]
-#[verifier::external_derive]
-pub enum SplitError {
-    #[error("no shard is held at the address")]
-    NothingHeld,
-    #[error("the offset does not lie inside the shard")]
-    OutsideShard,
-    #[error(transparent)]
-    Failed(MemoryError),
 }
 
 } // verus!

@@ -43,17 +43,24 @@ pub trait Message: Sized {
 /// Bytes that `read` or `peek` lends.
 pub trait LentBytes {
     /// How many bytes there are.
-    spec fn len(&self) -> u64;
+    spec fn length(&self) -> u64;
 
     /// Whether the byte at the index held the value at some moment.
     spec fn ever_held(&self, index: int, value: u8) -> bool;
 
-    /// Copies bytes from the offset into the buffer, as many as the shorter of the two holds, and returns how many; none from past the end.
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> (count: usize)
+    fn len(&self) -> (length: u64)
         ensures
-            wcontainers_volatile_bytes::reads(self.len(), offset, old(into)@, final(into)@, count),
+            length == self.length(),
+    ;
+
+    /// Copies bytes from the offset into the whole buffer.
+    fn read_at(&self, offset: u64, into: &mut [u8])
+        requires
+            offset + old(into)@.len() <= self.length(),
+        ensures
+            final(into)@.len() == old(into)@.len(),
             forall|index: int|
-                0 <= index < count ==> self.ever_held(
+                0 <= index < final(into)@.len() ==> self.ever_held(
                     offset + index,
                     #[trigger] final(into)@[index],
                 ),
@@ -259,7 +266,7 @@ pub trait Channel<M: Message> {
         }
         while (count as u64) < length
             invariant
-                count as u64 <= borrowed.len() <= length,
+                count as u64 <= borrowed.length() <= length,
                 wcontainers_volatile_bytes::views_bytes_of(*buffer, *old(buffer), 0, length as int),
                 placed.len() == count,
                 wcontainers_volatile_bytes::ever_holds(target, 0, placed, count),
@@ -305,10 +312,10 @@ pub open spec fn lends<M: Message, Bytes: LentBytes>(
     written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
     positions: Seq<nat>,
 ) -> bool {
-    &&& bytes.len() == M::length() * positions.len()
+    &&& bytes.length() == M::length() * positions.len()
     &&& exists|values: Seq<u8>|
         {
-            &&& values.len() == bytes.len()
+            &&& values.len() == bytes.length()
             &&& forall|index: int|
                 0 <= index < values.len() ==> bytes.ever_held(index, #[trigger] values[index])
             &&& M::deserialize(values) == Some(delivered_messages(written, positions))
