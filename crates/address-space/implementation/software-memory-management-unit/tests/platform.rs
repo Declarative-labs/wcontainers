@@ -87,3 +87,38 @@ fn stops_plain_code_that_reaches_past_a_views_end() {
         2
     )));
 }
+
+#[test]
+fn hands_out_the_bytes_of_each_block_in_order_and_starts_a_block_only_when_one_is_full() {
+    let (memory, _) = last_core(1);
+    // A block of 4; then a block at least as large as everything taken, 4, holding 1 and then the 3 that fit beside it; then a
+    // block of 8 for the 2 that no longer fit.
+    let lengths = [4u64, 1, 3, 2];
+    let mut views = Vec::new();
+    for (made, length) in lengths.into_iter().enumerate() {
+        let mut view = view_of(&memory, length);
+        for offset in u64::MIN..length {
+            view.write_array_at(offset, [(made as u8 + 1) * 16 + offset as u8]);
+        }
+        views.push(view);
+    }
+    let expected: Vec<Option<u8>> = [
+        0x10, 0x11, 0x12, 0x13, 0x20, 0x30, 0x31, 0x32, 0x40, 0x41, 0, 0, 0, 0, 0, 0,
+    ]
+    .into_iter()
+    .map(Some)
+    .chain([None])
+    .collect();
+    let read: Vec<Option<u8>> = (0..expected.len())
+        .map(|position| memory.read_made_byte(position))
+        .collect();
+    assert_eq!(read, expected);
+    for (made, view) in views.iter().enumerate() {
+        for offset in u64::MIN..view.len() {
+            assert_eq!(
+                view.read_array_at::<1>(offset),
+                [(made as u8 + 1) * 16 + offset as u8]
+            );
+        }
+    }
+}
