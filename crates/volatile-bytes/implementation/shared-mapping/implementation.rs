@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use memmap2::{MmapOptions, MmapRaw};
 use thiserror::Error;
-use wcontainers_volatile_bytes::{SharedVolatileBytes, VolatileBytes, StandaloneVolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, StandaloneVolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// Bytes of a mapping that another party, such as a guest or another process, may read and write at any moment.
@@ -124,8 +124,10 @@ impl VolatileBytesMut for SharedMapping {
 }
 
 /// Forwards to the base type; each view holds the `Arc` of the map.
-impl SharedVolatileBytes for SharedMapping {
+impl SharedVolatileBytesMut for SharedMapping {
     fn narrow(&mut self, offset: u64, length: u64) -> SharedMapping {
         SharedMapping { bytes: self.bytes.narrow(offset, length), _map: Arc::clone(&self._map) }
     }
+
+    fn combine(&mut self, _other: SharedMapping) {}
 }

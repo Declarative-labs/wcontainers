@@ -343,7 +343,7 @@ pub open spec fn lies_in(
 ) -> bool {
     exists|index: int|
         0 <= index < targets.len() && {
-            &&& #[trigger] targets[index].allocation == memory.allocation
+            &&& #[trigger] targets[index].ownership@ == memory.ownership@
             &&& targets[index].start <= memory.start
             &&& memory.start + length <= targets[index].start + targets[index].length
         }

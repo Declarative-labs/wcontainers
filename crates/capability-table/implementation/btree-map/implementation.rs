@@ -93,11 +93,15 @@ impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> OrderedC
         Some(duplicate)
     }
 
-    fn insert_new(&mut self, identifier: Identifier, capability: Capability) -> (inserted: bool)
+    /// Inserts the capability under a free identifier, or gives it back when the identifier is taken.
+    fn insert_new(&mut self, identifier: Identifier, capability: Capability) -> (refused: Option<
+        Capability,
+    >)
         ensures
             capability.describes(capability),
-            inserted == !old(self).capabilities@.contains_key(identifier),
-            final(self).capabilities@ == if inserted {
+            refused is None == !old(self).capabilities@.contains_key(identifier),
+            refused matches Some(returned) ==> returned == capability,
+            final(self).capabilities@ == if refused is None {
                 old(self).capabilities@.insert(identifier, capability)
             } else {
                 old(self).capabilities@
@@ -107,12 +111,12 @@ impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> OrderedC
             use_type_invariant(&*self);
         }
         if self.capabilities.contains_key(&identifier) {
-            return false;
+            return Some(capability);
         }
         let mut capabilities = self.take();
         capabilities.insert(identifier, capability);
         *self = OrderedCapabilities { capabilities };
-        true
+        None
     }
 
     fn remove(&mut self, identifier: &Identifier)
@@ -142,7 +146,54 @@ impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> Capabili
         &&& forall|capability: Capability| #[trigger] capability.describes(capability)
     }
 
-    fn new() -> (made: Result<Self, Infallible>) {
+    open spec fn create_requirements(&self, config: Capability) -> bool {
+        true
+    }
+
+    open spec fn duplicate_from_requirements(&self, other: &Self) -> bool {
+        true
+    }
+
+    /// No failure can happen, so none needs a state of its own.
+    open spec fn new_failure_is_applicable(failure: Infallible) -> bool {
+        true
+    }
+
+    open spec fn create_failure_is_applicable(
+        &self,
+        identifier: Identifier,
+        config: Capability,
+        failure: Infallible,
+    ) -> bool {
+        true
+    }
+
+    open spec fn duplicate_within_failure_is_applicable(
+        &self,
+        new_identifier: Identifier,
+        capability: Capability,
+        failure: Infallible,
+    ) -> bool {
+        true
+    }
+
+    open spec fn duplicate_from_failure_is_applicable(
+        &self,
+        new_identifier: Identifier,
+        capability: Capability,
+        failure: Infallible,
+    ) -> bool {
+        true
+    }
+
+    type Config = ();
+
+    /// A table made from nothing has nothing more to ensure.
+    open spec fn ensures_on_new(&self, config: &()) -> bool {
+        true
+    }
+
+    fn new(_config: &()) -> (made: Result<Self, Infallible>) {
         Ok(BTreeMapTable { ordered: OrderedCapabilities { capabilities: BTreeMap::new() } })
     }
 
@@ -151,18 +202,26 @@ impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> Capabili
         true
     }
 
+    /// A duplicate is an equal clone, and the original stays as it was.
+    open spec fn ensures_on_duplicate(
+        capability: Capability,
+        kept: Capability,
+        copy: Capability,
+    ) -> bool {
+        kept == capability && copy == capability
+    }
+
     closed spec fn state(&self) -> Map<Identifier, Capability> {
         self.ordered.capabilities@
     }
 
     fn create(&mut self, identifier: Identifier, config: Capability) -> (created: Result<
         (),
-        CreateError<Infallible>,
+        (CreateError<Infallible>, Capability),
     >) {
-        if self.ordered.insert_new(identifier, config) {
-            Ok(())
-        } else {
-            Err(CreateError::IdentifierTaken)
+        match self.ordered.insert_new(identifier, config) {
+            None => Ok(()),
+            Some(returned) => Err((CreateError::IdentifierTaken, returned)),
         }
     }
 
@@ -181,10 +240,20 @@ impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> Capabili
     ) -> (duplicated: Result<(), DuplicateWithinError<Infallible>>) {
         match self.ordered.duplicate(identifier) {
             None => Err(DuplicateWithinError::NothingHeld),
-            Some(duplicate) => if self.ordered.insert_new(new_identifier, duplicate) {
-                Ok(())
-            } else {
-                Err(DuplicateWithinError::IdentifierTaken)
+            Some(duplicate) => {
+                let ghost before = self.ordered.capabilities@;
+                match self.ordered.insert_new(new_identifier, duplicate) {
+                    None => {
+                        proof {
+                            assert(self.ordered.capabilities@ =~= before.insert(
+                                *identifier,
+                                before[*identifier],
+                            ).insert(new_identifier, duplicate));
+                        }
+                        Ok(())
+                    },
+                    Some(_) => Err(DuplicateWithinError::IdentifierTaken),
+                }
             },
         }
     }
@@ -197,10 +266,17 @@ impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> Capabili
     ) -> (duplicated: Result<(), DuplicateFromError<Infallible>>) {
         match other.ordered.duplicate(identifier) {
             None => Err(DuplicateFromError::NothingHeld),
-            Some(duplicate) => if self.ordered.insert_new(new_identifier, duplicate) {
-                Ok(())
-            } else {
-                Err(DuplicateFromError::IdentifierTaken)
+            Some(duplicate) => {
+                proof {
+                    assert(other.ordered.capabilities@ =~= other.ordered.capabilities@.insert(
+                        *identifier,
+                        other.ordered.capabilities@[*identifier],
+                    ));
+                }
+                match self.ordered.insert_new(new_identifier, duplicate) {
+                    None => Ok(()),
+                    Some(_) => Err(DuplicateFromError::IdentifierTaken),
+                }
             },
         }
     }

@@ -2,7 +2,7 @@
 
 use wcontainers_byte_sink::ByteSink;
 use wcontainers_byte_source::ByteSource;
-use wcontainers_volatile_bytes::{ExtendableVolatileBytes, SharedVolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{ExtendableVolatileBytesMut, SharedVolatileBytesMut, VolatileBytesMut};
 
 /// The byte the tests write.
 const WRITTEN: u8 = u8::MAX;
@@ -412,7 +412,7 @@ macro_rules! tests {
 }
 
 /// Checks that two narrowed views cut the bytes in two at the start, inside and at the end, each a view of its part.
-pub fn narrows_to_the_bytes_from_the_offset<T: SharedVolatileBytes>(mut subject: T) {
+pub fn narrows_to_the_bytes_from_the_offset<T: SharedVolatileBytesMut>(mut subject: T) {
     let length = count_bytes(&subject);
     for offset in [usize::MIN, length / 2, length] {
         let expected = fill_numbered(&mut subject, length);
@@ -433,7 +433,7 @@ pub fn narrows_to_the_bytes_from_the_offset<T: SharedVolatileBytes>(mut subject:
 }
 
 /// Checks that narrowing to all the bytes gives a view of the same bytes: a write through either is read through both.
-pub fn narrows_to_all_the_bytes_as_the_same_view<T: SharedVolatileBytes>(mut subject: T) {
+pub fn narrows_to_all_the_bytes_as_the_same_view<T: SharedVolatileBytesMut>(mut subject: T) {
     let length = count_bytes(&subject);
     let expected = fill_numbered(&mut subject, length);
     let mut whole = subject.narrow(u64::MIN, offset_of(length));
@@ -445,9 +445,21 @@ pub fn narrows_to_all_the_bytes_as_the_same_view<T: SharedVolatileBytes>(mut sub
     assert_eq!(read_all(&whole, length), expected);
 }
 
+/// Checks that taking a narrowed view back in leaves the bytes written through it, and the length as it was.
+pub fn takes_a_narrowed_view_back_in<T: SharedVolatileBytesMut>(mut subject: T) {
+    let length = count_bytes(&subject);
+    let mut expected = fill_numbered(&mut subject, length);
+    let mut half = subject.narrow(u64::MIN, offset_of(length / 2));
+    assert_eq!(half.write(&vec![WRITTEN; length]), length / 2);
+    subject.combine(half);
+    expected[..length / 2].fill(WRITTEN);
+    assert_eq!(subject.len(), offset_of(length));
+    assert_eq!(read_all(&subject, length), expected);
+}
+
 /// Checks that a copy between two views of the same bytes whose ranges overlap, toward the end and toward the start, is
 /// as if every source byte were read before any is written, and that a copy onto itself leaves the bytes as they were.
-pub fn copies_overlapping_bytes_of_one_view<T: SharedVolatileBytes>(mut subject: T) {
+pub fn copies_overlapping_bytes_of_one_view<T: SharedVolatileBytesMut>(mut subject: T) {
     let length = count_bytes(&subject);
     for shift in [size_of::<u8>(), size_of::<u64>(), length / 2, usize::MIN] {
         for offsets in [(shift, usize::MIN), (usize::MIN, shift)] {
@@ -476,6 +488,11 @@ macro_rules! shared_tests {
         }
 
         #[test]
+        fn takes_a_narrowed_view_back_in() {
+            $crate::takes_a_narrowed_view_back_in($value);
+        }
+
+        #[test]
         fn copies_overlapping_bytes_of_one_view() {
             $crate::copies_overlapping_bytes_of_one_view($value);
         }
@@ -483,7 +500,7 @@ macro_rules! shared_tests {
 }
 
 /// Truncates the subject to nothing and grows it back, and checks the bytes revealed hold what the store expects.
-pub fn grows_back_with_the_expected_bytes<T: ExtendableVolatileBytes>(mut subject: T, expected: Option<u8>) {
+pub fn grows_back_with_the_expected_bytes<T: ExtendableVolatileBytesMut>(mut subject: T, expected: Option<u8>) {
     let length = count_bytes(&subject);
     assert_eq!(subject.write(&vec![WRITTEN; length]), length);
     assert!(subject.set_length(u64::MIN).is_ok() && subject.is_empty());

@@ -7,7 +7,7 @@ mod proofs;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering::Relaxed};
 
-use wcontainers_volatile_bytes::{SharedVolatileBytes, VolatileBytes, StandaloneVolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, StandaloneVolatileBytes, VolatileBytesMut};
 
 // TODO: the copies call the C library's memmove because Rust has no copy that tolerates a source another party changes. Check on https://github.com/rust-lang/rust/issues/158947 (volatile atomics), https://github.com/rust-lang/rfcs/pull/3301 (a per-byte atomic copy) and https://github.com/rust-lang/rfcs/pull/2728 (volatile atomics); replace the call with Rust's own copy when one is stable.
 
@@ -137,13 +137,15 @@ impl VolatileBytesMut for PointerBytes {
 }
 
 /// Narrows the pointer and length; the promise of `PointerAndLength::new` covers each part.
-impl SharedVolatileBytes for PointerBytes {
+impl SharedVolatileBytesMut for PointerBytes {
     /// Cuts the part to what lies inside, which `narrow` never asks past; an offset past the end gives no bytes.
     fn narrow(&mut self, offset: u64, length: u64) -> PointerBytes {
         let wanted = usize::try_from(length).unwrap_or(usize::MAX);
         let (pointer, length) = self.at(offset, wanted).unwrap_or((self.pointer.load(Relaxed), usize::MIN));
         PointerBytes { pointer: AtomicPtr::new(pointer), length }
     }
+
+    fn combine(&mut self, _other: PointerBytes) {}
 }
 
 /// Returns the address of the byte at `offset` in the `length` bytes from `address`, and the count of bytes from it a
