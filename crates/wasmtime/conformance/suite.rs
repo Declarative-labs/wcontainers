@@ -410,7 +410,9 @@ fn numbered_file(pages: usize) -> OwnedFd {
 /// Checks that host memories and mappings of any whole host pages are taken, not only of even or matching counts.
 ///
 /// Counts are odd and not powers of two, a guard is longer, shorter, equal or none, and a file may be longer than
-/// asked; each memory shows its file's pages in order and lends nothing past its own length.
+/// asked, than the length and the guard together, or than the memory a mapping is made over; a mapping's file offset may
+/// lie at or past the memory's length, as it is a place in the file, not an address. Each memory shows its file's pages
+/// in order and lends nothing past its own length.
 pub fn whole_host_pages_of_any_count_are_taken<W: Wasmtime>(wasmtime: W) {
     // Each row: the length, the guard and the file, in host pages.
     for (pages, guard_pages, file_pages) in [
@@ -420,6 +422,11 @@ pub fn whole_host_pages_of_any_count_are_taken<W: Wasmtime>(wasmtime: W) {
         (ONE_PAGE, PAGES - 1, PAGES),
         (PAGES - 1, PAGES + 1, PAGES + 1),
         (PAGES + 1, PAGES - 1, PAGES + 1),
+        // Files longer than the length and the guard together, with a guard and with none.
+        (ONE_PAGE, ONE_PAGE, PAGES),
+        (ONE_PAGE, usize::MIN, PAGES - 1),
+        // A file longer than the length, shorter than the length and the guard together.
+        (ONE_PAGE, PAGES - 1, PAGES - 2),
     ] {
         let (length, guard) = (pages * page(), guard_pages * page());
         let file = numbered_file(file_pages);
@@ -452,6 +459,12 @@ pub fn whole_host_pages_of_any_count_are_taken<W: Wasmtime>(wasmtime: W) {
         (usize::MIN, PAGES + 1, usize::MIN, PAGES + 1),
         (PAGES - 1, PAGES, PAGES - 1, PAGES + 1),
         (usize::MIN, PAGES - 1, ONE_PAGE, PAGES + 1),
+        // A file offset past the memory's length, from a file longer than the memory.
+        (usize::MIN, ONE_PAGE, PAGES + 2, PAGES + 3),
+        // A file offset inside the memory's length whose end lies past it.
+        (usize::MIN, PAGES - 1, PAGES - 1, 2 * PAGES - 2),
+        // A file offset exactly at the memory's length, at the memory's last page.
+        (PAGES, PAGES + 1, PAGES + 1, PAGES + 2),
     ] {
         let mapped = numbered_file(file_pages);
         let addresses = (start * page()) as u64..(end * page()) as u64;
