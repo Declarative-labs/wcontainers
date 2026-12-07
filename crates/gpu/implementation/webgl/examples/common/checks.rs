@@ -2323,8 +2323,8 @@ fn snorm_pass(
 /// on every way out (EXT_render_snorm; the host copy of each drawn level is read back by draws
 /// first): a 4 by 4 `rgba8snorm` 2D array of two levels and two layers, and a 4 by 4 by 4 3D
 /// texture of two levels, every subresource written with texels of its own (no -128). A pass
-/// clears level 1 of layer (or slice) 0 and level 1 is read back, every layer or slice; then a pass
-/// clears level 0 of layer (or slice) 1 and level 0 is read back. Each read goes one way: a read
+/// clears level 1 of layer (or slice) 1, its last, and level 1 is read back, every layer or slice;
+/// then a pass clears level 0 of layer (or slice) 1 and level 0 is read back. Each read goes one way: a read
 /// back, a read back now, a copy into a buffer, a copy into another `rgba8snorm` texture, and a
 /// copy into `rgba8sint`, which takes the GPU's texels by a draw ([`SlowPath::CopyThroughBuffer`]) with no
 /// read of the host copy ([`SlowPath::HostCopyReadBack`]). The cleared subresources hold
@@ -2393,7 +2393,7 @@ pub fn signed_normalised_levels_drawn_read_back_at_their_level() {
             }
             // Level 1 is drawn and read while level 0 is not drawn yet, then level 0.
             for mip in [1, 0] {
-                snorm_pass(&mut b, &t, mip, 1 - mip, three_d, false);
+                snorm_pass(&mut b, &t, mip, 1, three_d, false);
                 let whole = Extent {
                     width: side(mip),
                     height: side(mip),
@@ -2402,7 +2402,7 @@ pub fn signed_normalised_levels_drawn_read_back_at_their_level() {
                 let n = side(mip) * side(mip);
                 let want: Vec<u8> = (0..slices(mip))
                     .flat_map(|at| match (mip, at) {
-                        (1, 0) | (0, 1) => SNORM_DRAWN.repeat(n as usize),
+                        (_, 1) => SNORM_DRAWN.repeat(n as usize),
                         _ => own(mip, at, n),
                     })
                     .collect();
@@ -2737,6 +2737,16 @@ pub fn regions_outside_their_level_lose_the_device() {
                 0,
                 0,
                 [4, 0, 0],
+                [4, 4, 1],
+            ),
+            (
+                "block rows past the level",
+                Format::Bc1RgbaUnorm,
+                d2,
+                call,
+                0,
+                0,
+                [0, 4, 0],
                 [4, 4, 1],
             ),
             (
