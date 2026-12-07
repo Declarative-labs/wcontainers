@@ -12,11 +12,12 @@ use wcontainers_gallium::*;
 /// The bytes of every mapping the recording implementation lends.
 pub const MAPPED_BYTES: usize = 64;
 
-/// A mapping the recording implementation lends: its bytes and strides, each a value of the mapping's own number
-/// (`mapped_bytes`, `mapped_strides`).
-fn mapped(mapping: Object) -> Mapped<Object> {
+/// A mapping the recording implementation lends: its strides, each a value of the mapping's own number
+/// (`mapped_strides`), and its bytes: the answers' bytes where they say some, else `mapped_bytes` of its number.
+fn mapped(mapping: Object, log: &Log) -> Mapped<Object> {
     let (stride, layer_stride) = mapped_strides(mapping.number);
-    Mapped { bytes: mapped_bytes(mapping.number), stride, layer_stride, mapping }
+    let bytes = log.answers.bytes.clone().unwrap_or_else(|| mapped_bytes(mapping.number));
+    Mapped { bytes, stride, layer_stride, mapping }
 }
 
 /// The bytes of the mapping numbered `number`: MAPPED_BYTES of them, each its own value and none zero.
@@ -492,7 +493,7 @@ impl GalliumContext for RecordingContext {
     fn buffer_map(&self, resource: &Arc<<Self::Screen as Gallium>::Resource>, level: u32, usage: values::MapFlags, arg4: &PipeBox) -> Option<Mapped<<Self::Screen as Gallium>::Mapping>> {
         self.log.record(format!("buffer_map resource {resource:?} level {level:?} usage {usage:?} arg4 {arg4:?}"));
         self.log.keep(resource);
-        self.log.object("Mapping").map(mapped)
+        self.log.object("Mapping").map(|mapping| mapped(mapping, &self.log))
     }
 
     fn buffer_subdata(&self, arg1: &Arc<<Self::Screen as Gallium>::Resource>, usage: values::MapFlags, offset: u32, data: &[u8]) {
@@ -817,7 +818,7 @@ impl GalliumContext for RecordingContext {
     fn helper_transfer_map(&self, prsc: &Arc<<Self::Screen as Gallium>::Resource>, level: u32, usage: values::MapFlags, box_: &PipeBox) -> Option<Mapped<<Self::Screen as Gallium>::Mapping>> {
         self.log.record(format!("helper_transfer_map prsc {prsc:?} level {level:?} usage {usage:?} box_ {box_:?}"));
         self.log.keep(prsc);
-        self.log.object("Mapping").map(mapped)
+        self.log.object("Mapping").map(|mapping| mapped(mapping, &self.log))
     }
 
     fn helper_transfer_unmap(&self, ptrans: <Self::Screen as Gallium>::Mapping, written: &[u8]) {

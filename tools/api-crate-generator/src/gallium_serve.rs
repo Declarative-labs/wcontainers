@@ -2376,6 +2376,50 @@ const MAPPING_TESTS: &str = r#"
     }
 "#;
 
+/// The unit test of serve.rs for a mapping of one byte, called directly.
+const ONE_BYTE_MAPPING_TESTS: &str = r#"
+    /// A mapping of one byte is lent, flushed and given back whole, through each map and each unmap: the byte the
+    /// implementation made is copied into C's, and the byte C wrote reaches the implementation.
+    #[test]
+    fn a_mapping_of_one_byte_crosses_whole() {
+        use crate::flat::FlatPipeBox;
+        use wcontainers_gallium_recording::{Answers, Object};
+        let recording = Recording::answering(Answers { bytes: Some(vec![0x42]), ..Answers::default() });
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let resource = resource_create::<Recording>(key, 0, crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        let made = log.calls().len();
+        let mapped_box = FlatPipeBox { x: 1, width: 1, y: 0, height: 1, z: 0, depth: 1 };
+        let written = [0x77_u8];
+        for helper in [false, true] {
+            let lent = if helper { super::transfer_map::<Recording>(key, context, resource, 0, 2, mapped_box) } else { super::buffer_map::<Recording>(key, context, resource, 0, 2, mapped_box) };
+            assert_eq!(lent.length, 1, "one byte lent");
+            let mut bytes = [0_u8; 1];
+            assert_eq!(super::mapped_bytes::<Recording>(key, context, lent.key, bytes.as_mut_ptr(), 1), 1);
+            assert_eq!(bytes, [0x42], "the implementation's byte copied into C's");
+            super::transfer_flush_region::<Recording>(key, context, lent.key, written.as_ptr(), 1, mapped_box);
+            let given = if helper { super::transfer_unmap::<Recording>(key, context, lent.key, written.as_ptr(), 1) } else { super::buffer_unmap::<Recording>(key, context, lent.key, written.as_ptr(), 1) };
+            assert_eq!(given, 1, "given back");
+        }
+        let object = Object::new("Resource", 0);
+        let owned_box = mapped_box.owned(&crate::held::Held::<Recording>::new());
+        let expected = [
+            format!("buffer_map resource {object:?} level 0 usage MapFlags(2) arg4 {owned_box:?}"),
+            format!("helper_transfer_flush_region ptrans {:?} written [119] box_ {owned_box:?}", Object::new("Mapping", 1)),
+            format!("buffer_unmap transfer {:?} written [119]", Object::new("Mapping", 1)),
+            format!("helper_transfer_map prsc {object:?} level 0 usage MapFlags(2) box_ {owned_box:?}"),
+            format!("helper_transfer_flush_region ptrans {:?} written [119] box_ {owned_box:?}", Object::new("Mapping", 2)),
+            format!("helper_transfer_unmap ptrans {:?} written [119]", Object::new("Mapping", 2)),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+"#;
+
 /// The unit test of serve.rs for the shader images' entry, called directly.
 const IMAGE_TESTS: &str = r#"
     /// `set_shader_images` refuses a key not held and the byte saying whether views are given at other than 0 or 1, and
@@ -2586,7 +2630,7 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
         "{header_rust}//! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the\n//! screen's names, the readers of plain answers, the resources, sampler views and stream output targets made, bound and let go, the framebuffer, the programs of each stage, the draws and the blits. Each entry of\n//! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,\n//! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.\n//! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the\n//! implementation's call alone), and every value of the implementation is dropped under a guard: a panic of the\n//! implementation is answered as a refusal and never reaches C.\n\nuse std::sync::Arc;\n\nuse wcontainers_gallium::{{Gallium, GalliumContext, values}};\n\nuse crate::flat::*;\nuse crate::held::{{Held, Keys, ObjectKind, flag}};\nuse crate::registry::{{self, Map, Shield}};\n\n/// An implementation the glue can serve: its objects may be used from Mesa's threads.\n///\n/// Its programs are the Mesa compiler bridge's: Mesa gives a driver its own `nir_shader`, which only the bridge's received\n/// program holds.\npub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, {}> + Send + Sync + 'static {{}}\n\nimpl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, {}> + Send + Sync + 'static> Servable for G {{}}\n\n/// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES).\n///\n/// Mesa's own drivers keep their names in buffers of fixed size too.\npub const BYTES: usize = 256;\n\n/// The bytes the implementation gives Mesa (a name), as serve.c's `struct wc_bytes`.\n///\n/// C keeps all BYTES and reads them as text, which ends at the first zero byte.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct Bytes {{\n    /// The bytes, zero after those given.\n    pub bytes: [u8; BYTES],\n}}\n\nimpl Bytes {{\n    /// The first BYTES of `given`, zero after them.\n    pub fn of(given: &[u8]) -> Bytes {{\n        let mut bytes = [0; BYTES];\n        for (to, from) in bytes.iter_mut().zip(given) {{\n            *to = *from;\n        }}\n        Bytes {{ bytes }}\n    }}\n}}\n\n/// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).\n#[repr(C)]\npub struct Table {{\n{table}}}\n\n/// A screen being served.\n///\n/// The objects Mesa holds by key, the implementation, and the table its trampolines call. Its fields drop as declared:\n/// the states, the contexts' counted objects (Mesa ends each while its context lives), the contexts, the screen's\n/// counted objects they may use, the screen.\npub struct Served<G: Servable> {{\n{maps}{context_counted}    /// Each context Mesa holds, by key.\n    pub contexts: Map<G::Context>,\n{screen_counted}    /// The implementation (dropped under a guard).\n    pub screen: Shield<G>,\n    /// The table serve.c's trampolines call; it lives as long as the screen is served.\n    pub table: Table,\n}}\n\nimpl<G: Servable> Served<G> {{\n    /// A screen of the implementation, with nothing held yet.\n    pub fn new(screen: G) -> Served<G> {{\n        Served {{\n{new_maps}{new_context_counted}            contexts: Map::default(),\n{new_screen_counted}            screen: Shield::new(screen),\n            table: Table {{\n{filled}            }},\n        }}\n    }}\n\n    /// The objects a call's plain data names (`keys`) that the glue holds, each by its handle.\n    ///\n    /// An object not held here, or of a kind no map lends (a context), is not: the owned value naming one is refused.\n    /// Client memory is held apart, by the entry that copied it.\n    pub fn held(&self, keys: &Keys) -> Held<G> {{\n        let mut held = Held::new();\n        for &(kind, key) in &keys.objects {{\n            match kind {{\n{held_arms}            }}\n        }}\n        held\n    }}\n}}\n\n#[cfg(mesa)]\n#[expect(unsafe_code, reason = \"serve.c defines wc_screen_create as declared here\")]\nunsafe extern \"C\" {{\n    fn wc_screen_create(key: usize, table: *const Table) -> usize;\n}}\n\n/// Serves an implementation: the address of the `struct pipe_screen` Mesa calls (a number Rust never follows), or None\n/// where C could not allocate it.\n#[cfg(mesa)]\npub fn serve<G: Servable>(screen: G) -> Option<usize> {{\n    let served = Arc::new(Served::new(screen));\n    let key = registry::keep_screen(Arc::clone(&served));\n    #[expect(unsafe_code, reason = \"serve.c: wc_screen_create takes the screen's key and a pointer to its table, which lives as long as the screen is served (the Arc kept in the registry until the screen's destroy), reads only the table's address and allocates the C screen\")]\n    // SAFETY: our own C function, given a number and a pointer to our own table, kept alive by the registry.\n    let address = unsafe {{ wc_screen_create(key, &raw const served.table) }};\n    if address == 0 {{\n        let _ = registry::take_screen::<Served<G>>(key);\n        return None;\n    }}\n    Some(address)\n}}\n\n{rust}",
         kinds_bound.join(", "),
         kinds_bound.join(", "),
-    ) + UNIT_TESTS.strip_suffix("}\n").unwrap_or(UNIT_TESTS) + &deleting_tests() + DRAW_TESTS + TARGET_TESTS + BLIT_TESTS + READS_TESTS + QUERY_TESTS + FENCE_TESTS + SUBDATA_TESTS + TEXTURE_SUBDATA_TESTS + MIPMAP_TESTS + CLEAR_TESTS + CLEAR_SURFACE_TESTS + BUFFER_TESTS + IMAGE_TESTS + MAPPING_TESTS + "}\n";
+    ) + UNIT_TESTS.strip_suffix("}\n").unwrap_or(UNIT_TESTS) + &deleting_tests() + DRAW_TESTS + TARGET_TESTS + BLIT_TESTS + READS_TESTS + QUERY_TESTS + FENCE_TESTS + SUBDATA_TESTS + TEXTURE_SUBDATA_TESTS + MIPMAP_TESTS + CLEAR_TESTS + CLEAR_SURFACE_TESTS + BUFFER_TESTS + IMAGE_TESTS + MAPPING_TESTS + ONE_BYTE_MAPPING_TESTS + "}\n";
     // C.
     let mut c = String::new();
     let _ = writeln!(c, "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n/* The serving glue's first slice: one trampoline per pointer, flattening what Mesa passes and calling Rust's table\n * by value; C frees what it allocated only when Rust answers that it was live. */\n#include <stdatomic.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\n#include \"pipe/p_context.h\"\n#include \"pipe/p_defines.h\"\n#include \"pipe/p_screen.h\"\n#include \"pipe/p_state.h\"\n#include \"compiler/nir/nir.h\"\n#include \"util/ralloc.h\"\n#include \"util/format/u_format.h\"\n\n#include \"flat.h\"\n#include \"table.h\"\n");

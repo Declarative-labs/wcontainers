@@ -3317,4 +3317,45 @@ mod tests {
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.alive(), 0, "nothing of the implementation left");
     }
+
+    /// A mapping of one byte is lent, flushed and given back whole, through each map and each unmap: the byte the
+    /// implementation made is copied into C's, and the byte C wrote reaches the implementation.
+    #[test]
+    fn a_mapping_of_one_byte_crosses_whole() {
+        use crate::flat::FlatPipeBox;
+        use wcontainers_gallium_recording::{Answers, Object};
+        let recording = Recording::answering(Answers { bytes: Some(vec![0x42]), ..Answers::default() });
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let resource = resource_create::<Recording>(key, 0, crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        let made = log.calls().len();
+        let mapped_box = FlatPipeBox { x: 1, width: 1, y: 0, height: 1, z: 0, depth: 1 };
+        let written = [0x77_u8];
+        for helper in [false, true] {
+            let lent = if helper { super::transfer_map::<Recording>(key, context, resource, 0, 2, mapped_box) } else { super::buffer_map::<Recording>(key, context, resource, 0, 2, mapped_box) };
+            assert_eq!(lent.length, 1, "one byte lent");
+            let mut bytes = [0_u8; 1];
+            assert_eq!(super::mapped_bytes::<Recording>(key, context, lent.key, bytes.as_mut_ptr(), 1), 1);
+            assert_eq!(bytes, [0x42], "the implementation's byte copied into C's");
+            super::transfer_flush_region::<Recording>(key, context, lent.key, written.as_ptr(), 1, mapped_box);
+            let given = if helper { super::transfer_unmap::<Recording>(key, context, lent.key, written.as_ptr(), 1) } else { super::buffer_unmap::<Recording>(key, context, lent.key, written.as_ptr(), 1) };
+            assert_eq!(given, 1, "given back");
+        }
+        let object = Object::new("Resource", 0);
+        let owned_box = mapped_box.owned(&crate::held::Held::<Recording>::new());
+        let expected = [
+            format!("buffer_map resource {object:?} level 0 usage MapFlags(2) arg4 {owned_box:?}"),
+            format!("helper_transfer_flush_region ptrans {:?} written [119] box_ {owned_box:?}", Object::new("Mapping", 1)),
+            format!("buffer_unmap transfer {:?} written [119]", Object::new("Mapping", 1)),
+            format!("helper_transfer_map prsc {object:?} level 0 usage MapFlags(2) box_ {owned_box:?}"),
+            format!("helper_transfer_flush_region ptrans {:?} written [119] box_ {owned_box:?}", Object::new("Mapping", 2)),
+            format!("helper_transfer_unmap ptrans {:?} written [119]", Object::new("Mapping", 2)),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
 }
