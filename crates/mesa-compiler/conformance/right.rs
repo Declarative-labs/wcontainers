@@ -613,10 +613,11 @@ pub fn declarations_right<M: MesaCompiler>(compiler: M) {
     assert_eq!((g.input, g.vertices_in, g.output, g.max_vertices, g.invocations, g.streams), (constants::GEOMETRY_IN_POINTS, 1, constants::GEOMETRY_OUT_POINTS, 2, 3, 2), "spirv/streams.spv");
     checked += 1;
     let evaluations = [
-        // (layout, domain, spacing, counter-clockwise, point mode)
-        ("triangles, equal_spacing, ccw", constants::TESS_TRIANGLES, constants::TESS_EQUAL, 1, 0),
-        ("quads, fractional_odd_spacing, cw", constants::TESS_QUADS, constants::TESS_FRACTIONAL_ODD, 0, 0),
-        ("isolines, fractional_even_spacing, ccw, point_mode", constants::TESS_ISOLINES, constants::TESS_FRACTIONAL_EVEN, 1, 1),
+        // (layout, domain, spacing, counter-clockwise, point mode: each domain with a spacing of another number, so a domain
+        // read as the spacing, or the spacing as the domain, shows)
+        ("triangles, fractional_odd_spacing, ccw", constants::TESS_TRIANGLES, constants::TESS_FRACTIONAL_ODD, 1, 0),
+        ("quads, fractional_even_spacing, cw", constants::TESS_QUADS, constants::TESS_FRACTIONAL_EVEN, 0, 0),
+        ("isolines, equal_spacing, ccw, point_mode", constants::TESS_ISOLINES, constants::TESS_EQUAL, 1, 1),
     ];
     for (layout, domain, spacing, counter_clockwise, point_mode) in evaluations {
         let source = DECLARING_EVALUATION_SOURCE.replace("LAYOUT", layout);
