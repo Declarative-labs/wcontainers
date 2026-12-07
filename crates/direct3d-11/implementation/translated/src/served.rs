@@ -926,7 +926,11 @@ impl<B: Gpu + 'static> Serve for Translated<B> {
         feature_levels: &[FeatureLevel],
         sdk_version: u32,
     ) -> Result<(ServedDevice<Self>, FeatureLevel, ServedDeviceContext<Self>), HResult> {
-        let asked = device_arguments(adapter.is_some(), driver_type, software, flags, feature_levels, sdk_version)?;
+        // No adapter is served (its kind is `Infallible`), so none is ever passed.
+        if let Some(held) = adapter {
+            match held.0 {}
+        }
+        let asked = device_arguments(false, driver_type, software, flags, feature_levels, sdk_version)?;
         let device = self.spawn(asked)?;
         let level = device.shared.level;
         let context = TranslatedContext { device: device.clone() };
