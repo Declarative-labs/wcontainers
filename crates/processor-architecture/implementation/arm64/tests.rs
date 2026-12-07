@@ -3307,6 +3307,50 @@ fn floating_point_lane_shapes_read_and_write_the_lanes_arm_gives() {
     }
 }
 
+/// Scalar FADD, FSUB and FMUL write IEEE 754's exact sums and products to the low bits of Vd and zero above them, as Rust's
+/// own `f64` and `f32` arithmetic gives them: a reference that shares no code with the model.
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FADD--scalar---Floating-point-add--scalar--
+#[test]
+fn scalar_floating_point_instructions_give_the_ieee_754_result() {
+    let double = |value: f64| u128::from(value.to_bits());
+    let single = |value: f32| u128::from(value.to_bits());
+    let cases = [
+        (
+            Instruction::FaddDouble,
+            double(1.5),
+            double(2.25),
+            double(1.5 + 2.25),
+        ),
+        (
+            Instruction::FsubDouble,
+            double(1.0),
+            double(3.0),
+            double(1.0 - 3.0),
+        ),
+        (
+            Instruction::FmulSingle,
+            single(3.0),
+            single(0.5),
+            single(3.0 * 0.5),
+        ),
+    ];
+    for (instruction, n, m, expected) in cases {
+        let mut before = to_state(
+            encode(instruction, &[(RD, 0), (RN, 1), (RM, 2)]),
+            READ_WRITE,
+            READ_WRITE,
+        );
+        before.processor.vector_registers[0] = u128::MAX;
+        before.processor.vector_registers[1] = n;
+        before.processor.vector_registers[2] = m;
+        let processor = before.processor.clone();
+        let (after, _) = run(to_documented(instruction), before);
+        assert_completed(&processor, &after);
+        assert_eq!(after.vector_registers[0], expected, "{instruction:?}");
+        assert_eq!(after.floating_point_status, processor.floating_point_status);
+    }
+}
+
 #[test]
 fn fcmla_by_180_degrees_subtracts_the_first_real_part_times_each_part_of_the_second() {
     // FCMLA with rot 180: Vd.re += Vn.re * -Vm.re and Vd.im += Vn.re * -Vm.im, pair by pair, from Arm's pseudocode:
