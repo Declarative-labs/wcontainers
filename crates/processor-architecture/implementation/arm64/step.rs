@@ -26,6 +26,9 @@ use crate::floating_point::FloatingPointOperation;
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::moves::move_effect;
 use crate::floating_point::moves::simulate_stated_move;
+use crate::floating_point::unrounded::simulate_stated_unrounded;
+#[cfg(verus_keep_ghost)]
+use crate::floating_point::unrounded::unrounded_effect;
 use crate::integer::simulate_integer;
 #[cfg(verus_keep_ghost)]
 use crate::integer::{effect_applied, integer_effect};
@@ -160,21 +163,22 @@ pub fn fetch<Architecture: ProcessorArchitecture<PagePermission = PagePermission
 }
 
 /// What a documented instruction that completes does: the register it writes, as (number, value, what 31 names), the
-/// flags it sets, where the next instruction is when it branches, whether it opens the exclusive monitor, and the
-/// SIMD and floating-point register it writes whole, as (number, value).
+/// flags it sets, where the next instruction is when it branches, whether it opens the exclusive monitor, the SIMD and
+/// floating-point register it writes whole, as (number, value), and FPSR after it where it writes FPSR.
 pub struct StatedEffect {
     pub write: Option<(u32, u64, RegisterThirtyOne)>,
     pub flags: Option<Nzcv>,
     pub target: Option<u64>,
     pub opens_exclusive_monitor: bool,
     pub vector: Option<(u32, u128)>,
+    pub status: Option<u64>,
 }
 
 /// What the documented instruction does with this word, where its family's simulation is proven: integer, branch,
 /// pointer authentication, the hints, barriers, SVC and what is undefined at EL0, the cryptography instructions
-/// ([`cryptography_value`]), the Advanced SIMD instructions of `simd` ([`vector_effect`]), the floating-point moves
-/// ([`move_effect`]), and the Advanced SIMD copies, modified immediates and bytewise instructions
-/// ([`advanced_simd_effect`]); none for the others.
+/// ([`cryptography_value`]), the Advanced SIMD instructions of `simd` ([`vector_effect`]), the scalar floating-point
+/// moves and the scalar floating-point instructions that round nothing ([`floating_point_effect`]), and the Advanced
+/// SIMD copies, modified immediates and bytewise instructions ([`advanced_simd_effect`]); none for the others.
 pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processor: Processor<L>, word: u32)
     -> Option<Result<StatedEffect, Exception>>
 {
@@ -203,19 +207,19 @@ pub open spec fn operation_effect<L>(
     match operation {
         Some(DocumentedOperation::Integer(operation)) => Some(
             match integer_effect(processor, word, operands, operation) {
-                Ok((write, flags)) => Ok(StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None }),
+                Ok((write, flags)) => Ok(StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None, status: None }),
                 Err(exception) => Err(exception),
             },
         ),
         Some(DocumentedOperation::Branch(operation)) => Some(
             match branch_effect(processor, word, operands, operation) {
-                Ok((write, target)) => Ok(StatedEffect { write, flags: None, target, opens_exclusive_monitor: false, vector: None }),
+                Ok((write, target)) => Ok(StatedEffect { write, flags: None, target, opens_exclusive_monitor: false, vector: None, status: None }),
                 Err(exception) => Err(exception),
             },
         ),
         Some(DocumentedOperation::PointerAuthentication(operation)) => Some(
             match pointer_authentication_effect(processor, word, operation) {
-                Ok(write) => Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector: None }),
+                Ok(write) => Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector: None, status: None }),
                 Err(exception) => Err(exception),
             },
         ),
@@ -226,6 +230,7 @@ pub open spec fn operation_effect<L>(
             target: None,
             opens_exclusive_monitor: clrex,
             vector: None,
+            status: None,
         })),
         Some(DocumentedOperation::Cryptography(operation)) => Some(Ok(StatedEffect {
             write: None,
@@ -233,30 +238,48 @@ pub open spec fn operation_effect<L>(
             target: None,
             opens_exclusive_monitor: false,
             vector: Some(cryptography_effect(processor, word, operation)),
+            status: None,
         })),
         Some(DocumentedOperation::Vector(operation)) => Some(
             match vector_effect(processor, word, operands, operation) {
-                Some(vector) => Ok(StatedEffect { write: None, flags: None, target: None, opens_exclusive_monitor: false, vector }),
+                Some(vector) => Ok(StatedEffect { write: None, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None }),
                 None => Err(Exception::UndefinedInstruction),
             },
         ),
-        Some(DocumentedOperation::FloatingPoint(operation)) => match move_effect(processor, word, operands, operation) {
-            None => None,
-            Some(Some((write, vector))) => Some(
-                Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector }),
-            ),
-            Some(None) => Some(Err(Exception::UndefinedInstruction)),
-        },
+        Some(DocumentedOperation::FloatingPoint(operation)) => floating_point_effect(processor, word, operands, operation),
         Some(DocumentedOperation::AdvancedSimd(operation)) => match advanced_simd_effect(processor, word, operation) {
             None => None,
             Some(Some((write, vector))) => Some(
-                Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector }),
+                Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None }),
             ),
             Some(None) => Some(Err(Exception::UndefinedInstruction)),
         },
         Some(DocumentedOperation::Undefined) => Some(Err(Exception::UndefinedInstruction)),
         Some(DocumentedOperation::SupervisorCall) => Some(Err(Exception::SupervisorCall { immediate: IMM16.value(word) as u16 })),
         _ => None,
+    }
+}
+
+/// What a scalar floating-point instruction does with the word and its listed operands, where its step is stated: a move
+/// ([`move_effect`]), or one that rounds nothing ([`unrounded_effect`]), which may set the flags and FPSR.
+pub open spec fn floating_point_effect<L>(
+    processor: Processor<L>,
+    word: u32,
+    operands: Seq<crate::operand::Operand>,
+    operation: FloatingPointOperation,
+) -> Option<Result<StatedEffect, Exception>> {
+    match move_effect(processor, word, operands, operation) {
+        Some(Some((write, vector))) => Some(
+            Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None }),
+        ),
+        Some(None) => Some(Err(Exception::UndefinedInstruction)),
+        None => match unrounded_effect(processor, word, operation) {
+            None | Some(Some(None)) => None,
+            Some(None) => Some(Err(Exception::UndefinedInstruction)),
+            Some(Some(Some((flags, vector, status)))) => Some(
+                Ok(StatedEffect { write: None, flags, target: None, opens_exclusive_monitor: false, vector, status: Some(status) }),
+            ),
+        },
     }
 }
 
@@ -303,13 +326,26 @@ pub open spec fn monitor_set<L>(processor: Processor<L>, effect: StatedEffect) -
     }
 }
 
-/// Whether `after` is `before` with the effect's register writes, flags and SIMD and floating-point register write.
+/// Whether `after` is `before` with the effect's register writes, flags, SIMD and floating-point register write and
+/// FPSR.
 pub open spec fn stated_applied<L>(before: Processor<L>, effect: StatedEffect, after: Processor<L>) -> bool {
     &&& after.vector_registers@ == match effect.vector {
         Some((number, value)) => before.vector_registers@.update(number as int, value),
         None => before.vector_registers@,
     }
-    &&& effect_applied(Processor { vector_registers: after.vector_registers, ..before }, after, effect.write, effect.flags)
+    &&& effect_applied(
+        Processor {
+            vector_registers: after.vector_registers,
+            floating_point_status: match effect.status {
+                Some(status) => status,
+                None => before.floating_point_status,
+            },
+            ..before
+        },
+        after,
+        effect.write,
+        effect.flags,
+    )
 }
 
 /// Applies the documented instruction encoded in the word where its family's simulation is proven, and gives where the
@@ -359,7 +395,7 @@ fn simulate_operation<LevelSpecific>(
         Some(DocumentedOperation::SupervisorCall) => Some(simulate_supervisor_call(word)),
         Some(DocumentedOperation::Cryptography(operation)) => Some(simulate_cryptography_outcome(processor, word, operation)),
         Some(DocumentedOperation::Vector(operation)) => Some(simulate_vector_outcome(processor, word, operands, operation)),
-        Some(DocumentedOperation::FloatingPoint(operation)) => simulate_move_outcome(processor, word, operands, operation),
+        Some(DocumentedOperation::FloatingPoint(operation)) => simulate_floating_point_outcome(processor, word, operands, operation),
         Some(DocumentedOperation::AdvancedSimd(operation)) => simulate_advanced_simd_outcome(processor, word, operation),
         _ => None,
     }
@@ -457,29 +493,25 @@ fn simulate_vector_outcome<LevelSpecific>(
     }
 }
 
-/// A floating-point move: its register written, and no branch; none, changing nothing, for every other floating-point
-/// operation.
-fn simulate_move_outcome<LevelSpecific>(
+/// A scalar floating-point instruction whose step is stated: its register, flags and FPSR written, and no branch; none,
+/// changing nothing, for every other floating-point operation.
+fn simulate_floating_point_outcome<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
     word: u32,
     operands: &[crate::operand::Operand],
     operation: FloatingPointOperation,
 ) -> (outcome: Option<Result<Option<u64>, Exception>>)
     ensures
-        match move_effect(*old(processor), word, operands@, operation) {
-            None => outcome is None && *final(processor) == *old(processor),
-            Some(None) => outcome == Some(Err::<Option<u64>, Exception>(Exception::UndefinedInstruction))
-                && *final(processor) == *old(processor),
-            Some(Some((write, vector))) => {
-                let effect = StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector };
-                outcome == Some(Ok::<Option<u64>, Exception>(None)) && stated_applied(*old(processor), effect, *final(processor))
-            },
-        },
+        is_stated_outcome(floating_point_effect(*old(processor), word, operands@, operation), *old(processor), *final(processor), outcome),
 {
     match simulate_stated_move(processor, word, operands, operation) {
-        None => None,
         Some(true) => Some(Ok(None)),
         Some(false) => Some(Err(Exception::UndefinedInstruction)),
+        None => match simulate_stated_unrounded(processor, word, operation) {
+            None => None,
+            Some(true) => Some(Ok(None)),
+            Some(false) => Some(Err(Exception::UndefinedInstruction)),
+        },
     }
 }
 
@@ -496,7 +528,7 @@ fn simulate_advanced_simd_outcome<LevelSpecific>(
             Some(None) => outcome == Some(Err::<Option<u64>, Exception>(Exception::UndefinedInstruction))
                 && *final(processor) == *old(processor),
             Some(Some((write, vector))) => {
-                let effect = StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector };
+                let effect = StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None };
                 outcome == Some(Ok::<Option<u64>, Exception>(None)) && stated_applied(*old(processor), effect, *final(processor))
             },
         },

@@ -101,7 +101,10 @@ const STEPPED: [(InstructionClass, usize); 11] = [
     (InstructionClass::DataProcessingRegister, 100 + 18),
     (InstructionClass::LoadsAndStores, 1 + 406 - 1),
     (InstructionClass::BranchesExceptionsAndSystem, 49 + 85 - 8),
-    (InstructionClass::FloatingPoint, 72 + MOVE_CASES),
+    (
+        InstructionClass::FloatingPoint,
+        72 + MOVE_CASES + UNROUNDED_CASES,
+    ),
     (
         InstructionClass::AdvancedSimd,
         38 + VECTOR_CASES + COPY_CASES + BYTE_CASES,
@@ -122,10 +125,11 @@ const OTHER_DECODINGS: usize = 3;
 /// recorded one's 247 less those of HINT whose hint number names an instruction of its own, plus those of that
 /// instruction (XPACLRI); and among them the words MSR (immediate), RETAASPPCR, RETABSPPCR and PRFM (register) hold but
 /// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take (250 on a chip that lacks no encoding); the states of the vector
-/// table's instructions, of the floating-point moves, of the Advanced SIMD copies and modified immediates and of the
-/// bytewise ones; and the states of the instructions the Neoverse V2 lacks but the 10 hints among them.
+/// table's instructions, of the floating-point moves and of those that round nothing, of the Advanced SIMD copies and
+/// modified immediates and of the bytewise ones; and the states of the instructions the Neoverse V2 lacks but the 10
+/// hints among them.
 const STEPPED_BY_DECODE: usize =
-    250 + VECTOR_CASES + MOVE_CASES + COPY_CASES + BYTE_CASES + LACKED_CASES - 10;
+    250 + VECTOR_CASES + MOVE_CASES + UNROUNDED_CASES + COPY_CASES + BYTE_CASES + LACKED_CASES - 10;
 
 /// The deciding state of each Advanced SIMD instruction of `simd.rs`'s vector table: ADD, SUB, MUL, PMUL, AND, BIC,
 /// ORR, ORN, EOR, CMEQ, CMGT, CMHI, CMGE, CMHS, CMTST, SMAX, UMAX, SMIN, UMIN, SABD, UABD, SHADD, UHADD, SHSUB, UHSUB,
@@ -138,6 +142,10 @@ const VECTOR_CASES: usize = 40 + 18 + 10;
 /// a floating-point register, W and S, W and H, X and D, X and H, each way (8); to and from a vector's upper doubleword
 /// (2); and of an immediate, half, single and double precision (3).
 const MOVE_CASES: usize = 3 + 8 + 2 + 3;
+
+/// The deciding state of each scalar floating-point instruction that rounds nothing, in half, single and double
+/// precision: FABS, FNEG and FCSEL (9), FCMP and FCMPE of a register and with zero (12), and FCCMP and FCCMPE (6).
+const UNROUNDED_CASES: usize = 3 + 3 + 3 + 12 + 6;
 
 /// The deciding state of each Advanced SIMD copy: DUP of an element, of a general-purpose register and to a scalar,
 /// INS of a general-purpose register and of an element, UMOV to W and to X and SMOV to W and to X (9); and of each

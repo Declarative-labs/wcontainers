@@ -29,6 +29,12 @@ use crate::{Exception, Instruction, Processor};
 pub mod lanes;
 pub mod moves;
 
+pub mod scalable_elements;
+pub mod sve_remaining_elements;
+pub mod unrounded;
+
+vstd::prelude::verus! {
+
 /// [FPCR](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register)'s fields this module reads, as single bits or the rounding mode's lowest bit.
 pub const ALTERNATIVE_HALF: u64 = 1 << 26;
 pub const DEFAULT_NAN: u64 = 1 << 25;
@@ -36,6 +42,12 @@ pub const FLUSH_TO_ZERO: u64 = 1 << 24;
 pub const ROUNDING_MODE_SHIFT: u32 = 22;
 pub const ROUNDING_MODE_BITS: u32 = 2;
 pub const FLUSH_HALF_TO_ZERO: u64 = 1 << 19;
+/// FEAT_AFP's fields FIZ<0>, AH<1> and NEP<2>, which change the handling of denormals, NaNs and the upper bits of a
+/// scalar's register where set; zero on a chip without FEAT_AFP.
+pub const ALTERNATE_HANDLING: u64 = 0b111;
+/// The trap enables IOE<8>, DZE<9>, OFE<10>, UFE<11>, IXE<12> and IDE<15>: where one is set on a chip that traps, the
+/// exception traps instead of setting its cumulative flag; zero on a chip that does not trap.
+pub const TRAP_ENABLES: u64 = 0x9F00;
 
 /// [FPSR](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPSR--Floating-point-Status-Register)'s cumulative exception flags.
 pub const INVALID_OPERATION: u64 = 1 << 0;
@@ -45,8 +57,7 @@ pub const UNDERFLOW: u64 = 1 << 3;
 pub const INEXACT: u64 = 1 << 4;
 pub const INPUT_DENORMAL: u64 = 1 << 7;
 
-pub mod scalable_elements;
-pub mod sve_remaining_elements;
+} // verus!
 
 /// The bits of the fraction of a half-precision value, which Rust's stable types do not name.
 const HALF_FRACTION_BITS: u32 = 10;
