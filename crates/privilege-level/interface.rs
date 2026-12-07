@@ -17,7 +17,7 @@ pub trait PrivilegeLevel {
     // VERUS: no `impl Trait` in a trait.
     type SpecificInstructions: Iterator<Item = Self::PrivilegedInstruction>;
 
-    /// `==` on the instructions this level adds holds exactly for the same value.
+    /// `==` on this level's instructions is identity.
     proof fn equality_is_identity()
         ensures
             vstd::laws_eq::obeys_concrete_eq::<Self::PrivilegedInstruction>(),
@@ -29,7 +29,7 @@ pub trait PrivilegeLevel {
             vstd::pervasive::obeys_clone_eq::<Self::PrivilegedProcessorSubset>(),
     ;
 
-    /// Returns the set of instructions this level adds.
+    /// Returns the set of instructions whose behavior is specific to this level.
     fn list_specific_instructions() -> Self::SpecificInstructions;
 }
 
