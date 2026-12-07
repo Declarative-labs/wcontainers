@@ -3698,3 +3698,62 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - Suite at 0e0ccbd05, fresh clone (MEASURED, ARM64): webgl on Mesa 252, OpenGL ES direct 18, recording, gpu and
   trace 669, webgpu on lavapipe 447 passed with the known 3 failed and 4 ignored, shaders 158 and 5 ignored;
   clippy, fmt and the wasm32 builds exit 0; Cargo.lock unchanged.
+
+## The forty-fifth run (2026-12-07): his volatile-bytes rule followed, the check's N02 and N11 caught, recording's 59
+
+- His main 18bee0e91 merged (29bc40d82, a clean merge); his 41 interface files are byte-identical at the tip
+  (MEASURED, fetched again at the end). His new rule (a condition the caller knows is a `requires`) is followed
+  by every graphics call of a changed `VolatileBytes` method, each now asking only for bytes inside the view:
+  - `gpu` interface 283, 300 (`write_buffer_from`, `write_texture_from` defaults): the copy is as long as the
+    bytes; the count returned before was dropped. 411 (`finish_read_into` default): the copy is as long as `dst`.
+  - webgpu memory.rs 664 and 821 (the held reader): no count; 731 (`write_now`) reads `min(left, 4096)` bytes a
+    part, where before it asked 4096 and took the count; 1038 (`staging_rows`) is kept inside the bytes by
+    `write_texels`' span check; 817 reads the whole; 2256 (`finish_read_into`) cuts a run at the end of `dst`
+    and drops one starting past it, as before.
+  - shader-converters linked 112: the copy is as long as the allocation (`StandaloneVolatileBytes` is gone).
+  - conformance `Drifting` reads and writes exactly what is asked and panics past its end, so a caller breaking
+    the requirement fails its test (`a_read_or_write_past_the_end_panics`, `array_reads_and_writes_...`).
+  - New webgpu tests: `a_read_back_finished_into_shorter_bytes_fills_them_and_drops_the_rest` (8, 16, 20 bytes
+    of 16-byte rows) and `a_texture_write_from_held_bytes_short_of_its_rows_is_refused` (rows 20 apart).
+- The check's blocking items: N02 (the block-grid term alone) is CAUGHT by `regions_outside_their_level_lose_the_device`,
+  whose two off-grid cases now keep their extent inside the level ([2,0]+[2,4], [0,2]+[4,2]); N11 (read_back_now's
+  region check) is CAUGHT by its new `read back now` call. Siblings: webgpu's decoded-block grid terms (WGX, WGY)
+  CAUGHT; recording's grid terms are removed, as every format the recorder holds has blocks of one texel (new test
+  `every_format_held_has_blocks_of_one_texel`).
+- Non-blocking: P1 and P7 CAUGHT by `a_replaced_attachment_takes_the_fronts_store_op_and_is_copied_back_only_when_stored`;
+  n06 CAUGHT on webgpu (`the_occlusion_counter_counts_every_sample_that_passes`); k06, w06 and w10 CAUGHT in
+  Chrome 155, and w07 in Chrome without WEBGL_stencil_texturing (MEASURED, gi-r45bb). Equivalent, each a plant
+  that adds code: W4D (a depth-only source into a combined format: the stencil arm refuses the same input) and r01
+  (a skip of textures with no host copy: their `drawn` and `minimum` marks are read only where a host copy is).
+  k20 waits on ANGLE on Direct3D 11.
+- The browser host lacked 18 shared tests (and this run's 4); all 22 are listed now. One fails in Chrome 155 on
+  SwiftShader (MEASURED): `programs_read_a_view_from_its_own_first_level_and_layer`, a `texelFetch` of a unit that
+  is also sampled (so its base level is raised) reads 0 at texel (1, 1) of the view's level 0, ANGLE on Vulkan's
+  known fault with a raised base level. Open, first in the next list.
+- Recording's older guard-term list: 62 plants found again by their text, 7 gone with their code; 59 CAUGHT and the
+  last 2 (LogicalAnd, LogicalOr of booleans, which WGSL lowers to branches) CAUGHT by
+  `dispatches_combine_booleans_by_logical_operators`. Removed as reached by nothing: the boolean capture arm, the
+  second blend source in draws (the recorder now refuses such a program as DUAL_SOURCE_BLEND absent), the return
+  out of a continuing block, the matrix term of multiplies, a 3D attachment's layer term, the merging of row
+  ranges. New tests in recording: compute (capture limits, two read-only bindings, booleans, vector stores, signed
+  captures), rules (indirect arguments' scope and usage, a stream no attribute reads, read-only depth, cube
+  sampling refused, a discard in continuing, storage formats, view formats, multisampled copies, aspect copies,
+  caps facts) and the shared suite (normalised blend clamps, slope-only and float depth offsets, a depth test with
+  no depth aspect, min and max ignoring factors).
+- webgl caps: SAMPLE_SHADING needs both sample extensions, RESOLVE exactly for multisampled float formats
+  (`resolves`), sample counts as bits (`sample_bits`), each tested.
+- cargo-mutants 27.1.0 over the run's code diff (MEASURED): webgpu memory.rs 6 caught 2 unviable; gpu interface 2
+  caught; recording recorder.rs 20 caught 7 unviable, compute.rs 4 caught, draw.rs 1 caught, program.rs 1 caught
+  3 unviable 1 hang (CAUGHT by a hang); shader-converters linked 3 caught; webgl caps.rs 13 caught 1 unviable.
+  The 11 mutants of the suite's own new test functions (a test replaced by nothing passes) are not counted.
+- webgl's whole guard-term list (501 plants of code terms at a3b36f812, 3 workers from each end, stopped to hand
+  the rest on): 266 run, 116 CAUGHT, 140 SURVIVED, 10 DID NOT BUILD (shader errors); 235 not run (names kept in
+  scratch r45/out/webgl-terms/not-run.txt). Survivors by file: shader.rs 60, convert.rs 25, host.rs 24, format.rs
+  17, implementation.rs 11, caps.rs 6 (all 6 CAUGHT at 9be822336), state.rs 5, depth.rs 1, platform.rs 1. Most of
+  convert.rs's are copy routes a draw takes or not, with the same texels either way.
+- Suite at 9be822336, fresh clone (MEASURED, ARM64, gi-r45h): webgl on Mesa 260, OpenGL ES direct 18, recording,
+  gpu and trace 706, webgpu on lavapipe 453 passed with the known 3 failed and 4 ignored, shaders 158 and 5
+  ignored, shader converters 14; clippy, fmt and the wasm32 check exit 0; Cargo.lock 65f42437ee80278e (his main's)
+  unchanged by the run's jobs.
+- Open, in order: the Chrome failure above; webgl's 140 guard-term survivors and its 235 terms not run; k20 (ANGLE
+  on Direct3D 11); the x86 rerun.
