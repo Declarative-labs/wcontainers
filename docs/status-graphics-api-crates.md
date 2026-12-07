@@ -2622,3 +2622,67 @@ Measured on ARM64 from fresh clones of pushed commits:
   without a resource. A union rule may now name an object's field (`*resource->target`).
 - Left of AC8 step 2: the mapping group (buffer_map, buffer_unmap, the transfer vtable's three, texture_map,
   texture_unmap, transfer_flush_region, the two SameAs). Then the Gallium fuzzer, G4 and G9.
+
+## Run 44 (2026-12-07): his volatile-bytes rule followed, check 43's items, AC8 step 2's mapping group (logs in wcontainers-scratch/graphics-api-crates/r44/)
+
+- His main 18bee0e91 merged first (632a577dc). His 2026-12-06 volatile-bytes change: bounds are a `requires`, nothing
+  is returned, a release build of his pointer view checks no bound. Every call this track makes now checks the length
+  first: ForeignLent (the system's lent memory) cuts each read, write and copy to its own length (`fitting`); the C
+  side's output bytes lent to an implementation are a new `CheckedBytes`, which cuts every call to the view (before,
+  the implementation got his pointer view itself, which would now copy past the end); a shadow's fill, empty and clear
+  are sized from the one `len` the glue asks. The test doubles (the harness's, the hostile and recording crates')
+  follow the new signatures and keep their clamping. check-output.sh copies the repository crates the written ones
+  name, and those they name in turn (his main added machine-owned), with the repository's lock.
+- Check 43's blocking item 1 (the shader images' flags): the views now give single_layer_view and is_2d_view_of_3d
+  different values, each way round; a texture's view has PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER (still read as `tex`); the
+  tex2d buffer view has the read and write bits too. C05, C06, C07, C10 and C16 are caught.
+- Its siblings, every copy function of the track: a generated plain-copies test (`every_plain_copy_keeps_each_field_s_own_value`)
+  fills each of the 16 structures of numbers and flags in 10 seeds (`filled_seeded`: from seed 1 each narrow field
+  takes one bit of its own number, so any two differ in some seed) and checks flat.c's copy and flat.rs's owned value;
+  the capabilities test runs 11 seeds the same way; the blit's six flags each take their own bit across three blits.
+  Sibling plant lists (one plant per field: its value taken from a sibling instead): Gallium 1,308, the Mesa compiler's
+  103, the Direct3D 11 codecs' per set.
+- Check 43's blocking item 2 (the Direct3D 11 bar after the merge): fixed by the port above (lent.rs imported the old
+  trait names; check-output.sh lacked machine-owned).
+- Check 43's non-blocking item 2: a union's object condition now reads the object once (`read_resource`), the key and the
+  member chosen from that one read, so a pointer Mesa changes meanwhile is never read twice.
+- AC8 step 2, the mapping group: buffer_map and buffer_unmap, the transfer helper's transfer_map, transfer_unmap and
+  transfer_flush_region (which Mesa's own texture_map, texture_unmap and transfer_flush_region call), served. C lends
+  Mesa its own copy of the implementation's bytes and copies them once more before Rust reads them; the transfer holds
+  a reference of its resource until its unmap. The helper's resource_create and resource_destroy (the plan's two
+  SameAs) are reached by nothing (the helper calls them only from u_transfer_helper_resource_create, which the glue's
+  screen does not use) and are left unset. GALLIUM SERVED 98 of 100, 2 reached by nothing.
+- Also found and fixed: the Direct3D 11 codecs' sibling plants survived (the slice's 56 nearly all, the glue set's 61 of
+  the first 64): a generated test now reads and writes back every field of every record set alone
+  (`every_field_is_read_and_written_at_its_own_offset`); the Mesa compiler's tessellation cases gave each domain the
+  spacing of its own number; a mapping of one byte is now tested; `read_text` has a test of its own (a mutant of
+  MOST_TEXT_UNITS lived); the plan's two SameAs pointers and a check of them were reached by nothing and went.
+
+Measured on ARM64 from fresh clones of pushed commits (logs and lists in wcontainers-scratch/graphics-api-crates/r44/):
+- At 812eb640a and ac1b9f4fb (Gallium): regen REPORT SAME; Gallium 105 then 106 passed in debug and in release, the plain
+  build and both clippy runs 0; plants all caught: mine43-check-r44 17 (C05, C06, C07, C10, C16 among them),
+  mine44-images 51, mine44-mappings 120, mine44-mappings-asan 4, counts 62, mine43-copies 21, mine42-generic-r43 23,
+  mine42-asan 1, mine42-leak 1, mine43-build 5, gallium-cleanup 15, gallium-recording 15, siblings-gallium-fix 1;
+  mine42-hand-r43 7 of 8 (M04 by mine42-leak) and mine42-check-r43 13 of 14 (K14 fails to link without the feature,
+  mine42-nohostile), as in run 43.
+- At 4281e144c (flat.c and flat.rs as at the tip): siblings-gallium 1,306 of 1,308 caught, 2 did not build (one written
+  again with a sibling of its own type and caught; point_size_fixed has no sibling of its owned type); gallium-flags 992.
+- At 0220fbcca (Gallium as at the tip): gallium-caps 799, mine41-gallium 150, mine41b-gallium 50, mine40-gallium 11,
+  mine38-front 9, mine38-front-asan 1, front 16 of 17 (F09 by front-leak, 1), mine21c 8, texture 42, texture-leak 1,
+  mine39-gallium 13, mipmap 20, release 6, clear 26; siblings-mesa 102 of 103, the one left caught at c9fdd8a68 with the
+  Mesa compiler's suite passing.
+- At 3349ca3af (the Direct3D 11 sets): check-output both sets 0 and IDENTICAL, clippy 0 on every target of both, the
+  generator's clippy 0 and tests 95 + 3 (the held hashes), COM lib 55, round trip 29, C caller honest 185 of 192 and 633
+  of 635 reached, shapes 18 and 426 calls with 0 not as passed, harness 50 of 50 and under AddressSanitizer 25 of 25 with
+  0 reports, harness lib 14, recorder hostile 61, lies 12 and effects 1 alone on each set, every conformance run 0, fuzz
+  under AddressSanitizer one million calls in each of the six modes with 0 promises broken; plants: the codecs' siblings
+  48 of 48 (slice) and 228 of 228 (glue), lent44 14, lent-r44 20, mine38-lent-r44 11, mine37-slice-r44 11,
+  mine37-glue-r44 6, mine37-glue2c-r44 3, map 7, mine38-glue 4, mine38-caller 2, rules-r44 7.
+- At 5f8d5663f (the pool tests' size classes, the last code change): both sets 0, IDENTICAL, clippy 0 on every target,
+  the held hashes; COM lib 55 in debug and in release three times each; the lent lists as above, all caught.
+- cargo-mutants 27.1.0 over every line of the generator this run changed (632a577dc to ac1b9f4fb, in three runs): 209 +
+  9 + 59 mutants, 0 missed, 0 timeouts; over the two templates (lent.rs, pointers.rs) as the slice writes them, at 5f8d5663f:
+  73, 59 caught, 0 missed, 2 timeouts (Shadow::clear's loop made endless), 12 unviable.
+- Left: the Gallium fuzzer, G4 and G9 (each needs a whole context served, which the mapping group completes); AC4 (the
+  orchestrator's join of this branch with graphics-api-crates-direct3d-layout); AC9 (the Windows desktop); shipping a
+  DLL (his question 1). The fuzz here ran one million calls a mode, not AC2's ten million in three seeds.
