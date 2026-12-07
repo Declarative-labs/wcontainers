@@ -5,6 +5,7 @@
 
 use super::*;
 use super::arm_step::*;
+use super::arm_complete::*;
 use core::convert::Infallible;
 use wcontainers_processor_architecture_arm64::Instruction;
 use wcontainers_processor_architecture_arm64::branch::decoded_branch;
@@ -16,9 +17,9 @@ use wcontainers_processor_architecture_arm64::encoding::fixed_bits;
 
 verus! {
 
-/// How many rows there are: 128.
+/// How many rows there are: 131.
 pub open spec fn row_count() -> int {
-    128
+    131
 }
 
 /// The instruction of each row.
@@ -228,56 +229,62 @@ pub open spec fn row_instruction(j: int) -> Instruction<Infallible> {
     } else if j == 101 {
         Instruction::Sbcs64
     } else if j == 102 {
-        Instruction::Ccmn32
+        Instruction::Rmif
     } else if j == 103 {
-        Instruction::Ccmp32
+        Instruction::Setf8
     } else if j == 104 {
-        Instruction::Ccmn64
+        Instruction::Setf16
     } else if j == 105 {
-        Instruction::Ccmp64
+        Instruction::Ccmn32
     } else if j == 106 {
-        Instruction::CcmnImmediate32
+        Instruction::Ccmp32
     } else if j == 107 {
-        Instruction::CcmpImmediate32
+        Instruction::Ccmn64
     } else if j == 108 {
-        Instruction::CcmnImmediate64
+        Instruction::Ccmp64
     } else if j == 109 {
-        Instruction::CcmpImmediate64
+        Instruction::CcmnImmediate32
     } else if j == 110 {
-        Instruction::Csel32
+        Instruction::CcmpImmediate32
     } else if j == 111 {
-        Instruction::Csinc32
+        Instruction::CcmnImmediate64
     } else if j == 112 {
-        Instruction::Csinv32
+        Instruction::CcmpImmediate64
     } else if j == 113 {
-        Instruction::Csneg32
+        Instruction::Csel32
     } else if j == 114 {
-        Instruction::Csel64
+        Instruction::Csinc32
     } else if j == 115 {
-        Instruction::Csinc64
+        Instruction::Csinv32
     } else if j == 116 {
-        Instruction::Csinv64
+        Instruction::Csneg32
     } else if j == 117 {
-        Instruction::Csneg64
+        Instruction::Csel64
     } else if j == 118 {
-        Instruction::Madd32
+        Instruction::Csinc64
     } else if j == 119 {
-        Instruction::Msub32
+        Instruction::Csinv64
     } else if j == 120 {
-        Instruction::Madd64
+        Instruction::Csneg64
     } else if j == 121 {
-        Instruction::Msub64
+        Instruction::Madd32
     } else if j == 122 {
-        Instruction::Smaddl
+        Instruction::Msub32
     } else if j == 123 {
-        Instruction::Smsubl
+        Instruction::Madd64
     } else if j == 124 {
-        Instruction::Smulh64
+        Instruction::Msub64
     } else if j == 125 {
-        Instruction::Umaddl
+        Instruction::Smaddl
     } else if j == 126 {
-        Instruction::Umsubl
+        Instruction::Smsubl
     } else if j == 127 {
+        Instruction::Smulh64
+    } else if j == 128 {
+        Instruction::Umaddl
+    } else if j == 129 {
+        Instruction::Umsubl
+    } else if j == 130 {
         Instruction::Umulh64
     } else {
         vstd::pervasive::arbitrary()
@@ -491,56 +498,62 @@ pub open spec fn row_fixed(j: int) -> FixedBits {
     } else if j == 101 {
         FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }
     } else if j == 102 {
-        FixedBits { mask: 0xffe00c10, value: 0x3a400000 }
+        FixedBits { mask: 0xffe07c10, value: 0xba000400 }
     } else if j == 103 {
-        FixedBits { mask: 0xffe00c10, value: 0x7a400000 }
+        FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }
     } else if j == 104 {
-        FixedBits { mask: 0xffe00c10, value: 0xba400000 }
+        FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }
     } else if j == 105 {
-        FixedBits { mask: 0xffe00c10, value: 0xfa400000 }
+        FixedBits { mask: 0xffe00c10, value: 0x3a400000 }
     } else if j == 106 {
-        FixedBits { mask: 0xffe00c10, value: 0x3a400800 }
+        FixedBits { mask: 0xffe00c10, value: 0x7a400000 }
     } else if j == 107 {
-        FixedBits { mask: 0xffe00c10, value: 0x7a400800 }
+        FixedBits { mask: 0xffe00c10, value: 0xba400000 }
     } else if j == 108 {
-        FixedBits { mask: 0xffe00c10, value: 0xba400800 }
+        FixedBits { mask: 0xffe00c10, value: 0xfa400000 }
     } else if j == 109 {
-        FixedBits { mask: 0xffe00c10, value: 0xfa400800 }
+        FixedBits { mask: 0xffe00c10, value: 0x3a400800 }
     } else if j == 110 {
-        FixedBits { mask: 0xffe00c00, value: 0x1a800000 }
+        FixedBits { mask: 0xffe00c10, value: 0x7a400800 }
     } else if j == 111 {
-        FixedBits { mask: 0xffe00c00, value: 0x1a800400 }
+        FixedBits { mask: 0xffe00c10, value: 0xba400800 }
     } else if j == 112 {
-        FixedBits { mask: 0xffe00c00, value: 0x5a800000 }
+        FixedBits { mask: 0xffe00c10, value: 0xfa400800 }
     } else if j == 113 {
-        FixedBits { mask: 0xffe00c00, value: 0x5a800400 }
+        FixedBits { mask: 0xffe00c00, value: 0x1a800000 }
     } else if j == 114 {
-        FixedBits { mask: 0xffe00c00, value: 0x9a800000 }
+        FixedBits { mask: 0xffe00c00, value: 0x1a800400 }
     } else if j == 115 {
-        FixedBits { mask: 0xffe00c00, value: 0x9a800400 }
+        FixedBits { mask: 0xffe00c00, value: 0x5a800000 }
     } else if j == 116 {
-        FixedBits { mask: 0xffe00c00, value: 0xda800000 }
+        FixedBits { mask: 0xffe00c00, value: 0x5a800400 }
     } else if j == 117 {
-        FixedBits { mask: 0xffe00c00, value: 0xda800400 }
+        FixedBits { mask: 0xffe00c00, value: 0x9a800000 }
     } else if j == 118 {
-        FixedBits { mask: 0xffe08000, value: 0x1b000000 }
+        FixedBits { mask: 0xffe00c00, value: 0x9a800400 }
     } else if j == 119 {
-        FixedBits { mask: 0xffe08000, value: 0x1b008000 }
+        FixedBits { mask: 0xffe00c00, value: 0xda800000 }
     } else if j == 120 {
-        FixedBits { mask: 0xffe08000, value: 0x9b000000 }
+        FixedBits { mask: 0xffe00c00, value: 0xda800400 }
     } else if j == 121 {
-        FixedBits { mask: 0xffe08000, value: 0x9b008000 }
+        FixedBits { mask: 0xffe08000, value: 0x1b000000 }
     } else if j == 122 {
-        FixedBits { mask: 0xffe08000, value: 0x9b200000 }
+        FixedBits { mask: 0xffe08000, value: 0x1b008000 }
     } else if j == 123 {
-        FixedBits { mask: 0xffe08000, value: 0x9b208000 }
+        FixedBits { mask: 0xffe08000, value: 0x9b000000 }
     } else if j == 124 {
-        FixedBits { mask: 0xffe08000, value: 0x9b400000 }
+        FixedBits { mask: 0xffe08000, value: 0x9b008000 }
     } else if j == 125 {
-        FixedBits { mask: 0xffe08000, value: 0x9ba00000 }
+        FixedBits { mask: 0xffe08000, value: 0x9b200000 }
     } else if j == 126 {
-        FixedBits { mask: 0xffe08000, value: 0x9ba08000 }
+        FixedBits { mask: 0xffe08000, value: 0x9b208000 }
     } else if j == 127 {
+        FixedBits { mask: 0xffe08000, value: 0x9b400000 }
+    } else if j == 128 {
+        FixedBits { mask: 0xffe08000, value: 0x9ba00000 }
+    } else if j == 129 {
+        FixedBits { mask: 0xffe08000, value: 0x9ba08000 }
+    } else if j == 130 {
         FixedBits { mask: 0xffe08000, value: 0x9bc00000 }
     } else {
         vstd::pervasive::arbitrary()
@@ -805,6 +818,12 @@ pub open spec fn row_reserved(j: int) -> Seq<FixedBits> {
         seq![]
     } else if j == 127 {
         seq![]
+    } else if j == 128 {
+        seq![]
+    } else if j == 129 {
+        seq![]
+    } else if j == 130 {
+        seq![]
     } else {
         vstd::pervasive::arbitrary()
     }
@@ -1017,56 +1036,62 @@ pub open spec fn row_operands(j: int) -> Seq<Operand> {
     } else if j == 101 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 102 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 15, width: 6 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 })]
     } else if j == 103 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 104 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 105 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 106 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 107 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 108 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 109 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 110 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 111 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 112 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }), Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }), Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 113 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 114 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 115 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 116 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 117 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 118 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 119 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 120 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::Condition(Field { lowest_bit: 12, width: 4 })]
     } else if j == 121 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 122 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 123 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 124 {
-        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 125 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 126 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else if j == 127 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 128 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 129 {
+        seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
+    } else if j == 130 {
         seq![Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }, Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }]
     } else {
         vstd::pervasive::arbitrary()
@@ -1178,6 +1203,9 @@ pub open spec fn row_patterns() -> Seq<FixedBits> {
         FixedBits { mask: 0xffe0fc00, value: 0xba000000 },
         FixedBits { mask: 0xffe0fc00, value: 0xda000000 },
         FixedBits { mask: 0xffe0fc00, value: 0xfa000000 },
+        FixedBits { mask: 0xffe07c10, value: 0xba000400 },
+        FixedBits { mask: 0xfffffc1f, value: 0x3a00080d },
+        FixedBits { mask: 0xfffffc1f, value: 0x3a00480d },
         FixedBits { mask: 0xffe00c10, value: 0x3a400000 },
         FixedBits { mask: 0xffe00c10, value: 0x7a400000 },
         FixedBits { mask: 0xffe00c10, value: 0xba400000 },
@@ -2844,10 +2872,58 @@ proof fn lemma_row_101()
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(101)) == (v & row_fixed(101).mask == row_fixed(101).value));
 }
 
-/// Row 102: Ccmn32 (compare-register).
+/// Row 102: Rmif (rotate-into-flags).
 proof fn lemma_row_102()
     ensures
         row_meaning(102),
+{
+    assert(decoded_integer(FixedBits { mask: 0xffe07c10, value: 0xba000400 }) is Some) by {
+        reveal(decoded_integer);
+        assert(decoded_integer(FixedBits { mask: 0xffe07c10, value: 0xba000400 }) is Some) by (compute_only);
+    }
+    assert(fixed_bits(Instruction::<Infallible>::Rmif) == FixedBits { mask: 0xffe07c10, value: 0xba000400 }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Rmif, FixedBits { mask: 0xffe07c10, value: 0xba000400 })) by (compute_only);
+    assert(writes_only_rd(row_operands(102))) by (compute_only);
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(102)) == (v & row_fixed(102).mask == row_fixed(102).value));
+}
+
+/// Row 103: Setf8 (evaluate-into-flags).
+proof fn lemma_row_103()
+    ensures
+        row_meaning(103),
+{
+    assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) is Some) by {
+        reveal(decoded_integer);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) is Some) by (compute_only);
+    }
+    assert(fixed_bits(Instruction::<Infallible>::Setf8) == FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Setf8, FixedBits { mask: 0xfffffc1f, value: 0x3a00080d })) by (compute_only);
+    assert(writes_only_rd(row_operands(103))) by (compute_only);
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(103)) == (v & row_fixed(103).mask == row_fixed(103).value));
+}
+
+/// Row 104: Setf16 (evaluate-into-flags).
+proof fn lemma_row_104()
+    ensures
+        row_meaning(104),
+{
+    assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) is Some) by {
+        reveal(decoded_integer);
+        assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) is Some) by (compute_only);
+    }
+    assert(fixed_bits(Instruction::<Infallible>::Setf16) == FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) by (compute_only);
+    assert(!is_hint_without_feature(Instruction::<Infallible>::Setf16, FixedBits { mask: 0xfffffc1f, value: 0x3a00480d })) by (compute_only);
+    assert(writes_only_rd(row_operands(104))) by (compute_only);
+    reveal(is_applied);
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(104)) == (v & row_fixed(104).mask == row_fixed(104).value));
+}
+
+/// Row 105: Ccmn32 (compare-register).
+proof fn lemma_row_105()
+    ensures
+        row_meaning(105),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) is Some) by {
         reveal(decoded_integer);
@@ -2855,15 +2931,15 @@ proof fn lemma_row_102()
     }
     assert(fixed_bits(Instruction::<Infallible>::Ccmn32) == FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmn32, FixedBits { mask: 0xffe00c10, value: 0x3a400000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(102))) by (compute_only);
+    assert(writes_only_rd(row_operands(105))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(102)) == (v & row_fixed(102).mask == row_fixed(102).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(105)) == (v & row_fixed(105).mask == row_fixed(105).value));
 }
 
-/// Row 103: Ccmp32 (compare-register).
-proof fn lemma_row_103()
+/// Row 106: Ccmp32 (compare-register).
+proof fn lemma_row_106()
     ensures
-        row_meaning(103),
+        row_meaning(106),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) is Some) by {
         reveal(decoded_integer);
@@ -2871,15 +2947,15 @@ proof fn lemma_row_103()
     }
     assert(fixed_bits(Instruction::<Infallible>::Ccmp32) == FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmp32, FixedBits { mask: 0xffe00c10, value: 0x7a400000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(103))) by (compute_only);
+    assert(writes_only_rd(row_operands(106))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(103)) == (v & row_fixed(103).mask == row_fixed(103).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(106)) == (v & row_fixed(106).mask == row_fixed(106).value));
 }
 
-/// Row 104: Ccmn64 (compare-register).
-proof fn lemma_row_104()
+/// Row 107: Ccmn64 (compare-register).
+proof fn lemma_row_107()
     ensures
-        row_meaning(104),
+        row_meaning(107),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400000 }) is Some) by {
         reveal(decoded_integer);
@@ -2887,15 +2963,15 @@ proof fn lemma_row_104()
     }
     assert(fixed_bits(Instruction::<Infallible>::Ccmn64) == FixedBits { mask: 0xffe00c10, value: 0xba400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmn64, FixedBits { mask: 0xffe00c10, value: 0xba400000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(104))) by (compute_only);
+    assert(writes_only_rd(row_operands(107))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(104)) == (v & row_fixed(104).mask == row_fixed(104).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(107)) == (v & row_fixed(107).mask == row_fixed(107).value));
 }
 
-/// Row 105: Ccmp64 (compare-register).
-proof fn lemma_row_105()
+/// Row 108: Ccmp64 (compare-register).
+proof fn lemma_row_108()
     ensures
-        row_meaning(105),
+        row_meaning(108),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) is Some) by {
         reveal(decoded_integer);
@@ -2903,15 +2979,15 @@ proof fn lemma_row_105()
     }
     assert(fixed_bits(Instruction::<Infallible>::Ccmp64) == FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmp64, FixedBits { mask: 0xffe00c10, value: 0xfa400000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(105))) by (compute_only);
+    assert(writes_only_rd(row_operands(108))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(105)) == (v & row_fixed(105).mask == row_fixed(105).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(108)) == (v & row_fixed(108).mask == row_fixed(108).value));
 }
 
-/// Row 106: CcmnImmediate32 (compare-immediate).
-proof fn lemma_row_106()
+/// Row 109: CcmnImmediate32 (compare-immediate).
+proof fn lemma_row_109()
     ensures
-        row_meaning(106),
+        row_meaning(109),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) is Some) by {
         reveal(decoded_integer);
@@ -2919,15 +2995,15 @@ proof fn lemma_row_106()
     }
     assert(fixed_bits(Instruction::<Infallible>::CcmnImmediate32) == FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::CcmnImmediate32, FixedBits { mask: 0xffe00c10, value: 0x3a400800 })) by (compute_only);
-    assert(writes_only_rd(row_operands(106))) by (compute_only);
+    assert(writes_only_rd(row_operands(109))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(106)) == (v & row_fixed(106).mask == row_fixed(106).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(109)) == (v & row_fixed(109).mask == row_fixed(109).value));
 }
 
-/// Row 107: CcmpImmediate32 (compare-immediate).
-proof fn lemma_row_107()
+/// Row 110: CcmpImmediate32 (compare-immediate).
+proof fn lemma_row_110()
     ensures
-        row_meaning(107),
+        row_meaning(110),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) is Some) by {
         reveal(decoded_integer);
@@ -2935,15 +3011,15 @@ proof fn lemma_row_107()
     }
     assert(fixed_bits(Instruction::<Infallible>::CcmpImmediate32) == FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::CcmpImmediate32, FixedBits { mask: 0xffe00c10, value: 0x7a400800 })) by (compute_only);
-    assert(writes_only_rd(row_operands(107))) by (compute_only);
+    assert(writes_only_rd(row_operands(110))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(107)) == (v & row_fixed(107).mask == row_fixed(107).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(110)) == (v & row_fixed(110).mask == row_fixed(110).value));
 }
 
-/// Row 108: CcmnImmediate64 (compare-immediate).
-proof fn lemma_row_108()
+/// Row 111: CcmnImmediate64 (compare-immediate).
+proof fn lemma_row_111()
     ensures
-        row_meaning(108),
+        row_meaning(111),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400800 }) is Some) by {
         reveal(decoded_integer);
@@ -2951,15 +3027,15 @@ proof fn lemma_row_108()
     }
     assert(fixed_bits(Instruction::<Infallible>::CcmnImmediate64) == FixedBits { mask: 0xffe00c10, value: 0xba400800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::CcmnImmediate64, FixedBits { mask: 0xffe00c10, value: 0xba400800 })) by (compute_only);
-    assert(writes_only_rd(row_operands(108))) by (compute_only);
+    assert(writes_only_rd(row_operands(111))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(108)) == (v & row_fixed(108).mask == row_fixed(108).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(111)) == (v & row_fixed(111).mask == row_fixed(111).value));
 }
 
-/// Row 109: CcmpImmediate64 (compare-immediate).
-proof fn lemma_row_109()
+/// Row 112: CcmpImmediate64 (compare-immediate).
+proof fn lemma_row_112()
     ensures
-        row_meaning(109),
+        row_meaning(112),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) is Some) by {
         reveal(decoded_integer);
@@ -2967,15 +3043,15 @@ proof fn lemma_row_109()
     }
     assert(fixed_bits(Instruction::<Infallible>::CcmpImmediate64) == FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::CcmpImmediate64, FixedBits { mask: 0xffe00c10, value: 0xfa400800 })) by (compute_only);
-    assert(writes_only_rd(row_operands(109))) by (compute_only);
+    assert(writes_only_rd(row_operands(112))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(109)) == (v & row_fixed(109).mask == row_fixed(109).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(112)) == (v & row_fixed(112).mask == row_fixed(112).value));
 }
 
-/// Row 110: Csel32 (select).
-proof fn lemma_row_110()
+/// Row 113: Csel32 (select).
+proof fn lemma_row_113()
     ensures
-        row_meaning(110),
+        row_meaning(113),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) is Some) by {
         reveal(decoded_integer);
@@ -2983,15 +3059,15 @@ proof fn lemma_row_110()
     }
     assert(fixed_bits(Instruction::<Infallible>::Csel32) == FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csel32, FixedBits { mask: 0xffe00c00, value: 0x1a800000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(110))) by (compute_only);
+    assert(writes_only_rd(row_operands(113))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(110)) == (v & row_fixed(110).mask == row_fixed(110).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(113)) == (v & row_fixed(113).mask == row_fixed(113).value));
 }
 
-/// Row 111: Csinc32 (select).
-proof fn lemma_row_111()
+/// Row 114: Csinc32 (select).
+proof fn lemma_row_114()
     ensures
-        row_meaning(111),
+        row_meaning(114),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) is Some) by {
         reveal(decoded_integer);
@@ -2999,15 +3075,15 @@ proof fn lemma_row_111()
     }
     assert(fixed_bits(Instruction::<Infallible>::Csinc32) == FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csinc32, FixedBits { mask: 0xffe00c00, value: 0x1a800400 })) by (compute_only);
-    assert(writes_only_rd(row_operands(111))) by (compute_only);
+    assert(writes_only_rd(row_operands(114))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(111)) == (v & row_fixed(111).mask == row_fixed(111).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(114)) == (v & row_fixed(114).mask == row_fixed(114).value));
 }
 
-/// Row 112: Csinv32 (select).
-proof fn lemma_row_112()
+/// Row 115: Csinv32 (select).
+proof fn lemma_row_115()
     ensures
-        row_meaning(112),
+        row_meaning(115),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) is Some) by {
         reveal(decoded_integer);
@@ -3015,15 +3091,15 @@ proof fn lemma_row_112()
     }
     assert(fixed_bits(Instruction::<Infallible>::Csinv32) == FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csinv32, FixedBits { mask: 0xffe00c00, value: 0x5a800000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(112))) by (compute_only);
+    assert(writes_only_rd(row_operands(115))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(112)) == (v & row_fixed(112).mask == row_fixed(112).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(115)) == (v & row_fixed(115).mask == row_fixed(115).value));
 }
 
-/// Row 113: Csneg32 (select).
-proof fn lemma_row_113()
+/// Row 116: Csneg32 (select).
+proof fn lemma_row_116()
     ensures
-        row_meaning(113),
+        row_meaning(116),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) is Some) by {
         reveal(decoded_integer);
@@ -3031,15 +3107,15 @@ proof fn lemma_row_113()
     }
     assert(fixed_bits(Instruction::<Infallible>::Csneg32) == FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csneg32, FixedBits { mask: 0xffe00c00, value: 0x5a800400 })) by (compute_only);
-    assert(writes_only_rd(row_operands(113))) by (compute_only);
+    assert(writes_only_rd(row_operands(116))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(113)) == (v & row_fixed(113).mask == row_fixed(113).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(116)) == (v & row_fixed(116).mask == row_fixed(116).value));
 }
 
-/// Row 114: Csel64 (select).
-proof fn lemma_row_114()
+/// Row 117: Csel64 (select).
+proof fn lemma_row_117()
     ensures
-        row_meaning(114),
+        row_meaning(117),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) is Some) by {
         reveal(decoded_integer);
@@ -3047,15 +3123,15 @@ proof fn lemma_row_114()
     }
     assert(fixed_bits(Instruction::<Infallible>::Csel64) == FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csel64, FixedBits { mask: 0xffe00c00, value: 0x9a800000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(114))) by (compute_only);
+    assert(writes_only_rd(row_operands(117))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(114)) == (v & row_fixed(114).mask == row_fixed(114).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(117)) == (v & row_fixed(117).mask == row_fixed(117).value));
 }
 
-/// Row 115: Csinc64 (select).
-proof fn lemma_row_115()
+/// Row 118: Csinc64 (select).
+proof fn lemma_row_118()
     ensures
-        row_meaning(115),
+        row_meaning(118),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) is Some) by {
         reveal(decoded_integer);
@@ -3063,15 +3139,15 @@ proof fn lemma_row_115()
     }
     assert(fixed_bits(Instruction::<Infallible>::Csinc64) == FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csinc64, FixedBits { mask: 0xffe00c00, value: 0x9a800400 })) by (compute_only);
-    assert(writes_only_rd(row_operands(115))) by (compute_only);
+    assert(writes_only_rd(row_operands(118))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(115)) == (v & row_fixed(115).mask == row_fixed(115).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(118)) == (v & row_fixed(118).mask == row_fixed(118).value));
 }
 
-/// Row 116: Csinv64 (select).
-proof fn lemma_row_116()
+/// Row 119: Csinv64 (select).
+proof fn lemma_row_119()
     ensures
-        row_meaning(116),
+        row_meaning(119),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800000 }) is Some) by {
         reveal(decoded_integer);
@@ -3079,15 +3155,15 @@ proof fn lemma_row_116()
     }
     assert(fixed_bits(Instruction::<Infallible>::Csinv64) == FixedBits { mask: 0xffe00c00, value: 0xda800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csinv64, FixedBits { mask: 0xffe00c00, value: 0xda800000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(116))) by (compute_only);
+    assert(writes_only_rd(row_operands(119))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(116)) == (v & row_fixed(116).mask == row_fixed(116).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(119)) == (v & row_fixed(119).mask == row_fixed(119).value));
 }
 
-/// Row 117: Csneg64 (select).
-proof fn lemma_row_117()
+/// Row 120: Csneg64 (select).
+proof fn lemma_row_120()
     ensures
-        row_meaning(117),
+        row_meaning(120),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800400 }) is Some) by {
         reveal(decoded_integer);
@@ -3095,15 +3171,15 @@ proof fn lemma_row_117()
     }
     assert(fixed_bits(Instruction::<Infallible>::Csneg64) == FixedBits { mask: 0xffe00c00, value: 0xda800400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csneg64, FixedBits { mask: 0xffe00c00, value: 0xda800400 })) by (compute_only);
-    assert(writes_only_rd(row_operands(117))) by (compute_only);
+    assert(writes_only_rd(row_operands(120))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(117)) == (v & row_fixed(117).mask == row_fixed(117).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(120)) == (v & row_fixed(120).mask == row_fixed(120).value));
 }
 
-/// Row 118: Madd32 (three-source).
-proof fn lemma_row_118()
+/// Row 121: Madd32 (three-source).
+proof fn lemma_row_121()
     ensures
-        row_meaning(118),
+        row_meaning(121),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b000000 }) is Some) by {
         reveal(decoded_integer);
@@ -3111,15 +3187,15 @@ proof fn lemma_row_118()
     }
     assert(fixed_bits(Instruction::<Infallible>::Madd32) == FixedBits { mask: 0xffe08000, value: 0x1b000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Madd32, FixedBits { mask: 0xffe08000, value: 0x1b000000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(118))) by (compute_only);
+    assert(writes_only_rd(row_operands(121))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(118)) == (v & row_fixed(118).mask == row_fixed(118).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(121)) == (v & row_fixed(121).mask == row_fixed(121).value));
 }
 
-/// Row 119: Msub32 (three-source).
-proof fn lemma_row_119()
+/// Row 122: Msub32 (three-source).
+proof fn lemma_row_122()
     ensures
-        row_meaning(119),
+        row_meaning(122),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b008000 }) is Some) by {
         reveal(decoded_integer);
@@ -3127,15 +3203,15 @@ proof fn lemma_row_119()
     }
     assert(fixed_bits(Instruction::<Infallible>::Msub32) == FixedBits { mask: 0xffe08000, value: 0x1b008000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Msub32, FixedBits { mask: 0xffe08000, value: 0x1b008000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(119))) by (compute_only);
+    assert(writes_only_rd(row_operands(122))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(119)) == (v & row_fixed(119).mask == row_fixed(119).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(122)) == (v & row_fixed(122).mask == row_fixed(122).value));
 }
 
-/// Row 120: Madd64 (three-source).
-proof fn lemma_row_120()
+/// Row 123: Madd64 (three-source).
+proof fn lemma_row_123()
     ensures
-        row_meaning(120),
+        row_meaning(123),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b000000 }) is Some) by {
         reveal(decoded_integer);
@@ -3143,15 +3219,15 @@ proof fn lemma_row_120()
     }
     assert(fixed_bits(Instruction::<Infallible>::Madd64) == FixedBits { mask: 0xffe08000, value: 0x9b000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Madd64, FixedBits { mask: 0xffe08000, value: 0x9b000000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(120))) by (compute_only);
+    assert(writes_only_rd(row_operands(123))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(120)) == (v & row_fixed(120).mask == row_fixed(120).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(123)) == (v & row_fixed(123).mask == row_fixed(123).value));
 }
 
-/// Row 121: Msub64 (three-source).
-proof fn lemma_row_121()
+/// Row 124: Msub64 (three-source).
+proof fn lemma_row_124()
     ensures
-        row_meaning(121),
+        row_meaning(124),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b008000 }) is Some) by {
         reveal(decoded_integer);
@@ -3159,15 +3235,15 @@ proof fn lemma_row_121()
     }
     assert(fixed_bits(Instruction::<Infallible>::Msub64) == FixedBits { mask: 0xffe08000, value: 0x9b008000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Msub64, FixedBits { mask: 0xffe08000, value: 0x9b008000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(121))) by (compute_only);
+    assert(writes_only_rd(row_operands(124))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(121)) == (v & row_fixed(121).mask == row_fixed(121).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(124)) == (v & row_fixed(124).mask == row_fixed(124).value));
 }
 
-/// Row 122: Smaddl (three-source).
-proof fn lemma_row_122()
+/// Row 125: Smaddl (three-source).
+proof fn lemma_row_125()
     ensures
-        row_meaning(122),
+        row_meaning(125),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b200000 }) is Some) by {
         reveal(decoded_integer);
@@ -3175,15 +3251,15 @@ proof fn lemma_row_122()
     }
     assert(fixed_bits(Instruction::<Infallible>::Smaddl) == FixedBits { mask: 0xffe08000, value: 0x9b200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Smaddl, FixedBits { mask: 0xffe08000, value: 0x9b200000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(122))) by (compute_only);
+    assert(writes_only_rd(row_operands(125))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(122)) == (v & row_fixed(122).mask == row_fixed(122).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(125)) == (v & row_fixed(125).mask == row_fixed(125).value));
 }
 
-/// Row 123: Smsubl (three-source).
-proof fn lemma_row_123()
+/// Row 126: Smsubl (three-source).
+proof fn lemma_row_126()
     ensures
-        row_meaning(123),
+        row_meaning(126),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b208000 }) is Some) by {
         reveal(decoded_integer);
@@ -3191,15 +3267,15 @@ proof fn lemma_row_123()
     }
     assert(fixed_bits(Instruction::<Infallible>::Smsubl) == FixedBits { mask: 0xffe08000, value: 0x9b208000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Smsubl, FixedBits { mask: 0xffe08000, value: 0x9b208000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(123))) by (compute_only);
+    assert(writes_only_rd(row_operands(126))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(123)) == (v & row_fixed(123).mask == row_fixed(123).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(126)) == (v & row_fixed(126).mask == row_fixed(126).value));
 }
 
-/// Row 124: Smulh64 (three-source).
-proof fn lemma_row_124()
+/// Row 127: Smulh64 (three-source).
+proof fn lemma_row_127()
     ensures
-        row_meaning(124),
+        row_meaning(127),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b400000 }) is Some) by {
         reveal(decoded_integer);
@@ -3207,15 +3283,15 @@ proof fn lemma_row_124()
     }
     assert(fixed_bits(Instruction::<Infallible>::Smulh64) == FixedBits { mask: 0xffe08000, value: 0x9b400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Smulh64, FixedBits { mask: 0xffe08000, value: 0x9b400000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(124))) by (compute_only);
+    assert(writes_only_rd(row_operands(127))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(124)) == (v & row_fixed(124).mask == row_fixed(124).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(127)) == (v & row_fixed(127).mask == row_fixed(127).value));
 }
 
-/// Row 125: Umaddl (three-source).
-proof fn lemma_row_125()
+/// Row 128: Umaddl (three-source).
+proof fn lemma_row_128()
     ensures
-        row_meaning(125),
+        row_meaning(128),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) is Some) by {
         reveal(decoded_integer);
@@ -3223,15 +3299,15 @@ proof fn lemma_row_125()
     }
     assert(fixed_bits(Instruction::<Infallible>::Umaddl) == FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Umaddl, FixedBits { mask: 0xffe08000, value: 0x9ba00000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(125))) by (compute_only);
+    assert(writes_only_rd(row_operands(128))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(125)) == (v & row_fixed(125).mask == row_fixed(125).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(128)) == (v & row_fixed(128).mask == row_fixed(128).value));
 }
 
-/// Row 126: Umsubl (three-source).
-proof fn lemma_row_126()
+/// Row 129: Umsubl (three-source).
+proof fn lemma_row_129()
     ensures
-        row_meaning(126),
+        row_meaning(129),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) is Some) by {
         reveal(decoded_integer);
@@ -3239,15 +3315,15 @@ proof fn lemma_row_126()
     }
     assert(fixed_bits(Instruction::<Infallible>::Umsubl) == FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Umsubl, FixedBits { mask: 0xffe08000, value: 0x9ba08000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(126))) by (compute_only);
+    assert(writes_only_rd(row_operands(129))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(126)) == (v & row_fixed(126).mask == row_fixed(126).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(129)) == (v & row_fixed(129).mask == row_fixed(129).value));
 }
 
-/// Row 127: Umulh64 (three-source).
-proof fn lemma_row_127()
+/// Row 130: Umulh64 (three-source).
+proof fn lemma_row_130()
     ensures
-        row_meaning(127),
+        row_meaning(130),
 {
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) is Some) by {
         reveal(decoded_integer);
@@ -3255,9 +3331,9 @@ proof fn lemma_row_127()
     }
     assert(fixed_bits(Instruction::<Infallible>::Umulh64) == FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Umulh64, FixedBits { mask: 0xffe08000, value: 0x9bc00000 })) by (compute_only);
-    assert(writes_only_rd(row_operands(127))) by (compute_only);
+    assert(writes_only_rd(row_operands(130))) by (compute_only);
     reveal(is_applied);
-    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(127)) == (v & row_fixed(127).mask == row_fixed(127).value));
+    assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(130)) == (v & row_fixed(130).mask == row_fixed(130).value));
 }
 
 /// EVERY ROW IS THE MODEL'S OWN.
@@ -3523,7 +3599,776 @@ pub proof fn lemma_row(j: int)
         lemma_row_126();
     } else if j == 127 {
         lemma_row_127();
+    } else if j == 128 {
+        lemma_row_128();
+    } else if j == 129 {
+        lemma_row_129();
+    } else if j == 130 {
+        lemma_row_130();
     }
+}
+
+/// THE INTEGER ROWS OVER THE WORD'S BITS: the word holds an integer row's fixed bits.
+pub open spec fn integer_row_bits(w: u32) -> bool {
+    w & 0xffe08000u32 == 0x13800000u32
+    || w & 0xffe00000u32 == 0x93c00000u32
+    || w & 0xff800000u32 == 0x11000000u32
+    || w & 0xff800000u32 == 0x31000000u32
+    || w & 0xff800000u32 == 0x51000000u32
+    || w & 0xff800000u32 == 0x71000000u32
+    || w & 0xff800000u32 == 0x91000000u32
+    || w & 0xff800000u32 == 0xb1000000u32
+    || w & 0xff800000u32 == 0xd1000000u32
+    || w & 0xff800000u32 == 0xf1000000u32
+    || w & 0xffc00000u32 == 0x12000000u32
+    || w & 0xffc00000u32 == 0x32000000u32
+    || w & 0xffc00000u32 == 0x52000000u32
+    || w & 0xffc00000u32 == 0x72000000u32
+    || w & 0xff800000u32 == 0x92000000u32
+    || w & 0xff800000u32 == 0xb2000000u32
+    || w & 0xff800000u32 == 0xd2000000u32
+    || w & 0xff800000u32 == 0xf2000000u32
+    || w & 0xffc00000u32 == 0x12800000u32
+    || w & 0xffc00000u32 == 0x52800000u32
+    || w & 0xffc00000u32 == 0x72800000u32
+    || w & 0xff800000u32 == 0x92800000u32
+    || w & 0xff800000u32 == 0xd2800000u32
+    || w & 0xff800000u32 == 0xf2800000u32
+    || w & 0xffc00000u32 == 0x13000000u32
+    || w & 0xffc00000u32 == 0x33000000u32
+    || w & 0xffc00000u32 == 0x53000000u32
+    || w & 0xffc00000u32 == 0x93400000u32
+    || w & 0xffc00000u32 == 0xb3400000u32
+    || w & 0xffc00000u32 == 0xd3400000u32
+    || w & 0xffe0fc00u32 == 0x1ac00800u32
+    || w & 0xffe0fc00u32 == 0x1ac00c00u32
+    || w & 0xffe0fc00u32 == 0x1ac02000u32
+    || w & 0xffe0fc00u32 == 0x1ac02400u32
+    || w & 0xffe0fc00u32 == 0x1ac02800u32
+    || w & 0xffe0fc00u32 == 0x1ac02c00u32
+    || w & 0xffe0fc00u32 == 0x1ac04000u32
+    || w & 0xffe0fc00u32 == 0x1ac04400u32
+    || w & 0xffe0fc00u32 == 0x1ac04800u32
+    || w & 0xffe0fc00u32 == 0x1ac05000u32
+    || w & 0xffe0fc00u32 == 0x1ac05400u32
+    || w & 0xffe0fc00u32 == 0x1ac05800u32
+    || w & 0xffe0fc00u32 == 0x9ac00800u32
+    || w & 0xffe0fc00u32 == 0x9ac00c00u32
+    || w & 0xffe0fc00u32 == 0x9ac02000u32
+    || w & 0xffe0fc00u32 == 0x9ac02400u32
+    || w & 0xffe0fc00u32 == 0x9ac02800u32
+    || w & 0xffe0fc00u32 == 0x9ac02c00u32
+    || w & 0xffe0fc00u32 == 0x9ac04c00u32
+    || w & 0xffe0fc00u32 == 0x9ac05c00u32
+    || w & 0xfffffc00u32 == 0x5ac00000u32
+    || w & 0xfffffc00u32 == 0x5ac00400u32
+    || w & 0xfffffc00u32 == 0x5ac00800u32
+    || w & 0xfffffc00u32 == 0x5ac01000u32
+    || w & 0xfffffc00u32 == 0x5ac01400u32
+    || w & 0xfffffc00u32 == 0xdac00000u32
+    || w & 0xfffffc00u32 == 0xdac00400u32
+    || w & 0xfffffc00u32 == 0xdac00800u32
+    || w & 0xfffffc00u32 == 0xdac00c00u32
+    || w & 0xfffffc00u32 == 0xdac01000u32
+    || w & 0xfffffc00u32 == 0xdac01400u32
+    || w & 0xff200000u32 == 0x0a000000u32
+    || w & 0xff200000u32 == 0x0a200000u32
+    || w & 0xff200000u32 == 0x2a000000u32
+    || w & 0xff200000u32 == 0x2a200000u32
+    || w & 0xff200000u32 == 0x4a000000u32
+    || w & 0xff200000u32 == 0x4a200000u32
+    || w & 0xff200000u32 == 0x6a000000u32
+    || w & 0xff200000u32 == 0x6a200000u32
+    || w & 0xff200000u32 == 0x8a000000u32
+    || w & 0xff200000u32 == 0x8a200000u32
+    || w & 0xff200000u32 == 0xaa000000u32
+    || w & 0xff200000u32 == 0xaa200000u32
+    || w & 0xff200000u32 == 0xca000000u32
+    || w & 0xff200000u32 == 0xca200000u32
+    || w & 0xff200000u32 == 0xea000000u32
+    || w & 0xff200000u32 == 0xea200000u32
+    || w & 0xff200000u32 == 0x0b000000u32
+    || w & 0xff200000u32 == 0x2b000000u32
+    || w & 0xff200000u32 == 0x4b000000u32
+    || w & 0xff200000u32 == 0x6b000000u32
+    || w & 0xff200000u32 == 0x8b000000u32
+    || w & 0xff200000u32 == 0xab000000u32
+    || w & 0xff200000u32 == 0xcb000000u32
+    || w & 0xff200000u32 == 0xeb000000u32
+    || w & 0xffe00000u32 == 0x0b200000u32
+    || w & 0xffe00000u32 == 0x2b200000u32
+    || w & 0xffe00000u32 == 0x4b200000u32
+    || w & 0xffe00000u32 == 0x6b200000u32
+    || w & 0xffe00000u32 == 0x8b200000u32
+    || w & 0xffe00000u32 == 0xab200000u32
+    || w & 0xffe00000u32 == 0xcb200000u32
+    || w & 0xffe00000u32 == 0xeb200000u32
+    || w & 0xffe0fc00u32 == 0x1a000000u32
+    || w & 0xffe0fc00u32 == 0x3a000000u32
+    || w & 0xffe0fc00u32 == 0x5a000000u32
+    || w & 0xffe0fc00u32 == 0x7a000000u32
+    || w & 0xffe0fc00u32 == 0x9a000000u32
+    || w & 0xffe0fc00u32 == 0xba000000u32
+    || w & 0xffe0fc00u32 == 0xda000000u32
+    || w & 0xffe0fc00u32 == 0xfa000000u32
+    || w & 0xffe07c10u32 == 0xba000400u32
+    || w & 0xfffffc1fu32 == 0x3a00080du32
+    || w & 0xfffffc1fu32 == 0x3a00480du32
+    || w & 0xffe00c10u32 == 0x3a400000u32
+    || w & 0xffe00c10u32 == 0x7a400000u32
+    || w & 0xffe00c10u32 == 0xba400000u32
+    || w & 0xffe00c10u32 == 0xfa400000u32
+    || w & 0xffe00c10u32 == 0x3a400800u32
+    || w & 0xffe00c10u32 == 0x7a400800u32
+    || w & 0xffe00c10u32 == 0xba400800u32
+    || w & 0xffe00c10u32 == 0xfa400800u32
+    || w & 0xffe00c00u32 == 0x1a800000u32
+    || w & 0xffe00c00u32 == 0x1a800400u32
+    || w & 0xffe00c00u32 == 0x5a800000u32
+    || w & 0xffe00c00u32 == 0x5a800400u32
+    || w & 0xffe00c00u32 == 0x9a800000u32
+    || w & 0xffe00c00u32 == 0x9a800400u32
+    || w & 0xffe00c00u32 == 0xda800000u32
+    || w & 0xffe00c00u32 == 0xda800400u32
+    || w & 0xffe08000u32 == 0x1b000000u32
+    || w & 0xffe08000u32 == 0x1b008000u32
+    || w & 0xffe08000u32 == 0x9b000000u32
+    || w & 0xffe08000u32 == 0x9b008000u32
+    || w & 0xffe08000u32 == 0x9b200000u32
+    || w & 0xffe08000u32 == 0x9b208000u32
+    || w & 0xffe08000u32 == 0x9b400000u32
+    || w & 0xffe08000u32 == 0x9ba00000u32
+    || w & 0xffe08000u32 == 0x9ba08000u32
+    || w & 0xffe08000u32 == 0x9bc00000u32
+}
+
+/// A word holding row `k`'s fixed bits, `k` an integer row, holds [`integer_row_bits`].
+proof fn lemma_row_bits_of(w: u32, k: int)
+    requires
+        0 <= k < row_count(),
+        !row_is_branch(k),
+        w & row_fixed(k).mask == row_fixed(k).value,
+    ensures
+        integer_row_bits(w),
+{
+    if k == 0 {
+    } else if k == 1 {
+    } else if k == 2 {
+    } else if k == 3 {
+    } else if k == 4 {
+    } else if k == 5 {
+    } else if k == 6 {
+    } else if k == 7 {
+    } else if k == 8 {
+    } else if k == 9 {
+    } else if k == 10 {
+    } else if k == 11 {
+    } else if k == 12 {
+    } else if k == 13 {
+    } else if k == 14 {
+    } else if k == 15 {
+    } else if k == 16 {
+    } else if k == 17 {
+    } else if k == 18 {
+    } else if k == 19 {
+    } else if k == 20 {
+    } else if k == 21 {
+    } else if k == 22 {
+    } else if k == 23 {
+    } else if k == 24 {
+    } else if k == 25 {
+    } else if k == 26 {
+    } else if k == 27 {
+    } else if k == 28 {
+    } else if k == 29 {
+    } else if k == 30 {
+    } else if k == 31 {
+    } else if k == 32 {
+    } else if k == 33 {
+    } else if k == 34 {
+    } else if k == 35 {
+    } else if k == 36 {
+    } else if k == 37 {
+    } else if k == 38 {
+    } else if k == 39 {
+    } else if k == 40 {
+    } else if k == 41 {
+    } else if k == 42 {
+    } else if k == 43 {
+    } else if k == 44 {
+    } else if k == 45 {
+    } else if k == 46 {
+    } else if k == 47 {
+    } else if k == 48 {
+    } else if k == 49 {
+    } else if k == 50 {
+    } else if k == 51 {
+    } else if k == 52 {
+    } else if k == 53 {
+    } else if k == 54 {
+    } else if k == 55 {
+    } else if k == 56 {
+    } else if k == 57 {
+    } else if k == 58 {
+    } else if k == 59 {
+    } else if k == 60 {
+    } else if k == 61 {
+    } else if k == 62 {
+    } else if k == 63 {
+    } else if k == 64 {
+    } else if k == 65 {
+    } else if k == 66 {
+    } else if k == 67 {
+    } else if k == 68 {
+    } else if k == 69 {
+    } else if k == 70 {
+    } else if k == 71 {
+    } else if k == 72 {
+    } else if k == 73 {
+    } else if k == 74 {
+    } else if k == 75 {
+    } else if k == 76 {
+    } else if k == 77 {
+    } else if k == 78 {
+    } else if k == 79 {
+    } else if k == 80 {
+    } else if k == 81 {
+    } else if k == 82 {
+    } else if k == 83 {
+    } else if k == 84 {
+    } else if k == 85 {
+    } else if k == 86 {
+    } else if k == 87 {
+    } else if k == 88 {
+    } else if k == 89 {
+    } else if k == 90 {
+    } else if k == 91 {
+    } else if k == 92 {
+    } else if k == 93 {
+    } else if k == 94 {
+    } else if k == 95 {
+    } else if k == 96 {
+    } else if k == 97 {
+    } else if k == 98 {
+    } else if k == 99 {
+    } else if k == 100 {
+    } else if k == 101 {
+    } else if k == 102 {
+    } else if k == 103 {
+    } else if k == 104 {
+    } else if k == 105 {
+    } else if k == 106 {
+    } else if k == 107 {
+    } else if k == 108 {
+    } else if k == 109 {
+    } else if k == 110 {
+    } else if k == 111 {
+    } else if k == 112 {
+    } else if k == 113 {
+    } else if k == 114 {
+    } else if k == 115 {
+    } else if k == 116 {
+    } else if k == 117 {
+    } else if k == 118 {
+    } else if k == 119 {
+    } else if k == 120 {
+    } else if k == 121 {
+    } else if k == 122 {
+    } else if k == 123 {
+    } else if k == 124 {
+    } else if k == 125 {
+    } else if k == 126 {
+    } else if k == 127 {
+    } else if k == 128 {
+    } else if k == 129 {
+    } else if k == 130 {
+    }
+}
+
+/// [`integer_row_bits`] IS ARM_STEP.RS'S `is_integer_row_word`: each formula's row is a row of the list, and each
+/// row of the list is in the formula.
+pub proof fn lemma_integer_row_bits(w: u32)
+    ensures
+        is_integer_row_word(w) == integer_row_bits(w),
+{
+    if is_integer_row_word(w) {
+        let k = choose|k: int| 0 <= k < row_count() && !row_is_branch(k) && w & row_fixed(k).mask == row_fixed(k).value;
+        lemma_row_bits_of(w, k);
+    }
+    if integer_row_bits(w) {
+        if w & 0xffe08000u32 == 0x13800000u32 {
+            assert(0 <= 0 < row_count() && !row_is_branch(0) && w & row_fixed(0).mask == row_fixed(0).value);
+        } else if w & 0xffe00000u32 == 0x93c00000u32 {
+            assert(0 <= 1 < row_count() && !row_is_branch(1) && w & row_fixed(1).mask == row_fixed(1).value);
+        } else if w & 0xff800000u32 == 0x11000000u32 {
+            assert(0 <= 2 < row_count() && !row_is_branch(2) && w & row_fixed(2).mask == row_fixed(2).value);
+        } else if w & 0xff800000u32 == 0x31000000u32 {
+            assert(0 <= 3 < row_count() && !row_is_branch(3) && w & row_fixed(3).mask == row_fixed(3).value);
+        } else if w & 0xff800000u32 == 0x51000000u32 {
+            assert(0 <= 4 < row_count() && !row_is_branch(4) && w & row_fixed(4).mask == row_fixed(4).value);
+        } else if w & 0xff800000u32 == 0x71000000u32 {
+            assert(0 <= 5 < row_count() && !row_is_branch(5) && w & row_fixed(5).mask == row_fixed(5).value);
+        } else if w & 0xff800000u32 == 0x91000000u32 {
+            assert(0 <= 6 < row_count() && !row_is_branch(6) && w & row_fixed(6).mask == row_fixed(6).value);
+        } else if w & 0xff800000u32 == 0xb1000000u32 {
+            assert(0 <= 7 < row_count() && !row_is_branch(7) && w & row_fixed(7).mask == row_fixed(7).value);
+        } else if w & 0xff800000u32 == 0xd1000000u32 {
+            assert(0 <= 8 < row_count() && !row_is_branch(8) && w & row_fixed(8).mask == row_fixed(8).value);
+        } else if w & 0xff800000u32 == 0xf1000000u32 {
+            assert(0 <= 9 < row_count() && !row_is_branch(9) && w & row_fixed(9).mask == row_fixed(9).value);
+        } else if w & 0xffc00000u32 == 0x12000000u32 {
+            assert(0 <= 10 < row_count() && !row_is_branch(10) && w & row_fixed(10).mask == row_fixed(10).value);
+        } else if w & 0xffc00000u32 == 0x32000000u32 {
+            assert(0 <= 11 < row_count() && !row_is_branch(11) && w & row_fixed(11).mask == row_fixed(11).value);
+        } else if w & 0xffc00000u32 == 0x52000000u32 {
+            assert(0 <= 12 < row_count() && !row_is_branch(12) && w & row_fixed(12).mask == row_fixed(12).value);
+        } else if w & 0xffc00000u32 == 0x72000000u32 {
+            assert(0 <= 13 < row_count() && !row_is_branch(13) && w & row_fixed(13).mask == row_fixed(13).value);
+        } else if w & 0xff800000u32 == 0x92000000u32 {
+            assert(0 <= 14 < row_count() && !row_is_branch(14) && w & row_fixed(14).mask == row_fixed(14).value);
+        } else if w & 0xff800000u32 == 0xb2000000u32 {
+            assert(0 <= 15 < row_count() && !row_is_branch(15) && w & row_fixed(15).mask == row_fixed(15).value);
+        } else if w & 0xff800000u32 == 0xd2000000u32 {
+            assert(0 <= 16 < row_count() && !row_is_branch(16) && w & row_fixed(16).mask == row_fixed(16).value);
+        } else if w & 0xff800000u32 == 0xf2000000u32 {
+            assert(0 <= 17 < row_count() && !row_is_branch(17) && w & row_fixed(17).mask == row_fixed(17).value);
+        } else if w & 0xffc00000u32 == 0x12800000u32 {
+            assert(0 <= 18 < row_count() && !row_is_branch(18) && w & row_fixed(18).mask == row_fixed(18).value);
+        } else if w & 0xffc00000u32 == 0x52800000u32 {
+            assert(0 <= 19 < row_count() && !row_is_branch(19) && w & row_fixed(19).mask == row_fixed(19).value);
+        } else if w & 0xffc00000u32 == 0x72800000u32 {
+            assert(0 <= 20 < row_count() && !row_is_branch(20) && w & row_fixed(20).mask == row_fixed(20).value);
+        } else if w & 0xff800000u32 == 0x92800000u32 {
+            assert(0 <= 21 < row_count() && !row_is_branch(21) && w & row_fixed(21).mask == row_fixed(21).value);
+        } else if w & 0xff800000u32 == 0xd2800000u32 {
+            assert(0 <= 22 < row_count() && !row_is_branch(22) && w & row_fixed(22).mask == row_fixed(22).value);
+        } else if w & 0xff800000u32 == 0xf2800000u32 {
+            assert(0 <= 23 < row_count() && !row_is_branch(23) && w & row_fixed(23).mask == row_fixed(23).value);
+        } else if w & 0xffc00000u32 == 0x13000000u32 {
+            assert(0 <= 24 < row_count() && !row_is_branch(24) && w & row_fixed(24).mask == row_fixed(24).value);
+        } else if w & 0xffc00000u32 == 0x33000000u32 {
+            assert(0 <= 25 < row_count() && !row_is_branch(25) && w & row_fixed(25).mask == row_fixed(25).value);
+        } else if w & 0xffc00000u32 == 0x53000000u32 {
+            assert(0 <= 26 < row_count() && !row_is_branch(26) && w & row_fixed(26).mask == row_fixed(26).value);
+        } else if w & 0xffc00000u32 == 0x93400000u32 {
+            assert(0 <= 27 < row_count() && !row_is_branch(27) && w & row_fixed(27).mask == row_fixed(27).value);
+        } else if w & 0xffc00000u32 == 0xb3400000u32 {
+            assert(0 <= 28 < row_count() && !row_is_branch(28) && w & row_fixed(28).mask == row_fixed(28).value);
+        } else if w & 0xffc00000u32 == 0xd3400000u32 {
+            assert(0 <= 29 < row_count() && !row_is_branch(29) && w & row_fixed(29).mask == row_fixed(29).value);
+        } else if w & 0xffe0fc00u32 == 0x1ac00800u32 {
+            assert(0 <= 31 < row_count() && !row_is_branch(31) && w & row_fixed(31).mask == row_fixed(31).value);
+        } else if w & 0xffe0fc00u32 == 0x1ac00c00u32 {
+            assert(0 <= 32 < row_count() && !row_is_branch(32) && w & row_fixed(32).mask == row_fixed(32).value);
+        } else if w & 0xffe0fc00u32 == 0x1ac02000u32 {
+            assert(0 <= 33 < row_count() && !row_is_branch(33) && w & row_fixed(33).mask == row_fixed(33).value);
+        } else if w & 0xffe0fc00u32 == 0x1ac02400u32 {
+            assert(0 <= 34 < row_count() && !row_is_branch(34) && w & row_fixed(34).mask == row_fixed(34).value);
+        } else if w & 0xffe0fc00u32 == 0x1ac02800u32 {
+            assert(0 <= 35 < row_count() && !row_is_branch(35) && w & row_fixed(35).mask == row_fixed(35).value);
+        } else if w & 0xffe0fc00u32 == 0x1ac02c00u32 {
+            assert(0 <= 36 < row_count() && !row_is_branch(36) && w & row_fixed(36).mask == row_fixed(36).value);
+        } else if w & 0xffe0fc00u32 == 0x1ac04000u32 {
+            assert(0 <= 37 < row_count() && !row_is_branch(37) && w & row_fixed(37).mask == row_fixed(37).value);
+        } else if w & 0xffe0fc00u32 == 0x1ac04400u32 {
+            assert(0 <= 38 < row_count() && !row_is_branch(38) && w & row_fixed(38).mask == row_fixed(38).value);
+        } else if w & 0xffe0fc00u32 == 0x1ac04800u32 {
+            assert(0 <= 39 < row_count() && !row_is_branch(39) && w & row_fixed(39).mask == row_fixed(39).value);
+        } else if w & 0xffe0fc00u32 == 0x1ac05000u32 {
+            assert(0 <= 40 < row_count() && !row_is_branch(40) && w & row_fixed(40).mask == row_fixed(40).value);
+        } else if w & 0xffe0fc00u32 == 0x1ac05400u32 {
+            assert(0 <= 41 < row_count() && !row_is_branch(41) && w & row_fixed(41).mask == row_fixed(41).value);
+        } else if w & 0xffe0fc00u32 == 0x1ac05800u32 {
+            assert(0 <= 42 < row_count() && !row_is_branch(42) && w & row_fixed(42).mask == row_fixed(42).value);
+        } else if w & 0xffe0fc00u32 == 0x9ac00800u32 {
+            assert(0 <= 43 < row_count() && !row_is_branch(43) && w & row_fixed(43).mask == row_fixed(43).value);
+        } else if w & 0xffe0fc00u32 == 0x9ac00c00u32 {
+            assert(0 <= 44 < row_count() && !row_is_branch(44) && w & row_fixed(44).mask == row_fixed(44).value);
+        } else if w & 0xffe0fc00u32 == 0x9ac02000u32 {
+            assert(0 <= 45 < row_count() && !row_is_branch(45) && w & row_fixed(45).mask == row_fixed(45).value);
+        } else if w & 0xffe0fc00u32 == 0x9ac02400u32 {
+            assert(0 <= 46 < row_count() && !row_is_branch(46) && w & row_fixed(46).mask == row_fixed(46).value);
+        } else if w & 0xffe0fc00u32 == 0x9ac02800u32 {
+            assert(0 <= 47 < row_count() && !row_is_branch(47) && w & row_fixed(47).mask == row_fixed(47).value);
+        } else if w & 0xffe0fc00u32 == 0x9ac02c00u32 {
+            assert(0 <= 48 < row_count() && !row_is_branch(48) && w & row_fixed(48).mask == row_fixed(48).value);
+        } else if w & 0xffe0fc00u32 == 0x9ac04c00u32 {
+            assert(0 <= 49 < row_count() && !row_is_branch(49) && w & row_fixed(49).mask == row_fixed(49).value);
+        } else if w & 0xffe0fc00u32 == 0x9ac05c00u32 {
+            assert(0 <= 50 < row_count() && !row_is_branch(50) && w & row_fixed(50).mask == row_fixed(50).value);
+        } else if w & 0xfffffc00u32 == 0x5ac00000u32 {
+            assert(0 <= 51 < row_count() && !row_is_branch(51) && w & row_fixed(51).mask == row_fixed(51).value);
+        } else if w & 0xfffffc00u32 == 0x5ac00400u32 {
+            assert(0 <= 52 < row_count() && !row_is_branch(52) && w & row_fixed(52).mask == row_fixed(52).value);
+        } else if w & 0xfffffc00u32 == 0x5ac00800u32 {
+            assert(0 <= 53 < row_count() && !row_is_branch(53) && w & row_fixed(53).mask == row_fixed(53).value);
+        } else if w & 0xfffffc00u32 == 0x5ac01000u32 {
+            assert(0 <= 54 < row_count() && !row_is_branch(54) && w & row_fixed(54).mask == row_fixed(54).value);
+        } else if w & 0xfffffc00u32 == 0x5ac01400u32 {
+            assert(0 <= 55 < row_count() && !row_is_branch(55) && w & row_fixed(55).mask == row_fixed(55).value);
+        } else if w & 0xfffffc00u32 == 0xdac00000u32 {
+            assert(0 <= 56 < row_count() && !row_is_branch(56) && w & row_fixed(56).mask == row_fixed(56).value);
+        } else if w & 0xfffffc00u32 == 0xdac00400u32 {
+            assert(0 <= 57 < row_count() && !row_is_branch(57) && w & row_fixed(57).mask == row_fixed(57).value);
+        } else if w & 0xfffffc00u32 == 0xdac00800u32 {
+            assert(0 <= 58 < row_count() && !row_is_branch(58) && w & row_fixed(58).mask == row_fixed(58).value);
+        } else if w & 0xfffffc00u32 == 0xdac00c00u32 {
+            assert(0 <= 59 < row_count() && !row_is_branch(59) && w & row_fixed(59).mask == row_fixed(59).value);
+        } else if w & 0xfffffc00u32 == 0xdac01000u32 {
+            assert(0 <= 60 < row_count() && !row_is_branch(60) && w & row_fixed(60).mask == row_fixed(60).value);
+        } else if w & 0xfffffc00u32 == 0xdac01400u32 {
+            assert(0 <= 61 < row_count() && !row_is_branch(61) && w & row_fixed(61).mask == row_fixed(61).value);
+        } else if w & 0xff200000u32 == 0x0a000000u32 {
+            assert(0 <= 62 < row_count() && !row_is_branch(62) && w & row_fixed(62).mask == row_fixed(62).value);
+        } else if w & 0xff200000u32 == 0x0a200000u32 {
+            assert(0 <= 63 < row_count() && !row_is_branch(63) && w & row_fixed(63).mask == row_fixed(63).value);
+        } else if w & 0xff200000u32 == 0x2a000000u32 {
+            assert(0 <= 64 < row_count() && !row_is_branch(64) && w & row_fixed(64).mask == row_fixed(64).value);
+        } else if w & 0xff200000u32 == 0x2a200000u32 {
+            assert(0 <= 65 < row_count() && !row_is_branch(65) && w & row_fixed(65).mask == row_fixed(65).value);
+        } else if w & 0xff200000u32 == 0x4a000000u32 {
+            assert(0 <= 66 < row_count() && !row_is_branch(66) && w & row_fixed(66).mask == row_fixed(66).value);
+        } else if w & 0xff200000u32 == 0x4a200000u32 {
+            assert(0 <= 67 < row_count() && !row_is_branch(67) && w & row_fixed(67).mask == row_fixed(67).value);
+        } else if w & 0xff200000u32 == 0x6a000000u32 {
+            assert(0 <= 68 < row_count() && !row_is_branch(68) && w & row_fixed(68).mask == row_fixed(68).value);
+        } else if w & 0xff200000u32 == 0x6a200000u32 {
+            assert(0 <= 69 < row_count() && !row_is_branch(69) && w & row_fixed(69).mask == row_fixed(69).value);
+        } else if w & 0xff200000u32 == 0x8a000000u32 {
+            assert(0 <= 70 < row_count() && !row_is_branch(70) && w & row_fixed(70).mask == row_fixed(70).value);
+        } else if w & 0xff200000u32 == 0x8a200000u32 {
+            assert(0 <= 71 < row_count() && !row_is_branch(71) && w & row_fixed(71).mask == row_fixed(71).value);
+        } else if w & 0xff200000u32 == 0xaa000000u32 {
+            assert(0 <= 72 < row_count() && !row_is_branch(72) && w & row_fixed(72).mask == row_fixed(72).value);
+        } else if w & 0xff200000u32 == 0xaa200000u32 {
+            assert(0 <= 73 < row_count() && !row_is_branch(73) && w & row_fixed(73).mask == row_fixed(73).value);
+        } else if w & 0xff200000u32 == 0xca000000u32 {
+            assert(0 <= 74 < row_count() && !row_is_branch(74) && w & row_fixed(74).mask == row_fixed(74).value);
+        } else if w & 0xff200000u32 == 0xca200000u32 {
+            assert(0 <= 75 < row_count() && !row_is_branch(75) && w & row_fixed(75).mask == row_fixed(75).value);
+        } else if w & 0xff200000u32 == 0xea000000u32 {
+            assert(0 <= 76 < row_count() && !row_is_branch(76) && w & row_fixed(76).mask == row_fixed(76).value);
+        } else if w & 0xff200000u32 == 0xea200000u32 {
+            assert(0 <= 77 < row_count() && !row_is_branch(77) && w & row_fixed(77).mask == row_fixed(77).value);
+        } else if w & 0xff200000u32 == 0x0b000000u32 {
+            assert(0 <= 78 < row_count() && !row_is_branch(78) && w & row_fixed(78).mask == row_fixed(78).value);
+        } else if w & 0xff200000u32 == 0x2b000000u32 {
+            assert(0 <= 79 < row_count() && !row_is_branch(79) && w & row_fixed(79).mask == row_fixed(79).value);
+        } else if w & 0xff200000u32 == 0x4b000000u32 {
+            assert(0 <= 80 < row_count() && !row_is_branch(80) && w & row_fixed(80).mask == row_fixed(80).value);
+        } else if w & 0xff200000u32 == 0x6b000000u32 {
+            assert(0 <= 81 < row_count() && !row_is_branch(81) && w & row_fixed(81).mask == row_fixed(81).value);
+        } else if w & 0xff200000u32 == 0x8b000000u32 {
+            assert(0 <= 82 < row_count() && !row_is_branch(82) && w & row_fixed(82).mask == row_fixed(82).value);
+        } else if w & 0xff200000u32 == 0xab000000u32 {
+            assert(0 <= 83 < row_count() && !row_is_branch(83) && w & row_fixed(83).mask == row_fixed(83).value);
+        } else if w & 0xff200000u32 == 0xcb000000u32 {
+            assert(0 <= 84 < row_count() && !row_is_branch(84) && w & row_fixed(84).mask == row_fixed(84).value);
+        } else if w & 0xff200000u32 == 0xeb000000u32 {
+            assert(0 <= 85 < row_count() && !row_is_branch(85) && w & row_fixed(85).mask == row_fixed(85).value);
+        } else if w & 0xffe00000u32 == 0x0b200000u32 {
+            assert(0 <= 86 < row_count() && !row_is_branch(86) && w & row_fixed(86).mask == row_fixed(86).value);
+        } else if w & 0xffe00000u32 == 0x2b200000u32 {
+            assert(0 <= 87 < row_count() && !row_is_branch(87) && w & row_fixed(87).mask == row_fixed(87).value);
+        } else if w & 0xffe00000u32 == 0x4b200000u32 {
+            assert(0 <= 88 < row_count() && !row_is_branch(88) && w & row_fixed(88).mask == row_fixed(88).value);
+        } else if w & 0xffe00000u32 == 0x6b200000u32 {
+            assert(0 <= 89 < row_count() && !row_is_branch(89) && w & row_fixed(89).mask == row_fixed(89).value);
+        } else if w & 0xffe00000u32 == 0x8b200000u32 {
+            assert(0 <= 90 < row_count() && !row_is_branch(90) && w & row_fixed(90).mask == row_fixed(90).value);
+        } else if w & 0xffe00000u32 == 0xab200000u32 {
+            assert(0 <= 91 < row_count() && !row_is_branch(91) && w & row_fixed(91).mask == row_fixed(91).value);
+        } else if w & 0xffe00000u32 == 0xcb200000u32 {
+            assert(0 <= 92 < row_count() && !row_is_branch(92) && w & row_fixed(92).mask == row_fixed(92).value);
+        } else if w & 0xffe00000u32 == 0xeb200000u32 {
+            assert(0 <= 93 < row_count() && !row_is_branch(93) && w & row_fixed(93).mask == row_fixed(93).value);
+        } else if w & 0xffe0fc00u32 == 0x1a000000u32 {
+            assert(0 <= 94 < row_count() && !row_is_branch(94) && w & row_fixed(94).mask == row_fixed(94).value);
+        } else if w & 0xffe0fc00u32 == 0x3a000000u32 {
+            assert(0 <= 95 < row_count() && !row_is_branch(95) && w & row_fixed(95).mask == row_fixed(95).value);
+        } else if w & 0xffe0fc00u32 == 0x5a000000u32 {
+            assert(0 <= 96 < row_count() && !row_is_branch(96) && w & row_fixed(96).mask == row_fixed(96).value);
+        } else if w & 0xffe0fc00u32 == 0x7a000000u32 {
+            assert(0 <= 97 < row_count() && !row_is_branch(97) && w & row_fixed(97).mask == row_fixed(97).value);
+        } else if w & 0xffe0fc00u32 == 0x9a000000u32 {
+            assert(0 <= 98 < row_count() && !row_is_branch(98) && w & row_fixed(98).mask == row_fixed(98).value);
+        } else if w & 0xffe0fc00u32 == 0xba000000u32 {
+            assert(0 <= 99 < row_count() && !row_is_branch(99) && w & row_fixed(99).mask == row_fixed(99).value);
+        } else if w & 0xffe0fc00u32 == 0xda000000u32 {
+            assert(0 <= 100 < row_count() && !row_is_branch(100) && w & row_fixed(100).mask == row_fixed(100).value);
+        } else if w & 0xffe0fc00u32 == 0xfa000000u32 {
+            assert(0 <= 101 < row_count() && !row_is_branch(101) && w & row_fixed(101).mask == row_fixed(101).value);
+        } else if w & 0xffe07c10u32 == 0xba000400u32 {
+            assert(0 <= 102 < row_count() && !row_is_branch(102) && w & row_fixed(102).mask == row_fixed(102).value);
+        } else if w & 0xfffffc1fu32 == 0x3a00080du32 {
+            assert(0 <= 103 < row_count() && !row_is_branch(103) && w & row_fixed(103).mask == row_fixed(103).value);
+        } else if w & 0xfffffc1fu32 == 0x3a00480du32 {
+            assert(0 <= 104 < row_count() && !row_is_branch(104) && w & row_fixed(104).mask == row_fixed(104).value);
+        } else if w & 0xffe00c10u32 == 0x3a400000u32 {
+            assert(0 <= 105 < row_count() && !row_is_branch(105) && w & row_fixed(105).mask == row_fixed(105).value);
+        } else if w & 0xffe00c10u32 == 0x7a400000u32 {
+            assert(0 <= 106 < row_count() && !row_is_branch(106) && w & row_fixed(106).mask == row_fixed(106).value);
+        } else if w & 0xffe00c10u32 == 0xba400000u32 {
+            assert(0 <= 107 < row_count() && !row_is_branch(107) && w & row_fixed(107).mask == row_fixed(107).value);
+        } else if w & 0xffe00c10u32 == 0xfa400000u32 {
+            assert(0 <= 108 < row_count() && !row_is_branch(108) && w & row_fixed(108).mask == row_fixed(108).value);
+        } else if w & 0xffe00c10u32 == 0x3a400800u32 {
+            assert(0 <= 109 < row_count() && !row_is_branch(109) && w & row_fixed(109).mask == row_fixed(109).value);
+        } else if w & 0xffe00c10u32 == 0x7a400800u32 {
+            assert(0 <= 110 < row_count() && !row_is_branch(110) && w & row_fixed(110).mask == row_fixed(110).value);
+        } else if w & 0xffe00c10u32 == 0xba400800u32 {
+            assert(0 <= 111 < row_count() && !row_is_branch(111) && w & row_fixed(111).mask == row_fixed(111).value);
+        } else if w & 0xffe00c10u32 == 0xfa400800u32 {
+            assert(0 <= 112 < row_count() && !row_is_branch(112) && w & row_fixed(112).mask == row_fixed(112).value);
+        } else if w & 0xffe00c00u32 == 0x1a800000u32 {
+            assert(0 <= 113 < row_count() && !row_is_branch(113) && w & row_fixed(113).mask == row_fixed(113).value);
+        } else if w & 0xffe00c00u32 == 0x1a800400u32 {
+            assert(0 <= 114 < row_count() && !row_is_branch(114) && w & row_fixed(114).mask == row_fixed(114).value);
+        } else if w & 0xffe00c00u32 == 0x5a800000u32 {
+            assert(0 <= 115 < row_count() && !row_is_branch(115) && w & row_fixed(115).mask == row_fixed(115).value);
+        } else if w & 0xffe00c00u32 == 0x5a800400u32 {
+            assert(0 <= 116 < row_count() && !row_is_branch(116) && w & row_fixed(116).mask == row_fixed(116).value);
+        } else if w & 0xffe00c00u32 == 0x9a800000u32 {
+            assert(0 <= 117 < row_count() && !row_is_branch(117) && w & row_fixed(117).mask == row_fixed(117).value);
+        } else if w & 0xffe00c00u32 == 0x9a800400u32 {
+            assert(0 <= 118 < row_count() && !row_is_branch(118) && w & row_fixed(118).mask == row_fixed(118).value);
+        } else if w & 0xffe00c00u32 == 0xda800000u32 {
+            assert(0 <= 119 < row_count() && !row_is_branch(119) && w & row_fixed(119).mask == row_fixed(119).value);
+        } else if w & 0xffe00c00u32 == 0xda800400u32 {
+            assert(0 <= 120 < row_count() && !row_is_branch(120) && w & row_fixed(120).mask == row_fixed(120).value);
+        } else if w & 0xffe08000u32 == 0x1b000000u32 {
+            assert(0 <= 121 < row_count() && !row_is_branch(121) && w & row_fixed(121).mask == row_fixed(121).value);
+        } else if w & 0xffe08000u32 == 0x1b008000u32 {
+            assert(0 <= 122 < row_count() && !row_is_branch(122) && w & row_fixed(122).mask == row_fixed(122).value);
+        } else if w & 0xffe08000u32 == 0x9b000000u32 {
+            assert(0 <= 123 < row_count() && !row_is_branch(123) && w & row_fixed(123).mask == row_fixed(123).value);
+        } else if w & 0xffe08000u32 == 0x9b008000u32 {
+            assert(0 <= 124 < row_count() && !row_is_branch(124) && w & row_fixed(124).mask == row_fixed(124).value);
+        } else if w & 0xffe08000u32 == 0x9b200000u32 {
+            assert(0 <= 125 < row_count() && !row_is_branch(125) && w & row_fixed(125).mask == row_fixed(125).value);
+        } else if w & 0xffe08000u32 == 0x9b208000u32 {
+            assert(0 <= 126 < row_count() && !row_is_branch(126) && w & row_fixed(126).mask == row_fixed(126).value);
+        } else if w & 0xffe08000u32 == 0x9b400000u32 {
+            assert(0 <= 127 < row_count() && !row_is_branch(127) && w & row_fixed(127).mask == row_fixed(127).value);
+        } else if w & 0xffe08000u32 == 0x9ba00000u32 {
+            assert(0 <= 128 < row_count() && !row_is_branch(128) && w & row_fixed(128).mask == row_fixed(128).value);
+        } else if w & 0xffe08000u32 == 0x9ba08000u32 {
+            assert(0 <= 129 < row_count() && !row_is_branch(129) && w & row_fixed(129).mask == row_fixed(129).value);
+        } else if w & 0xffe08000u32 == 0x9bc00000u32 {
+            assert(0 <= 130 < row_count() && !row_is_branch(130) && w & row_fixed(130).mask == row_fixed(130).value);
+        }
+    }
+}
+
+/// THE PARTITION OVER THE WORD'S BITS (arm_complete.rs's formulas, copied: each copy is tied to its formula where
+/// the call proves the requires): the words of the model's integer decode are the rows' words and the words
+/// outside the rows, and no word is both.
+pub proof fn lemma_partition_bits(w: u32)
+    ensures
+        class_bits(w) == (integer_row_bits(w) || outside_rows(w)),
+        !(integer_row_bits(w) && outside_rows(w)),
+{
+    let (c, r, e) = (class_bits(w), integer_row_bits(w), outside_rows(w));
+    assert(c == (r || e) && !(r && e)) by (bit_vector)
+        requires
+            c == (
+                ((w >> 26u32) & 7u32 == 4u32 || (w >> 25u32) & 7u32 == 5u32 || (w >> 26u32) & 7u32 == 5u32) && (
+                (w >> 23u32) & 63u32 == 0x22u32 || (!((w >> 23u32) & 63u32 == 0x22u32) && (
+                (w >> 23u32) & 63u32 == 0x24u32 || (!((w >> 23u32) & 63u32 == 0x24u32) && (
+                ((w >> 23u32) & 63u32 == 0x25u32 && ((w >> 29u32) & 3u32 == 0u32 || (w >> 29u32) & 3u32 == 2u32
+                    || (w >> 29u32) & 3u32 == 3u32)) || (!((w >> 23u32) & 63u32 == 0x25u32) && (
+                ((w >> 23u32) & 63u32 == 0x26u32 && ((w >> 29u32) & 3u32 == 0u32 || (w >> 29u32) & 3u32 == 1u32
+                    || (w >> 29u32) & 3u32 == 2u32)) || (!((w >> 23u32) & 63u32 == 0x26u32) && (
+                ((w >> 23u32) & 63u32 == 0x27u32 && (w >> 29u32) & 3u32 == 0u32 && (w >> 21u32) & 1u32 == 0u32)
+                || (!((w >> 23u32) & 63u32 == 0x27u32 && (w >> 29u32) & 3u32 == 0u32 && (w >> 21u32) & 1u32 == 0u32) && (
+                (w >> 24u32) & 31u32 == 0x0au32 || (!((w >> 24u32) & 31u32 == 0x0au32) && (
+                ((w >> 24u32) & 31u32 == 0x0bu32 && ((w >> 21u32) & 1u32 == 0u32 || ((w >> 21u32) & 1u32 == 1u32
+                    && (w >> 22u32) & 3u32 == 0u32)))
+                || (!((w >> 24u32) & 31u32 == 0x0bu32 && ((w >> 21u32) & 1u32 == 0u32 || ((w >> 21u32) & 1u32 == 1u32
+                    && (w >> 22u32) & 3u32 == 0u32))) && (
+                ((w >> 21u32) & 255u32 == 0xd6u32 && (w >> 30u32) & 1u32 == 0u32 && (w >> 29u32) & 1u32 == 0u32
+                    && ((w >> 10u32) & 63u32 == 2u32 || (w >> 10u32) & 63u32 == 3u32
+                        || (8u32 <= (w >> 10u32) & 63u32 && (w >> 10u32) & 63u32 <= 11u32)
+                        || (16u32 <= (w >> 10u32) & 63u32 && (w >> 10u32) & 63u32 <= 23u32)))
+                || (!((w >> 21u32) & 255u32 == 0xd6u32 && (w >> 30u32) & 1u32 == 0u32 && (w >> 29u32) & 1u32 == 0u32) && (
+                ((w >> 21u32) & 255u32 == 0xd6u32 && (w >> 30u32) & 1u32 == 1u32 && (w >> 29u32) & 1u32 == 0u32
+                    && (w >> 16u32) & 31u32 == 0u32
+                    && ((w >> 10u32) & 63u32 <= 2u32 || (w >> 10u32) & 63u32 == 4u32 || (w >> 10u32) & 63u32 == 5u32
+                        || ((w >> 10u32) & 63u32 == 3u32 && (w >> 31u32) & 1u32 == 1u32)))
+                || (!((w >> 21u32) & 255u32 == 0xd6u32 && (w >> 30u32) & 1u32 == 1u32 && (w >> 29u32) & 1u32 == 0u32
+                    && (w >> 16u32) & 31u32 == 0u32) && (
+                ((w >> 21u32) & 255u32 == 0xd0u32 && (
+                    ((w >> 31u32) & 1u32 == 1u32 && (w >> 30u32) & 1u32 == 0u32 && (w >> 29u32) & 1u32 == 1u32
+                        && (w >> 10u32) & 31u32 == 1u32 && (w >> 4u32) & 1u32 == 0u32)
+                    || ((w >> 31u32) & 1u32 == 0u32 && (w >> 30u32) & 1u32 == 0u32 && (w >> 29u32) & 1u32 == 1u32
+                        && (w >> 15u32) & 63u32 == 0u32 && (w >> 10u32) & 15u32 == 2u32 && (w >> 0u32) & 31u32 == 13u32)
+                    || (w >> 10u32) & 63u32 == 0u32))
+                || (!((w >> 21u32) & 255u32 == 0xd0u32) && (
+                ((w >> 21u32) & 255u32 == 0xd2u32 && (w >> 29u32) & 1u32 == 1u32 && (w >> 10u32) & 1u32 == 0u32
+                    && (w >> 4u32) & 1u32 == 0u32)
+                || (!((w >> 21u32) & 255u32 == 0xd2u32 && (w >> 29u32) & 1u32 == 1u32 && (w >> 10u32) & 1u32 == 0u32
+                    && (w >> 4u32) & 1u32 == 0u32) && (
+                ((w >> 21u32) & 255u32 == 0xd4u32 && (w >> 29u32) & 1u32 == 0u32 && (w >> 10u32) & 3u32 <= 1u32)
+                || (!((w >> 21u32) & 255u32 == 0xd4u32 && (w >> 29u32) & 1u32 == 0u32) && (
+                ((w >> 24u32) & 31u32 == 0x1bu32 && (w >> 29u32) & 3u32 == 0u32 && (
+                    ((w >> 21u32) & 7u32 == 0u32) || ((w >> 21u32) & 7u32 == 1u32)
+                    || ((w >> 21u32) & 7u32 == 2u32 && (w >> 15u32) & 1u32 == 0u32) || ((w >> 21u32) & 7u32 == 5u32)
+                    || ((w >> 21u32) & 7u32 == 6u32 && (w >> 15u32) & 1u32 == 0u32)))
+                || (!((w >> 24u32) & 31u32 == 0x1bu32 && (w >> 29u32) & 3u32 == 0u32) && (
+                (w >> 12u32) & 0xf_ffffu32 == 0xd_5004u32 && (w >> 0u32) & 31u32 == 31u32
+                    && ((w >> 5u32) & 7u32 == 0u32 || (w >> 5u32) & 7u32 == 1u32 || (w >> 5u32) & 7u32 == 2u32)
+                )))))))))))))))))))))))))))
+            ),
+            r == (
+                w & 0xffe08000u32 == 0x13800000u32
+                || w & 0xffe00000u32 == 0x93c00000u32
+                || w & 0xff800000u32 == 0x11000000u32
+                || w & 0xff800000u32 == 0x31000000u32
+                || w & 0xff800000u32 == 0x51000000u32
+                || w & 0xff800000u32 == 0x71000000u32
+                || w & 0xff800000u32 == 0x91000000u32
+                || w & 0xff800000u32 == 0xb1000000u32
+                || w & 0xff800000u32 == 0xd1000000u32
+                || w & 0xff800000u32 == 0xf1000000u32
+                || w & 0xffc00000u32 == 0x12000000u32
+                || w & 0xffc00000u32 == 0x32000000u32
+                || w & 0xffc00000u32 == 0x52000000u32
+                || w & 0xffc00000u32 == 0x72000000u32
+                || w & 0xff800000u32 == 0x92000000u32
+                || w & 0xff800000u32 == 0xb2000000u32
+                || w & 0xff800000u32 == 0xd2000000u32
+                || w & 0xff800000u32 == 0xf2000000u32
+                || w & 0xffc00000u32 == 0x12800000u32
+                || w & 0xffc00000u32 == 0x52800000u32
+                || w & 0xffc00000u32 == 0x72800000u32
+                || w & 0xff800000u32 == 0x92800000u32
+                || w & 0xff800000u32 == 0xd2800000u32
+                || w & 0xff800000u32 == 0xf2800000u32
+                || w & 0xffc00000u32 == 0x13000000u32
+                || w & 0xffc00000u32 == 0x33000000u32
+                || w & 0xffc00000u32 == 0x53000000u32
+                || w & 0xffc00000u32 == 0x93400000u32
+                || w & 0xffc00000u32 == 0xb3400000u32
+                || w & 0xffc00000u32 == 0xd3400000u32
+                || w & 0xffe0fc00u32 == 0x1ac00800u32
+                || w & 0xffe0fc00u32 == 0x1ac00c00u32
+                || w & 0xffe0fc00u32 == 0x1ac02000u32
+                || w & 0xffe0fc00u32 == 0x1ac02400u32
+                || w & 0xffe0fc00u32 == 0x1ac02800u32
+                || w & 0xffe0fc00u32 == 0x1ac02c00u32
+                || w & 0xffe0fc00u32 == 0x1ac04000u32
+                || w & 0xffe0fc00u32 == 0x1ac04400u32
+                || w & 0xffe0fc00u32 == 0x1ac04800u32
+                || w & 0xffe0fc00u32 == 0x1ac05000u32
+                || w & 0xffe0fc00u32 == 0x1ac05400u32
+                || w & 0xffe0fc00u32 == 0x1ac05800u32
+                || w & 0xffe0fc00u32 == 0x9ac00800u32
+                || w & 0xffe0fc00u32 == 0x9ac00c00u32
+                || w & 0xffe0fc00u32 == 0x9ac02000u32
+                || w & 0xffe0fc00u32 == 0x9ac02400u32
+                || w & 0xffe0fc00u32 == 0x9ac02800u32
+                || w & 0xffe0fc00u32 == 0x9ac02c00u32
+                || w & 0xffe0fc00u32 == 0x9ac04c00u32
+                || w & 0xffe0fc00u32 == 0x9ac05c00u32
+                || w & 0xfffffc00u32 == 0x5ac00000u32
+                || w & 0xfffffc00u32 == 0x5ac00400u32
+                || w & 0xfffffc00u32 == 0x5ac00800u32
+                || w & 0xfffffc00u32 == 0x5ac01000u32
+                || w & 0xfffffc00u32 == 0x5ac01400u32
+                || w & 0xfffffc00u32 == 0xdac00000u32
+                || w & 0xfffffc00u32 == 0xdac00400u32
+                || w & 0xfffffc00u32 == 0xdac00800u32
+                || w & 0xfffffc00u32 == 0xdac00c00u32
+                || w & 0xfffffc00u32 == 0xdac01000u32
+                || w & 0xfffffc00u32 == 0xdac01400u32
+                || w & 0xff200000u32 == 0x0a000000u32
+                || w & 0xff200000u32 == 0x0a200000u32
+                || w & 0xff200000u32 == 0x2a000000u32
+                || w & 0xff200000u32 == 0x2a200000u32
+                || w & 0xff200000u32 == 0x4a000000u32
+                || w & 0xff200000u32 == 0x4a200000u32
+                || w & 0xff200000u32 == 0x6a000000u32
+                || w & 0xff200000u32 == 0x6a200000u32
+                || w & 0xff200000u32 == 0x8a000000u32
+                || w & 0xff200000u32 == 0x8a200000u32
+                || w & 0xff200000u32 == 0xaa000000u32
+                || w & 0xff200000u32 == 0xaa200000u32
+                || w & 0xff200000u32 == 0xca000000u32
+                || w & 0xff200000u32 == 0xca200000u32
+                || w & 0xff200000u32 == 0xea000000u32
+                || w & 0xff200000u32 == 0xea200000u32
+                || w & 0xff200000u32 == 0x0b000000u32
+                || w & 0xff200000u32 == 0x2b000000u32
+                || w & 0xff200000u32 == 0x4b000000u32
+                || w & 0xff200000u32 == 0x6b000000u32
+                || w & 0xff200000u32 == 0x8b000000u32
+                || w & 0xff200000u32 == 0xab000000u32
+                || w & 0xff200000u32 == 0xcb000000u32
+                || w & 0xff200000u32 == 0xeb000000u32
+                || w & 0xffe00000u32 == 0x0b200000u32
+                || w & 0xffe00000u32 == 0x2b200000u32
+                || w & 0xffe00000u32 == 0x4b200000u32
+                || w & 0xffe00000u32 == 0x6b200000u32
+                || w & 0xffe00000u32 == 0x8b200000u32
+                || w & 0xffe00000u32 == 0xab200000u32
+                || w & 0xffe00000u32 == 0xcb200000u32
+                || w & 0xffe00000u32 == 0xeb200000u32
+                || w & 0xffe0fc00u32 == 0x1a000000u32
+                || w & 0xffe0fc00u32 == 0x3a000000u32
+                || w & 0xffe0fc00u32 == 0x5a000000u32
+                || w & 0xffe0fc00u32 == 0x7a000000u32
+                || w & 0xffe0fc00u32 == 0x9a000000u32
+                || w & 0xffe0fc00u32 == 0xba000000u32
+                || w & 0xffe0fc00u32 == 0xda000000u32
+                || w & 0xffe0fc00u32 == 0xfa000000u32
+                || w & 0xffe07c10u32 == 0xba000400u32
+                || w & 0xfffffc1fu32 == 0x3a00080du32
+                || w & 0xfffffc1fu32 == 0x3a00480du32
+                || w & 0xffe00c10u32 == 0x3a400000u32
+                || w & 0xffe00c10u32 == 0x7a400000u32
+                || w & 0xffe00c10u32 == 0xba400000u32
+                || w & 0xffe00c10u32 == 0xfa400000u32
+                || w & 0xffe00c10u32 == 0x3a400800u32
+                || w & 0xffe00c10u32 == 0x7a400800u32
+                || w & 0xffe00c10u32 == 0xba400800u32
+                || w & 0xffe00c10u32 == 0xfa400800u32
+                || w & 0xffe00c00u32 == 0x1a800000u32
+                || w & 0xffe00c00u32 == 0x1a800400u32
+                || w & 0xffe00c00u32 == 0x5a800000u32
+                || w & 0xffe00c00u32 == 0x5a800400u32
+                || w & 0xffe00c00u32 == 0x9a800000u32
+                || w & 0xffe00c00u32 == 0x9a800400u32
+                || w & 0xffe00c00u32 == 0xda800000u32
+                || w & 0xffe00c00u32 == 0xda800400u32
+                || w & 0xffe08000u32 == 0x1b000000u32
+                || w & 0xffe08000u32 == 0x1b008000u32
+                || w & 0xffe08000u32 == 0x9b000000u32
+                || w & 0xffe08000u32 == 0x9b008000u32
+                || w & 0xffe08000u32 == 0x9b200000u32
+                || w & 0xffe08000u32 == 0x9b208000u32
+                || w & 0xffe08000u32 == 0x9b400000u32
+                || w & 0xffe08000u32 == 0x9ba00000u32
+                || w & 0xffe08000u32 == 0x9ba08000u32
+                || w & 0xffe08000u32 == 0x9bc00000u32
+            ),
+            e == (
+                w & 0x9fc0_0000u32 == 0x1240_0000u32
+                || w & 0xffc0_0000u32 == 0x12c0_0000u32 || w & 0xffc0_0000u32 == 0x52c0_0000u32
+                || w & 0xffc0_0000u32 == 0x72c0_0000u32
+                || w & 0xffc0_0000u32 == 0x1340_0000u32 || w & 0xffc0_0000u32 == 0x3340_0000u32
+                || w & 0xffc0_0000u32 == 0x5340_0000u32 || w & 0xffc0_0000u32 == 0x9300_0000u32
+                || w & 0xffc0_0000u32 == 0xb300_0000u32 || w & 0xffc0_0000u32 == 0xd300_0000u32
+                || w & 0xffe0_8000u32 == 0x1380_8000u32 || w & 0xffe0_0000u32 == 0x13c0_0000u32
+                || w & 0xffe0_0000u32 == 0x9380_0000u32
+                || w & 0xffe0_fc00u32 == 0x1ac0_4c00u32 || w & 0xffe0_fc00u32 == 0x1ac0_5c00u32
+                || w & 0xffe0_fc00u32 == 0x9ac0_4000u32 || w & 0xffe0_fc00u32 == 0x9ac0_4400u32
+                || w & 0xffe0_fc00u32 == 0x9ac0_4800u32 || w & 0xffe0_fc00u32 == 0x9ac0_5000u32
+                || w & 0xffe0_fc00u32 == 0x9ac0_5400u32 || w & 0xffe0_fc00u32 == 0x9ac0_5800u32
+                || w & 0xffe0_0000u32 == 0x1b20_0000u32 || w & 0xffe0_8000u32 == 0x1b40_0000u32
+                || w & 0xffe0_0000u32 == 0x1ba0_0000u32 || w & 0xffe0_8000u32 == 0x1bc0_0000u32
+                || w & 0xffff_f0ffu32 == 0xd500_401fu32 || w & 0xffff_f0ffu32 == 0xd500_403fu32
+                || w & 0xffff_f0ffu32 == 0xd500_405fu32
+            );
 }
 
 } // verus!

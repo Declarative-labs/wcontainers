@@ -7,9 +7,11 @@
 //! model's own.
 //!
 //! WHAT IT COVERS: the integer encoding classes of Arm's index (add/subtract, logical, move wide, bitfield, extract,
-//! with carry, conditional compare and select, data processing of one, two and three sources: every listed variant of
-//! the integer family) and BR, BLR and RET. A word the list does not give an instruction is left unstated
-//! (`arbitrary`): a theorem about a piece holding one proves nothing of it, as the model states no step for it.
+//! with carry, RMIF and SETF, conditional compare and select, data processing of one, two and three sources: every
+//! listed variant of the integer family but the PSTATE flag writes) and BR. A word the list does not give an
+//! instruction is left unstated (`arbitrary`): a theorem about a piece holding one proves nothing of it, as the model
+//! states no step for it. arm_complete.rs proves the integer rows COMPLETE: every word the model's integer decode gives
+//! an operation holds a row, but the words Arm leaves unallocated and the PSTATE flag writes, which it names.
 //!
 //! WHAT IS PROVEN: every piece the translator emits for a copied word of those integer classes that does not write the
 //! frame's x28 (copy.rs [`copied`]: the word, then the exit to the next slot) is confined under this step, on every chip
@@ -30,9 +32,10 @@ use super::arm_rows::*;
 use super::branch::{movz_x30, movk_x30};
 use super::register_model::{ADD_X0_X1_X2, ADD_X1_X1_X2_ROR, lemma_decode_more_adds, lemma_more_add_fields, lemma_model_add_lsl, model_add, add_operands};
 use core::convert::Infallible;
+use vstd::pervasive::arbitrary;
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::power2::pow2;
-use wcontainers_processor_architecture_arm64::{DocumentedOperation, Exception, Instruction, Processor};
+use wcontainers_processor_architecture_arm64::{DocumentedOperation, Exception, Instruction, LoadStoreChoices, PagePermission, Processor};
 use wcontainers_processor_architecture_arm64::branch::{BranchOperation, decoded_branch};
 use wcontainers_processor_architecture_arm64::encoding::{Field, FixedBits};
 use wcontainers_processor_architecture_arm64::integer::{FlagSetting, IntegerOperation, decoded_integer, integer_effect, operands_read};
@@ -51,6 +54,9 @@ broadcast use vstd::array::group_array_axioms;
 pub open spec fn listed() -> Seq<Instruction<Infallible>> {
     Seq::new(row_count() as nat, |j: int| row_instruction(j))
 }
+
+/// The model's memory: each address's byte and permission (the processor-architecture interface's `Memory`).
+pub type GuestMemory = spec_fn(u64) -> (u8, PagePermission);
 
 /// Whether the model's step left the registers the machine calls unlisted as they were.
 pub open spec fn keeps_unlisted(p: Processor<Infallible>, q: Processor<Infallible>) -> bool {
@@ -78,10 +84,12 @@ pub open spec fn stepped_from(m: Machine, q: Processor<Infallible>) -> Stepped {
 }
 
 /// Whether the model's step of the word on a chip that lacks the encodings of `lacking` takes the processor `p` to `q`:
-/// the first instruction of [`listed`] the model's decode gives the word, applied by the model's `is_applied`.
+/// the first instruction of [`listed`] the model's decode gives the word, applied by the model's `is_applied` with no
+/// load or store decided, leaving the memory as it was (some memory: no row's instruction reads or writes it,
+/// [`row_meaning`]).
 pub open spec fn listed_step(lacking: Seq<FixedBits>, p: Processor<Infallible>, w: u32, q: Processor<Infallible>) -> bool {
     match first_decoded(listed(), w, 0) {
-        Some(i) => is_applied(lacking, i, p, w, q),
+        Some(i) => is_applied(lacking, Seq::empty(), i, p, arbitrary::<GuestMemory>(), w, q, arbitrary::<GuestMemory>()),
         None => false,
     }
 }
@@ -142,13 +150,16 @@ pub open spec fn writes_only_rd(operands: Seq<Operand>) -> bool
 
 /// A ROW IS THE MODEL'S OWN: its instruction is a listed variant with the row's fixed bits, the model's decode gives it
 /// exactly the words holding them (nothing takes precedence over it), the model states its step on every word, and its
-/// `is_applied` is the row's; an integer row writes no register but Rd.
+/// `is_applied` is the row's, whatever loads and stores the chip decides, with the memory unchanged; an integer row
+/// writes no register but Rd.
 pub open spec fn row_meaning(j: int) -> bool {
     let i = row_instruction(j);
     &&& !(i is LevelSpecific)
     &&& forall|v: u32| #[trigger] decodes_as(v, i) == (v & row_fixed(j).mask == row_fixed(j).value)
-    &&& forall|lacking: Seq<FixedBits>, before: Processor<Infallible>, w: u32, after: Processor<Infallible>|
-        #[trigger] is_applied(lacking, i, before, w, after) == row_applied(lacking, j, before, w, after)
+    &&& forall|lacking: Seq<FixedBits>, decided: Seq<(FixedBits, LoadStoreChoices)>, before: Processor<Infallible>,
+        memory: GuestMemory, w: u32, after: Processor<Infallible>, after_memory: GuestMemory|
+        #[trigger] is_applied(lacking, decided, i, before, memory, w, after, after_memory)
+            == (after_memory == memory && row_applied(lacking, j, before, w, after))
     &&& !row_is_branch(j) ==> writes_only_rd(row_operands(j))
 }
 
@@ -210,7 +221,7 @@ pub proof fn lemma_rows_apart(j: int, k: int)
     ensures
         apart(row_fixed(j), row_fixed(k)),
 {
-    assert(all_apart(row_patterns(), row_count()) && patterns_agree(row_count())) by (compute_only);
+    assert(row_patterns().len() == row_count() && all_apart(row_patterns(), row_count()) && patterns_agree(row_count())) by (compute_only);
     lemma_all_apart(row_patterns(), row_count(), j, k);
     lemma_patterns_agree(row_count(), j);
     lemma_patterns_agree(row_count(), k);
@@ -356,25 +367,28 @@ pub proof fn lemma_effect_after(before: Processor<Infallible>, effect: StatedEff
 }
 
 /// THE MODEL'S STEP OF A ROW'S WORD, case by case: where the chip lacks it, a hint that changes nothing or UNDEFINED;
-/// else UNDEFINED where the word holds an unallocated pattern; else the effect, or its exception.
+/// else UNDEFINED where the word holds an unallocated pattern; else the effect, or UNDEFINED, the one exception a row's
+/// effect raises ([`lemma_row_effect_shape`]).
 pub open spec fn row_after(lacking: Seq<FixedBits>, j: int, before: Processor<Infallible>, w: u32) -> Processor<Infallible> {
     if lacks(lacking, row_fixed(j)) || matches_any(row_reserved(j), w) {
         raised(before, Exception::UndefinedInstruction)
     } else {
         match row_effect(j, before, w)->Some_0 {
-            Err(exception) => raised(before, exception),
+            Err(_) => raised(before, Exception::UndefinedInstruction),
             Ok(effect) => effect_after(before, effect),
         }
     }
 }
 
-/// The effect of a row's operation writes no vector register (integer and branch effects write general registers).
+/// The effect of a row's operation writes no vector register (integer and branch effects write general registers), and
+/// the one exception it raises is UNDEFINED.
 proof fn lemma_row_effect_shape(j: int, before: Processor<Infallible>, w: u32)
     requires
         0 <= j < row_count(),
     ensures
         row_effect(j, before, w) is Some,
         row_effect(j, before, w) matches Some(Ok(effect)) ==> effect.vector is None && !effect.opens_exclusive_monitor,
+        row_effect(j, before, w) matches Some(Err(exception)) ==> exception == Exception::UndefinedInstruction,
 {
 }
 
@@ -402,7 +416,7 @@ pub proof fn lemma_arm_step_is_row(lacking: Seq<FixedBits>, m: Machine, w: u32, 
         }
     }
     assert(row_applied(lacking, k, p, w, q));
-    assert(is_applied(lacking, i, p, w, q));
+    assert(is_applied(lacking, Seq::empty(), i, p, arbitrary::<GuestMemory>(), w, q, arbitrary::<GuestMemory>()));
     assert(listed_step(lacking, p, w, q));
     let chosen = choose|r: Processor<Infallible>| listed_step(lacking, p, w, r);
     assert(listed_step(lacking, p, w, chosen));
@@ -1115,6 +1129,23 @@ proof fn lemma_mov_sp_fields()
     super::access_model::lemma_field(MOV_SP_X1, 22, 1, 0x1, 0);
 }
 
+/// The sources the model reads of `mov sp, x1`: x1, and the immediate 0.
+proof fn lemma_mov_sp_sources(m: Machine)
+    requires
+        m.x.len() == 31,
+    ensures
+        source_value(processor_at(m), MOV_SP_X1, add_immediate_operands()[1]) == Some(m.x[1] as int),
+        source_value(processor_at(m), MOV_SP_X1, add_immediate_operands()[2]) == Some(0int),
+{
+    let p = processor_at(m);
+    lemma_mov_sp_fields();
+    lemma_registers_from(m.x, 31);
+    assert(p.general_purpose_registers@[1] == m.x[1]);
+    vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::power2::lemma2_to64_rest();
+    vstd::arithmetic::div_mod::lemma_small_mod(m.x[1] as nat, pow2(64));
+}
+
 /// What the model reads of `mov sp, x1`: Rd 31 naming the stack pointer, 64 bits, then x1 and 0.
 proof fn lemma_mov_sp_reads(m: Machine)
     requires
@@ -1129,19 +1160,14 @@ proof fn lemma_mov_sp_reads(m: Machine)
     let p = processor_at(m);
     let ops = add_immediate_operands();
     lemma_mov_sp_fields();
-    lemma_registers_from(m.x, 31);
-    assert(p.general_purpose_registers@[1] == m.x[1]);
-    vstd::arithmetic::power2::lemma2_to64();
-    vstd::arithmetic::power2::lemma2_to64_rest();
-    vstd::arithmetic::div_mod::lemma_small_mod(m.x[1] as nat, pow2(64));
-    assert(source_value(p, MOV_SP_X1, ops[1]) == Some(m.x[1] as int));
-    assert(source_value(p, MOV_SP_X1, ops[2]) == Some(0int));
+    lemma_mov_sp_sources(m);
     let one = seq![ops[0]];
     let two = seq![ops[0], ops[1]];
     assert(one.drop_last() =~= Seq::<Operand>::empty());
     assert(two.drop_last() =~= one);
     assert(ops.drop_last() =~= two);
-    reveal_with_fuel(operands_read, 2);
+    reveal_with_fuel(operands_read, 1);
+    assert(operands_read(p, MOV_SP_X1, one.drop_last()) == Some((None::<(u32, RegisterThirtyOne)>, None::<RegisterWidth>, Seq::<int>::empty())));
     assert(operands_read(p, MOV_SP_X1, one) == Some((
         Some((31u32, RegisterThirtyOne::StackPointer)),
         Some(RegisterWidth::Bits64),

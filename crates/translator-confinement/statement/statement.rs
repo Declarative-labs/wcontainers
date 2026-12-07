@@ -10,7 +10,8 @@
 //!
 //! [`arm_step`] is Arm's model as ONE step for every piece: the model's own step relation (`decodes_as` and
 //! `is_applied`, as its `step_reference` takes them) over the statement's list of instruction names (arm_rows.rs: every
-//! base variant of the integer classes of Arm's index, and BR), and left unstated for every other word. Under it the
+//! base variant of the integer classes of Arm's index, RMIF and SETF, and BR), and left unstated for every other word;
+//! [`arm_complete`] proves the list holds every word of the model's integer decode but those it names. Under it the
 //! piece of every copied word of those integer classes is confined with no hypothesis on `step`
 //! ([`arm_step::copied_register_only_is_confined_under_arm`]). The [`process`] module states the host-process way's counterparts,
 //! and [`process_compose`] proves them for every piece its blocks describe; [`process_looks`] proves its interrupt bound
@@ -467,3 +468,5 @@ mod piece_model;
 mod arm_step;
 #[cfg(verus_keep_ghost)]
 mod arm_rows;
+#[cfg(verus_keep_ghost)]
+mod arm_complete;

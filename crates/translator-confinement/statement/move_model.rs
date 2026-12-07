@@ -222,6 +222,8 @@ proof fn lemma_move_effect(p: Processor<Infallible>, w: u32, rd: u32, half: u64,
             == Some((rd, if keep { kept_half(x, half, k) } else { (half << ((16 * k) as u64)) as u64 }, RegisterThirtyOne::ZeroRegister)),
 {
     let ops = move_operands();
+    // The register MOVK keeps, x`rd`, is `x`.
+    assert(p.general_purpose_registers@[rd as int] == x);
     let sources = seq![half as int, (16 * k) as int].map_values(|value: int| value as u64);
     assert(sources =~= seq![half, (16 * k) as u64]);
     vstd::arithmetic::power2::lemma2_to64();
