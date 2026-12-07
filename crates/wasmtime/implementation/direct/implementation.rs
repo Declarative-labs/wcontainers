@@ -503,11 +503,10 @@ unsafe impl MemoryCreator for HostMemories {
     }
 }
 
-/// Start and count of the `wanted` bytes from the offset inside `length` bytes; the pointer's copies check none.
+/// Start and count of the `wanted` bytes from the offset inside `length` bytes.
 fn inside(length: u64, offset: u64, wanted: usize) -> (u64, usize) {
     let at = offset.min(length);
-    let left = usize::try_from(length - at).unwrap_or(usize::MAX);
-    (at, wanted.min(left))
+    (at, (length - at).min(wanted as u64) as usize)
 }
 
 impl VolatileBytes for DirectBytes {

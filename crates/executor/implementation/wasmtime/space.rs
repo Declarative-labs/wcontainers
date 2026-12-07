@@ -1302,8 +1302,7 @@ impl PageTable for WasmtimePageTable {
 /// Returns where the `wanted` bytes from the offset start inside `length` bytes, and how many lie inside.
 fn inside(length: u64, offset: u64, wanted: usize) -> (u64, usize) {
     let at = offset.min(length);
-    let left = usize::try_from(length - at).unwrap_or(usize::MAX);
-    (at, wanted.min(left))
+    (at, (length - at).min(wanted as u64) as usize)
 }
 
 impl WasmtimeBytes<'_> {
