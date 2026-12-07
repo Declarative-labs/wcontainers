@@ -627,9 +627,10 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     std::fs::create_dir_all(direct.join("tests")).map_err(|error| error.to_string())?;
     write(direct.join("held.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/held.rs")))?;
     write(direct.join("registry.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/registry.rs")))?;
-    let (serve_rust, serve_c, served) = crate::gallium_serve::generate(header, values)?;
+    let (serve_rust, serve_c, table_h, served) = crate::gallium_serve::generate(header, values)?;
     write(direct.join("serve.rs"), &serve_rust)?;
     write(direct.join("serve.c"), &serve_c)?;
+    write(direct.join("table.h"), &table_h)?;
     let (fills_c, fills_rust) = caller_fills(header)?;
     let (resource_c, resource_rust) = resource_fills(header)?;
     let (caps_c, caps_checks, _) = caps_filled(header)?;
@@ -648,6 +649,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     write(direct.join("build.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/build.rs")))?;
     write(direct.join("Cargo.toml"), include_str!("../templates/gallium/direct.toml"))?;
     write(direct.join("tests").join("layouts.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/layouts.rs")))?;
+    write(direct.join("tests").join("linked.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/linked.rs")))?;
     std::fs::create_dir_all(direct.join("tests").join("clang_layouts")).map_err(|error| error.to_string())?;
     write(direct.join("tests").join("clang_layouts").join("mod.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/clang_layouts.rs")))?;
     let counted: Vec<&str> = COUNTED.to_vec();

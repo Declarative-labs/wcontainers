@@ -6176,3 +6176,437 @@ void wc_caller_targets(uintptr_t context, uint32_t count, const uintptr_t *targe
     }
     ctx->set_stream_output_targets(ctx, count, targets_given ? list : NULL, offsets_given ? given_offsets : NULL, (enum mesa_prim)output_prim);
 }
+
+/* ---- serve.c driven through a stub table of C's own (tests/served.rs `every_copy_is_serve_c_s_own`) ----
+ * Gallium lets the client change or free its memory as soon as a call returns, and another of its threads may change it
+ * while the call runs: each list and each range of client memory a trampoline passes on is serve.c's own copy, written
+ * by nothing else while the table's entry runs (the reason serve.rs gives for each slice it makes of one). Each stub
+ * below first changes every byte of the client's memory the call named (WC_SCRIBBLED), then notes what serve.c passed
+ * it, field by field: serve.c's own copy reads as the client gave it, the client's own memory as changed. Rust's real
+ * entries copy at once, so this change can only be seen from C, before them. */
+#include "table.h"
+
+/* What each stub writes over the client's memory. */
+#define WC_SCRIBBLED 0xa5
+/* The most ranges of client memory one case names (draw_vbo's draws and indices), and the most values a stub notes. */
+#define WC_SCRIBBLE_RANGES 2
+#define WC_SEEN_ROOM 64
+/* The keys the stub table hands out: the screen's, the context's, the one resource's, a vertex elements state's. */
+#define WC_STUB_SCREEN 0x51
+#define WC_STUB_CONTEXT 0x52
+#define WC_STUB_RESOURCE 7
+#define WC_STUB_ELEMENTS 0x53
+
+struct wc_range {
+    void *at;
+    size_t length;
+};
+
+/* The client's memory the case named, what the stub noted, and how many copy entries ran. */
+static struct wc_range wc_scribbled[WC_SCRIBBLE_RANGES];
+static int64_t wc_seen[WC_SEEN_ROOM];
+static size_t wc_seen_count;
+static unsigned wc_stub_copies;
+
+int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_count);
+
+/* A copy entry begins: the client's memory changed, every byte of it. */
+static void wc_stub_scribble(void)
+{
+    wc_stub_copies++;
+    for (unsigned i = 0; i < WC_SCRIBBLE_RANGES; i++)
+        if (wc_scribbled[i].at)
+            memset(wc_scribbled[i].at, WC_SCRIBBLED, wc_scribbled[i].length);
+}
+
+static void wc_see(int64_t value)
+{
+    if (wc_seen_count < WC_SEEN_ROOM)
+        wc_seen[wc_seen_count++] = value;
+}
+
+static void wc_see_bytes(const uint8_t *bytes, uintptr_t length)
+{
+    wc_see((int64_t)length);
+    for (uintptr_t i = 0; i < length; i++)
+        wc_see(bytes[i]);
+}
+
+/* The screen's making and the objects the cases need. */
+static struct wc_flat_pipe_shader_caps wc_stub_shader_caps(uintptr_t screen, uintptr_t context, int32_t stage)
+{
+    (void)screen, (void)context, (void)stage;
+    return (struct wc_flat_pipe_shader_caps){0};
+}
+
+static struct wc_flat_pipe_caps wc_stub_caps(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select)
+{
+    (void)screen, (void)context, (void)constant_buffer0_size, (void)hardware_select;
+    return (struct wc_flat_pipe_caps){0};
+}
+
+static struct wc_flat_pipe_compute_caps wc_stub_compute_caps(uintptr_t screen, uintptr_t context)
+{
+    (void)screen, (void)context;
+    return (struct wc_flat_pipe_compute_caps){0};
+}
+
+static struct wc_bytes wc_stub_name(uintptr_t screen, uintptr_t context)
+{
+    (void)screen, (void)context;
+    return (struct wc_bytes){0};
+}
+
+static uintptr_t wc_stub_context_create(uintptr_t screen, uintptr_t context, uintptr_t priv, uint32_t flags)
+{
+    (void)screen, (void)context, (void)priv, (void)flags;
+    return WC_STUB_CONTEXT;
+}
+
+/* Every destroy answers that the key was live, so C frees its own object. */
+static uint8_t wc_stub_destroyed(uintptr_t screen, uintptr_t context)
+{
+    (void)screen, (void)context;
+    return 1;
+}
+
+static uintptr_t wc_stub_resource_create(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_resource state)
+{
+    (void)screen, (void)context, (void)state;
+    return WC_STUB_RESOURCE;
+}
+
+static uint8_t wc_stub_resource_destroy(uintptr_t screen, uintptr_t context, uintptr_t object)
+{
+    (void)screen, (void)context, (void)object;
+    return 1;
+}
+
+/* The copy entries. */
+static void wc_stub_set_constant_buffer(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t index, uint8_t buf_given, struct wc_flat_pipe_constant_buffer buf, const uint8_t *buf_user_buffer, uintptr_t buf_user_buffer_length)
+{
+    (void)screen, (void)context, (void)shader, (void)index, (void)buf_given, (void)buf;
+    wc_stub_scribble();
+    wc_see_bytes(buf_user_buffer, buf_user_buffer_length);
+}
+
+static void wc_stub_draw_vbo(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_draw_info info, uint32_t drawid_offset, uint8_t indirect_given, struct wc_flat_pipe_draw_indirect_info indirect, const struct wc_flat_pipe_draw_start_count_bias *draws, uintptr_t num_draws, const uint8_t *indices, uintptr_t index_bytes)
+{
+    (void)screen, (void)context, (void)info, (void)drawid_offset, (void)indirect_given, (void)indirect;
+    wc_stub_scribble();
+    wc_see((int64_t)num_draws);
+    for (uintptr_t i = 0; i < num_draws; i++) {
+        wc_see(draws[i].start);
+        wc_see(draws[i].count);
+        wc_see(draws[i].index_bias);
+    }
+    wc_see_bytes(indices, index_bytes);
+}
+
+static void wc_stub_flush_frontbuffer(uintptr_t screen, uintptr_t context, uintptr_t ctx, uintptr_t resource, uint32_t level, uint32_t layer, uint64_t winsys_drawable_handle, const struct wc_flat_pipe_box *subbox, uintptr_t nboxes)
+{
+    (void)screen, (void)context, (void)ctx, (void)resource, (void)level, (void)layer, (void)winsys_drawable_handle;
+    wc_stub_scribble();
+    wc_see((int64_t)nboxes);
+    for (uintptr_t i = 0; i < nboxes; i++) {
+        wc_see(subbox[i].x);
+        wc_see(subbox[i].width);
+        wc_see(subbox[i].y);
+        wc_see(subbox[i].height);
+        wc_see(subbox[i].z);
+        wc_see(subbox[i].depth);
+    }
+}
+
+static void wc_stub_buffer_subdata(uintptr_t screen, uintptr_t context, uintptr_t resource, uint32_t usage, uint32_t offset, const uint8_t *data, uintptr_t size)
+{
+    (void)screen, (void)context, (void)resource, (void)usage, (void)offset;
+    wc_stub_scribble();
+    wc_see_bytes(data, size);
+}
+
+static void wc_stub_texture_subdata(uintptr_t screen, uintptr_t context, uintptr_t resource, uint32_t level, uint32_t usage, struct wc_flat_pipe_box area, const uint8_t *data, uintptr_t data_length, uint32_t stride, uint64_t layer_stride)
+{
+    (void)screen, (void)context, (void)resource, (void)level, (void)usage, (void)area, (void)stride, (void)layer_stride;
+    wc_stub_scribble();
+    wc_see_bytes(data, data_length);
+}
+
+static void wc_stub_set_vertex_buffers(uintptr_t screen, uintptr_t context, const struct wc_flat_pipe_vertex_buffer *buffers, uintptr_t count)
+{
+    (void)screen, (void)context;
+    wc_stub_scribble();
+    wc_see((int64_t)count);
+    for (uintptr_t i = 0; i < count; i++) {
+        wc_see(buffers[i].is_user_buffer);
+        wc_see(buffers[i].buffer_offset);
+        wc_see((int64_t)buffers[i].buffer.resource);
+    }
+}
+
+static void wc_stub_set_shader_buffers(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, uint32_t count, uint8_t buffers_given, const struct wc_flat_pipe_shader_buffer *buffers, uint32_t writable_bitmask)
+{
+    (void)screen, (void)context, (void)shader, (void)start_slot, (void)writable_bitmask;
+    wc_stub_scribble();
+    wc_see(count);
+    for (uint32_t i = 0; buffers_given && i < count; i++) {
+        wc_see((int64_t)buffers[i].buffer);
+        wc_see(buffers[i].buffer_offset);
+        wc_see(buffers[i].buffer_size);
+    }
+}
+
+static void wc_stub_set_scissor_states(uintptr_t screen, uintptr_t context, uint32_t start_slot, const struct wc_flat_pipe_scissor_state *elements, uintptr_t count)
+{
+    (void)screen, (void)context, (void)start_slot;
+    wc_stub_scribble();
+    wc_see((int64_t)count);
+    for (uintptr_t i = 0; i < count; i++) {
+        wc_see(elements[i].minx);
+        wc_see(elements[i].miny);
+        wc_see(elements[i].maxx);
+        wc_see(elements[i].maxy);
+    }
+}
+
+/* (Each float noted as the whole number the cases give.) */
+static void wc_stub_set_viewport_states(uintptr_t screen, uintptr_t context, uint32_t start_slot, const struct wc_flat_pipe_viewport_state *elements, uintptr_t count)
+{
+    (void)screen, (void)context, (void)start_slot;
+    wc_stub_scribble();
+    wc_see((int64_t)count);
+    for (uintptr_t i = 0; i < count; i++) {
+        for (unsigned axis = 0; axis < 3; axis++)
+            wc_see((int64_t)elements[i].scale[axis]);
+        for (unsigned axis = 0; axis < 3; axis++)
+            wc_see((int64_t)elements[i].translate[axis]);
+        wc_see(elements[i].swizzle_x);
+        wc_see(elements[i].swizzle_y);
+        wc_see(elements[i].swizzle_z);
+        wc_see(elements[i].swizzle_w);
+    }
+}
+
+static uintptr_t wc_stub_create_vertex_elements_state(uintptr_t screen, uintptr_t context, const struct wc_flat_pipe_vertex_element *elements, uintptr_t count)
+{
+    (void)screen, (void)context;
+    wc_stub_scribble();
+    wc_see((int64_t)count);
+    for (uintptr_t i = 0; i < count; i++) {
+        wc_see(elements[i].src_offset);
+        wc_see(elements[i].vertex_buffer_index);
+        wc_see(elements[i].dual_slot);
+        wc_see(elements[i].src_format);
+        wc_see(elements[i].src_stride);
+        wc_see(elements[i].instance_divisor);
+    }
+    return WC_STUB_ELEMENTS;
+}
+
+static void wc_stub_bind_sampler_states(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, const uintptr_t *keys, uintptr_t count)
+{
+    (void)screen, (void)context, (void)shader, (void)start_slot;
+    wc_stub_scribble();
+    wc_see((int64_t)count);
+    for (uintptr_t i = 0; i < count; i++)
+        wc_see((int64_t)keys[i]);
+}
+
+static void wc_stub_set_stream_output_targets(uintptr_t screen, uintptr_t context, const uintptr_t *keys, const uint32_t *offsets, uintptr_t count, uint32_t output_prim)
+{
+    (void)screen, (void)context, (void)output_prim;
+    wc_stub_scribble();
+    wc_see((int64_t)count);
+    for (uintptr_t i = 0; i < count; i++) {
+        wc_see((int64_t)keys[i]);
+        wc_see(offsets[i]);
+    }
+}
+
+static void wc_stub_set_sampler_views(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, uint32_t unbind, const uintptr_t *keys, uintptr_t count, uint8_t given)
+{
+    (void)screen, (void)context, (void)shader, (void)start_slot, (void)unbind, (void)given;
+    wc_stub_scribble();
+    wc_see((int64_t)count);
+    for (uintptr_t i = 0; i < count; i++)
+        wc_see((int64_t)keys[i]);
+}
+
+/* Every other entry is none: a case that reached one would end the test. */
+static const struct wc_table wc_stub_table = {
+    .context_create = wc_stub_context_create,
+    .screen_destroy = wc_stub_destroyed,
+    .context_destroy = wc_stub_destroyed,
+    .get_name = wc_stub_name,
+    .get_vendor = wc_stub_name,
+    .get_device_vendor = wc_stub_name,
+    .resource_create = wc_stub_resource_create,
+    .resource_destroy = wc_stub_resource_destroy,
+    .shader_caps = wc_stub_shader_caps,
+    .caps = wc_stub_caps,
+    .compute_caps = wc_stub_compute_caps,
+    .set_constant_buffer = wc_stub_set_constant_buffer,
+    .draw_vbo = wc_stub_draw_vbo,
+    .flush_frontbuffer = wc_stub_flush_frontbuffer,
+    .buffer_subdata = wc_stub_buffer_subdata,
+    .texture_subdata = wc_stub_texture_subdata,
+    .set_vertex_buffers = wc_stub_set_vertex_buffers,
+    .set_shader_buffers = wc_stub_set_shader_buffers,
+    .set_scissor_states = wc_stub_set_scissor_states,
+    .set_viewport_states = wc_stub_set_viewport_states,
+    .create_vertex_elements_state = wc_stub_create_vertex_elements_state,
+    .bind_sampler_states = wc_stub_bind_sampler_states,
+    .set_stream_output_targets = wc_stub_set_stream_output_targets,
+    .set_sampler_views = wc_stub_set_sampler_views,
+};
+
+/* The client's memory of a case, named for the stub to change. */
+static void wc_scribble_range(unsigned at, void *memory, size_t length)
+{
+    wc_scribbled[at].at = memory;
+    wc_scribbled[at].length = length;
+}
+
+/* Case `which` (tests/served.rs COPIES, the same order) through a screen served by the stub table: the client's memory
+ * filled, the call made, what the stub noted written to `seen` (at most `room`, their count to `seen_count`). 0 when the
+ * one copy entry ran and every byte of the client's memory it named reads as changed after the call; 1 the screen, 2
+ * the context, 3 the resource not made; 4 no such case; 5 not one copy entry; 6 the client's memory not changed. */
+int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_count)
+{
+    memset(wc_scribbled, 0, sizeof wc_scribbled);
+    wc_seen_count = 0;
+    wc_stub_copies = 0;
+    *seen_count = 0;
+    struct pipe_screen *screen = (struct pipe_screen *)wc_screen_create(WC_STUB_SCREEN, &wc_stub_table);
+    if (!screen)
+        return 1;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    if (!ctx) {
+        screen->destroy(screen);
+        return 2;
+    }
+    /* A 4 by 2 texture of one byte a texel (R8_UNORM: blocks of 1 by 1, 8 bits). */
+    struct pipe_resource templat = {0};
+    templat.target = PIPE_TEXTURE_2D;
+    templat.format = PIPE_FORMAT_R8_UNORM;
+    templat.width0 = 4;
+    templat.height0 = 2;
+    templat.depth0 = 1;
+    templat.array_size = 1;
+    struct pipe_resource *resource = screen->resource_create(screen, &templat);
+    if (!resource) {
+        screen->destroy(screen);
+        return 3;
+    }
+    int status = 0;
+    switch (which) {
+    case 0: {
+        uint8_t constants[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+        const struct pipe_constant_buffer buf = {.buffer_size = sizeof constants, .user_buffer = constants};
+        wc_scribble_range(0, constants, sizeof constants);
+        ctx->set_constant_buffer(ctx, MESA_SHADER_FRAGMENT, 0, &buf);
+        break;
+    }
+    case 1: {
+        struct pipe_draw_start_count_bias draws[2] = {{.start = 0, .count = 3, .index_bias = 7}, {.start = 1, .count = 2, .index_bias = -1}};
+        uint16_t indices[3] = {0x0104, 0x0205, 0x0306};
+        struct pipe_draw_info info = {0};
+        info.mode = MESA_PRIM_TRIANGLES;
+        info.index_size = sizeof indices[0];
+        info.has_user_indices = 1;
+        info.instance_count = 1;
+        info.index.user = indices;
+        wc_scribble_range(0, draws, sizeof draws);
+        wc_scribble_range(1, indices, sizeof indices);
+        ctx->draw_vbo(ctx, &info, 0, NULL, draws, 2);
+        break;
+    }
+    case 2: {
+        struct pipe_box boxes[2] = {{.x = 1, .width = 2, .y = 3, .height = 4, .z = 5, .depth = 6}, {.x = 11, .width = 12, .y = 13, .height = 14, .z = 15, .depth = 16}};
+        wc_scribble_range(0, boxes, sizeof boxes);
+        screen->flush_frontbuffer(screen, ctx, resource, 0, 0, NULL, 2, boxes);
+        break;
+    }
+    case 3: {
+        uint8_t data[8] = {21, 22, 23, 24, 25, 26, 27, 28};
+        wc_scribble_range(0, data, sizeof data);
+        ctx->buffer_subdata(ctx, resource, PIPE_MAP_WRITE, 0, sizeof data, data);
+        break;
+    }
+    case 4: {
+        /* The whole texture: 2 rows of 4 bytes, a stride of 4, one layer. */
+        uint8_t data[8] = {31, 32, 33, 34, 35, 36, 37, 38};
+        const struct pipe_box area = {.x = 0, .width = 4, .y = 0, .height = 2, .z = 0, .depth = 1};
+        wc_scribble_range(0, data, sizeof data);
+        ctx->texture_subdata(ctx, resource, 0, PIPE_MAP_WRITE, &area, data, 4, sizeof data);
+        break;
+    }
+    case 5: {
+        struct pipe_vertex_buffer buffers[2] = {{.is_user_buffer = false, .buffer_offset = 41, .buffer.resource = resource}, {.is_user_buffer = false, .buffer_offset = 42, .buffer.resource = NULL}};
+        wc_scribble_range(0, buffers, sizeof buffers);
+        ctx->set_vertex_buffers(ctx, 2, buffers);
+        break;
+    }
+    case 6: {
+        struct pipe_shader_buffer buffers[2] = {{.buffer = resource, .buffer_offset = 51, .buffer_size = 52}, {.buffer = NULL, .buffer_offset = 53, .buffer_size = 54}};
+        wc_scribble_range(0, buffers, sizeof buffers);
+        ctx->set_shader_buffers(ctx, MESA_SHADER_FRAGMENT, 0, 2, buffers, 0);
+        break;
+    }
+    case 7: {
+        struct pipe_scissor_state scissors[2] = {{.minx = 61, .miny = 62, .maxx = 63, .maxy = 64}, {.minx = 65, .miny = 66, .maxx = 67, .maxy = 68}};
+        wc_scribble_range(0, scissors, sizeof scissors);
+        ctx->set_scissor_states(ctx, 0, 2, scissors);
+        break;
+    }
+    case 8: {
+        struct pipe_viewport_state viewport = {.scale = {1, 2, 3}, .translate = {4, 5, 6}, .swizzle_x = 7, .swizzle_y = 6, .swizzle_z = 5, .swizzle_w = 4};
+        wc_scribble_range(0, &viewport, sizeof viewport);
+        ctx->set_viewport_states(ctx, 0, 1, &viewport);
+        break;
+    }
+    case 9: {
+        struct pipe_vertex_element elements[2] = {
+            {.src_offset = 71, .vertex_buffer_index = 2, .dual_slot = 0, .src_format = (enum pipe_format)9, .src_stride = 72, .instance_divisor = 73},
+            {.src_offset = 74, .vertex_buffer_index = 3, .dual_slot = 1, .src_format = (enum pipe_format)10, .src_stride = 75, .instance_divisor = 76},
+        };
+        wc_scribble_range(0, elements, sizeof elements);
+        ctx->create_vertex_elements_state(ctx, 2, elements);
+        break;
+    }
+    case 10: {
+        void *states[2] = {(void *)(uintptr_t)0x81, (void *)(uintptr_t)0x82};
+        wc_scribble_range(0, states, sizeof states);
+        ctx->bind_sampler_states(ctx, MESA_SHADER_FRAGMENT, 0, 2, states);
+        break;
+    }
+    case 11: {
+        struct pipe_stream_output_target *targets[2] = {NULL, NULL};
+        unsigned offsets[2] = {91, 92};
+        wc_scribble_range(0, targets, sizeof targets);
+        wc_scribble_range(1, offsets, sizeof offsets);
+        ctx->set_stream_output_targets(ctx, 2, targets, offsets, MESA_PRIM_POINTS);
+        break;
+    }
+    case 12: {
+        struct pipe_sampler_view *views[2] = {NULL, NULL};
+        wc_scribble_range(0, views, sizeof views);
+        ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 0, 2, 0, views);
+        break;
+    }
+    default:
+        status = 4;
+    }
+    if (!status && wc_stub_copies != 1)
+        status = 5;
+    for (unsigned i = 0; !status && i < WC_SCRIBBLE_RANGES; i++)
+        for (size_t at = 0; wc_scribbled[i].at && at < wc_scribbled[i].length; at++)
+            if (((const uint8_t *)wc_scribbled[i].at)[at] != WC_SCRIBBLED)
+                status = 6;
+    const size_t count = wc_seen_count < room ? wc_seen_count : room;
+    memcpy(seen, wc_seen, count * sizeof *seen);
+    *seen_count = count;
+    memset(wc_scribbled, 0, sizeof wc_scribbled);
+    screen->destroy(screen);
+    return status;
+}

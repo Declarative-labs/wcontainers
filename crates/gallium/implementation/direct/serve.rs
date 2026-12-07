@@ -1531,7 +1531,11 @@ extern "C" fn set_constant_buffer<G: Servable>(screen: usize, context: usize, sh
         let mut keys = Keys::default();
         buf.keys(&mut keys);
         let mut held = served.held(&keys);
-        held.memory.push(((buf.user_buffer, 0, buf_user_buffer_length), buf_user_buffer_copy.to_vec()));
+        for &range in &keys.memory {
+            if range.0 == buf.user_buffer && range.2 == buf_user_buffer_length {
+                held.memory.push((range, buf_user_buffer_copy.to_vec()));
+            }
+        }
         let Some(buf_given) = flag(buf_given) else { return };
         let buf = if buf_given {
             let Some(buf) = buf.owned(&held) else { return };

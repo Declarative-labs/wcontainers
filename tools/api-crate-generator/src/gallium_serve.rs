@@ -1108,8 +1108,11 @@ fn reads_body(found: &str, callee: &str, pointer: &str, args: &[Arg], refusing: 
     }
     let structures: Vec<(&str, &str)> = args.iter().filter_map(|arg| if let Arg::Structure(name, structure, _) = arg { Some((*name, *structure)) } else { None }).collect();
     let given: Vec<(&str, &str)> = args.iter().filter_map(|arg| if let Arg::Given(name, structure) | Arg::GivenMemory(name, structure, _, _) = arg { Some((*name, *structure)) } else { None }).collect();
-    // (Memory C copied, held as the range its structure names: from its start, of the length C copied.)
-    let memory: Vec<String> = args.iter().filter_map(|arg| if let Arg::GivenMemory(name, _, field, _) = arg { Some(format!("    held.memory.push((({name}.{field}, 0, {name}_{field}_length), {name}_{field}_copy.to_vec()));\n")) } else { None }).collect();
+    // (Memory C copied, held as the range its structure's keys list: only where C copied that range's whole length.)
+    let memory: Vec<String> = args
+        .iter()
+        .filter_map(|arg| if let Arg::GivenMemory(name, _, field, _) = arg { Some(format!("    for &range in &keys.memory {{\n        if range.0 == {name}.{field} && range.2 == {name}_{field}_length {{\n            held.memory.push((range, {name}_{field}_copy.to_vec()));\n        }}\n    }}\n")) } else { None })
+        .collect();
     let lists: Vec<(&str, &str)> = args.iter().filter_map(|arg| if let Arg::Structures(_, name, structure, _) | Arg::GivenStructures(_, name, structure, _) = arg { Some((*name, *structure)) } else { None }).collect();
     if structures.iter().chain(&lists).chain(&given).any(|(_, structure)| naming(structure)) {
         body.push_str("    let mut keys = Keys::default();\n");
@@ -2297,7 +2300,7 @@ fn deleting_tests() -> String {
     tests
 }
 
-pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Result<(String, String, String), String> {
+pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Result<(String, String, String, String), String> {
     let declared = |ty: &str| values.enumerations.iter().find(|enumeration| enumeration.rust == ty).map(|enumeration| enumeration.values.iter().map(|(name, _)| name.clone()).collect()).unwrap_or_default();
     // Rust.
     let mut rust = String::new();
@@ -2347,8 +2350,7 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
     ) + UNIT_TESTS.strip_suffix("}\n").unwrap_or(UNIT_TESTS) + &deleting_tests() + DRAW_TESTS + TARGET_TESTS + BLIT_TESTS + READS_TESTS + QUERY_TESTS + FENCE_TESTS + SUBDATA_TESTS + TEXTURE_SUBDATA_TESTS + MIPMAP_TESTS + CLEAR_TESTS + CLEAR_SURFACE_TESTS + BUFFER_TESTS + "}\n";
     // C.
     let mut c = String::new();
-    let _ = writeln!(c, "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n/* The serving glue's first slice: one trampoline per pointer, flattening what Mesa passes and calling Rust's table\n * by value; C frees what it allocated only when Rust answers that it was live. */\n#include <stdatomic.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\n#include \"pipe/p_context.h\"\n#include \"pipe/p_defines.h\"\n#include \"pipe/p_screen.h\"\n#include \"pipe/p_state.h\"\n#include \"compiler/nir/nir.h\"\n#include \"util/ralloc.h\"\n#include \"util/format/u_format.h\"\n\n#include \"flat.h\"\n");
-    let _ = writeln!(c, "/* The most bytes of a name kept (serve.rs BYTES), and the bytes Rust gives (serve.rs `Bytes`). */\n#define WC_BYTES 256\n\nstruct wc_bytes {{\n    uint8_t bytes[WC_BYTES];\n}};\n");
+    let _ = writeln!(c, "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n/* The serving glue's first slice: one trampoline per pointer, flattening what Mesa passes and calling Rust's table\n * by value; C frees what it allocated only when Rust answers that it was live. */\n#include <stdatomic.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\n#include \"pipe/p_context.h\"\n#include \"pipe/p_defines.h\"\n#include \"pipe/p_screen.h\"\n#include \"pipe/p_state.h\"\n#include \"compiler/nir/nir.h\"\n#include \"util/ralloc.h\"\n#include \"util/format/u_format.h\"\n\n#include \"flat.h\"\n#include \"table.h\"\n");
     let _ = writeln!(c, "{ALLOCATION_C}");
     let _ = writeln!(c, "{DRAW_ASSERTION_C}");
     let _ = writeln!(c, "/* One object of C's that a screen holds (a context, a resource): in the screen's list until let go of, and freed at the\n * screen's end if Mesa left it behind. `whole` is the allocation it is in. */\nstruct wc_link {{\n    struct wc_link *prev;\n    struct wc_link *next;\n    void *whole;\n}};\n");
@@ -2383,7 +2385,9 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
         let _ = writeln!(c_table, "    {ret} (*{name})(uintptr_t screen, uintptr_t context{params});");
     }
     c_table.push_str(CAPS_TABLE_C);
-    let _ = writeln!(c, "/* Rust's table (serve.rs `Table`, the same order). */\nstruct wc_table {{\n{c_table}}};\n\nstruct wc_screen {{\n    struct pipe_screen base;\n    uintptr_t key;\n    const struct wc_table *table;\n    /* What the screen holds of C's (its list's first and last), and the lock of that list alone, held while a link is\n     * put in or taken out, never while code of either side runs. */\n    struct wc_link held;\n    atomic_flag held_lock;\n{kept_fields}}};\n\nstruct wc_context {{\n    struct pipe_context base;\n    uintptr_t key;\n    struct wc_screen *screen;\n    struct wc_link link;\n}};\n\nstatic void wc_context_pointers(struct pipe_context *pipe);\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table);\nsize_t wc_table_size(void);\n\n/* Bytes Rust gave, copied into `kept` (WC_BYTES + 1 bytes, zero, so the text ends there at the latest). */\nstatic void wc_bytes_kept(const struct wc_bytes given, char *kept)\n{{\n    memcpy(kept, given.bytes, WC_BYTES);\n}}\n");
+    // (Rust's table in a header of its own: serve.c's, and the stub table of the direct crate's own C test.)
+    let table_h = format!("/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n/* Rust's table as serve.c calls it (serve.rs `Table`, the same order), and the bytes of a name Rust gives. */\n#ifndef WC_GALLIUM_TABLE_H\n#define WC_GALLIUM_TABLE_H\n\n#include <stdint.h>\n\n#include \"flat.h\"\n\n/* The program a stage's state carries (Mesa's compiler/nir/nir.h). */\nstruct nir_shader;\n\n/* The most bytes of a name kept (serve.rs BYTES), and the bytes Rust gives (serve.rs `Bytes`). */\n#define WC_BYTES 256\n\nstruct wc_bytes {{\n    uint8_t bytes[WC_BYTES];\n}};\n\nstruct wc_table {{\n{c_table}}};\n\n/* serve.c's: the address of a screen served through `table` under `key`; 0 where C could not allocate it. */\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table);\n\n#endif\n");
+    let _ = writeln!(c, "struct wc_screen {{\n    struct pipe_screen base;\n    uintptr_t key;\n    const struct wc_table *table;\n    /* What the screen holds of C's (its list's first and last), and the lock of that list alone, held while a link is\n     * put in or taken out, never while code of either side runs. */\n    struct wc_link held;\n    atomic_flag held_lock;\n{kept_fields}}};\n\nstruct wc_context {{\n    struct pipe_context base;\n    uintptr_t key;\n    struct wc_screen *screen;\n    struct wc_link link;\n}};\n\nstatic void wc_context_pointers(struct pipe_context *pipe);\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table);\nsize_t wc_table_size(void);\n\n/* Bytes Rust gave, copied into `kept` (WC_BYTES + 1 bytes, zero, so the text ends there at the latest). */\nstatic void wc_bytes_kept(const struct wc_bytes given, char *kept)\n{{\n    memcpy(kept, given.bytes, WC_BYTES);\n}}\n");
     let _ = writeln!(c, "{HELD_C}");
     let trampolines: Vec<(&str, &str, String)> = SLICE.iter().map(|(structure, pointer, how)| Ok((*structure, *pointer, c_trampoline(structure, pointer, *how)?))).collect::<Result<_, String>>()?;
     // (Every trampoline declared first: a counted object's references are let go of through its kind's own release.)
@@ -2415,7 +2419,7 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
     }
     c = c.replacen("#include \"util/ralloc.h\"\n", &format!("#include \"util/ralloc.h\"\n{mesa_headers}"), 1);
     let _ = writeln!(c, "static void wc_context_pointers(struct pipe_context *pipe)\n{{\n{context_pointers}}}\n\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)\n{{\n    struct wc_screen *s = wc_calloc(1, sizeof *s);\n    if (!s)\n        return 0;\n    s->key = key;\n    s->table = table;\n    /* (The list's own prev is written as links come and go, and never read: zero.) */\n    s->held.next = &s->held;\n    atomic_flag_clear(&s->held_lock);\n    struct pipe_screen *screen = &s->base;\n{screen_pointers}{CAPS_C}{kept_asked}    return (uintptr_t)screen;\n}}\n\n/* The table's size, which the Rust side checks against its own. */\nsize_t wc_table_size(void)\n{{\n    return sizeof(struct wc_table);\n}}");
-    Ok((rust_file, c, format!("GALLIUM SERVED: {} pointers of the slice (of {} planned): {} by a trampoline, {} with Mesa's own function\n", SLICE.len() + MESA_FILLED.len(), PLAN.len(), SLICE.len(), MESA_FILLED.len())))
+    Ok((rust_file, c, table_h, format!("GALLIUM SERVED: {} pointers of the slice (of {} planned): {} by a trampoline, {} with Mesa's own function\n", SLICE.len() + MESA_FILLED.len(), PLAN.len(), SLICE.len(), MESA_FILLED.len())))
 }
 
 #[cfg(test)]

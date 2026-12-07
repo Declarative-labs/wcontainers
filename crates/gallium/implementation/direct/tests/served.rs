@@ -80,6 +80,54 @@ unsafe extern "C" {
     fn wc_caller_target_let_go(context: usize, target: usize);
     fn wc_caller_target_destroy(context: usize, target: usize);
     fn wc_caller_targets(context: usize, count: u32, targets: *const usize, targets_given: i32, offsets: *const u32, offsets_given: i32, output_prim: u32);
+    fn wc_caller_copied(which: i32, seen: *mut i64, room: usize, seen_count: *mut usize) -> i32;
+}
+
+/// The most values caller.c's stub notes in one case (its WC_SEEN_ROOM).
+const SEEN_ROOM: usize = 64;
+
+/// What each case of caller.c's `wc_caller_copied` gives, as its stub must note it (in caller.c's order): each list and
+/// each range of client memory with its count first, then each field (draw_vbo's draws then its user indices, as bytes;
+/// a resource as the stub table's key for it, 7; none 0). The values are those the client gave: the stub changed every
+/// byte of the client's memory before it read what serve.c passed, so a list or range serve.c did not copy reads as
+/// 0xa5 bytes instead.
+const COPIES: &[(&str, &[i64])] = &[
+    ("set_constant_buffer's client constants", &[16, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+    ("draw_vbo's draws and user indices", &[2, 0, 3, 7, 1, 2, -1, 6, 0x04, 0x01, 0x05, 0x02, 0x06, 0x03]),
+    ("flush_frontbuffer's boxes", &[2, 1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 15, 16]),
+    ("buffer_subdata's data", &[8, 21, 22, 23, 24, 25, 26, 27, 28]),
+    ("texture_subdata's data", &[8, 31, 32, 33, 34, 35, 36, 37, 38]),
+    ("set_vertex_buffers' buffers", &[2, 0, 41, 7, 0, 42, 0]),
+    ("set_shader_buffers' buffers", &[2, 7, 51, 52, 0, 53, 54]),
+    ("set_scissor_states' scissors", &[2, 61, 62, 63, 64, 65, 66, 67, 68]),
+    ("set_viewport_states' viewport", &[1, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4]),
+    ("create_vertex_elements_state's elements", &[2, 71, 2, 0, 9, 72, 73, 74, 3, 1, 10, 75, 76]),
+    ("bind_sampler_states' states", &[2, 0x81, 0x82]),
+    ("set_stream_output_targets' targets and offsets", &[2, 0, 91, 0, 92]),
+    ("set_sampler_views' views", &[2, 0, 0]),
+];
+
+/// Gallium lets the client change or free its memory once a call returns, and another of its threads may change it
+/// while the call runs; serve.rs makes a slice of each list and range serve.c passes on the promise that it is
+/// serve.c's own copy, written by nothing else meanwhile. caller.c serves a screen through a stub table of its own,
+/// whose entry changes every byte of the client's memory first and then notes what serve.c passed: each case must note
+/// what the client gave (COPIES), the client's memory must read as changed, and exactly one copy entry must run.
+#[test]
+fn every_copy_is_serve_c_s_own() {
+    let mut wrong = Vec::new();
+    for (which, (name, expected)) in COPIES.iter().enumerate() {
+        let Ok(which) = i32::try_from(which) else { panic!("case {which} past i32") };
+        let mut seen = [0_i64; SEEN_ROOM];
+        let mut count = 0_usize;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_copied writes at most `room` values to `seen` and their count to `seen_count`, both ours and live for the call, and makes and destroys its own screen")]
+        // SAFETY: `seen` holds SEEN_ROOM values, the room given; `count` is a live usize of ours.
+        let status = unsafe { wc_caller_copied(which, seen.as_mut_ptr(), SEEN_ROOM, &raw mut count) };
+        let noted = seen.get(..count).unwrap_or(&seen[..]);
+        if status != 0 || noted != *expected {
+            wrong.push(format!("{name}: status {status}, noted {noted:?}, expected {expected:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).

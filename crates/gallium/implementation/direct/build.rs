@@ -12,6 +12,8 @@ use meson_build::{ASSIGN, CFG, CHECK_CFG, MESA_VARIABLE, RERUN_IF_CHANGED, RERUN
 /// The glue's C and its header.
 const FLAT_SOURCE: &str = "flat.c";
 const FLAT_HEADER: &str = "flat.h";
+/// Rust's table as serve.c calls it, which the hostile caller's stub table fills too.
+const TABLE_HEADER: &str = "table.h";
 const SERVE_SOURCE: &str = "serve.c";
 /// The hostile C caller the direct crate's own test drives, built with the `hostile` feature only.
 const CALLER_SOURCE: &str = "caller.c";
@@ -40,6 +42,7 @@ fn main() {
     };
     println!("{RERUN_IF_CHANGED}{FLAT_SOURCE}");
     println!("{RERUN_IF_CHANGED}{FLAT_HEADER}");
+    println!("{RERUN_IF_CHANGED}{TABLE_HEADER}");
     println!("{RERUN_IF_CHANGED}{SERVE_SOURCE}");
     println!("{RERUN_IF_CHANGED}{CALLER_SOURCE}");
     let roots = [source_folder(&build), build.clone()];
