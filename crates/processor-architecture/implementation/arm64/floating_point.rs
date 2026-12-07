@@ -26,9 +26,11 @@ use crate::operand::{Operand, OperandAccess, RegisterThirtyOne, RegisterWidth};
 use crate::registers::{read_register, write_register};
 use crate::{Exception, Instruction, Processor};
 
+pub mod arithmetic;
 pub mod lanes;
 pub mod moves;
 
+pub mod rounded;
 pub mod scalable_elements;
 pub mod sve_remaining_elements;
 pub mod unrounded;

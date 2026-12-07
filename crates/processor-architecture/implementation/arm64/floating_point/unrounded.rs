@@ -435,7 +435,7 @@ proof fn lemma_magnitude_grows(e1: nat, f1: nat, e2: nat, f2: nat, fraction: nat
 }
 
 /// F, E and N of the precisions this file reads, and the facts the bit-level proofs use.
-proof fn lemma_widths(precision: Precision)
+pub(crate) proof fn lemma_widths(precision: Precision)
     requires
         !(precision is BFloat16),
     ensures
@@ -500,7 +500,7 @@ proof fn lemma_magnitude_bits(op: u64, precision: Precision)
 }
 
 /// The bits of each precision, as `width`, `fraction_width` and `exponent_width` give them.
-fn to_widths(precision: Precision) -> (widths: (u64, u64, u64))
+pub(crate) fn to_widths(precision: Precision) -> (widths: (u64, u64, u64))
     requires
         !(precision is BFloat16),
     ensures
@@ -515,7 +515,7 @@ fn to_widths(precision: Precision) -> (widths: (u64, u64, u64))
 }
 
 /// The precision of ftype, as `ftype_precision` states.
-fn to_precision(ftype: u32) -> (precision: Option<Precision>)
+pub(crate) fn to_precision(ftype: u32) -> (precision: Option<Precision>)
     ensures
         precision == ftype_precision(ftype as nat),
 {
@@ -531,7 +531,7 @@ fn to_precision(ftype: u32) -> (precision: Option<Precision>)
 }
 
 /// The low N bits of the register, as `register_bits` states.
-fn to_register_bits<LevelSpecific>(processor: &Processor<LevelSpecific>, number: u32, precision: Precision) -> (bits: u64)
+pub(crate) fn to_register_bits<LevelSpecific>(processor: &Processor<LevelSpecific>, number: u32, precision: Precision) -> (bits: u64)
     requires
         number < 32,
         !(precision is BFloat16),
@@ -562,7 +562,7 @@ fn to_register_bits<LevelSpecific>(processor: &Processor<LevelSpecific>, number:
 }
 
 /// FPUnpack's type, as `unpacked_type` states, and whether it raises Input Denormal, as `raises_input_denormal` does.
-fn to_unpacked_type(op: u64, precision: Precision, fpcr: u64) -> (unpacked: (FloatingPointType, bool))
+pub(crate) fn to_unpacked_type(op: u64, precision: Precision, fpcr: u64) -> (unpacked: (FloatingPointType, bool))
     requires
         !(precision is BFloat16),
     ensures

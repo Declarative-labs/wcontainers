@@ -15,7 +15,11 @@ use crate::floating_point::{
 use crate::step::simulate_stated;
 use crate::{Exception, Instruction, Processor, ZERO_PROCESSOR};
 
-use super::{CONDITION, FLAGS_IMMEDIATE, FTYPE};
+/// The fields of Arm's encodings the tests set, written out here rather than taken from the model: ftype<23:22>,
+/// cond<15:12> and nzcv<3:0>.
+const FTYPE: crate::encoding::Field = crate::encoding::Field::new(22, 2);
+const CONDITION: crate::encoding::Field = crate::encoding::Field::new(12, 4);
+const FLAGS_IMMEDIATE: crate::encoding::Field = crate::encoding::Field::new(0, 4);
 
 /// A bit of FPSR no instruction here raises, which each keeps.
 const KEPT: u64 = 1 << 31;

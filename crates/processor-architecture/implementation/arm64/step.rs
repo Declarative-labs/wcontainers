@@ -24,6 +24,9 @@ use crate::encoding::fixed_bits;
 use crate::encoding::{FixedBits, IMM16, RN};
 use crate::floating_point::FloatingPointOperation;
 #[cfg(verus_keep_ghost)]
+use crate::floating_point::arithmetic::arithmetic_effect;
+use crate::floating_point::arithmetic::simulate_stated_arithmetic;
+#[cfg(verus_keep_ghost)]
 use crate::floating_point::moves::move_effect;
 use crate::floating_point::moves::simulate_stated_move;
 use crate::floating_point::unrounded::simulate_stated_unrounded;
@@ -177,7 +180,7 @@ pub struct StatedEffect {
 /// What the documented instruction does with this word, where its family's simulation is proven: integer, branch,
 /// pointer authentication, the hints, barriers, SVC and what is undefined at EL0, the cryptography instructions
 /// ([`cryptography_value`]), the Advanced SIMD instructions of `simd` ([`vector_effect`]), the scalar floating-point
-/// moves and the scalar floating-point instructions that round nothing ([`floating_point_effect`]), and the Advanced
+/// moves, those that round nothing and the multiplies ([`floating_point_effect`]), and the Advanced
 /// SIMD copies, modified immediates and bytewise instructions ([`advanced_simd_effect`]); none for the others.
 pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processor: Processor<L>, word: u32)
     -> Option<Result<StatedEffect, Exception>>
@@ -261,7 +264,8 @@ pub open spec fn operation_effect<L>(
 }
 
 /// What a scalar floating-point instruction does with the word and its listed operands, where its step is stated: a move
-/// ([`move_effect`]), or one that rounds nothing ([`unrounded_effect`]), which may set the flags and FPSR.
+/// ([`move_effect`]), one that rounds nothing ([`unrounded_effect`]), which may set the flags and FPSR, or a multiply
+/// ([`arithmetic_effect`]), which sets FPSR.
 pub open spec fn floating_point_effect<L>(
     processor: Processor<L>,
     word: u32,
@@ -274,11 +278,27 @@ pub open spec fn floating_point_effect<L>(
         ),
         Some(None) => Some(Err(Exception::UndefinedInstruction)),
         None => match unrounded_effect(processor, word, operation) {
-            None | Some(Some(None)) => None,
             Some(None) => Some(Err(Exception::UndefinedInstruction)),
             Some(Some(Some((flags, vector, status)))) => Some(
                 Ok(StatedEffect { write: None, flags, target: None, opens_exclusive_monitor: false, vector, status: Some(status) }),
             ),
+            Some(Some(None)) => None,
+            None => match arithmetic_effect(processor, word, operation) {
+                None | Some(Some(None)) => None,
+                Some(None) => Some(Err(Exception::UndefinedInstruction)),
+                Some(Some(Some((vector, status)))) => Some(
+                    Ok(
+                        StatedEffect {
+                            write: None,
+                            flags: None,
+                            target: None,
+                            opens_exclusive_monitor: false,
+                            vector: Some(vector),
+                            status: Some(status),
+                        },
+                    ),
+                ),
+            },
         },
     }
 }
@@ -508,9 +528,13 @@ fn simulate_floating_point_outcome<LevelSpecific>(
         Some(true) => Some(Ok(None)),
         Some(false) => Some(Err(Exception::UndefinedInstruction)),
         None => match simulate_stated_unrounded(processor, word, operation) {
-            None => None,
             Some(true) => Some(Ok(None)),
             Some(false) => Some(Err(Exception::UndefinedInstruction)),
+            None => match simulate_stated_arithmetic(processor, word, operation) {
+                None => None,
+                Some(true) => Some(Ok(None)),
+                Some(false) => Some(Err(Exception::UndefinedInstruction)),
+            },
         },
     }
 }
