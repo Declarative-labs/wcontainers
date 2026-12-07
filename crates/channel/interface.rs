@@ -5,11 +5,8 @@ mod foreign_implementation {
     mod byte;
 }
 
-use core::future::Future;
 use core::num::NonZeroU64;
 use core::task::{Context, Poll};
-#[cfg(verus_keep_ghost)]
-use vstd::future::FutureSpec;
 use vstd::prelude::*;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
@@ -75,11 +72,8 @@ pub trait Channel<M: Message> {
 
     type PeekError;
 
-    /// The bytes that a write hands over, which the channel may lend to a reader while the write waits.
+    /// The bytes that a write hands over, which the channel may lend to a reader.
     type WriteBuffer: VolatileBytes;
-
-    /// What `write` returns, which completes when the write did.
-    type Write<'call>: Future<Output = Result<usize, Self::WriteError>> where Self: 'call;
 
     type Borrowed<'channel>: LentBytes where Self: 'channel;
 
@@ -115,10 +109,9 @@ pub trait Channel<M: Message> {
             self.readable(first).len() > 0 <==> self.readable(second).len() > 0,
     ;
 
-    /// Writes whole messages from the buffers in order, once, and completes with the number of bytes written.
-    fn write<'call>(&mut self, buffers: &'call [Self::WriteBuffer]) -> (writing: Self::Write<'call>)
+    /// Writes whole messages from the buffers in order, once, and returns the number of bytes written.
+    fn write(&mut self, buffers: &[Self::WriteBuffer]) -> (wrote: Result<usize, Self::WriteError>)
         ensures
-            writing.obeys_future_laws(),
             final(self).deliveries() == old(self).deliveries(),
             old(self).written_from().is_prefix_of(final(self).written_from()),
             forall|index: int|
@@ -127,7 +120,7 @@ pub trait Channel<M: Message> {
                     M::length(),
                     view_targets(buffers@),
                 ),
-            match writing@ {
+            match wrote {
                 Ok(count) => {
                     &&& count == 0 ==> are_empty(view_targets(buffers@))
                     &&& old(self).written().is_prefix_of(final(self).written())
@@ -174,6 +167,11 @@ pub trait Channel<M: Message> {
     /// Lends the next messages, at most `limit` of them, which stay undelivered.
     fn peek(&self, limit: NonZeroU64) -> (peeked: Result<Self::Peeked<'_>, Self::PeekError>)
         ensures
+            delivers(
+                Self::delivery_guarantee(),
+                self.written().len(),
+                self.deliveries() + self.readable(limit),
+            ),
             match peeked {
                 Ok(bytes) => {
                     &&& self.readable(limit).len() > 0
@@ -187,10 +185,19 @@ pub trait Channel<M: Message> {
     ;
 
     /// Reports Ready exactly when a `read` would lend messages.
+    // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
     fn poll_readable(&self, context: &mut Context<'_>) -> (polled: Poll<()>)
         ensures
             polled is Ready <==> exists|limit: NonZeroU64|
                 (#[trigger] self.readable(limit)).len() > 0,
+    ;
+
+    /// Reports Ready exactly when every message in `written()` has been delivered.
+    // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
+    fn poll_delivered(&self, context: &mut Context<'_>) -> (polled: Poll<()>)
+        ensures
+            polled is Ready <==> forall|position: nat|
+                position < self.written().len() ==> #[trigger] self.deliveries().contains(position),
     ;
 
     /// Copies the next messages, at most `limit` of them, into the buffer, and returns the number of bytes placed.
@@ -343,7 +350,7 @@ pub open spec fn lies_in(
 ) -> bool {
     exists|index: int|
         0 <= index < targets.len() && {
-            &&& #[trigger] targets[index].allocation == memory.allocation
+            &&& #[trigger] targets[index].ownership@ == memory.ownership@
             &&& targets[index].start <= memory.start
             &&& memory.start + length <= targets[index].start + targets[index].length
         }

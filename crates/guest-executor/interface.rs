@@ -4,13 +4,12 @@ use vstd::prelude::*;
 use wcontainers_interrupter::InterruptFlag;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_shard::Access;
-use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
 
 /// The thing responsible for executing guest instructions.
 pub trait GuestExecutor<
-    MemoryView: VolatileBytes,
+    Memory: wcontainers_memory::Memory,
     Interrupter: wcontainers_interrupter::Interrupter,
 > {
     type ProcessorState;
@@ -24,7 +23,7 @@ pub trait GuestExecutor<
         Self::ProcessorState,
         Self::ProcessorException,
         Self::RunError,
-        MemoryView,
+        Memory,
         Interrupter::InterruptFlag,
     > where Self: 'execution, Interrupter: 'execution;
 
@@ -44,7 +43,7 @@ pub trait Execution<
     ProcessorState,
     ProcessorException,
     Error,
-    MemoryView: VolatileBytes,
+    Memory: wcontainers_memory::Memory,
     Flag: InterruptFlag,
 >: Sized {
     spec fn processor_state(self) -> ProcessorState;
@@ -53,8 +52,8 @@ pub trait Execution<
 
     /// Runs guest instructions through the task's memory capabilities until one stops, and returns why with the processor state.
     fn run<
-        MemoryCapabilities: MemoryCapabilityTable<MemoryView>,
-        Core: wcontainers_logical_core::LogicalCore<MemoryView, MemoryCapabilities>,
+        MemoryCapabilities: MemoryCapabilityTable<Memory>,
+        Core: wcontainers_logical_core::LogicalCore<Memory, MemoryCapabilities>,
     >(
         self,
         core: &mut Core,
