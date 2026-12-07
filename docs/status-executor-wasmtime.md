@@ -8,7 +8,35 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-06 evening: every refusal condition planted with its values combined (newest)
+## X2, 2026-12-07: plants that refuse more, and accepted values of every shape (newest)
+
+His main is still `e51fe2498` (fetched again; an ancestor of this branch). 112 files of his interface folders, 0 differ
+(MEASURED). No executor milestone started.
+
+The check of run 68 found Z02 alive: a length had to be an even count of host pages, and no test took an odd count.
+Every accepted case had been of one shape (even, a power of two, or equal to another value). The generator now also
+plants the other direction: for each refusal site (its polarity read from the code) a stricter multiple (2p, p*p,
+16p), a power-of-two, even, odd, non-zero or one-page count, each comparison off by one the other way, halved,
+doubled, made an equality or refusing zero, and each `checked_add` refusing more. 115 plants (Y001 to Y115). No
+refusal holds an `&&` and no acceptance an `||`, so no joiner plant exists.
+
+New cases, each from documented behavior: host memories of 1, 3 and 5 pages with guards of 0, 1, 3 and 5 pages and
+files longer than asked (each page shown in order, nothing lent past the length); mappings of 1, 3 and 5 pages from
+offsets 0, 1 and 3 pages; engine guards of one host page and of none; creator rows of odd, unequal bounds and a
+maximum of 0; store and own memories grown to 0, odd and non-power-of-two sizes; an own memory of no bytes; no bytes
+at offset 0.
+
+MEASURED in fresh clones on the ARM64 machine (4 KiB pages):
+- At `2172a5ae0`: Z02 caught (whole_host_pages_of_any_count_are_taken); 22 Y plants survived.
+- At `7931deec1` (code at `55c39ab35`, then a literal named): Y001 to Y115 and the check's Z01 to Z22: 124 caught, 13
+  survived, 0 duplicates, 0 not compiled; the 13 are equivalent (a length of 0 and sums past 2^63 refused by mmap(2)
+  or by st_size anyway; write seals refused with EPERM; a host memory of length 0 cannot exist).
+- At `55c39ab35`: V01 to V16 and X001 to X430: 57 survived, exactly run 68's equivalent list; the older 352: 2
+  survived (G066, P16, as accepted). cargo-mutants 27.1.0 over `direct/implementation.rs`: 75 caught, 0 missed.
+- Unplanted in every job: 177 passed, 0 failed; direct unit 12/0, conformance 16/0. Repeats 20 of 20 each. fmt,
+  clippy, check, translator and executor tests exit 0. Linter: the same 16 (file, rule) pairs as run 68.
+
+## X2, 2026-12-06 evening: every refusal condition planted with its values combined
 
 His main is still `e51fe2498` (fetched again; an ancestor of this branch). 112 files of his interface folders, 0 differ
 (MEASURED). No executor milestone started; nothing is built against `LogicalCore` or `run`.
