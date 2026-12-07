@@ -9,6 +9,7 @@
 use vstd::arithmetic::power2::{lemma2_to64, pow2};
 use vstd::prelude::*;
 
+use crate::Processor;
 use crate::encoding::{RD, RN};
 use crate::floating_point::{FloatingPointOperation, Precision};
 use crate::operand::{Operand, OperandAccess, RegisterThirtyOne, RegisterWidth};
@@ -17,7 +18,6 @@ use crate::pseudocode::uint;
 use crate::registers::{read_register, write_register};
 #[cfg(verus_keep_ghost)]
 use crate::registers::{register_file_written, register_read, stack_pointer_written};
-use crate::{Exception, Processor};
 
 verus! {
 
@@ -159,34 +159,35 @@ pub open spec fn move_written(target: MoveTarget, value: u64) -> (Option<(u32, u
 }
 
 /// What the move does with its operands in the word: the general-purpose register it writes and the SIMD and
-/// floating-point register it writes whole, each where it writes one; UNDEFINED where its operands are not one source
-/// and one target (an immediate's target a register of a precision FMOV takes); none for an operation that is no move.
+/// floating-point register it writes whole, each where it writes one; none inside (UNDEFINED) where its operands are not
+/// one source and one target (an immediate's target a register of a precision FMOV takes); none for an operation that
+/// is no move.
 /// FMOV to a vector's upper doubleword, `Elem[V[d], 1, 64] = X[n]`, keeps the lower one; FMOV from one is
 /// `X[d] = Elem[V[n], 1, 64]`.
 pub open spec fn move_effect<L>(processor: Processor<L>, word: u32, operands: Seq<Operand>, operation: FloatingPointOperation)
-    -> Option<Result<(Option<(u32, u64, RegisterThirtyOne)>, Option<(u32, u128)>), Exception>>
+    -> Option<Option<(Option<(u32, u64, RegisterThirtyOne)>, Option<(u32, u128)>)>>
 {
     match operation {
         FloatingPointOperation::Move => Some(
             match move_operands(processor, word, operands) {
-                Some((Some(target), sources)) if sources.len() == 1 => Ok(move_written(target, sources[0])),
-                _ => Err(Exception::UndefinedInstruction),
+                Some((Some(target), sources)) if sources.len() == 1 => Some(move_written(target, sources[0])),
+                _ => None,
             },
         ),
         FloatingPointOperation::MoveImmediate => Some(
             match move_operands(processor, word, operands) {
                 Some((Some(MoveTarget::FloatingPoint { number, precision }), sources)) if sources.len() == 1 =>
                     match precision_immediate(sources[0], precision) {
-                        Some(value) => Ok(move_written(MoveTarget::FloatingPoint { number, precision }, value)),
-                        None => Err(Exception::UndefinedInstruction),
+                        Some(value) => Some(move_written(MoveTarget::FloatingPoint { number, precision }, value)),
+                        None => None,
                     },
-                _ => Err(Exception::UndefinedInstruction),
+                _ => None,
             },
         ),
         FloatingPointOperation::MoveUpperDoubleword { to_vector } => {
             let (d, n) = (RD.value(word), RN.value(word));
             Some(
-                Ok(
+                Some(
                     if to_vector {
                         let kept = processor.vector_registers@[d as int] % 0x1_0000_0000_0000_0000;
                         let value = register_read(
@@ -382,20 +383,21 @@ fn write_moved<LevelSpecific>(processor: &mut Processor<LevelSpecific>, target: 
     }
 }
 
-/// Applies the move to the registers the word and operands name, as `move_effect` states; none, changing nothing,
-/// for an operation that is no move.
+/// Applies the move to the registers the word and operands name, as `move_effect` states, and gives whether its
+/// operands are a move's; none, changing nothing, for an operation that is no move, and false, changing nothing, where
+/// its operands are not a move's.
 pub fn simulate_stated_move<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
     word: u32,
     operands: &[Operand],
     operation: FloatingPointOperation,
-) -> (outcome: Option<Result<(), Exception>>)
+) -> (outcome: Option<bool>)
     ensures
         match move_effect(*old(processor), word, operands@, operation) {
             None => outcome is None && *final(processor) == *old(processor),
-            Some(Err(exception)) => outcome == Some(Err::<(), Exception>(exception)) && *final(processor) == *old(processor),
-            Some(Ok((write, vector))) => {
-                &&& outcome == Some(Ok::<(), Exception>(()))
+            Some(None) => outcome == Some(false) && *final(processor) == *old(processor),
+            Some(Some((write, vector))) => {
+                &&& outcome == Some(true)
                 &&& final(processor).vector_registers@ == match vector {
                     Some((number, value)) => old(processor).vector_registers@.update(number as int, value),
                     None => old(processor).vector_registers@,
@@ -427,7 +429,7 @@ pub fn simulate_stated_move<LevelSpecific>(
                 lemma2_to64();
             }
             simulate_upper_doubleword(processor, word, to_vector);
-            return Some(Ok(()));
+            return Some(true);
         },
         _ => return None,
     };
@@ -467,7 +469,7 @@ pub fn simulate_stated_move<LevelSpecific>(
             proof {
                 lemma_move_operands_refused(*processor, word, operands@, index + 1);
             }
-            return Some(Err(Exception::UndefinedInstruction));
+            return Some(false);
         }
         let read = match operand {
             Operand::FloatingPointRegister { number, precision, access } => {
@@ -476,7 +478,7 @@ pub fn simulate_stated_move<LevelSpecific>(
                     proof {
                         lemma_move_operands_refused(*processor, word, operands@, index + 1);
                     }
-                    return Some(Err(Exception::UndefinedInstruction));
+                    return Some(false);
                 }
                 match access {
                     OperandAccess::Written => {
@@ -513,7 +515,7 @@ pub fn simulate_stated_move<LevelSpecific>(
                 proof {
                     lemma_move_operands_refused(*processor, word, operands@, index + 1);
                 }
-                return Some(Err(Exception::UndefinedInstruction));
+                return Some(false);
             },
         };
         if let Some(value) = read {
@@ -521,7 +523,7 @@ pub fn simulate_stated_move<LevelSpecific>(
                 proof {
                     lemma_move_operands_refused(*processor, word, operands@, index + 1);
                 }
-                return Some(Err(Exception::UndefinedInstruction));
+                return Some(false);
             }
             source = Some(value);
             proof {
@@ -534,15 +536,15 @@ pub fn simulate_stated_move<LevelSpecific>(
         assert(operands@.take(operands@.len() as int) =~= operands@);
     }
     let (Some(target), Some(source)) = (target, source) else {
-        return Some(Err(Exception::UndefinedInstruction));
+        return Some(false);
     };
     let value = if immediate {
         let precision = match target {
             MoveTarget::FloatingPoint { precision, .. } => precision,
-            MoveTarget::General { .. } => return Some(Err(Exception::UndefinedInstruction)),
+            MoveTarget::General { .. } => return Some(false),
         };
         let Some(value) = to_precision_immediate(source, precision) else {
-            return Some(Err(Exception::UndefinedInstruction));
+            return Some(false);
         };
         value
     } else if crate::planted::is(360) && source & 0x7FF0_0000_0000_0000 == 0x7FF0_0000_0000_0000
@@ -554,7 +556,7 @@ pub fn simulate_stated_move<LevelSpecific>(
         source
     };
     write_moved(processor, target, value);
-    Some(Ok(()))
+    Some(true)
 }
 
 /// FMOV to or from a vector register's upper doubleword.

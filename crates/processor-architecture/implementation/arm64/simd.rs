@@ -28,7 +28,7 @@ use crate::listing::{
 use crate::operand::{Operand, OperandAccess, Signedness};
 #[cfg(verus_keep_ghost)]
 use crate::pseudocode::{ones, sint, uint};
-use crate::{Exception, Instruction, Processor};
+use crate::{Instruction, Processor};
 
 verus! {
 
@@ -785,24 +785,24 @@ pub open spec fn vector_result(
     }
 }
 
-/// What the vector instruction does with its operands in the word: UNDEFINED where an operand names no register, else
-/// the register it writes and its value, `V[d, datasize] = result` with the bits above datasize zero, where it writes
-/// one. Arm's pseudocode for each encoding class (for example
+/// What the vector instruction does with its operands in the word: the register it writes and its value, `V[d,
+/// datasize] = result` with the bits above datasize zero, where it writes one; none (UNDEFINED) where an operand names
+/// no register. Arm's pseudocode for each encoding class (for example
 /// [ADD (vector)](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/ADD--vector---Add--vector--))
 /// reads `operand1 = V[n, datasize]` and `operand2 = V[m, datasize]` (zero for a compare with zero, ABS and NEG) and
 /// loops over `datasize DIV esize` elements.
 pub open spec fn vector_effect<L>(processor: Processor<L>, word: u32, operands: Seq<Operand>, operation: VectorOperation)
-    -> Result<Option<(u32, u128)>, Exception>
+    -> Option<Option<(u32, u128)>>
 {
     match vector_operands(processor, word, operands) {
-        None => Err(Exception::UndefinedInstruction),
-        Some((None, _, _)) => Ok(None),
+        None => None,
+        Some((None, _, _)) => Some(None),
         Some((Some(number), scalar, sources)) => {
             let first = if sources.len() > 0 { sources[0] } else { 0 };
             let second = if sources.len() > 1 { sources[1] } else { 0 };
             let esize = element_size(operation, word, scalar);
             let elements = data_size(word, scalar) / esize;
-            Ok(Some((number, vector_result(operation, first, second, elements, esize, elements) as u128)))
+            Some(Some((number, vector_result(operation, first, second, elements, esize, elements) as u128)))
         },
     }
 }
@@ -1631,19 +1631,19 @@ proof fn lemma_sizes(operation: VectorOperation, word: u32, scalar: bool)
 }
 
 /// Applies the operation to the registers the operands name, writing the destination whole, as `vector_effect`
-/// states; changes nothing and raises UNDEFINED where an operand names no register.
+/// states, and gives whether the operands name registers; changes nothing where they do not.
 pub fn simulate_stated_vector<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
     word: u32,
     operands: &[Operand],
     operation: VectorOperation,
-) -> (outcome: Result<(), Exception>)
+) -> (named: bool)
     ensures
         match vector_effect(*old(processor), word, operands@, operation) {
-            Err(exception) => outcome == Err::<(), Exception>(exception) && *final(processor) == *old(processor),
-            Ok(None) => outcome == Ok::<(), Exception>(()) && *final(processor) == *old(processor),
-            Ok(Some((number, value))) => {
-                &&& outcome == Ok::<(), Exception>(())
+            None => !named && *final(processor) == *old(processor),
+            Some(None) => named && *final(processor) == *old(processor),
+            Some(Some((number, value))) => {
+                &&& named
                 &&& final(processor).vector_registers@ == old(processor).vector_registers@.update(number as int, value)
                 &&& *final(processor) == (Processor { vector_registers: final(processor).vector_registers, ..*old(processor) })
             },
@@ -1689,14 +1689,14 @@ pub fn simulate_stated_vector<LevelSpecific>(
             proof {
                 lemma_vector_operands_refused(*processor, word, operands@, index + 1);
             }
-            return Err(Exception::UndefinedInstruction);
+            return false;
         }
         let register = number.read(word);
         if register >= 32 || (count >= 2 && matches!(access, OperandAccess::Read)) {
             proof {
                 lemma_vector_operands_refused(*processor, word, operands@, index + 1);
             }
-            return Err(Exception::UndefinedInstruction);
+            return false;
         }
         scalar = scalar || names_scalar;
         match access {
@@ -1716,7 +1716,7 @@ pub fn simulate_stated_vector<LevelSpecific>(
         assert(operands@.take(operands@.len() as int) =~= operands@);
     }
     let Some(number) = destination else {
-        return Ok(());
+        return true;
     };
     let first = if count > 0 {
         sources[0]
@@ -1761,7 +1761,7 @@ pub fn simulate_stated_vector<LevelSpecific>(
     } else {
         result
     };
-    Ok(())
+    true
 }
 
 } // verus!

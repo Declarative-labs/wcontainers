@@ -228,16 +228,16 @@ pub open spec fn operation_effect<L>(
         })),
         Some(DocumentedOperation::Vector(operation)) => Some(
             match vector_effect(processor, word, operands, operation) {
-                Ok(vector) => Ok(StatedEffect { write: None, flags: None, target: None, opens_exclusive_monitor: false, vector }),
-                Err(exception) => Err(exception),
+                Some(vector) => Ok(StatedEffect { write: None, flags: None, target: None, opens_exclusive_monitor: false, vector }),
+                None => Err(Exception::UndefinedInstruction),
             },
         ),
         Some(DocumentedOperation::FloatingPoint(operation)) => match move_effect(processor, word, operands, operation) {
             None => None,
-            Some(Ok((write, vector))) => Some(
+            Some(Some((write, vector))) => Some(
                 Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector }),
             ),
-            Some(Err(exception)) => Some(Err(exception)),
+            Some(None) => Some(Err(Exception::UndefinedInstruction)),
         },
         Some(DocumentedOperation::Undefined) => Some(Err(Exception::UndefinedInstruction)),
         Some(DocumentedOperation::SupervisorCall) => Some(Err(Exception::SupervisorCall { immediate: IMM16.value(word) as u16 })),
@@ -407,8 +407,8 @@ fn simulate_vector_outcome<LevelSpecific>(
 ) -> (outcome: Result<Option<u64>, Exception>)
     ensures
         match vector_effect(*old(processor), word, operands@, operation) {
-            Err(exception) => outcome == Err::<Option<u64>, Exception>(exception) && *final(processor) == *old(processor),
-            Ok(vector) => {
+            None => outcome == Err::<Option<u64>, Exception>(Exception::UndefinedInstruction) && *final(processor) == *old(processor),
+            Some(vector) => {
                 &&& outcome == Ok::<Option<u64>, Exception>(None)
                 &&& final(processor).vector_registers@ == match vector {
                     Some((number, value)) => old(processor).vector_registers@.update(number as int, value),
@@ -418,9 +418,10 @@ fn simulate_vector_outcome<LevelSpecific>(
             },
         },
 {
-    match simulate_stated_vector(processor, word, operands, operation) {
-        Ok(()) => Ok(None),
-        Err(exception) => Err(exception),
+    if simulate_stated_vector(processor, word, operands, operation) {
+        Ok(None)
+    } else {
+        Err(Exception::UndefinedInstruction)
     }
 }
 
@@ -435,8 +436,9 @@ fn simulate_move_outcome<LevelSpecific>(
     ensures
         match move_effect(*old(processor), word, operands@, operation) {
             None => outcome is None && *final(processor) == *old(processor),
-            Some(Err(exception)) => outcome == Some(Err::<Option<u64>, Exception>(exception)) && *final(processor) == *old(processor),
-            Some(Ok((write, vector))) => {
+            Some(None) => outcome == Some(Err::<Option<u64>, Exception>(Exception::UndefinedInstruction))
+                && *final(processor) == *old(processor),
+            Some(Some((write, vector))) => {
                 let effect = StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector };
                 outcome == Some(Ok::<Option<u64>, Exception>(None)) && stated_applied(*old(processor), effect, *final(processor))
             },
@@ -444,8 +446,8 @@ fn simulate_move_outcome<LevelSpecific>(
 {
     match simulate_stated_move(processor, word, operands, operation) {
         None => None,
-        Some(Ok(())) => Some(Ok(None)),
-        Some(Err(exception)) => Some(Err(exception)),
+        Some(true) => Some(Ok(None)),
+        Some(false) => Some(Err(Exception::UndefinedInstruction)),
     }
 }
 
