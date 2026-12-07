@@ -159,11 +159,7 @@ impl Win32ThreadGroupAffinity for DirectThreadGroupAffinity {
     type ActiveProcessorsError = ActiveProcessorsError;
 
     fn thread_group_affinity(&self) -> Result<GroupAffinity, io::Error> {
-        let mut affinity = GROUP_AFFINITY {
-            Mask: usize::MIN,
-            Group: u16::MIN,
-            Reserved: [u16::MIN; 3],
-        };
+        let mut affinity = GROUP_AFFINITY::default();
         #[expect(
             unsafe_code,
             reason = "Windows writes one GROUP_AFFINITY into a local; the current thread's pseudo handle needs no closing"
@@ -182,7 +178,7 @@ impl Win32ThreadGroupAffinity for DirectThreadGroupAffinity {
         let affinity = GROUP_AFFINITY {
             Mask: affinity.mask,
             Group: affinity.group,
-            Reserved: [u16::MIN; 3],
+            ..GROUP_AFFINITY::default()
         };
         #[expect(
             unsafe_code,

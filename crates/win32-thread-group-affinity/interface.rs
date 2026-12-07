@@ -9,7 +9,7 @@ verus! {
 
 /// The calls Windows gives a thread to choose and read its processors: GetThreadGroupAffinity, SetThreadGroupAffinity, GetCurrentProcessorNumberEx.
 pub trait Win32ThreadGroupAffinity: Sync {
-    /// A processor group and a mask of the processors in it, as GROUP_AFFINITY holds them.
+    /// A processor group and a mask of processors in it, as GROUP_AFFINITY holds them.
     type GroupAffinity: Send + PartialEq;
 
     type ThreadGroupAffinityError: Send;
@@ -20,7 +20,7 @@ pub trait Win32ThreadGroupAffinity: Sync {
 
     type ActiveProcessorsError: Send;
 
-    /// Reads the calling thread's processor group and the processors in it the thread may run on.
+    /// Reads the calling thread's group and the processors in it the thread may run on.
     fn thread_group_affinity(&self) -> Result<Self::GroupAffinity, Self::ThreadGroupAffinityError>;
 
     /// Lets the calling thread run on the processors of the affinity only.
@@ -29,16 +29,16 @@ pub trait Win32ThreadGroupAffinity: Sync {
         Self::SetThreadGroupAffinityError,
     >;
 
-    /// Makes the affinity that holds one processor, by its group and its number in the group.
+    /// Makes the affinity that holds one processor, by its group and number.
     fn group_affinity_of_one(&self, group: u16, number: u8) -> Result<
         Self::GroupAffinity,
         Self::GroupAffinityOfOneError,
     >;
 
-    /// Reads the group and the number of the processor the calling thread runs on now.
+    /// Reads the group and number of the processor the calling thread runs on.
     fn current_processor(&self) -> (u16, u8);
 
-    /// Lists each active processor by its group and number, with the identification the processor reports for itself.
+    /// Lists each active processor by group and number, with the identification it reports.
     fn active_processors(&self) -> Result<Vec<(u16, u8, u64)>, Self::ActiveProcessorsError>;
 }
 
