@@ -14,7 +14,7 @@ use crate::floating_point::unrounded::{
     exponent_width, flushes_inputs, fraction_width, low_ones, sign_bit,
 };
 use crate::floating_point::{
-    FLUSH_HALF_TO_ZERO, FLUSH_TO_ZERO, INEXACT, OVERFLOW, Precision, Rounding, UNDERFLOW,
+    FLUSH_HALF_TO_ZERO, FLUSH_TO_ZERO, INEXACT, OVERFLOW, Precision, ROUNDING_MODE_SHIFT, UNDERFLOW,
 };
 
 verus! {
@@ -57,27 +57,31 @@ pub open spec fn scaled_down(num: nat, t: int) -> (nat, int, bool) {
     }
 }
 
+/// FPCR.RMode, the rounding FPRoundingMode gives: 0 to nearest with ties to even, 1 toward plus infinity, 2 toward
+/// minus infinity, 3 toward zero.
+pub open spec fn rounding_mode(fpcr: u64) -> u64 {
+    (fpcr >> ROUNDING_MODE_SHIFT) & 3
+}
+
 /// Whether FPRoundBase's case of the rounding mode rounds the mantissa up: to nearest where the error is above one half
-/// or is one half and the mantissa odd (ties away: at least one half); toward plus infinity where inexact and positive;
-/// toward minus infinity where inexact and negative; never toward zero.
-pub open spec fn rounds_up(rounding: Rounding, sign: bool, odd: bool, half: int, inexact: bool) -> bool {
-    match rounding {
-        Rounding::TiesToEven => half > 0 || (half == 0 && odd),
-        Rounding::TowardPlusInfinity => inexact && !sign,
-        Rounding::TowardMinusInfinity => inexact && sign,
-        Rounding::TowardZero => false,
-        Rounding::TiesAway => half >= 0,
+/// or is one half and the mantissa odd; toward plus infinity where inexact and positive; toward minus infinity where
+/// inexact and negative; never toward zero.
+pub open spec fn rounds_up(rmode: u64, sign: bool, odd: bool, half: int, inexact: bool) -> bool {
+    if rmode == 0 {
+        half > 0 || (half == 0 && odd)
+    } else if rmode == 1 {
+        inexact && !sign
+    } else if rmode == 2 {
+        inexact && sign
+    } else {
+        false
     }
 }
 
-/// Whether an overflow gives infinity rather than the largest normal value.
-pub open spec fn overflows_to_infinity(rounding: Rounding, sign: bool) -> bool {
-    match rounding {
-        Rounding::TiesToEven | Rounding::TiesAway => true,
-        Rounding::TowardPlusInfinity => !sign,
-        Rounding::TowardMinusInfinity => sign,
-        Rounding::TowardZero => false,
-    }
+/// Whether an overflow gives infinity rather than the largest normal value: to nearest, and toward the infinity of the
+/// value's own sign.
+pub open spec fn overflows_to_infinity(rmode: u64, sign: bool) -> bool {
+    rmode == 0 || (rmode == 1 && !sign) || (rmode == 2 && sign)
 }
 
 /// FPRound of the nonzero value `(-1)^sign * num * 2^exp`: its bits and the FPSR flags it raises. Below the minimum
@@ -85,7 +89,7 @@ pub open spec fn overflows_to_infinity(rounding: Rounding, sign: bool) -> bool {
 /// mantissa `RoundDown(value * 2^(F - scale))`, its scale the exponent or for a denormal the minimum exponent, rounded
 /// up as the mode says, Underflow for an inexact denormal, Overflow and Inexact where the biased exponent reaches all
 /// ones (infinity or the largest normal value), Inexact where inexact.
-pub open spec fn rounded(sign: bool, num: nat, exp: int, precision: Precision, rounding: Rounding, fpcr: u64) -> (u64, u64) {
+pub open spec fn rounded(sign: bool, num: nat, exp: int, precision: Precision, fpcr: u64) -> (u64, u64) {
     let (e, f) = (exponent_width(precision), fraction_width(precision));
     let minimum = minimum_exponent(precision);
     let exponent = floor_log2(num) + exp;
@@ -108,7 +112,7 @@ pub open spec fn rounded(sign: bool, num: nat, exp: int, precision: Precision, r
             exponent
         };
         let (mantissa, half, inexact) = scaled_down(num, exp + f - scale);
-        let up = rounds_up(rounding, sign, mantissa % 2 == 1, half, inexact);
+        let up = rounds_up(rounding_mode(fpcr), sign, mantissa % 2 == 1, half, inexact);
         let incremented = if up {
             mantissa + 1
         } else {
@@ -119,10 +123,11 @@ pub open spec fn rounded(sign: bool, num: nat, exp: int, precision: Precision, r
         } else {
             biased
         };
-        let (final_mantissa, final_biased) = if up && incremented == pow2((f + 1) as nat) {
-            (incremented / 2, normalized + 1)
+        // `int_mant DIV 2` after a carry to 2^(F+1) changes no bit of the fraction kept, which is zero either way.
+        let final_biased = if up && incremented == pow2((f + 1) as nat) {
+            normalized + 1
         } else {
-            (incremented, normalized)
+            normalized
         };
         let underflow = if biased == 0 && inexact {
             UNDERFLOW
@@ -131,7 +136,7 @@ pub open spec fn rounded(sign: bool, num: nat, exp: int, precision: Precision, r
         };
         if final_biased >= low_ones(e) {
             (
-                if overflows_to_infinity(rounding, sign) {
+                if overflows_to_infinity(rounding_mode(fpcr), sign) {
                     sign_bits | (low_ones(e) << f)
                 } else {
                     sign_bits | (((low_ones(e) - 1) as u64) << f) | low_ones(f)
@@ -140,7 +145,7 @@ pub open spec fn rounded(sign: bool, num: nat, exp: int, precision: Precision, r
             )
         } else {
             (
-                sign_bits | ((final_biased as u64) << f) | ((final_mantissa as u64) & low_ones(f)),
+                sign_bits | ((final_biased as u64) << f) | ((incremented as u64) & low_ones(f)),
                 underflow | if inexact {
                     INEXACT
                 } else {
@@ -364,13 +369,13 @@ fn to_scaled_down(m: u128, t: i64, Ghost(f): Ghost<u64>, Ghost(log): Ghost<u32>)
 }
 
 /// FPRound of the nonzero value `(-1)^sign * m * 2^e`, as `rounded` states.
-pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, rounding: Rounding, fpcr: u64) -> (result: (u64, u64))
+pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64) -> (result: (u64, u64))
     requires
         m > 0,
         -0x10000 <= e <= 0x10000,
         !(precision is BFloat16),
     ensures
-        result == rounded(sign, m as nat, e as int, precision, rounding, fpcr),
+        result == rounded(sign, m as nat, e as int, precision, fpcr),
 {
     let (bits, f, width) = crate::floating_point::unrounded::to_widths(precision);
     proof {
@@ -396,8 +401,8 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, rounding: R
     } else {
         fpcr & FLUSH_TO_ZERO != 0
     };
-    // The planted bugs keep a tiny value FPCR flushes, or flush it without its sign.
-    if flushes && exponent < minimum && !crate::planted::is(506) && !crate::planted::is(319) {
+    // The planted bug flushes a tiny value without its sign.
+    if flushes && exponent < minimum {
         return (
             if crate::planted::is(79) {
                 0
@@ -418,25 +423,16 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, rounding: R
         exponent
     };
     let (mantissa, half, inexact) = to_scaled_down(m, e + f as i64 - scale, Ghost(f), Ghost(log));
-    // The planted bugs round ties away for ties to even, or a tie up whatever its last bit, never round toward minus
-    // infinity, or round ties to even for ties away.
-    let rounding = if (crate::planted::is(61) || crate::planted::is(311)) && matches!(rounding, Rounding::TiesToEven) {
-        Rounding::TiesAway
-    } else {
-        rounding
-    };
+    let rmode = (fpcr >> ROUNDING_MODE_SHIFT) & 3;
     let odd = mantissa % 2 == 1;
-    let up = match rounding {
-        Rounding::TiesToEven => half > 0 || (half == 0 && (odd || crate::planted::is(481) || crate::planted::is(491)
-            || crate::planted::is(496))),
-        Rounding::TowardPlusInfinity => inexact && !sign,
-        Rounding::TowardMinusInfinity => inexact && sign && !crate::planted::is(494),
-        Rounding::TowardZero => false,
-        Rounding::TiesAway => if crate::planted::is(493) {
-            half > 0 || (half == 0 && odd)
-        } else {
-            half >= 0
-        },
+    let up = if rmode == 0 {
+        half > 0 || (half == 0 && odd)
+    } else if rmode == 1 {
+        inexact && !sign
+    } else if rmode == 2 {
+        inexact && sign
+    } else {
+        false
     };
     let incremented = if up {
         mantissa + 1
@@ -448,49 +444,37 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, rounding: R
     } else {
         biased
     };
-    let (final_mantissa, final_biased) = if up && incremented == 1u64 << (f + 1) {
-        (incremented / 2, normalized + 1)
+    let final_biased = if up && incremented == 1u64 << (f + 1) {
+        normalized + 1
     } else {
-        (incremented, normalized)
+        normalized
     };
-    // The planted bugs raise no Underflow for an inexact denormal, or raise it for an exact one.
-    let underflow = if biased == 0 && (inexact || crate::planted::is(84)) && !crate::planted::is(483)
-        && !crate::planted::is(312) {
+    // The planted bugs raise no Underflow for an inexact denormal.
+    let underflow = if biased == 0 && inexact && !crate::planted::is(483) && !crate::planted::is(312) {
         UNDERFLOW
     } else {
         0
     };
     let ones = (1u64 << width) - 1;
-    // The planted bugs raise no Overflow, or no Inexact.
-    let overflow = if crate::planted::is(328) {
-        0
-    } else {
-        OVERFLOW
-    };
-    let inexact_flag = if crate::planted::is(482) || crate::planted::is(497) || crate::planted::is(313)
-        || crate::planted::is(63) {
+    // The planted bug raises no Inexact.
+    let inexact_flag = if crate::planted::is(63) {
         0
     } else {
         INEXACT
     };
     if final_biased >= ones as i64 {
-        let infinity = match rounding {
-            Rounding::TiesToEven | Rounding::TiesAway => true,
-            Rounding::TowardPlusInfinity => !sign,
-            Rounding::TowardMinusInfinity => sign,
-            Rounding::TowardZero => false,
-        };
+        let infinity = rmode == 0 || (rmode == 1 && !sign) || (rmode == 2 && sign);
         (
             if infinity {
                 sign_bits | (ones << f)
             } else {
                 sign_bits | ((ones - 1) << f) | ((1u64 << f) - 1)
             },
-            underflow | overflow | inexact_flag,
+            underflow | OVERFLOW | inexact_flag,
         )
     } else {
         (
-            sign_bits | ((final_biased as u64) << f) | (final_mantissa & ((1u64 << f) - 1)),
+            sign_bits | ((final_biased as u64) << f) | (incremented & ((1u64 << f) - 1)),
             underflow | if inexact {
                 inexact_flag
             } else {

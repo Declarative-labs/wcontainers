@@ -26,25 +26,10 @@ use crate::floating_point::unrounded::{
 };
 use crate::floating_point::{
     ALTERNATE_HANDLING, DEFAULT_NAN, FloatingPointOperation, INPUT_DENORMAL, INVALID_OPERATION,
-    Precision, ROUNDING_MODE_SHIFT, Rounding, TRAP_ENABLES,
+    Precision, TRAP_ENABLES,
 };
 
 verus! {
-
-/// The rounding FPCR.RMode selects: to nearest with ties to even, toward plus infinity, toward minus infinity, toward
-/// zero.
-pub open spec fn control_rounding(fpcr: u64) -> Rounding {
-    let rmode = (fpcr >> ROUNDING_MODE_SHIFT) & 3;
-    if rmode == 0 {
-        Rounding::TiesToEven
-    } else if rmode == 1 {
-        Rounding::TowardPlusInfinity
-    } else if rmode == 2 {
-        Rounding::TowardMinusInfinity
-    } else {
-        Rounding::TowardZero
-    }
-}
 
 /// The fraction's top bit, which marks a NaN quiet.
 pub open spec fn quiet_bit(precision: Precision) -> u64 {
@@ -136,7 +121,6 @@ pub open spec fn multiplied(op1: u64, op2: u64, precision: Precision, fpcr: u64)
                 scaled_magnitude(op1, precision) * scaled_magnitude(op2, precision),
                 2 * (minimum_exponent(precision) - fraction_width(precision)),
                 precision,
-                control_rounding(fpcr),
                 fpcr,
             )
         },
@@ -313,11 +297,11 @@ proof fn lemma_scaled_down_scales(num: nat, j: nat, t: int)
 }
 
 /// FPRound of a number times `2^j` at an exponent is FPRound of the number at that exponent plus j.
-pub proof fn lemma_rounded_scales(sign: bool, num: nat, j: nat, exp: int, precision: Precision, rounding: Rounding, fpcr: u64)
+pub proof fn lemma_rounded_scales(sign: bool, num: nat, j: nat, exp: int, precision: Precision, fpcr: u64)
     requires
         num >= 1,
     ensures
-        rounded(sign, num * pow2(j), exp, precision, rounding, fpcr) == rounded(sign, num, exp + j, precision, rounding, fpcr),
+        rounded(sign, num * pow2(j), exp, precision, fpcr) == rounded(sign, num, exp + j, precision, fpcr),
 {
     lemma_floor_log2_scales(num, j);
     let exponent = floor_log2(num) + exp + j;
@@ -333,23 +317,6 @@ pub proof fn lemma_rounded_scales(sign: bool, num: nat, j: nat, exp: int, precis
         exponent
     };
     lemma_scaled_down_scales(num, j, exp + fraction_width(precision) - scale);
-}
-
-/// The rounding FPCR.RMode selects, as `control_rounding` states.
-fn to_control_rounding(fpcr: u64) -> (rounding: Rounding)
-    ensures
-        rounding == control_rounding(fpcr),
-{
-    let rmode = (fpcr >> ROUNDING_MODE_SHIFT) & 3;
-    if rmode == 0 {
-        Rounding::TiesToEven
-    } else if rmode == 1 {
-        Rounding::TowardPlusInfinity
-    } else if rmode == 2 {
-        Rounding::TowardMinusInfinity
-    } else {
-        Rounding::TowardZero
-    }
 }
 
 /// FPProcessNaNs, as `processed_nans` states.
@@ -542,7 +509,6 @@ fn to_multiplied(op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (result
                     (k1 + k2) as nat,
                     2 * (minimum_exponent(precision) - fraction_width(precision)),
                     precision,
-                    control_rounding(fpcr),
                     fpcr,
                 );
             }
@@ -552,7 +518,6 @@ fn to_multiplied(op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (result
                 product,
                 2 * (minimum - f as i64) + (k1 + k2) as i64,
                 precision,
-                to_control_rounding(fpcr),
                 fpcr,
             )
         }
