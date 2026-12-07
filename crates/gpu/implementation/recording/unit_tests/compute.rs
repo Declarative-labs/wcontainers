@@ -23,6 +23,11 @@ fn depths(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation
     let b = (i & 2u) == 2u;
     out[i] = select(0u, 1u, a && b) + select(0u, 2u, a || b);
 }
+@compute @workgroup_size(4, 1, 1) fn logic_bits(@builtin(local_invocation_index) i: u32) {
+    let a = i % 2u == 1u;
+    let b = i / 2u == 1u;
+    out[i] = select(0u, 1u, a & b) + select(0u, 2u, a | b);
+}
 @group(0) @binding(3) var<storage, read_write> vectors_out: array<vec4<u32>>;
 @compute @workgroup_size(1, 1, 1) fn vectors() {
     vectors_out[1] = vec4<u32>(1u, 2u, 3u, 4u);
@@ -195,6 +200,53 @@ fn dispatches_combine_booleans_by_and_and_or() {
     let mut r = full();
     let out = buffer(&mut r, 32, BufferUsage::STORAGE);
     let p = compute(&mut r, "logic").unwrap();
+    let set = storage(&mut r, &out, StageSet::COMPUTE);
+    dispatch(&mut r, &p, &set, [1; 3]).unwrap();
+    assert_eq!(words(&read(&mut r, &out, 16)), [0, 2, 2, 3]);
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
+}
+
+/// The logical operators of booleans, which WGSL lowers to branches and other fronts keep (SPIR-V's
+/// `OpLogicalAnd` and `OpLogicalOr`): `logic_bits`'s `&` and `|`, its only ones, made `LogicalAnd`
+/// and `LogicalOr`, give 1 for a && b plus 2 for a || b, as `logic` does: 0, 2, 2 and 3.
+#[test]
+fn dispatches_combine_booleans_by_logical_operators() {
+    let mut module = naga::front::wgsl::parse_str(PROGRAMS).unwrap();
+    let entry = module
+        .entry_points
+        .iter_mut()
+        .find(|e| e.name == "logic_bits")
+        .unwrap();
+    let mut made = 0;
+    for (_, e) in entry.function.expressions.iter_mut() {
+        if let naga::Expression::Binary { op, .. } = e {
+            *op = match op {
+                naga::BinaryOperator::And => naga::BinaryOperator::LogicalAnd,
+                naga::BinaryOperator::InclusiveOr => naga::BinaryOperator::LogicalOr,
+                _ => continue,
+            };
+            made += 1;
+        }
+    }
+    assert_eq!(made, 2);
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    )
+    .validate(&module)
+    .unwrap();
+    let mut r = full();
+    let s = r
+        .create_shader(&ShaderModule {
+            module,
+            info,
+            entry_point: "logic_bits".into(),
+            stage: ShaderStage::Compute,
+            key: *blake3::hash(b"logic_bits as logical operators").as_bytes(),
+        })
+        .unwrap();
+    let p = r.create_program(&Program::Compute(&s)).unwrap();
+    let out = buffer(&mut r, 32, BufferUsage::STORAGE);
     let set = storage(&mut r, &out, StageSet::COMPUTE);
     dispatch(&mut r, &p, &set, [1; 3]).unwrap();
     assert_eq!(words(&read(&mut r, &out, 16)), [0, 2, 2, 3]);
