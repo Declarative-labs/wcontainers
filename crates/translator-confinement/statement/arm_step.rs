@@ -148,16 +148,26 @@ pub open spec fn writes_only_rd(operands: Seq<Operand>) -> bool
     }
 }
 
-/// A ROW IS THE MODEL'S OWN: its instruction is a listed variant with the row's fixed bits, the model's decode gives it
-/// exactly the words holding them (nothing takes precedence over it), the model states its step on every word, and its
-/// `is_applied` is the row's, with the memory left as it was; an integer row writes no register but Rd.
+/// A ROW IS THE MODEL'S OWN: the model states its instruction's step on every word, and its `is_applied` is the row's,
+/// with the memory left as it was; an integer row writes no register but Rd. (That the model's decode gives the row's
+/// instruction exactly the words holding its fixed bits is arm_rows.rs's [`lemma_row_decodes`].)
 pub open spec fn row_meaning(j: int) -> bool {
     let i = row_instruction(j);
-    &&& forall|v: u32| #[trigger] decodes_as(v, i) == (v & row_fixed(j).mask == row_fixed(j).value)
     &&& forall|lacking: Seq<FixedBits>, before: Processor<Infallible>, w: u32, after: Processor<Infallible>|
         #[trigger] is_applied(lacking, Seq::empty(), i, before, arbitrary::<GuestMemory>(), w, after, arbitrary::<GuestMemory>())
             == row_applied(lacking, j, before, w, after)
     &&& !row_is_branch(j) ==> writes_only_rd(row_operands(j))
+}
+
+/// A row's step keeps the registers the machine calls unlisted: raising an exception and completing an effect that
+/// writes no vector register both do.
+proof fn lemma_row_after_keeps(lacking: Seq<FixedBits>, j: int, p: Processor<Infallible>, w: u32)
+    requires
+        0 <= j < row_count(),
+    ensures
+        keeps_unlisted(p, row_after(lacking, j, p, w)),
+{
+    lemma_row_effect_shape(j, p, w);
 }
 
 /// Two patterns no word holds both of.
@@ -283,7 +293,7 @@ proof fn lemma_first_from(w: u32, k: int, j: int)
         first_decoded(listed(), w, j) == Some(row_instruction(k)),
     decreases k - j,
 {
-    lemma_row(j);
+    lemma_row_decodes(j);
     assert(listed()[j] == row_instruction(j));
     if j < k {
         lemma_rows_apart(j, k);
@@ -403,6 +413,7 @@ pub proof fn lemma_arm_step_is_row(lacking: Seq<FixedBits>, m: Machine, w: u32, 
     let p = processor_at(m);
     let i = row_instruction(k);
     lemma_row_effect_shape(k, p, w);
+    lemma_row_after_keeps(lacking, k, p, w);
     let q = row_after(lacking, k, p, w);
     if !lacks(lacking, row_fixed(k)) && !matches_any(row_reserved(k), w) {
         match row_effect(k, p, w)->Some_0 {

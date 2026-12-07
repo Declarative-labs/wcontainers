@@ -1364,8 +1364,18 @@ proof fn lemma_row_0()
     assert(row_instruction(0) == Instruction::<Infallible>::Extr32 && row_fixed(0) == FixedBits { mask: 0xffe08000, value: 0x13800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Extr32) == FixedBits { mask: 0xffe08000, value: 0x13800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Extr32, FixedBits { mask: 0xffe08000, value: 0x13800000 })) by (compute_only);
+    assert(row_operands(0).len() == 4 && row_operands(0)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(0)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(0)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(0)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 5 })) by (compute_only);
     assert(writes_only_rd(row_operands(0))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 0's decode: the model's decode gives Extr32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_0()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(0)) == (v & row_fixed(0).mask == row_fixed(0).value),
+{
+    assert(row_instruction(0) == Instruction::<Infallible>::Extr32 && row_fixed(0) == FixedBits { mask: 0xffe08000, value: 0x13800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Extr32) == FixedBits { mask: 0xffe08000, value: 0x13800000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(0)) == (v & row_fixed(0).mask == row_fixed(0).value));
 }
 
@@ -1381,8 +1391,18 @@ proof fn lemma_row_1()
     assert(row_instruction(1) == Instruction::<Infallible>::Extr64 && row_fixed(1) == FixedBits { mask: 0xffe00000, value: 0x93c00000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Extr64) == FixedBits { mask: 0xffe00000, value: 0x93c00000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Extr64, FixedBits { mask: 0xffe00000, value: 0x93c00000 })) by (compute_only);
+    assert(row_operands(1).len() == 4 && row_operands(1)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(1)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(1)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(1)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(writes_only_rd(row_operands(1))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 1's decode: the model's decode gives Extr64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_1()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(1)) == (v & row_fixed(1).mask == row_fixed(1).value),
+{
+    assert(row_instruction(1) == Instruction::<Infallible>::Extr64 && row_fixed(1) == FixedBits { mask: 0xffe00000, value: 0x93c00000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Extr64) == FixedBits { mask: 0xffe00000, value: 0x93c00000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(1)) == (v & row_fixed(1).mask == row_fixed(1).value));
 }
 
@@ -1398,8 +1418,18 @@ proof fn lemma_row_2()
     assert(row_instruction(2) == Instruction::<Infallible>::AddImmediate32 && row_fixed(2) == FixedBits { mask: 0xff800000, value: 0x11000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddImmediate32) == FixedBits { mask: 0xff800000, value: 0x11000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddImmediate32, FixedBits { mask: 0xff800000, value: 0x11000000 })) by (compute_only);
+    assert(row_operands(2).len() == 3 && row_operands(2)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(2)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(2)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(writes_only_rd(row_operands(2))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 2's decode: the model's decode gives AddImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_2()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(2)) == (v & row_fixed(2).mask == row_fixed(2).value),
+{
+    assert(row_instruction(2) == Instruction::<Infallible>::AddImmediate32 && row_fixed(2) == FixedBits { mask: 0xff800000, value: 0x11000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddImmediate32) == FixedBits { mask: 0xff800000, value: 0x11000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(2)) == (v & row_fixed(2).mask == row_fixed(2).value));
 }
 
@@ -1415,8 +1445,18 @@ proof fn lemma_row_3()
     assert(row_instruction(3) == Instruction::<Infallible>::AddsImmediate32 && row_fixed(3) == FixedBits { mask: 0xff800000, value: 0x31000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddsImmediate32) == FixedBits { mask: 0xff800000, value: 0x31000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddsImmediate32, FixedBits { mask: 0xff800000, value: 0x31000000 })) by (compute_only);
+    assert(row_operands(3).len() == 3 && row_operands(3)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(3)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(3)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(writes_only_rd(row_operands(3))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 3's decode: the model's decode gives AddsImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_3()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(3)) == (v & row_fixed(3).mask == row_fixed(3).value),
+{
+    assert(row_instruction(3) == Instruction::<Infallible>::AddsImmediate32 && row_fixed(3) == FixedBits { mask: 0xff800000, value: 0x31000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddsImmediate32) == FixedBits { mask: 0xff800000, value: 0x31000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(3)) == (v & row_fixed(3).mask == row_fixed(3).value));
 }
 
@@ -1432,8 +1472,18 @@ proof fn lemma_row_4()
     assert(row_instruction(4) == Instruction::<Infallible>::SubImmediate32 && row_fixed(4) == FixedBits { mask: 0xff800000, value: 0x51000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubImmediate32) == FixedBits { mask: 0xff800000, value: 0x51000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubImmediate32, FixedBits { mask: 0xff800000, value: 0x51000000 })) by (compute_only);
+    assert(row_operands(4).len() == 3 && row_operands(4)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(4)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(4)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(writes_only_rd(row_operands(4))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 4's decode: the model's decode gives SubImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_4()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(4)) == (v & row_fixed(4).mask == row_fixed(4).value),
+{
+    assert(row_instruction(4) == Instruction::<Infallible>::SubImmediate32 && row_fixed(4) == FixedBits { mask: 0xff800000, value: 0x51000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubImmediate32) == FixedBits { mask: 0xff800000, value: 0x51000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(4)) == (v & row_fixed(4).mask == row_fixed(4).value));
 }
 
@@ -1449,8 +1499,18 @@ proof fn lemma_row_5()
     assert(row_instruction(5) == Instruction::<Infallible>::SubsImmediate32 && row_fixed(5) == FixedBits { mask: 0xff800000, value: 0x71000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubsImmediate32) == FixedBits { mask: 0xff800000, value: 0x71000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubsImmediate32, FixedBits { mask: 0xff800000, value: 0x71000000 })) by (compute_only);
+    assert(row_operands(5).len() == 3 && row_operands(5)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(5)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(5)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(writes_only_rd(row_operands(5))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 5's decode: the model's decode gives SubsImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_5()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(5)) == (v & row_fixed(5).mask == row_fixed(5).value),
+{
+    assert(row_instruction(5) == Instruction::<Infallible>::SubsImmediate32 && row_fixed(5) == FixedBits { mask: 0xff800000, value: 0x71000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubsImmediate32) == FixedBits { mask: 0xff800000, value: 0x71000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(5)) == (v & row_fixed(5).mask == row_fixed(5).value));
 }
 
@@ -1466,8 +1526,18 @@ proof fn lemma_row_6()
     assert(row_instruction(6) == Instruction::<Infallible>::AddImmediate64 && row_fixed(6) == FixedBits { mask: 0xff800000, value: 0x91000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddImmediate64) == FixedBits { mask: 0xff800000, value: 0x91000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddImmediate64, FixedBits { mask: 0xff800000, value: 0x91000000 })) by (compute_only);
+    assert(row_operands(6).len() == 3 && row_operands(6)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(6)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(6)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(writes_only_rd(row_operands(6))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 6's decode: the model's decode gives AddImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_6()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(6)) == (v & row_fixed(6).mask == row_fixed(6).value),
+{
+    assert(row_instruction(6) == Instruction::<Infallible>::AddImmediate64 && row_fixed(6) == FixedBits { mask: 0xff800000, value: 0x91000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddImmediate64) == FixedBits { mask: 0xff800000, value: 0x91000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(6)) == (v & row_fixed(6).mask == row_fixed(6).value));
 }
 
@@ -1483,8 +1553,18 @@ proof fn lemma_row_7()
     assert(row_instruction(7) == Instruction::<Infallible>::AddsImmediate64 && row_fixed(7) == FixedBits { mask: 0xff800000, value: 0xb1000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddsImmediate64) == FixedBits { mask: 0xff800000, value: 0xb1000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddsImmediate64, FixedBits { mask: 0xff800000, value: 0xb1000000 })) by (compute_only);
+    assert(row_operands(7).len() == 3 && row_operands(7)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(7)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(7)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(writes_only_rd(row_operands(7))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 7's decode: the model's decode gives AddsImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_7()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(7)) == (v & row_fixed(7).mask == row_fixed(7).value),
+{
+    assert(row_instruction(7) == Instruction::<Infallible>::AddsImmediate64 && row_fixed(7) == FixedBits { mask: 0xff800000, value: 0xb1000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddsImmediate64) == FixedBits { mask: 0xff800000, value: 0xb1000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(7)) == (v & row_fixed(7).mask == row_fixed(7).value));
 }
 
@@ -1500,8 +1580,18 @@ proof fn lemma_row_8()
     assert(row_instruction(8) == Instruction::<Infallible>::SubImmediate64 && row_fixed(8) == FixedBits { mask: 0xff800000, value: 0xd1000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubImmediate64) == FixedBits { mask: 0xff800000, value: 0xd1000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubImmediate64, FixedBits { mask: 0xff800000, value: 0xd1000000 })) by (compute_only);
+    assert(row_operands(8).len() == 3 && row_operands(8)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(8)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(8)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(writes_only_rd(row_operands(8))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 8's decode: the model's decode gives SubImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_8()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(8)) == (v & row_fixed(8).mask == row_fixed(8).value),
+{
+    assert(row_instruction(8) == Instruction::<Infallible>::SubImmediate64 && row_fixed(8) == FixedBits { mask: 0xff800000, value: 0xd1000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubImmediate64) == FixedBits { mask: 0xff800000, value: 0xd1000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(8)) == (v & row_fixed(8).mask == row_fixed(8).value));
 }
 
@@ -1517,8 +1607,18 @@ proof fn lemma_row_9()
     assert(row_instruction(9) == Instruction::<Infallible>::SubsImmediate64 && row_fixed(9) == FixedBits { mask: 0xff800000, value: 0xf1000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubsImmediate64) == FixedBits { mask: 0xff800000, value: 0xf1000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubsImmediate64, FixedBits { mask: 0xff800000, value: 0xf1000000 })) by (compute_only);
+    assert(row_operands(9).len() == 3 && row_operands(9)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(9)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(9)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(writes_only_rd(row_operands(9))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 9's decode: the model's decode gives SubsImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_9()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(9)) == (v & row_fixed(9).mask == row_fixed(9).value),
+{
+    assert(row_instruction(9) == Instruction::<Infallible>::SubsImmediate64 && row_fixed(9) == FixedBits { mask: 0xff800000, value: 0xf1000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubsImmediate64) == FixedBits { mask: 0xff800000, value: 0xf1000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(9)) == (v & row_fixed(9).mask == row_fixed(9).value));
 }
 
@@ -1534,8 +1634,18 @@ proof fn lemma_row_10()
     assert(row_instruction(10) == Instruction::<Infallible>::AndImmediate32 && row_fixed(10) == FixedBits { mask: 0xffc00000, value: 0x12000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AndImmediate32) == FixedBits { mask: 0xffc00000, value: 0x12000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AndImmediate32, FixedBits { mask: 0xffc00000, value: 0x12000000 })) by (compute_only);
+    assert(row_operands(10).len() == 3 && row_operands(10)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(10)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(10)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 12 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(writes_only_rd(row_operands(10))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 10's decode: the model's decode gives AndImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_10()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(10)) == (v & row_fixed(10).mask == row_fixed(10).value),
+{
+    assert(row_instruction(10) == Instruction::<Infallible>::AndImmediate32 && row_fixed(10) == FixedBits { mask: 0xffc00000, value: 0x12000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AndImmediate32) == FixedBits { mask: 0xffc00000, value: 0x12000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(10)) == (v & row_fixed(10).mask == row_fixed(10).value));
 }
 
@@ -1551,8 +1661,18 @@ proof fn lemma_row_11()
     assert(row_instruction(11) == Instruction::<Infallible>::OrrImmediate32 && row_fixed(11) == FixedBits { mask: 0xffc00000, value: 0x32000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::OrrImmediate32) == FixedBits { mask: 0xffc00000, value: 0x32000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::OrrImmediate32, FixedBits { mask: 0xffc00000, value: 0x32000000 })) by (compute_only);
+    assert(row_operands(11).len() == 3 && row_operands(11)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(11)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(11)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 12 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(writes_only_rd(row_operands(11))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 11's decode: the model's decode gives OrrImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_11()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(11)) == (v & row_fixed(11).mask == row_fixed(11).value),
+{
+    assert(row_instruction(11) == Instruction::<Infallible>::OrrImmediate32 && row_fixed(11) == FixedBits { mask: 0xffc00000, value: 0x32000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::OrrImmediate32) == FixedBits { mask: 0xffc00000, value: 0x32000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(11)) == (v & row_fixed(11).mask == row_fixed(11).value));
 }
 
@@ -1568,8 +1688,18 @@ proof fn lemma_row_12()
     assert(row_instruction(12) == Instruction::<Infallible>::EorImmediate32 && row_fixed(12) == FixedBits { mask: 0xffc00000, value: 0x52000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::EorImmediate32) == FixedBits { mask: 0xffc00000, value: 0x52000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::EorImmediate32, FixedBits { mask: 0xffc00000, value: 0x52000000 })) by (compute_only);
+    assert(row_operands(12).len() == 3 && row_operands(12)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(12)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(12)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 12 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(writes_only_rd(row_operands(12))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 12's decode: the model's decode gives EorImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_12()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(12)) == (v & row_fixed(12).mask == row_fixed(12).value),
+{
+    assert(row_instruction(12) == Instruction::<Infallible>::EorImmediate32 && row_fixed(12) == FixedBits { mask: 0xffc00000, value: 0x52000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::EorImmediate32) == FixedBits { mask: 0xffc00000, value: 0x52000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(12)) == (v & row_fixed(12).mask == row_fixed(12).value));
 }
 
@@ -1585,8 +1715,18 @@ proof fn lemma_row_13()
     assert(row_instruction(13) == Instruction::<Infallible>::AndsImmediate32 && row_fixed(13) == FixedBits { mask: 0xffc00000, value: 0x72000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AndsImmediate32) == FixedBits { mask: 0xffc00000, value: 0x72000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AndsImmediate32, FixedBits { mask: 0xffc00000, value: 0x72000000 })) by (compute_only);
+    assert(row_operands(13).len() == 3 && row_operands(13)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(13)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(13)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 12 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(writes_only_rd(row_operands(13))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 13's decode: the model's decode gives AndsImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_13()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(13)) == (v & row_fixed(13).mask == row_fixed(13).value),
+{
+    assert(row_instruction(13) == Instruction::<Infallible>::AndsImmediate32 && row_fixed(13) == FixedBits { mask: 0xffc00000, value: 0x72000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AndsImmediate32) == FixedBits { mask: 0xffc00000, value: 0x72000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(13)) == (v & row_fixed(13).mask == row_fixed(13).value));
 }
 
@@ -1602,8 +1742,18 @@ proof fn lemma_row_14()
     assert(row_instruction(14) == Instruction::<Infallible>::AndImmediate64 && row_fixed(14) == FixedBits { mask: 0xff800000, value: 0x92000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AndImmediate64) == FixedBits { mask: 0xff800000, value: 0x92000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AndImmediate64, FixedBits { mask: 0xff800000, value: 0x92000000 })) by (compute_only);
+    assert(row_operands(14).len() == 3 && row_operands(14)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(14)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(14)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 13 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(writes_only_rd(row_operands(14))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 14's decode: the model's decode gives AndImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_14()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(14)) == (v & row_fixed(14).mask == row_fixed(14).value),
+{
+    assert(row_instruction(14) == Instruction::<Infallible>::AndImmediate64 && row_fixed(14) == FixedBits { mask: 0xff800000, value: 0x92000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AndImmediate64) == FixedBits { mask: 0xff800000, value: 0x92000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(14)) == (v & row_fixed(14).mask == row_fixed(14).value));
 }
 
@@ -1619,8 +1769,18 @@ proof fn lemma_row_15()
     assert(row_instruction(15) == Instruction::<Infallible>::OrrImmediate64 && row_fixed(15) == FixedBits { mask: 0xff800000, value: 0xb2000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::OrrImmediate64) == FixedBits { mask: 0xff800000, value: 0xb2000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::OrrImmediate64, FixedBits { mask: 0xff800000, value: 0xb2000000 })) by (compute_only);
+    assert(row_operands(15).len() == 3 && row_operands(15)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(15)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(15)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 13 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(writes_only_rd(row_operands(15))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 15's decode: the model's decode gives OrrImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_15()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(15)) == (v & row_fixed(15).mask == row_fixed(15).value),
+{
+    assert(row_instruction(15) == Instruction::<Infallible>::OrrImmediate64 && row_fixed(15) == FixedBits { mask: 0xff800000, value: 0xb2000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::OrrImmediate64) == FixedBits { mask: 0xff800000, value: 0xb2000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(15)) == (v & row_fixed(15).mask == row_fixed(15).value));
 }
 
@@ -1636,8 +1796,18 @@ proof fn lemma_row_16()
     assert(row_instruction(16) == Instruction::<Infallible>::EorImmediate64 && row_fixed(16) == FixedBits { mask: 0xff800000, value: 0xd2000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::EorImmediate64) == FixedBits { mask: 0xff800000, value: 0xd2000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::EorImmediate64, FixedBits { mask: 0xff800000, value: 0xd2000000 })) by (compute_only);
+    assert(row_operands(16).len() == 3 && row_operands(16)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(16)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(16)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 13 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(writes_only_rd(row_operands(16))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 16's decode: the model's decode gives EorImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_16()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(16)) == (v & row_fixed(16).mask == row_fixed(16).value),
+{
+    assert(row_instruction(16) == Instruction::<Infallible>::EorImmediate64 && row_fixed(16) == FixedBits { mask: 0xff800000, value: 0xd2000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::EorImmediate64) == FixedBits { mask: 0xff800000, value: 0xd2000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(16)) == (v & row_fixed(16).mask == row_fixed(16).value));
 }
 
@@ -1653,8 +1823,18 @@ proof fn lemma_row_17()
     assert(row_instruction(17) == Instruction::<Infallible>::AndsImmediate64 && row_fixed(17) == FixedBits { mask: 0xff800000, value: 0xf2000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AndsImmediate64) == FixedBits { mask: 0xff800000, value: 0xf2000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AndsImmediate64, FixedBits { mask: 0xff800000, value: 0xf2000000 })) by (compute_only);
+    assert(row_operands(17).len() == 3 && row_operands(17)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(17)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(17)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 13 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(writes_only_rd(row_operands(17))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 17's decode: the model's decode gives AndsImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_17()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(17)) == (v & row_fixed(17).mask == row_fixed(17).value),
+{
+    assert(row_instruction(17) == Instruction::<Infallible>::AndsImmediate64 && row_fixed(17) == FixedBits { mask: 0xff800000, value: 0xf2000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AndsImmediate64) == FixedBits { mask: 0xff800000, value: 0xf2000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(17)) == (v & row_fixed(17).mask == row_fixed(17).value));
 }
 
@@ -1670,8 +1850,18 @@ proof fn lemma_row_18()
     assert(row_instruction(18) == Instruction::<Infallible>::MovnImmediate32 && row_fixed(18) == FixedBits { mask: 0xffc00000, value: 0x12800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::MovnImmediate32) == FixedBits { mask: 0xffc00000, value: 0x12800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::MovnImmediate32, FixedBits { mask: 0xffc00000, value: 0x12800000 })) by (compute_only);
+    assert(row_operands(18).len() == 3 && row_operands(18)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(18)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 5, width: 16 }) && row_operands(18)[2] == Operand::WideImmediateShift { field: Field { lowest_bit: 21, width: 1 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(writes_only_rd(row_operands(18))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 18's decode: the model's decode gives MovnImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_18()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(18)) == (v & row_fixed(18).mask == row_fixed(18).value),
+{
+    assert(row_instruction(18) == Instruction::<Infallible>::MovnImmediate32 && row_fixed(18) == FixedBits { mask: 0xffc00000, value: 0x12800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::MovnImmediate32) == FixedBits { mask: 0xffc00000, value: 0x12800000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(18)) == (v & row_fixed(18).mask == row_fixed(18).value));
 }
 
@@ -1687,8 +1877,18 @@ proof fn lemma_row_19()
     assert(row_instruction(19) == Instruction::<Infallible>::MovzImmediate32 && row_fixed(19) == FixedBits { mask: 0xffc00000, value: 0x52800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::MovzImmediate32) == FixedBits { mask: 0xffc00000, value: 0x52800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::MovzImmediate32, FixedBits { mask: 0xffc00000, value: 0x52800000 })) by (compute_only);
+    assert(row_operands(19).len() == 3 && row_operands(19)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(19)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 5, width: 16 }) && row_operands(19)[2] == Operand::WideImmediateShift { field: Field { lowest_bit: 21, width: 1 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(writes_only_rd(row_operands(19))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 19's decode: the model's decode gives MovzImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_19()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(19)) == (v & row_fixed(19).mask == row_fixed(19).value),
+{
+    assert(row_instruction(19) == Instruction::<Infallible>::MovzImmediate32 && row_fixed(19) == FixedBits { mask: 0xffc00000, value: 0x52800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::MovzImmediate32) == FixedBits { mask: 0xffc00000, value: 0x52800000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(19)) == (v & row_fixed(19).mask == row_fixed(19).value));
 }
 
@@ -1704,8 +1904,18 @@ proof fn lemma_row_20()
     assert(row_instruction(20) == Instruction::<Infallible>::MovkImmediate32 && row_fixed(20) == FixedBits { mask: 0xffc00000, value: 0x72800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::MovkImmediate32) == FixedBits { mask: 0xffc00000, value: 0x72800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::MovkImmediate32, FixedBits { mask: 0xffc00000, value: 0x72800000 })) by (compute_only);
+    assert(row_operands(20).len() == 3 && row_operands(20)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(20)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 5, width: 16 }) && row_operands(20)[2] == Operand::WideImmediateShift { field: Field { lowest_bit: 21, width: 1 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(writes_only_rd(row_operands(20))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 20's decode: the model's decode gives MovkImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_20()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(20)) == (v & row_fixed(20).mask == row_fixed(20).value),
+{
+    assert(row_instruction(20) == Instruction::<Infallible>::MovkImmediate32 && row_fixed(20) == FixedBits { mask: 0xffc00000, value: 0x72800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::MovkImmediate32) == FixedBits { mask: 0xffc00000, value: 0x72800000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(20)) == (v & row_fixed(20).mask == row_fixed(20).value));
 }
 
@@ -1721,8 +1931,18 @@ proof fn lemma_row_21()
     assert(row_instruction(21) == Instruction::<Infallible>::MovnImmediate64 && row_fixed(21) == FixedBits { mask: 0xff800000, value: 0x92800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::MovnImmediate64) == FixedBits { mask: 0xff800000, value: 0x92800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::MovnImmediate64, FixedBits { mask: 0xff800000, value: 0x92800000 })) by (compute_only);
+    assert(row_operands(21).len() == 3 && row_operands(21)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(21)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 5, width: 16 }) && row_operands(21)[2] == Operand::WideImmediateShift { field: Field { lowest_bit: 21, width: 2 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(writes_only_rd(row_operands(21))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 21's decode: the model's decode gives MovnImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_21()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(21)) == (v & row_fixed(21).mask == row_fixed(21).value),
+{
+    assert(row_instruction(21) == Instruction::<Infallible>::MovnImmediate64 && row_fixed(21) == FixedBits { mask: 0xff800000, value: 0x92800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::MovnImmediate64) == FixedBits { mask: 0xff800000, value: 0x92800000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(21)) == (v & row_fixed(21).mask == row_fixed(21).value));
 }
 
@@ -1738,8 +1958,18 @@ proof fn lemma_row_22()
     assert(row_instruction(22) == Instruction::<Infallible>::MovzImmediate64 && row_fixed(22) == FixedBits { mask: 0xff800000, value: 0xd2800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::MovzImmediate64) == FixedBits { mask: 0xff800000, value: 0xd2800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::MovzImmediate64, FixedBits { mask: 0xff800000, value: 0xd2800000 })) by (compute_only);
+    assert(row_operands(22).len() == 3 && row_operands(22)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(22)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 5, width: 16 }) && row_operands(22)[2] == Operand::WideImmediateShift { field: Field { lowest_bit: 21, width: 2 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(writes_only_rd(row_operands(22))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 22's decode: the model's decode gives MovzImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_22()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(22)) == (v & row_fixed(22).mask == row_fixed(22).value),
+{
+    assert(row_instruction(22) == Instruction::<Infallible>::MovzImmediate64 && row_fixed(22) == FixedBits { mask: 0xff800000, value: 0xd2800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::MovzImmediate64) == FixedBits { mask: 0xff800000, value: 0xd2800000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(22)) == (v & row_fixed(22).mask == row_fixed(22).value));
 }
 
@@ -1755,8 +1985,18 @@ proof fn lemma_row_23()
     assert(row_instruction(23) == Instruction::<Infallible>::MovkImmediate64 && row_fixed(23) == FixedBits { mask: 0xff800000, value: 0xf2800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::MovkImmediate64) == FixedBits { mask: 0xff800000, value: 0xf2800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::MovkImmediate64, FixedBits { mask: 0xff800000, value: 0xf2800000 })) by (compute_only);
+    assert(row_operands(23).len() == 3 && row_operands(23)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(23)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 5, width: 16 }) && row_operands(23)[2] == Operand::WideImmediateShift { field: Field { lowest_bit: 21, width: 2 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(writes_only_rd(row_operands(23))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 23's decode: the model's decode gives MovkImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_23()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(23)) == (v & row_fixed(23).mask == row_fixed(23).value),
+{
+    assert(row_instruction(23) == Instruction::<Infallible>::MovkImmediate64 && row_fixed(23) == FixedBits { mask: 0xff800000, value: 0xf2800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::MovkImmediate64) == FixedBits { mask: 0xff800000, value: 0xf2800000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(23)) == (v & row_fixed(23).mask == row_fixed(23).value));
 }
 
@@ -1772,8 +2012,18 @@ proof fn lemma_row_24()
     assert(row_instruction(24) == Instruction::<Infallible>::SbfmImmediate32 && row_fixed(24) == FixedBits { mask: 0xffc00000, value: 0x13000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SbfmImmediate32) == FixedBits { mask: 0xffc00000, value: 0x13000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SbfmImmediate32, FixedBits { mask: 0xffc00000, value: 0x13000000 })) by (compute_only);
+    assert(row_operands(24).len() == 4 && row_operands(24)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(24)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(24)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }) && row_operands(24)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(writes_only_rd(row_operands(24))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 24's decode: the model's decode gives SbfmImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_24()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(24)) == (v & row_fixed(24).mask == row_fixed(24).value),
+{
+    assert(row_instruction(24) == Instruction::<Infallible>::SbfmImmediate32 && row_fixed(24) == FixedBits { mask: 0xffc00000, value: 0x13000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SbfmImmediate32) == FixedBits { mask: 0xffc00000, value: 0x13000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(24)) == (v & row_fixed(24).mask == row_fixed(24).value));
 }
 
@@ -1789,8 +2039,18 @@ proof fn lemma_row_25()
     assert(row_instruction(25) == Instruction::<Infallible>::BfmImmediate32 && row_fixed(25) == FixedBits { mask: 0xffc00000, value: 0x33000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::BfmImmediate32) == FixedBits { mask: 0xffc00000, value: 0x33000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::BfmImmediate32, FixedBits { mask: 0xffc00000, value: 0x33000000 })) by (compute_only);
+    assert(row_operands(25).len() == 4 && row_operands(25)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(25)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(25)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }) && row_operands(25)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(writes_only_rd(row_operands(25))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 25's decode: the model's decode gives BfmImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_25()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(25)) == (v & row_fixed(25).mask == row_fixed(25).value),
+{
+    assert(row_instruction(25) == Instruction::<Infallible>::BfmImmediate32 && row_fixed(25) == FixedBits { mask: 0xffc00000, value: 0x33000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::BfmImmediate32) == FixedBits { mask: 0xffc00000, value: 0x33000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(25)) == (v & row_fixed(25).mask == row_fixed(25).value));
 }
 
@@ -1806,8 +2066,18 @@ proof fn lemma_row_26()
     assert(row_instruction(26) == Instruction::<Infallible>::UbfmImmediate32 && row_fixed(26) == FixedBits { mask: 0xffc00000, value: 0x53000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::UbfmImmediate32) == FixedBits { mask: 0xffc00000, value: 0x53000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::UbfmImmediate32, FixedBits { mask: 0xffc00000, value: 0x53000000 })) by (compute_only);
+    assert(row_operands(26).len() == 4 && row_operands(26)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(26)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(26)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }) && row_operands(26)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(writes_only_rd(row_operands(26))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 26's decode: the model's decode gives UbfmImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_26()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(26)) == (v & row_fixed(26).mask == row_fixed(26).value),
+{
+    assert(row_instruction(26) == Instruction::<Infallible>::UbfmImmediate32 && row_fixed(26) == FixedBits { mask: 0xffc00000, value: 0x53000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::UbfmImmediate32) == FixedBits { mask: 0xffc00000, value: 0x53000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(26)) == (v & row_fixed(26).mask == row_fixed(26).value));
 }
 
@@ -1823,8 +2093,18 @@ proof fn lemma_row_27()
     assert(row_instruction(27) == Instruction::<Infallible>::SbfmImmediate64 && row_fixed(27) == FixedBits { mask: 0xffc00000, value: 0x93400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SbfmImmediate64) == FixedBits { mask: 0xffc00000, value: 0x93400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SbfmImmediate64, FixedBits { mask: 0xffc00000, value: 0x93400000 })) by (compute_only);
+    assert(row_operands(27).len() == 4 && row_operands(27)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(27)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(27)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }) && row_operands(27)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(writes_only_rd(row_operands(27))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 27's decode: the model's decode gives SbfmImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_27()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(27)) == (v & row_fixed(27).mask == row_fixed(27).value),
+{
+    assert(row_instruction(27) == Instruction::<Infallible>::SbfmImmediate64 && row_fixed(27) == FixedBits { mask: 0xffc00000, value: 0x93400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SbfmImmediate64) == FixedBits { mask: 0xffc00000, value: 0x93400000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(27)) == (v & row_fixed(27).mask == row_fixed(27).value));
 }
 
@@ -1840,8 +2120,18 @@ proof fn lemma_row_28()
     assert(row_instruction(28) == Instruction::<Infallible>::BfmImmediate64 && row_fixed(28) == FixedBits { mask: 0xffc00000, value: 0xb3400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::BfmImmediate64) == FixedBits { mask: 0xffc00000, value: 0xb3400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::BfmImmediate64, FixedBits { mask: 0xffc00000, value: 0xb3400000 })) by (compute_only);
+    assert(row_operands(28).len() == 4 && row_operands(28)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(28)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(28)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }) && row_operands(28)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(writes_only_rd(row_operands(28))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 28's decode: the model's decode gives BfmImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_28()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(28)) == (v & row_fixed(28).mask == row_fixed(28).value),
+{
+    assert(row_instruction(28) == Instruction::<Infallible>::BfmImmediate64 && row_fixed(28) == FixedBits { mask: 0xffc00000, value: 0xb3400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::BfmImmediate64) == FixedBits { mask: 0xffc00000, value: 0xb3400000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(28)) == (v & row_fixed(28).mask == row_fixed(28).value));
 }
 
@@ -1857,8 +2147,18 @@ proof fn lemma_row_29()
     assert(row_instruction(29) == Instruction::<Infallible>::UbfmImmediate64 && row_fixed(29) == FixedBits { mask: 0xffc00000, value: 0xd3400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::UbfmImmediate64) == FixedBits { mask: 0xffc00000, value: 0xd3400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::UbfmImmediate64, FixedBits { mask: 0xffc00000, value: 0xd3400000 })) by (compute_only);
+    assert(row_operands(29).len() == 4 && row_operands(29)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(29)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(29)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }) && row_operands(29)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(writes_only_rd(row_operands(29))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 29's decode: the model's decode gives UbfmImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_29()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(29)) == (v & row_fixed(29).mask == row_fixed(29).value),
+{
+    assert(row_instruction(29) == Instruction::<Infallible>::UbfmImmediate64 && row_fixed(29) == FixedBits { mask: 0xffc00000, value: 0xd3400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::UbfmImmediate64) == FixedBits { mask: 0xffc00000, value: 0xd3400000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(29)) == (v & row_fixed(29).mask == row_fixed(29).value));
 }
 
@@ -1875,11 +2175,21 @@ proof fn lemma_row_30()
     assert(row_instruction(30) == Instruction::<Infallible>::BCond && row_fixed(30) == FixedBits { mask: 0xff000010, value: 0x54000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::BCond) == FixedBits { mask: 0xff000010, value: 0x54000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::BCond, FixedBits { mask: 0xff000010, value: 0x54000000 })) by (compute_only);
-    super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
-    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }];
-    assert(s0@ == seq![Field { lowest_bit: 5, width: 19 }]);
-    assert(s0 =~= one_field(Field { lowest_bit: 5, width: 19 }));
+    assert(row_operands(30).len() == 2 && row_operands(30)[0] == Operand::Condition(Field { lowest_bit: 0, width: 4 })) by (compute_only);
+    assert((choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }]) == one_field(Field { lowest_bit: 5, width: 19 })) by {
+        super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    }
+    assert(row_operands(30)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
     reveal(is_applied);
+}
+
+/// Row 30's decode: the model's decode gives BCond exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_30()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(30)) == (v & row_fixed(30).mask == row_fixed(30).value),
+{
+    assert(row_instruction(30) == Instruction::<Infallible>::BCond && row_fixed(30) == FixedBits { mask: 0xff000010, value: 0x54000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::BCond) == FixedBits { mask: 0xff000010, value: 0x54000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(30)) == (v & row_fixed(30).mask == row_fixed(30).value));
 }
 
@@ -1896,7 +2206,17 @@ proof fn lemma_row_31()
     assert(row_instruction(31) == Instruction::<Infallible>::Br && row_fixed(31) == FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Br) == FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Br, FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 })) by (compute_only);
+    assert(row_operands(31).len() == 1 && row_operands(31)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 31's decode: the model's decode gives Br exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_31()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(31)) == (v & row_fixed(31).mask == row_fixed(31).value),
+{
+    assert(row_instruction(31) == Instruction::<Infallible>::Br && row_fixed(31) == FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Br) == FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(31)) == (v & row_fixed(31).mask == row_fixed(31).value));
 }
 
@@ -1913,7 +2233,17 @@ proof fn lemma_row_32()
     assert(row_instruction(32) == Instruction::<Infallible>::Blr && row_fixed(32) == FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Blr) == FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Blr, FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 })) by (compute_only);
+    assert(row_operands(32).len() == 1 && row_operands(32)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 32's decode: the model's decode gives Blr exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_32()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(32)) == (v & row_fixed(32).mask == row_fixed(32).value),
+{
+    assert(row_instruction(32) == Instruction::<Infallible>::Blr && row_fixed(32) == FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Blr) == FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(32)) == (v & row_fixed(32).mask == row_fixed(32).value));
 }
 
@@ -1930,7 +2260,17 @@ proof fn lemma_row_33()
     assert(row_instruction(33) == Instruction::<Infallible>::Ret && row_fixed(33) == FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Ret) == FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Ret, FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 })) by (compute_only);
+    assert(row_operands(33).len() == 1 && row_operands(33)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 33's decode: the model's decode gives Ret exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_33()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(33)) == (v & row_fixed(33).mask == row_fixed(33).value),
+{
+    assert(row_instruction(33) == Instruction::<Infallible>::Ret && row_fixed(33) == FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Ret) == FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(33)) == (v & row_fixed(33).mask == row_fixed(33).value));
 }
 
@@ -1947,11 +2287,21 @@ proof fn lemma_row_34()
     assert(row_instruction(34) == Instruction::<Infallible>::B && row_fixed(34) == FixedBits { mask: 0xfc000000, value: 0x14000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::B) == FixedBits { mask: 0xfc000000, value: 0x14000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::B, FixedBits { mask: 0xfc000000, value: 0x14000000 })) by (compute_only);
-    super::model::lemma_fields(Field { lowest_bit: 0, width: 26 }, Field { lowest_bit: 0, width: 26 });
-    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 0, width: 26 }];
-    assert(s0@ == seq![Field { lowest_bit: 0, width: 26 }]);
-    assert(s0 =~= one_field(Field { lowest_bit: 0, width: 26 }));
+    assert(row_operands(34).len() == 1) by (compute_only);
+    assert((choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 0, width: 26 }]) == one_field(Field { lowest_bit: 0, width: 26 })) by {
+        super::model::lemma_fields(Field { lowest_bit: 0, width: 26 }, Field { lowest_bit: 0, width: 26 });
+    }
+    assert(row_operands(34)[0] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 0, width: 26 }), scale: 2 });
     reveal(is_applied);
+}
+
+/// Row 34's decode: the model's decode gives B exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_34()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(34)) == (v & row_fixed(34).mask == row_fixed(34).value),
+{
+    assert(row_instruction(34) == Instruction::<Infallible>::B && row_fixed(34) == FixedBits { mask: 0xfc000000, value: 0x14000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::B) == FixedBits { mask: 0xfc000000, value: 0x14000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(34)) == (v & row_fixed(34).mask == row_fixed(34).value));
 }
 
@@ -1968,11 +2318,21 @@ proof fn lemma_row_35()
     assert(row_instruction(35) == Instruction::<Infallible>::Bl && row_fixed(35) == FixedBits { mask: 0xfc000000, value: 0x94000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Bl) == FixedBits { mask: 0xfc000000, value: 0x94000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Bl, FixedBits { mask: 0xfc000000, value: 0x94000000 })) by (compute_only);
-    super::model::lemma_fields(Field { lowest_bit: 0, width: 26 }, Field { lowest_bit: 0, width: 26 });
-    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 0, width: 26 }];
-    assert(s0@ == seq![Field { lowest_bit: 0, width: 26 }]);
-    assert(s0 =~= one_field(Field { lowest_bit: 0, width: 26 }));
+    assert(row_operands(35).len() == 1) by (compute_only);
+    assert((choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 0, width: 26 }]) == one_field(Field { lowest_bit: 0, width: 26 })) by {
+        super::model::lemma_fields(Field { lowest_bit: 0, width: 26 }, Field { lowest_bit: 0, width: 26 });
+    }
+    assert(row_operands(35)[0] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 0, width: 26 }), scale: 2 });
     reveal(is_applied);
+}
+
+/// Row 35's decode: the model's decode gives Bl exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_35()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(35)) == (v & row_fixed(35).mask == row_fixed(35).value),
+{
+    assert(row_instruction(35) == Instruction::<Infallible>::Bl && row_fixed(35) == FixedBits { mask: 0xfc000000, value: 0x94000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Bl) == FixedBits { mask: 0xfc000000, value: 0x94000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(35)) == (v & row_fixed(35).mask == row_fixed(35).value));
 }
 
@@ -1989,11 +2349,21 @@ proof fn lemma_row_36()
     assert(row_instruction(36) == Instruction::<Infallible>::Cbz32 && row_fixed(36) == FixedBits { mask: 0xff000000, value: 0x34000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Cbz32) == FixedBits { mask: 0xff000000, value: 0x34000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Cbz32, FixedBits { mask: 0xff000000, value: 0x34000000 })) by (compute_only);
-    super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
-    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }];
-    assert(s0@ == seq![Field { lowest_bit: 5, width: 19 }]);
-    assert(s0 =~= one_field(Field { lowest_bit: 5, width: 19 }));
+    assert(row_operands(36).len() == 2 && row_operands(36)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
+    assert((choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }]) == one_field(Field { lowest_bit: 5, width: 19 })) by {
+        super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    }
+    assert(row_operands(36)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
     reveal(is_applied);
+}
+
+/// Row 36's decode: the model's decode gives Cbz32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_36()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(36)) == (v & row_fixed(36).mask == row_fixed(36).value),
+{
+    assert(row_instruction(36) == Instruction::<Infallible>::Cbz32 && row_fixed(36) == FixedBits { mask: 0xff000000, value: 0x34000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Cbz32) == FixedBits { mask: 0xff000000, value: 0x34000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(36)) == (v & row_fixed(36).mask == row_fixed(36).value));
 }
 
@@ -2010,11 +2380,21 @@ proof fn lemma_row_37()
     assert(row_instruction(37) == Instruction::<Infallible>::Cbnz32 && row_fixed(37) == FixedBits { mask: 0xff000000, value: 0x35000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Cbnz32) == FixedBits { mask: 0xff000000, value: 0x35000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Cbnz32, FixedBits { mask: 0xff000000, value: 0x35000000 })) by (compute_only);
-    super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
-    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }];
-    assert(s0@ == seq![Field { lowest_bit: 5, width: 19 }]);
-    assert(s0 =~= one_field(Field { lowest_bit: 5, width: 19 }));
+    assert(row_operands(37).len() == 2 && row_operands(37)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
+    assert((choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }]) == one_field(Field { lowest_bit: 5, width: 19 })) by {
+        super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    }
+    assert(row_operands(37)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
     reveal(is_applied);
+}
+
+/// Row 37's decode: the model's decode gives Cbnz32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_37()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(37)) == (v & row_fixed(37).mask == row_fixed(37).value),
+{
+    assert(row_instruction(37) == Instruction::<Infallible>::Cbnz32 && row_fixed(37) == FixedBits { mask: 0xff000000, value: 0x35000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Cbnz32) == FixedBits { mask: 0xff000000, value: 0x35000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(37)) == (v & row_fixed(37).mask == row_fixed(37).value));
 }
 
@@ -2031,11 +2411,21 @@ proof fn lemma_row_38()
     assert(row_instruction(38) == Instruction::<Infallible>::Cbz64 && row_fixed(38) == FixedBits { mask: 0xff000000, value: 0xb4000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Cbz64) == FixedBits { mask: 0xff000000, value: 0xb4000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Cbz64, FixedBits { mask: 0xff000000, value: 0xb4000000 })) by (compute_only);
-    super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
-    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }];
-    assert(s0@ == seq![Field { lowest_bit: 5, width: 19 }]);
-    assert(s0 =~= one_field(Field { lowest_bit: 5, width: 19 }));
+    assert(row_operands(38).len() == 2 && row_operands(38)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
+    assert((choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }]) == one_field(Field { lowest_bit: 5, width: 19 })) by {
+        super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    }
+    assert(row_operands(38)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
     reveal(is_applied);
+}
+
+/// Row 38's decode: the model's decode gives Cbz64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_38()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(38)) == (v & row_fixed(38).mask == row_fixed(38).value),
+{
+    assert(row_instruction(38) == Instruction::<Infallible>::Cbz64 && row_fixed(38) == FixedBits { mask: 0xff000000, value: 0xb4000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Cbz64) == FixedBits { mask: 0xff000000, value: 0xb4000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(38)) == (v & row_fixed(38).mask == row_fixed(38).value));
 }
 
@@ -2052,11 +2442,21 @@ proof fn lemma_row_39()
     assert(row_instruction(39) == Instruction::<Infallible>::Cbnz64 && row_fixed(39) == FixedBits { mask: 0xff000000, value: 0xb5000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Cbnz64) == FixedBits { mask: 0xff000000, value: 0xb5000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Cbnz64, FixedBits { mask: 0xff000000, value: 0xb5000000 })) by (compute_only);
-    super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
-    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }];
-    assert(s0@ == seq![Field { lowest_bit: 5, width: 19 }]);
-    assert(s0 =~= one_field(Field { lowest_bit: 5, width: 19 }));
+    assert(row_operands(39).len() == 2 && row_operands(39)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
+    assert((choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 19 }]) == one_field(Field { lowest_bit: 5, width: 19 })) by {
+        super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
+    }
+    assert(row_operands(39)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
     reveal(is_applied);
+}
+
+/// Row 39's decode: the model's decode gives Cbnz64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_39()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(39)) == (v & row_fixed(39).mask == row_fixed(39).value),
+{
+    assert(row_instruction(39) == Instruction::<Infallible>::Cbnz64 && row_fixed(39) == FixedBits { mask: 0xff000000, value: 0xb5000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Cbnz64) == FixedBits { mask: 0xff000000, value: 0xb5000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(39)) == (v & row_fixed(39).mask == row_fixed(39).value));
 }
 
@@ -2073,15 +2473,25 @@ proof fn lemma_row_40()
     assert(row_instruction(40) == Instruction::<Infallible>::Tbz && row_fixed(40) == FixedBits { mask: 0x7f000000, value: 0x36000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Tbz) == FixedBits { mask: 0x7f000000, value: 0x36000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Tbz, FixedBits { mask: 0x7f000000, value: 0x36000000 })) by (compute_only);
-    super::model::lemma_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 });
-    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }];
-    assert(s0@ == seq![Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }]);
-    assert(s0 =~= two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }));
-    super::model::lemma_fields(Field { lowest_bit: 5, width: 14 }, Field { lowest_bit: 5, width: 14 });
-    let s1 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 14 }];
-    assert(s1@ == seq![Field { lowest_bit: 5, width: 14 }]);
-    assert(s1 =~= one_field(Field { lowest_bit: 5, width: 14 }));
+    assert(row_operands(40).len() == 3 && row_operands(40)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
+    assert((choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }]) == two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 })) by {
+        super::model::lemma_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 });
+    }
+    assert((choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 14 }]) == one_field(Field { lowest_bit: 5, width: 14 })) by {
+        super::model::lemma_fields(Field { lowest_bit: 5, width: 14 }, Field { lowest_bit: 5, width: 14 });
+    }
+    assert(row_operands(40)[1] == Operand::SplitImmediate(two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 })));
+    assert(row_operands(40)[2] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 14 }), scale: 2 });
     reveal(is_applied);
+}
+
+/// Row 40's decode: the model's decode gives Tbz exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_40()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(40)) == (v & row_fixed(40).mask == row_fixed(40).value),
+{
+    assert(row_instruction(40) == Instruction::<Infallible>::Tbz && row_fixed(40) == FixedBits { mask: 0x7f000000, value: 0x36000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Tbz) == FixedBits { mask: 0x7f000000, value: 0x36000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(40)) == (v & row_fixed(40).mask == row_fixed(40).value));
 }
 
@@ -2098,15 +2508,25 @@ proof fn lemma_row_41()
     assert(row_instruction(41) == Instruction::<Infallible>::Tbnz && row_fixed(41) == FixedBits { mask: 0x7f000000, value: 0x37000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Tbnz) == FixedBits { mask: 0x7f000000, value: 0x37000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Tbnz, FixedBits { mask: 0x7f000000, value: 0x37000000 })) by (compute_only);
-    super::model::lemma_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 });
-    let s0 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }];
-    assert(s0@ == seq![Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }]);
-    assert(s0 =~= two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }));
-    super::model::lemma_fields(Field { lowest_bit: 5, width: 14 }, Field { lowest_bit: 5, width: 14 });
-    let s1 = choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 14 }];
-    assert(s1@ == seq![Field { lowest_bit: 5, width: 14 }]);
-    assert(s1 =~= one_field(Field { lowest_bit: 5, width: 14 }));
+    assert(row_operands(41).len() == 3 && row_operands(41)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
+    assert((choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 }]) == two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 })) by {
+        super::model::lemma_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 });
+    }
+    assert((choose|slice: &'static [Field]| #[trigger] slice@ == seq![Field { lowest_bit: 5, width: 14 }]) == one_field(Field { lowest_bit: 5, width: 14 })) by {
+        super::model::lemma_fields(Field { lowest_bit: 5, width: 14 }, Field { lowest_bit: 5, width: 14 });
+    }
+    assert(row_operands(41)[1] == Operand::SplitImmediate(two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 })));
+    assert(row_operands(41)[2] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 14 }), scale: 2 });
     reveal(is_applied);
+}
+
+/// Row 41's decode: the model's decode gives Tbnz exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_41()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(41)) == (v & row_fixed(41).mask == row_fixed(41).value),
+{
+    assert(row_instruction(41) == Instruction::<Infallible>::Tbnz && row_fixed(41) == FixedBits { mask: 0x7f000000, value: 0x37000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Tbnz) == FixedBits { mask: 0x7f000000, value: 0x37000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(41)) == (v & row_fixed(41).mask == row_fixed(41).value));
 }
 
@@ -2122,8 +2542,18 @@ proof fn lemma_row_42()
     assert(row_instruction(42) == Instruction::<Infallible>::Udiv32 && row_fixed(42) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Udiv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Udiv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 })) by (compute_only);
+    assert(row_operands(42).len() == 3 && row_operands(42)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(42)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(42)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(42))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 42's decode: the model's decode gives Udiv32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_42()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(42)) == (v & row_fixed(42).mask == row_fixed(42).value),
+{
+    assert(row_instruction(42) == Instruction::<Infallible>::Udiv32 && row_fixed(42) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Udiv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(42)) == (v & row_fixed(42).mask == row_fixed(42).value));
 }
 
@@ -2139,8 +2569,18 @@ proof fn lemma_row_43()
     assert(row_instruction(43) == Instruction::<Infallible>::Sdiv32 && row_fixed(43) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Sdiv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Sdiv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 })) by (compute_only);
+    assert(row_operands(43).len() == 3 && row_operands(43)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(43)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(43)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(43))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 43's decode: the model's decode gives Sdiv32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_43()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(43)) == (v & row_fixed(43).mask == row_fixed(43).value),
+{
+    assert(row_instruction(43) == Instruction::<Infallible>::Sdiv32 && row_fixed(43) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Sdiv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(43)) == (v & row_fixed(43).mask == row_fixed(43).value));
 }
 
@@ -2156,8 +2596,18 @@ proof fn lemma_row_44()
     assert(row_instruction(44) == Instruction::<Infallible>::Lslv32 && row_fixed(44) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Lslv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Lslv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 })) by (compute_only);
+    assert(row_operands(44).len() == 3 && row_operands(44)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(44)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(44)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(44))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 44's decode: the model's decode gives Lslv32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_44()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(44)) == (v & row_fixed(44).mask == row_fixed(44).value),
+{
+    assert(row_instruction(44) == Instruction::<Infallible>::Lslv32 && row_fixed(44) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Lslv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(44)) == (v & row_fixed(44).mask == row_fixed(44).value));
 }
 
@@ -2173,8 +2623,18 @@ proof fn lemma_row_45()
     assert(row_instruction(45) == Instruction::<Infallible>::Lsrv32 && row_fixed(45) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Lsrv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Lsrv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 })) by (compute_only);
+    assert(row_operands(45).len() == 3 && row_operands(45)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(45)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(45)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(45))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 45's decode: the model's decode gives Lsrv32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_45()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(45)) == (v & row_fixed(45).mask == row_fixed(45).value),
+{
+    assert(row_instruction(45) == Instruction::<Infallible>::Lsrv32 && row_fixed(45) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Lsrv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(45)) == (v & row_fixed(45).mask == row_fixed(45).value));
 }
 
@@ -2190,8 +2650,18 @@ proof fn lemma_row_46()
     assert(row_instruction(46) == Instruction::<Infallible>::Asrv32 && row_fixed(46) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Asrv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Asrv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 })) by (compute_only);
+    assert(row_operands(46).len() == 3 && row_operands(46)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(46)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(46)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(46))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 46's decode: the model's decode gives Asrv32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_46()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(46)) == (v & row_fixed(46).mask == row_fixed(46).value),
+{
+    assert(row_instruction(46) == Instruction::<Infallible>::Asrv32 && row_fixed(46) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Asrv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(46)) == (v & row_fixed(46).mask == row_fixed(46).value));
 }
 
@@ -2207,8 +2677,18 @@ proof fn lemma_row_47()
     assert(row_instruction(47) == Instruction::<Infallible>::Rorv32 && row_fixed(47) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Rorv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Rorv32, FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 })) by (compute_only);
+    assert(row_operands(47).len() == 3 && row_operands(47)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(47)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(47)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(47))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 47's decode: the model's decode gives Rorv32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_47()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(47)) == (v & row_fixed(47).mask == row_fixed(47).value),
+{
+    assert(row_instruction(47) == Instruction::<Infallible>::Rorv32 && row_fixed(47) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rorv32) == FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(47)) == (v & row_fixed(47).mask == row_fixed(47).value));
 }
 
@@ -2224,8 +2704,18 @@ proof fn lemma_row_48()
     assert(row_instruction(48) == Instruction::<Infallible>::Crc32b && row_fixed(48) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Crc32b) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32b, FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 })) by (compute_only);
+    assert(row_operands(48).len() == 3 && row_operands(48)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(48)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(48)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(48))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 48's decode: the model's decode gives Crc32b exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_48()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(48)) == (v & row_fixed(48).mask == row_fixed(48).value),
+{
+    assert(row_instruction(48) == Instruction::<Infallible>::Crc32b && row_fixed(48) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32b) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(48)) == (v & row_fixed(48).mask == row_fixed(48).value));
 }
 
@@ -2241,8 +2731,18 @@ proof fn lemma_row_49()
     assert(row_instruction(49) == Instruction::<Infallible>::Crc32h && row_fixed(49) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Crc32h) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32h, FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 })) by (compute_only);
+    assert(row_operands(49).len() == 3 && row_operands(49)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(49)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(49)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(49))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 49's decode: the model's decode gives Crc32h exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_49()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(49)) == (v & row_fixed(49).mask == row_fixed(49).value),
+{
+    assert(row_instruction(49) == Instruction::<Infallible>::Crc32h && row_fixed(49) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32h) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(49)) == (v & row_fixed(49).mask == row_fixed(49).value));
 }
 
@@ -2258,8 +2758,18 @@ proof fn lemma_row_50()
     assert(row_instruction(50) == Instruction::<Infallible>::Crc32w && row_fixed(50) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Crc32w) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32w, FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 })) by (compute_only);
+    assert(row_operands(50).len() == 3 && row_operands(50)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(50)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(50)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(50))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 50's decode: the model's decode gives Crc32w exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_50()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(50)) == (v & row_fixed(50).mask == row_fixed(50).value),
+{
+    assert(row_instruction(50) == Instruction::<Infallible>::Crc32w && row_fixed(50) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32w) == FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(50)) == (v & row_fixed(50).mask == row_fixed(50).value));
 }
 
@@ -2275,8 +2785,18 @@ proof fn lemma_row_51()
     assert(row_instruction(51) == Instruction::<Infallible>::Crc32cb && row_fixed(51) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Crc32cb) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32cb, FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 })) by (compute_only);
+    assert(row_operands(51).len() == 3 && row_operands(51)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(51)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(51)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(51))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 51's decode: the model's decode gives Crc32cb exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_51()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(51)) == (v & row_fixed(51).mask == row_fixed(51).value),
+{
+    assert(row_instruction(51) == Instruction::<Infallible>::Crc32cb && row_fixed(51) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32cb) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(51)) == (v & row_fixed(51).mask == row_fixed(51).value));
 }
 
@@ -2292,8 +2812,18 @@ proof fn lemma_row_52()
     assert(row_instruction(52) == Instruction::<Infallible>::Crc32ch && row_fixed(52) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Crc32ch) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32ch, FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 })) by (compute_only);
+    assert(row_operands(52).len() == 3 && row_operands(52)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(52)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(52)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(52))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 52's decode: the model's decode gives Crc32ch exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_52()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(52)) == (v & row_fixed(52).mask == row_fixed(52).value),
+{
+    assert(row_instruction(52) == Instruction::<Infallible>::Crc32ch && row_fixed(52) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32ch) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(52)) == (v & row_fixed(52).mask == row_fixed(52).value));
 }
 
@@ -2309,8 +2839,18 @@ proof fn lemma_row_53()
     assert(row_instruction(53) == Instruction::<Infallible>::Crc32cw && row_fixed(53) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Crc32cw) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32cw, FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 })) by (compute_only);
+    assert(row_operands(53).len() == 3 && row_operands(53)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(53)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(53)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(53))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 53's decode: the model's decode gives Crc32cw exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_53()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(53)) == (v & row_fixed(53).mask == row_fixed(53).value),
+{
+    assert(row_instruction(53) == Instruction::<Infallible>::Crc32cw && row_fixed(53) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32cw) == FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(53)) == (v & row_fixed(53).mask == row_fixed(53).value));
 }
 
@@ -2326,8 +2866,18 @@ proof fn lemma_row_54()
     assert(row_instruction(54) == Instruction::<Infallible>::Udiv64 && row_fixed(54) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Udiv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Udiv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 })) by (compute_only);
+    assert(row_operands(54).len() == 3 && row_operands(54)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(54)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(54)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(54))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 54's decode: the model's decode gives Udiv64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_54()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(54)) == (v & row_fixed(54).mask == row_fixed(54).value),
+{
+    assert(row_instruction(54) == Instruction::<Infallible>::Udiv64 && row_fixed(54) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Udiv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(54)) == (v & row_fixed(54).mask == row_fixed(54).value));
 }
 
@@ -2343,8 +2893,18 @@ proof fn lemma_row_55()
     assert(row_instruction(55) == Instruction::<Infallible>::Sdiv64 && row_fixed(55) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Sdiv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Sdiv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 })) by (compute_only);
+    assert(row_operands(55).len() == 3 && row_operands(55)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(55)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(55)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(55))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 55's decode: the model's decode gives Sdiv64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_55()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(55)) == (v & row_fixed(55).mask == row_fixed(55).value),
+{
+    assert(row_instruction(55) == Instruction::<Infallible>::Sdiv64 && row_fixed(55) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Sdiv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(55)) == (v & row_fixed(55).mask == row_fixed(55).value));
 }
 
@@ -2360,8 +2920,18 @@ proof fn lemma_row_56()
     assert(row_instruction(56) == Instruction::<Infallible>::Lslv64 && row_fixed(56) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Lslv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Lslv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 })) by (compute_only);
+    assert(row_operands(56).len() == 3 && row_operands(56)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(56)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(56)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(56))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 56's decode: the model's decode gives Lslv64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_56()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(56)) == (v & row_fixed(56).mask == row_fixed(56).value),
+{
+    assert(row_instruction(56) == Instruction::<Infallible>::Lslv64 && row_fixed(56) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Lslv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(56)) == (v & row_fixed(56).mask == row_fixed(56).value));
 }
 
@@ -2377,8 +2947,18 @@ proof fn lemma_row_57()
     assert(row_instruction(57) == Instruction::<Infallible>::Lsrv64 && row_fixed(57) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Lsrv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Lsrv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 })) by (compute_only);
+    assert(row_operands(57).len() == 3 && row_operands(57)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(57)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(57)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(57))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 57's decode: the model's decode gives Lsrv64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_57()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(57)) == (v & row_fixed(57).mask == row_fixed(57).value),
+{
+    assert(row_instruction(57) == Instruction::<Infallible>::Lsrv64 && row_fixed(57) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Lsrv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(57)) == (v & row_fixed(57).mask == row_fixed(57).value));
 }
 
@@ -2394,8 +2974,18 @@ proof fn lemma_row_58()
     assert(row_instruction(58) == Instruction::<Infallible>::Asrv64 && row_fixed(58) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Asrv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Asrv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 })) by (compute_only);
+    assert(row_operands(58).len() == 3 && row_operands(58)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(58)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(58)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(58))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 58's decode: the model's decode gives Asrv64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_58()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(58)) == (v & row_fixed(58).mask == row_fixed(58).value),
+{
+    assert(row_instruction(58) == Instruction::<Infallible>::Asrv64 && row_fixed(58) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Asrv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(58)) == (v & row_fixed(58).mask == row_fixed(58).value));
 }
 
@@ -2411,8 +3001,18 @@ proof fn lemma_row_59()
     assert(row_instruction(59) == Instruction::<Infallible>::Rorv64 && row_fixed(59) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Rorv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Rorv64, FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 })) by (compute_only);
+    assert(row_operands(59).len() == 3 && row_operands(59)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(59)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(59)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(59))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 59's decode: the model's decode gives Rorv64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_59()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(59)) == (v & row_fixed(59).mask == row_fixed(59).value),
+{
+    assert(row_instruction(59) == Instruction::<Infallible>::Rorv64 && row_fixed(59) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rorv64) == FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(59)) == (v & row_fixed(59).mask == row_fixed(59).value));
 }
 
@@ -2428,8 +3028,18 @@ proof fn lemma_row_60()
     assert(row_instruction(60) == Instruction::<Infallible>::Crc32x && row_fixed(60) == FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Crc32x) == FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32x, FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 })) by (compute_only);
+    assert(row_operands(60).len() == 3 && row_operands(60)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(60)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(60)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(60))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 60's decode: the model's decode gives Crc32x exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_60()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(60)) == (v & row_fixed(60).mask == row_fixed(60).value),
+{
+    assert(row_instruction(60) == Instruction::<Infallible>::Crc32x && row_fixed(60) == FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32x) == FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(60)) == (v & row_fixed(60).mask == row_fixed(60).value));
 }
 
@@ -2445,8 +3055,18 @@ proof fn lemma_row_61()
     assert(row_instruction(61) == Instruction::<Infallible>::Crc32cx && row_fixed(61) == FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Crc32cx) == FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Crc32cx, FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 })) by (compute_only);
+    assert(row_operands(61).len() == 3 && row_operands(61)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(61)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(61)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(61))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 61's decode: the model's decode gives Crc32cx exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_61()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(61)) == (v & row_fixed(61).mask == row_fixed(61).value),
+{
+    assert(row_instruction(61) == Instruction::<Infallible>::Crc32cx && row_fixed(61) == FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Crc32cx) == FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(61)) == (v & row_fixed(61).mask == row_fixed(61).value));
 }
 
@@ -2462,8 +3082,18 @@ proof fn lemma_row_62()
     assert(row_instruction(62) == Instruction::<Infallible>::Rbit32 && row_fixed(62) == FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Rbit32) == FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Rbit32, FixedBits { mask: 0xfffffc00, value: 0x5ac00000 })) by (compute_only);
+    assert(row_operands(62).len() == 2 && row_operands(62)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(62)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(62))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 62's decode: the model's decode gives Rbit32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_62()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(62)) == (v & row_fixed(62).mask == row_fixed(62).value),
+{
+    assert(row_instruction(62) == Instruction::<Infallible>::Rbit32 && row_fixed(62) == FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rbit32) == FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(62)) == (v & row_fixed(62).mask == row_fixed(62).value));
 }
 
@@ -2479,8 +3109,18 @@ proof fn lemma_row_63()
     assert(row_instruction(63) == Instruction::<Infallible>::Rev16Register32 && row_fixed(63) == FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Rev16Register32) == FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Rev16Register32, FixedBits { mask: 0xfffffc00, value: 0x5ac00400 })) by (compute_only);
+    assert(row_operands(63).len() == 2 && row_operands(63)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(63)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(63))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 63's decode: the model's decode gives Rev16Register32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_63()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(63)) == (v & row_fixed(63).mask == row_fixed(63).value),
+{
+    assert(row_instruction(63) == Instruction::<Infallible>::Rev16Register32 && row_fixed(63) == FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rev16Register32) == FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(63)) == (v & row_fixed(63).mask == row_fixed(63).value));
 }
 
@@ -2496,8 +3136,18 @@ proof fn lemma_row_64()
     assert(row_instruction(64) == Instruction::<Infallible>::RevRegister32 && row_fixed(64) == FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::RevRegister32) == FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::RevRegister32, FixedBits { mask: 0xfffffc00, value: 0x5ac00800 })) by (compute_only);
+    assert(row_operands(64).len() == 2 && row_operands(64)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(64)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(64))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 64's decode: the model's decode gives RevRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_64()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(64)) == (v & row_fixed(64).mask == row_fixed(64).value),
+{
+    assert(row_instruction(64) == Instruction::<Infallible>::RevRegister32 && row_fixed(64) == FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::RevRegister32) == FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(64)) == (v & row_fixed(64).mask == row_fixed(64).value));
 }
 
@@ -2513,8 +3163,18 @@ proof fn lemma_row_65()
     assert(row_instruction(65) == Instruction::<Infallible>::Clz32 && row_fixed(65) == FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Clz32) == FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Clz32, FixedBits { mask: 0xfffffc00, value: 0x5ac01000 })) by (compute_only);
+    assert(row_operands(65).len() == 2 && row_operands(65)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(65)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(65))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 65's decode: the model's decode gives Clz32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_65()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(65)) == (v & row_fixed(65).mask == row_fixed(65).value),
+{
+    assert(row_instruction(65) == Instruction::<Infallible>::Clz32 && row_fixed(65) == FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Clz32) == FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(65)) == (v & row_fixed(65).mask == row_fixed(65).value));
 }
 
@@ -2530,8 +3190,18 @@ proof fn lemma_row_66()
     assert(row_instruction(66) == Instruction::<Infallible>::Cls32 && row_fixed(66) == FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Cls32) == FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Cls32, FixedBits { mask: 0xfffffc00, value: 0x5ac01400 })) by (compute_only);
+    assert(row_operands(66).len() == 2 && row_operands(66)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(66)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(66))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 66's decode: the model's decode gives Cls32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_66()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(66)) == (v & row_fixed(66).mask == row_fixed(66).value),
+{
+    assert(row_instruction(66) == Instruction::<Infallible>::Cls32 && row_fixed(66) == FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Cls32) == FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(66)) == (v & row_fixed(66).mask == row_fixed(66).value));
 }
 
@@ -2547,8 +3217,18 @@ proof fn lemma_row_67()
     assert(row_instruction(67) == Instruction::<Infallible>::Rbit64 && row_fixed(67) == FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Rbit64) == FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Rbit64, FixedBits { mask: 0xfffffc00, value: 0xdac00000 })) by (compute_only);
+    assert(row_operands(67).len() == 2 && row_operands(67)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(67)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(67))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 67's decode: the model's decode gives Rbit64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_67()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(67)) == (v & row_fixed(67).mask == row_fixed(67).value),
+{
+    assert(row_instruction(67) == Instruction::<Infallible>::Rbit64 && row_fixed(67) == FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rbit64) == FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(67)) == (v & row_fixed(67).mask == row_fixed(67).value));
 }
 
@@ -2564,8 +3244,18 @@ proof fn lemma_row_68()
     assert(row_instruction(68) == Instruction::<Infallible>::Rev16Register64 && row_fixed(68) == FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Rev16Register64) == FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Rev16Register64, FixedBits { mask: 0xfffffc00, value: 0xdac00400 })) by (compute_only);
+    assert(row_operands(68).len() == 2 && row_operands(68)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(68)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(68))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 68's decode: the model's decode gives Rev16Register64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_68()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(68)) == (v & row_fixed(68).mask == row_fixed(68).value),
+{
+    assert(row_instruction(68) == Instruction::<Infallible>::Rev16Register64 && row_fixed(68) == FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rev16Register64) == FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(68)) == (v & row_fixed(68).mask == row_fixed(68).value));
 }
 
@@ -2581,8 +3271,18 @@ proof fn lemma_row_69()
     assert(row_instruction(69) == Instruction::<Infallible>::Rev32Register64 && row_fixed(69) == FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Rev32Register64) == FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Rev32Register64, FixedBits { mask: 0xfffffc00, value: 0xdac00800 })) by (compute_only);
+    assert(row_operands(69).len() == 2 && row_operands(69)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(69)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(69))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 69's decode: the model's decode gives Rev32Register64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_69()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(69)) == (v & row_fixed(69).mask == row_fixed(69).value),
+{
+    assert(row_instruction(69) == Instruction::<Infallible>::Rev32Register64 && row_fixed(69) == FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rev32Register64) == FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(69)) == (v & row_fixed(69).mask == row_fixed(69).value));
 }
 
@@ -2598,8 +3298,18 @@ proof fn lemma_row_70()
     assert(row_instruction(70) == Instruction::<Infallible>::RevRegister64 && row_fixed(70) == FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::RevRegister64) == FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::RevRegister64, FixedBits { mask: 0xfffffc00, value: 0xdac00c00 })) by (compute_only);
+    assert(row_operands(70).len() == 2 && row_operands(70)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(70)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(70))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 70's decode: the model's decode gives RevRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_70()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(70)) == (v & row_fixed(70).mask == row_fixed(70).value),
+{
+    assert(row_instruction(70) == Instruction::<Infallible>::RevRegister64 && row_fixed(70) == FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::RevRegister64) == FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(70)) == (v & row_fixed(70).mask == row_fixed(70).value));
 }
 
@@ -2615,8 +3325,18 @@ proof fn lemma_row_71()
     assert(row_instruction(71) == Instruction::<Infallible>::Clz64 && row_fixed(71) == FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Clz64) == FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Clz64, FixedBits { mask: 0xfffffc00, value: 0xdac01000 })) by (compute_only);
+    assert(row_operands(71).len() == 2 && row_operands(71)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(71)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(71))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 71's decode: the model's decode gives Clz64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_71()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(71)) == (v & row_fixed(71).mask == row_fixed(71).value),
+{
+    assert(row_instruction(71) == Instruction::<Infallible>::Clz64 && row_fixed(71) == FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Clz64) == FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(71)) == (v & row_fixed(71).mask == row_fixed(71).value));
 }
 
@@ -2632,8 +3352,18 @@ proof fn lemma_row_72()
     assert(row_instruction(72) == Instruction::<Infallible>::Cls64 && row_fixed(72) == FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Cls64) == FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Cls64, FixedBits { mask: 0xfffffc00, value: 0xdac01400 })) by (compute_only);
+    assert(row_operands(72).len() == 2 && row_operands(72)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(72)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(72))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 72's decode: the model's decode gives Cls64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_72()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(72)) == (v & row_fixed(72).mask == row_fixed(72).value),
+{
+    assert(row_instruction(72) == Instruction::<Infallible>::Cls64 && row_fixed(72) == FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Cls64) == FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(72)) == (v & row_fixed(72).mask == row_fixed(72).value));
 }
 
@@ -2649,8 +3379,18 @@ proof fn lemma_row_73()
     assert(row_instruction(73) == Instruction::<Infallible>::AndShiftedRegister32 && row_fixed(73) == FixedBits { mask: 0xff200000, value: 0x0a000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AndShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x0a000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AndShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x0a000000 })) by (compute_only);
+    assert(row_operands(73).len() == 3 && row_operands(73)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(73)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(73)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(73))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 73's decode: the model's decode gives AndShiftedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_73()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(73)) == (v & row_fixed(73).mask == row_fixed(73).value),
+{
+    assert(row_instruction(73) == Instruction::<Infallible>::AndShiftedRegister32 && row_fixed(73) == FixedBits { mask: 0xff200000, value: 0x0a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AndShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x0a000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(73)) == (v & row_fixed(73).mask == row_fixed(73).value));
 }
 
@@ -2666,8 +3406,18 @@ proof fn lemma_row_74()
     assert(row_instruction(74) == Instruction::<Infallible>::BicShiftedRegister32 && row_fixed(74) == FixedBits { mask: 0xff200000, value: 0x0a200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::BicShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x0a200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::BicShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x0a200000 })) by (compute_only);
+    assert(row_operands(74).len() == 3 && row_operands(74)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(74)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(74)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(74))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 74's decode: the model's decode gives BicShiftedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_74()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(74)) == (v & row_fixed(74).mask == row_fixed(74).value),
+{
+    assert(row_instruction(74) == Instruction::<Infallible>::BicShiftedRegister32 && row_fixed(74) == FixedBits { mask: 0xff200000, value: 0x0a200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::BicShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x0a200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(74)) == (v & row_fixed(74).mask == row_fixed(74).value));
 }
 
@@ -2683,8 +3433,18 @@ proof fn lemma_row_75()
     assert(row_instruction(75) == Instruction::<Infallible>::OrrShiftedRegister32 && row_fixed(75) == FixedBits { mask: 0xff200000, value: 0x2a000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::OrrShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x2a000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::OrrShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x2a000000 })) by (compute_only);
+    assert(row_operands(75).len() == 3 && row_operands(75)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(75)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(75)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(75))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 75's decode: the model's decode gives OrrShiftedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_75()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(75)) == (v & row_fixed(75).mask == row_fixed(75).value),
+{
+    assert(row_instruction(75) == Instruction::<Infallible>::OrrShiftedRegister32 && row_fixed(75) == FixedBits { mask: 0xff200000, value: 0x2a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::OrrShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x2a000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(75)) == (v & row_fixed(75).mask == row_fixed(75).value));
 }
 
@@ -2700,8 +3460,18 @@ proof fn lemma_row_76()
     assert(row_instruction(76) == Instruction::<Infallible>::OrnShiftedRegister32 && row_fixed(76) == FixedBits { mask: 0xff200000, value: 0x2a200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::OrnShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x2a200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::OrnShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x2a200000 })) by (compute_only);
+    assert(row_operands(76).len() == 3 && row_operands(76)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(76)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(76)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(76))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 76's decode: the model's decode gives OrnShiftedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_76()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(76)) == (v & row_fixed(76).mask == row_fixed(76).value),
+{
+    assert(row_instruction(76) == Instruction::<Infallible>::OrnShiftedRegister32 && row_fixed(76) == FixedBits { mask: 0xff200000, value: 0x2a200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::OrnShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x2a200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(76)) == (v & row_fixed(76).mask == row_fixed(76).value));
 }
 
@@ -2717,8 +3487,18 @@ proof fn lemma_row_77()
     assert(row_instruction(77) == Instruction::<Infallible>::EorShiftedRegister32 && row_fixed(77) == FixedBits { mask: 0xff200000, value: 0x4a000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::EorShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x4a000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::EorShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x4a000000 })) by (compute_only);
+    assert(row_operands(77).len() == 3 && row_operands(77)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(77)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(77)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(77))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 77's decode: the model's decode gives EorShiftedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_77()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(77)) == (v & row_fixed(77).mask == row_fixed(77).value),
+{
+    assert(row_instruction(77) == Instruction::<Infallible>::EorShiftedRegister32 && row_fixed(77) == FixedBits { mask: 0xff200000, value: 0x4a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::EorShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x4a000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(77)) == (v & row_fixed(77).mask == row_fixed(77).value));
 }
 
@@ -2734,8 +3514,18 @@ proof fn lemma_row_78()
     assert(row_instruction(78) == Instruction::<Infallible>::EonShiftedRegister32 && row_fixed(78) == FixedBits { mask: 0xff200000, value: 0x4a200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::EonShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x4a200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::EonShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x4a200000 })) by (compute_only);
+    assert(row_operands(78).len() == 3 && row_operands(78)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(78)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(78)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(78))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 78's decode: the model's decode gives EonShiftedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_78()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(78)) == (v & row_fixed(78).mask == row_fixed(78).value),
+{
+    assert(row_instruction(78) == Instruction::<Infallible>::EonShiftedRegister32 && row_fixed(78) == FixedBits { mask: 0xff200000, value: 0x4a200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::EonShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x4a200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(78)) == (v & row_fixed(78).mask == row_fixed(78).value));
 }
 
@@ -2751,8 +3541,18 @@ proof fn lemma_row_79()
     assert(row_instruction(79) == Instruction::<Infallible>::AndsShiftedRegister32 && row_fixed(79) == FixedBits { mask: 0xff200000, value: 0x6a000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AndsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x6a000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AndsShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x6a000000 })) by (compute_only);
+    assert(row_operands(79).len() == 3 && row_operands(79)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(79)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(79)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(79))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 79's decode: the model's decode gives AndsShiftedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_79()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(79)) == (v & row_fixed(79).mask == row_fixed(79).value),
+{
+    assert(row_instruction(79) == Instruction::<Infallible>::AndsShiftedRegister32 && row_fixed(79) == FixedBits { mask: 0xff200000, value: 0x6a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AndsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x6a000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(79)) == (v & row_fixed(79).mask == row_fixed(79).value));
 }
 
@@ -2768,8 +3568,18 @@ proof fn lemma_row_80()
     assert(row_instruction(80) == Instruction::<Infallible>::BicsShiftedRegister32 && row_fixed(80) == FixedBits { mask: 0xff200000, value: 0x6a200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::BicsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x6a200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::BicsShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x6a200000 })) by (compute_only);
+    assert(row_operands(80).len() == 3 && row_operands(80)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(80)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(80)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(80))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 80's decode: the model's decode gives BicsShiftedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_80()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(80)) == (v & row_fixed(80).mask == row_fixed(80).value),
+{
+    assert(row_instruction(80) == Instruction::<Infallible>::BicsShiftedRegister32 && row_fixed(80) == FixedBits { mask: 0xff200000, value: 0x6a200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::BicsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x6a200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(80)) == (v & row_fixed(80).mask == row_fixed(80).value));
 }
 
@@ -2785,8 +3595,18 @@ proof fn lemma_row_81()
     assert(row_instruction(81) == Instruction::<Infallible>::AndShiftedRegister64 && row_fixed(81) == FixedBits { mask: 0xff200000, value: 0x8a000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AndShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0x8a000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AndShiftedRegister64, FixedBits { mask: 0xff200000, value: 0x8a000000 })) by (compute_only);
+    assert(row_operands(81).len() == 3 && row_operands(81)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(81)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(81)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(81))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 81's decode: the model's decode gives AndShiftedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_81()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(81)) == (v & row_fixed(81).mask == row_fixed(81).value),
+{
+    assert(row_instruction(81) == Instruction::<Infallible>::AndShiftedRegister64 && row_fixed(81) == FixedBits { mask: 0xff200000, value: 0x8a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AndShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0x8a000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(81)) == (v & row_fixed(81).mask == row_fixed(81).value));
 }
 
@@ -2802,8 +3622,18 @@ proof fn lemma_row_82()
     assert(row_instruction(82) == Instruction::<Infallible>::BicShiftedRegister64 && row_fixed(82) == FixedBits { mask: 0xff200000, value: 0x8a200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::BicShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0x8a200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::BicShiftedRegister64, FixedBits { mask: 0xff200000, value: 0x8a200000 })) by (compute_only);
+    assert(row_operands(82).len() == 3 && row_operands(82)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(82)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(82)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(82))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 82's decode: the model's decode gives BicShiftedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_82()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(82)) == (v & row_fixed(82).mask == row_fixed(82).value),
+{
+    assert(row_instruction(82) == Instruction::<Infallible>::BicShiftedRegister64 && row_fixed(82) == FixedBits { mask: 0xff200000, value: 0x8a200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::BicShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0x8a200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(82)) == (v & row_fixed(82).mask == row_fixed(82).value));
 }
 
@@ -2819,8 +3649,18 @@ proof fn lemma_row_83()
     assert(row_instruction(83) == Instruction::<Infallible>::OrrShiftedRegister64 && row_fixed(83) == FixedBits { mask: 0xff200000, value: 0xaa000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::OrrShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xaa000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::OrrShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xaa000000 })) by (compute_only);
+    assert(row_operands(83).len() == 3 && row_operands(83)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(83)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(83)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(83))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 83's decode: the model's decode gives OrrShiftedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_83()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(83)) == (v & row_fixed(83).mask == row_fixed(83).value),
+{
+    assert(row_instruction(83) == Instruction::<Infallible>::OrrShiftedRegister64 && row_fixed(83) == FixedBits { mask: 0xff200000, value: 0xaa000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::OrrShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xaa000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(83)) == (v & row_fixed(83).mask == row_fixed(83).value));
 }
 
@@ -2836,8 +3676,18 @@ proof fn lemma_row_84()
     assert(row_instruction(84) == Instruction::<Infallible>::OrnShiftedRegister64 && row_fixed(84) == FixedBits { mask: 0xff200000, value: 0xaa200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::OrnShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xaa200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::OrnShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xaa200000 })) by (compute_only);
+    assert(row_operands(84).len() == 3 && row_operands(84)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(84)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(84)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(84))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 84's decode: the model's decode gives OrnShiftedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_84()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(84)) == (v & row_fixed(84).mask == row_fixed(84).value),
+{
+    assert(row_instruction(84) == Instruction::<Infallible>::OrnShiftedRegister64 && row_fixed(84) == FixedBits { mask: 0xff200000, value: 0xaa200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::OrnShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xaa200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(84)) == (v & row_fixed(84).mask == row_fixed(84).value));
 }
 
@@ -2853,8 +3703,18 @@ proof fn lemma_row_85()
     assert(row_instruction(85) == Instruction::<Infallible>::EorShiftedRegister64 && row_fixed(85) == FixedBits { mask: 0xff200000, value: 0xca000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::EorShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xca000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::EorShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xca000000 })) by (compute_only);
+    assert(row_operands(85).len() == 3 && row_operands(85)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(85)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(85)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(85))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 85's decode: the model's decode gives EorShiftedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_85()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(85)) == (v & row_fixed(85).mask == row_fixed(85).value),
+{
+    assert(row_instruction(85) == Instruction::<Infallible>::EorShiftedRegister64 && row_fixed(85) == FixedBits { mask: 0xff200000, value: 0xca000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::EorShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xca000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(85)) == (v & row_fixed(85).mask == row_fixed(85).value));
 }
 
@@ -2870,8 +3730,18 @@ proof fn lemma_row_86()
     assert(row_instruction(86) == Instruction::<Infallible>::EonShiftedRegister64 && row_fixed(86) == FixedBits { mask: 0xff200000, value: 0xca200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::EonShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xca200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::EonShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xca200000 })) by (compute_only);
+    assert(row_operands(86).len() == 3 && row_operands(86)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(86)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(86)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(86))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 86's decode: the model's decode gives EonShiftedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_86()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(86)) == (v & row_fixed(86).mask == row_fixed(86).value),
+{
+    assert(row_instruction(86) == Instruction::<Infallible>::EonShiftedRegister64 && row_fixed(86) == FixedBits { mask: 0xff200000, value: 0xca200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::EonShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xca200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(86)) == (v & row_fixed(86).mask == row_fixed(86).value));
 }
 
@@ -2887,8 +3757,18 @@ proof fn lemma_row_87()
     assert(row_instruction(87) == Instruction::<Infallible>::AndsShiftedRegister64 && row_fixed(87) == FixedBits { mask: 0xff200000, value: 0xea000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AndsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xea000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AndsShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xea000000 })) by (compute_only);
+    assert(row_operands(87).len() == 3 && row_operands(87)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(87)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(87)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(87))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 87's decode: the model's decode gives AndsShiftedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_87()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(87)) == (v & row_fixed(87).mask == row_fixed(87).value),
+{
+    assert(row_instruction(87) == Instruction::<Infallible>::AndsShiftedRegister64 && row_fixed(87) == FixedBits { mask: 0xff200000, value: 0xea000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AndsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xea000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(87)) == (v & row_fixed(87).mask == row_fixed(87).value));
 }
 
@@ -2904,8 +3784,18 @@ proof fn lemma_row_88()
     assert(row_instruction(88) == Instruction::<Infallible>::BicsShiftedRegister64 && row_fixed(88) == FixedBits { mask: 0xff200000, value: 0xea200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::BicsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xea200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::BicsShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xea200000 })) by (compute_only);
+    assert(row_operands(88).len() == 3 && row_operands(88)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(88)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(88)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(writes_only_rd(row_operands(88))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 88's decode: the model's decode gives BicsShiftedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_88()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(88)) == (v & row_fixed(88).mask == row_fixed(88).value),
+{
+    assert(row_instruction(88) == Instruction::<Infallible>::BicsShiftedRegister64 && row_fixed(88) == FixedBits { mask: 0xff200000, value: 0xea200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::BicsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xea200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(88)) == (v & row_fixed(88).mask == row_fixed(88).value));
 }
 
@@ -2921,8 +3811,18 @@ proof fn lemma_row_89()
     assert(row_instruction(89) == Instruction::<Infallible>::AddShiftedRegister32 && row_fixed(89) == FixedBits { mask: 0xff200000, value: 0x0b000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x0b000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x0b000000 })) by (compute_only);
+    assert(row_operands(89).len() == 3 && row_operands(89)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(89)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(89)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }) by (compute_only);
     assert(writes_only_rd(row_operands(89))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 89's decode: the model's decode gives AddShiftedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_89()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(89)) == (v & row_fixed(89).mask == row_fixed(89).value),
+{
+    assert(row_instruction(89) == Instruction::<Infallible>::AddShiftedRegister32 && row_fixed(89) == FixedBits { mask: 0xff200000, value: 0x0b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x0b000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(89)) == (v & row_fixed(89).mask == row_fixed(89).value));
 }
 
@@ -2938,8 +3838,18 @@ proof fn lemma_row_90()
     assert(row_instruction(90) == Instruction::<Infallible>::AddsShiftedRegister32 && row_fixed(90) == FixedBits { mask: 0xff200000, value: 0x2b000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x2b000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddsShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x2b000000 })) by (compute_only);
+    assert(row_operands(90).len() == 3 && row_operands(90)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(90)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(90)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }) by (compute_only);
     assert(writes_only_rd(row_operands(90))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 90's decode: the model's decode gives AddsShiftedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_90()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(90)) == (v & row_fixed(90).mask == row_fixed(90).value),
+{
+    assert(row_instruction(90) == Instruction::<Infallible>::AddsShiftedRegister32 && row_fixed(90) == FixedBits { mask: 0xff200000, value: 0x2b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x2b000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(90)) == (v & row_fixed(90).mask == row_fixed(90).value));
 }
 
@@ -2955,8 +3865,18 @@ proof fn lemma_row_91()
     assert(row_instruction(91) == Instruction::<Infallible>::SubShiftedRegister32 && row_fixed(91) == FixedBits { mask: 0xff200000, value: 0x4b000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x4b000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x4b000000 })) by (compute_only);
+    assert(row_operands(91).len() == 3 && row_operands(91)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(91)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(91)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }) by (compute_only);
     assert(writes_only_rd(row_operands(91))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 91's decode: the model's decode gives SubShiftedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_91()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(91)) == (v & row_fixed(91).mask == row_fixed(91).value),
+{
+    assert(row_instruction(91) == Instruction::<Infallible>::SubShiftedRegister32 && row_fixed(91) == FixedBits { mask: 0xff200000, value: 0x4b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x4b000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(91)) == (v & row_fixed(91).mask == row_fixed(91).value));
 }
 
@@ -2972,8 +3892,18 @@ proof fn lemma_row_92()
     assert(row_instruction(92) == Instruction::<Infallible>::SubsShiftedRegister32 && row_fixed(92) == FixedBits { mask: 0xff200000, value: 0x6b000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x6b000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubsShiftedRegister32, FixedBits { mask: 0xff200000, value: 0x6b000000 })) by (compute_only);
+    assert(row_operands(92).len() == 3 && row_operands(92)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(92)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(92)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }) by (compute_only);
     assert(writes_only_rd(row_operands(92))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 92's decode: the model's decode gives SubsShiftedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_92()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(92)) == (v & row_fixed(92).mask == row_fixed(92).value),
+{
+    assert(row_instruction(92) == Instruction::<Infallible>::SubsShiftedRegister32 && row_fixed(92) == FixedBits { mask: 0xff200000, value: 0x6b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubsShiftedRegister32) == FixedBits { mask: 0xff200000, value: 0x6b000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(92)) == (v & row_fixed(92).mask == row_fixed(92).value));
 }
 
@@ -2989,8 +3919,18 @@ proof fn lemma_row_93()
     assert(row_instruction(93) == Instruction::<Infallible>::AddShiftedRegister64 && row_fixed(93) == FixedBits { mask: 0xff200000, value: 0x8b000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0x8b000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddShiftedRegister64, FixedBits { mask: 0xff200000, value: 0x8b000000 })) by (compute_only);
+    assert(row_operands(93).len() == 3 && row_operands(93)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(93)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(93)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }) by (compute_only);
     assert(writes_only_rd(row_operands(93))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 93's decode: the model's decode gives AddShiftedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_93()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(93)) == (v & row_fixed(93).mask == row_fixed(93).value),
+{
+    assert(row_instruction(93) == Instruction::<Infallible>::AddShiftedRegister64 && row_fixed(93) == FixedBits { mask: 0xff200000, value: 0x8b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0x8b000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(93)) == (v & row_fixed(93).mask == row_fixed(93).value));
 }
 
@@ -3006,8 +3946,18 @@ proof fn lemma_row_94()
     assert(row_instruction(94) == Instruction::<Infallible>::AddsShiftedRegister64 && row_fixed(94) == FixedBits { mask: 0xff200000, value: 0xab000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xab000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddsShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xab000000 })) by (compute_only);
+    assert(row_operands(94).len() == 3 && row_operands(94)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(94)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(94)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }) by (compute_only);
     assert(writes_only_rd(row_operands(94))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 94's decode: the model's decode gives AddsShiftedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_94()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(94)) == (v & row_fixed(94).mask == row_fixed(94).value),
+{
+    assert(row_instruction(94) == Instruction::<Infallible>::AddsShiftedRegister64 && row_fixed(94) == FixedBits { mask: 0xff200000, value: 0xab000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xab000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(94)) == (v & row_fixed(94).mask == row_fixed(94).value));
 }
 
@@ -3023,8 +3973,18 @@ proof fn lemma_row_95()
     assert(row_instruction(95) == Instruction::<Infallible>::SubShiftedRegister64 && row_fixed(95) == FixedBits { mask: 0xff200000, value: 0xcb000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xcb000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xcb000000 })) by (compute_only);
+    assert(row_operands(95).len() == 3 && row_operands(95)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(95)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(95)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }) by (compute_only);
     assert(writes_only_rd(row_operands(95))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 95's decode: the model's decode gives SubShiftedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_95()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(95)) == (v & row_fixed(95).mask == row_fixed(95).value),
+{
+    assert(row_instruction(95) == Instruction::<Infallible>::SubShiftedRegister64 && row_fixed(95) == FixedBits { mask: 0xff200000, value: 0xcb000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xcb000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(95)) == (v & row_fixed(95).mask == row_fixed(95).value));
 }
 
@@ -3040,8 +4000,18 @@ proof fn lemma_row_96()
     assert(row_instruction(96) == Instruction::<Infallible>::SubsShiftedRegister64 && row_fixed(96) == FixedBits { mask: 0xff200000, value: 0xeb000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xeb000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubsShiftedRegister64, FixedBits { mask: 0xff200000, value: 0xeb000000 })) by (compute_only);
+    assert(row_operands(96).len() == 3 && row_operands(96)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(96)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(96)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }) by (compute_only);
     assert(writes_only_rd(row_operands(96))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 96's decode: the model's decode gives SubsShiftedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_96()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(96)) == (v & row_fixed(96).mask == row_fixed(96).value),
+{
+    assert(row_instruction(96) == Instruction::<Infallible>::SubsShiftedRegister64 && row_fixed(96) == FixedBits { mask: 0xff200000, value: 0xeb000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubsShiftedRegister64) == FixedBits { mask: 0xff200000, value: 0xeb000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(96)) == (v & row_fixed(96).mask == row_fixed(96).value));
 }
 
@@ -3057,8 +4027,18 @@ proof fn lemma_row_97()
     assert(row_instruction(97) == Instruction::<Infallible>::AddExtendedRegister32 && row_fixed(97) == FixedBits { mask: 0xffe00000, value: 0x0b200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x0b200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddExtendedRegister32, FixedBits { mask: 0xffe00000, value: 0x0b200000 })) by (compute_only);
+    assert(row_operands(97).len() == 3 && row_operands(97)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(97)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(97)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(writes_only_rd(row_operands(97))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 97's decode: the model's decode gives AddExtendedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_97()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(97)) == (v & row_fixed(97).mask == row_fixed(97).value),
+{
+    assert(row_instruction(97) == Instruction::<Infallible>::AddExtendedRegister32 && row_fixed(97) == FixedBits { mask: 0xffe00000, value: 0x0b200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x0b200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(97)) == (v & row_fixed(97).mask == row_fixed(97).value));
 }
 
@@ -3074,8 +4054,18 @@ proof fn lemma_row_98()
     assert(row_instruction(98) == Instruction::<Infallible>::AddsExtendedRegister32 && row_fixed(98) == FixedBits { mask: 0xffe00000, value: 0x2b200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddsExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x2b200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddsExtendedRegister32, FixedBits { mask: 0xffe00000, value: 0x2b200000 })) by (compute_only);
+    assert(row_operands(98).len() == 3 && row_operands(98)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(98)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(98)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(writes_only_rd(row_operands(98))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 98's decode: the model's decode gives AddsExtendedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_98()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(98)) == (v & row_fixed(98).mask == row_fixed(98).value),
+{
+    assert(row_instruction(98) == Instruction::<Infallible>::AddsExtendedRegister32 && row_fixed(98) == FixedBits { mask: 0xffe00000, value: 0x2b200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddsExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x2b200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(98)) == (v & row_fixed(98).mask == row_fixed(98).value));
 }
 
@@ -3091,8 +4081,18 @@ proof fn lemma_row_99()
     assert(row_instruction(99) == Instruction::<Infallible>::SubExtendedRegister32 && row_fixed(99) == FixedBits { mask: 0xffe00000, value: 0x4b200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x4b200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubExtendedRegister32, FixedBits { mask: 0xffe00000, value: 0x4b200000 })) by (compute_only);
+    assert(row_operands(99).len() == 3 && row_operands(99)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(99)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(99)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(writes_only_rd(row_operands(99))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 99's decode: the model's decode gives SubExtendedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_99()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(99)) == (v & row_fixed(99).mask == row_fixed(99).value),
+{
+    assert(row_instruction(99) == Instruction::<Infallible>::SubExtendedRegister32 && row_fixed(99) == FixedBits { mask: 0xffe00000, value: 0x4b200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x4b200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(99)) == (v & row_fixed(99).mask == row_fixed(99).value));
 }
 
@@ -3108,8 +4108,18 @@ proof fn lemma_row_100()
     assert(row_instruction(100) == Instruction::<Infallible>::SubsExtendedRegister32 && row_fixed(100) == FixedBits { mask: 0xffe00000, value: 0x6b200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubsExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x6b200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubsExtendedRegister32, FixedBits { mask: 0xffe00000, value: 0x6b200000 })) by (compute_only);
+    assert(row_operands(100).len() == 3 && row_operands(100)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(100)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(100)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(writes_only_rd(row_operands(100))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 100's decode: the model's decode gives SubsExtendedRegister32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_100()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(100)) == (v & row_fixed(100).mask == row_fixed(100).value),
+{
+    assert(row_instruction(100) == Instruction::<Infallible>::SubsExtendedRegister32 && row_fixed(100) == FixedBits { mask: 0xffe00000, value: 0x6b200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubsExtendedRegister32) == FixedBits { mask: 0xffe00000, value: 0x6b200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(100)) == (v & row_fixed(100).mask == row_fixed(100).value));
 }
 
@@ -3125,8 +4135,18 @@ proof fn lemma_row_101()
     assert(row_instruction(101) == Instruction::<Infallible>::AddExtendedRegister64 && row_fixed(101) == FixedBits { mask: 0xffe00000, value: 0x8b200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0x8b200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddExtendedRegister64, FixedBits { mask: 0xffe00000, value: 0x8b200000 })) by (compute_only);
+    assert(row_operands(101).len() == 3 && row_operands(101)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(101)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(101)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(writes_only_rd(row_operands(101))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 101's decode: the model's decode gives AddExtendedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_101()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(101)) == (v & row_fixed(101).mask == row_fixed(101).value),
+{
+    assert(row_instruction(101) == Instruction::<Infallible>::AddExtendedRegister64 && row_fixed(101) == FixedBits { mask: 0xffe00000, value: 0x8b200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0x8b200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(101)) == (v & row_fixed(101).mask == row_fixed(101).value));
 }
 
@@ -3142,8 +4162,18 @@ proof fn lemma_row_102()
     assert(row_instruction(102) == Instruction::<Infallible>::AddsExtendedRegister64 && row_fixed(102) == FixedBits { mask: 0xffe00000, value: 0xab200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::AddsExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0xab200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::AddsExtendedRegister64, FixedBits { mask: 0xffe00000, value: 0xab200000 })) by (compute_only);
+    assert(row_operands(102).len() == 3 && row_operands(102)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(102)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(102)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(writes_only_rd(row_operands(102))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 102's decode: the model's decode gives AddsExtendedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_102()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(102)) == (v & row_fixed(102).mask == row_fixed(102).value),
+{
+    assert(row_instruction(102) == Instruction::<Infallible>::AddsExtendedRegister64 && row_fixed(102) == FixedBits { mask: 0xffe00000, value: 0xab200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::AddsExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0xab200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(102)) == (v & row_fixed(102).mask == row_fixed(102).value));
 }
 
@@ -3159,8 +4189,18 @@ proof fn lemma_row_103()
     assert(row_instruction(103) == Instruction::<Infallible>::SubExtendedRegister64 && row_fixed(103) == FixedBits { mask: 0xffe00000, value: 0xcb200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0xcb200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubExtendedRegister64, FixedBits { mask: 0xffe00000, value: 0xcb200000 })) by (compute_only);
+    assert(row_operands(103).len() == 3 && row_operands(103)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(103)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(103)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(writes_only_rd(row_operands(103))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 103's decode: the model's decode gives SubExtendedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_103()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(103)) == (v & row_fixed(103).mask == row_fixed(103).value),
+{
+    assert(row_instruction(103) == Instruction::<Infallible>::SubExtendedRegister64 && row_fixed(103) == FixedBits { mask: 0xffe00000, value: 0xcb200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0xcb200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(103)) == (v & row_fixed(103).mask == row_fixed(103).value));
 }
 
@@ -3176,8 +4216,18 @@ proof fn lemma_row_104()
     assert(row_instruction(104) == Instruction::<Infallible>::SubsExtendedRegister64 && row_fixed(104) == FixedBits { mask: 0xffe00000, value: 0xeb200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::SubsExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0xeb200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::SubsExtendedRegister64, FixedBits { mask: 0xffe00000, value: 0xeb200000 })) by (compute_only);
+    assert(row_operands(104).len() == 3 && row_operands(104)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(104)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(104)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(writes_only_rd(row_operands(104))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 104's decode: the model's decode gives SubsExtendedRegister64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_104()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(104)) == (v & row_fixed(104).mask == row_fixed(104).value),
+{
+    assert(row_instruction(104) == Instruction::<Infallible>::SubsExtendedRegister64 && row_fixed(104) == FixedBits { mask: 0xffe00000, value: 0xeb200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::SubsExtendedRegister64) == FixedBits { mask: 0xffe00000, value: 0xeb200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(104)) == (v & row_fixed(104).mask == row_fixed(104).value));
 }
 
@@ -3193,8 +4243,18 @@ proof fn lemma_row_105()
     assert(row_instruction(105) == Instruction::<Infallible>::Adc32 && row_fixed(105) == FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Adc32) == FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Adc32, FixedBits { mask: 0xffe0fc00, value: 0x1a000000 })) by (compute_only);
+    assert(row_operands(105).len() == 3 && row_operands(105)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(105)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(105)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(105))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 105's decode: the model's decode gives Adc32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_105()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(105)) == (v & row_fixed(105).mask == row_fixed(105).value),
+{
+    assert(row_instruction(105) == Instruction::<Infallible>::Adc32 && row_fixed(105) == FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Adc32) == FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(105)) == (v & row_fixed(105).mask == row_fixed(105).value));
 }
 
@@ -3210,8 +4270,18 @@ proof fn lemma_row_106()
     assert(row_instruction(106) == Instruction::<Infallible>::Adcs32 && row_fixed(106) == FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Adcs32) == FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Adcs32, FixedBits { mask: 0xffe0fc00, value: 0x3a000000 })) by (compute_only);
+    assert(row_operands(106).len() == 3 && row_operands(106)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(106)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(106)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(106))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 106's decode: the model's decode gives Adcs32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_106()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(106)) == (v & row_fixed(106).mask == row_fixed(106).value),
+{
+    assert(row_instruction(106) == Instruction::<Infallible>::Adcs32 && row_fixed(106) == FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Adcs32) == FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(106)) == (v & row_fixed(106).mask == row_fixed(106).value));
 }
 
@@ -3227,8 +4297,18 @@ proof fn lemma_row_107()
     assert(row_instruction(107) == Instruction::<Infallible>::Sbc32 && row_fixed(107) == FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Sbc32) == FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Sbc32, FixedBits { mask: 0xffe0fc00, value: 0x5a000000 })) by (compute_only);
+    assert(row_operands(107).len() == 3 && row_operands(107)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(107)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(107)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(107))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 107's decode: the model's decode gives Sbc32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_107()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(107)) == (v & row_fixed(107).mask == row_fixed(107).value),
+{
+    assert(row_instruction(107) == Instruction::<Infallible>::Sbc32 && row_fixed(107) == FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Sbc32) == FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(107)) == (v & row_fixed(107).mask == row_fixed(107).value));
 }
 
@@ -3244,8 +4324,18 @@ proof fn lemma_row_108()
     assert(row_instruction(108) == Instruction::<Infallible>::Sbcs32 && row_fixed(108) == FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Sbcs32) == FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Sbcs32, FixedBits { mask: 0xffe0fc00, value: 0x7a000000 })) by (compute_only);
+    assert(row_operands(108).len() == 3 && row_operands(108)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(108)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(108)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(108))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 108's decode: the model's decode gives Sbcs32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_108()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(108)) == (v & row_fixed(108).mask == row_fixed(108).value),
+{
+    assert(row_instruction(108) == Instruction::<Infallible>::Sbcs32 && row_fixed(108) == FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Sbcs32) == FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(108)) == (v & row_fixed(108).mask == row_fixed(108).value));
 }
 
@@ -3261,8 +4351,18 @@ proof fn lemma_row_109()
     assert(row_instruction(109) == Instruction::<Infallible>::Adc64 && row_fixed(109) == FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Adc64) == FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Adc64, FixedBits { mask: 0xffe0fc00, value: 0x9a000000 })) by (compute_only);
+    assert(row_operands(109).len() == 3 && row_operands(109)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(109)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(109)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(109))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 109's decode: the model's decode gives Adc64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_109()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(109)) == (v & row_fixed(109).mask == row_fixed(109).value),
+{
+    assert(row_instruction(109) == Instruction::<Infallible>::Adc64 && row_fixed(109) == FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Adc64) == FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(109)) == (v & row_fixed(109).mask == row_fixed(109).value));
 }
 
@@ -3278,8 +4378,18 @@ proof fn lemma_row_110()
     assert(row_instruction(110) == Instruction::<Infallible>::Adcs64 && row_fixed(110) == FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Adcs64) == FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Adcs64, FixedBits { mask: 0xffe0fc00, value: 0xba000000 })) by (compute_only);
+    assert(row_operands(110).len() == 3 && row_operands(110)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(110)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(110)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(110))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 110's decode: the model's decode gives Adcs64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_110()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(110)) == (v & row_fixed(110).mask == row_fixed(110).value),
+{
+    assert(row_instruction(110) == Instruction::<Infallible>::Adcs64 && row_fixed(110) == FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Adcs64) == FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(110)) == (v & row_fixed(110).mask == row_fixed(110).value));
 }
 
@@ -3295,8 +4405,18 @@ proof fn lemma_row_111()
     assert(row_instruction(111) == Instruction::<Infallible>::Sbc64 && row_fixed(111) == FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Sbc64) == FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Sbc64, FixedBits { mask: 0xffe0fc00, value: 0xda000000 })) by (compute_only);
+    assert(row_operands(111).len() == 3 && row_operands(111)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(111)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(111)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(111))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 111's decode: the model's decode gives Sbc64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_111()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(111)) == (v & row_fixed(111).mask == row_fixed(111).value),
+{
+    assert(row_instruction(111) == Instruction::<Infallible>::Sbc64 && row_fixed(111) == FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Sbc64) == FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(111)) == (v & row_fixed(111).mask == row_fixed(111).value));
 }
 
@@ -3312,8 +4432,18 @@ proof fn lemma_row_112()
     assert(row_instruction(112) == Instruction::<Infallible>::Sbcs64 && row_fixed(112) == FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Sbcs64) == FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Sbcs64, FixedBits { mask: 0xffe0fc00, value: 0xfa000000 })) by (compute_only);
+    assert(row_operands(112).len() == 3 && row_operands(112)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(112)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(112)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(112))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 112's decode: the model's decode gives Sbcs64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_112()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(112)) == (v & row_fixed(112).mask == row_fixed(112).value),
+{
+    assert(row_instruction(112) == Instruction::<Infallible>::Sbcs64 && row_fixed(112) == FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Sbcs64) == FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(112)) == (v & row_fixed(112).mask == row_fixed(112).value));
 }
 
@@ -3329,8 +4459,18 @@ proof fn lemma_row_113()
     assert(row_instruction(113) == Instruction::<Infallible>::Rmif && row_fixed(113) == FixedBits { mask: 0xffe07c10, value: 0xba000400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Rmif) == FixedBits { mask: 0xffe07c10, value: 0xba000400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Rmif, FixedBits { mask: 0xffe07c10, value: 0xba000400 })) by (compute_only);
+    assert(row_operands(113).len() == 3 && row_operands(113)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(113)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 15, width: 6 }) && row_operands(113)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(113))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 113's decode: the model's decode gives Rmif exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_113()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(113)) == (v & row_fixed(113).mask == row_fixed(113).value),
+{
+    assert(row_instruction(113) == Instruction::<Infallible>::Rmif && row_fixed(113) == FixedBits { mask: 0xffe07c10, value: 0xba000400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Rmif) == FixedBits { mask: 0xffe07c10, value: 0xba000400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(113)) == (v & row_fixed(113).mask == row_fixed(113).value));
 }
 
@@ -3346,8 +4486,18 @@ proof fn lemma_row_114()
     assert(row_instruction(114) == Instruction::<Infallible>::Setf8 && row_fixed(114) == FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Setf8) == FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Setf8, FixedBits { mask: 0xfffffc1f, value: 0x3a00080d })) by (compute_only);
+    assert(row_operands(114).len() == 1 && row_operands(114)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(114))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 114's decode: the model's decode gives Setf8 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_114()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(114)) == (v & row_fixed(114).mask == row_fixed(114).value),
+{
+    assert(row_instruction(114) == Instruction::<Infallible>::Setf8 && row_fixed(114) == FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Setf8) == FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(114)) == (v & row_fixed(114).mask == row_fixed(114).value));
 }
 
@@ -3363,8 +4513,18 @@ proof fn lemma_row_115()
     assert(row_instruction(115) == Instruction::<Infallible>::Setf16 && row_fixed(115) == FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Setf16) == FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Setf16, FixedBits { mask: 0xfffffc1f, value: 0x3a00480d })) by (compute_only);
+    assert(row_operands(115).len() == 1 && row_operands(115)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(115))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 115's decode: the model's decode gives Setf16 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_115()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(115)) == (v & row_fixed(115).mask == row_fixed(115).value),
+{
+    assert(row_instruction(115) == Instruction::<Infallible>::Setf16 && row_fixed(115) == FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Setf16) == FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(115)) == (v & row_fixed(115).mask == row_fixed(115).value));
 }
 
@@ -3380,8 +4540,18 @@ proof fn lemma_row_116()
     assert(row_instruction(116) == Instruction::<Infallible>::Ccmn32 && row_fixed(116) == FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Ccmn32) == FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmn32, FixedBits { mask: 0xffe00c10, value: 0x3a400000 })) by (compute_only);
+    assert(row_operands(116).len() == 4 && row_operands(116)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(116)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(116)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(116)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(116))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 116's decode: the model's decode gives Ccmn32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_116()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(116)) == (v & row_fixed(116).mask == row_fixed(116).value),
+{
+    assert(row_instruction(116) == Instruction::<Infallible>::Ccmn32 && row_fixed(116) == FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Ccmn32) == FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(116)) == (v & row_fixed(116).mask == row_fixed(116).value));
 }
 
@@ -3397,8 +4567,18 @@ proof fn lemma_row_117()
     assert(row_instruction(117) == Instruction::<Infallible>::Ccmp32 && row_fixed(117) == FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Ccmp32) == FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmp32, FixedBits { mask: 0xffe00c10, value: 0x7a400000 })) by (compute_only);
+    assert(row_operands(117).len() == 4 && row_operands(117)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(117)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(117)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(117)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(117))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 117's decode: the model's decode gives Ccmp32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_117()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(117)) == (v & row_fixed(117).mask == row_fixed(117).value),
+{
+    assert(row_instruction(117) == Instruction::<Infallible>::Ccmp32 && row_fixed(117) == FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Ccmp32) == FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(117)) == (v & row_fixed(117).mask == row_fixed(117).value));
 }
 
@@ -3414,8 +4594,18 @@ proof fn lemma_row_118()
     assert(row_instruction(118) == Instruction::<Infallible>::Ccmn64 && row_fixed(118) == FixedBits { mask: 0xffe00c10, value: 0xba400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Ccmn64) == FixedBits { mask: 0xffe00c10, value: 0xba400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmn64, FixedBits { mask: 0xffe00c10, value: 0xba400000 })) by (compute_only);
+    assert(row_operands(118).len() == 4 && row_operands(118)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(118)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(118)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(118)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(118))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 118's decode: the model's decode gives Ccmn64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_118()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(118)) == (v & row_fixed(118).mask == row_fixed(118).value),
+{
+    assert(row_instruction(118) == Instruction::<Infallible>::Ccmn64 && row_fixed(118) == FixedBits { mask: 0xffe00c10, value: 0xba400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Ccmn64) == FixedBits { mask: 0xffe00c10, value: 0xba400000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(118)) == (v & row_fixed(118).mask == row_fixed(118).value));
 }
 
@@ -3431,8 +4621,18 @@ proof fn lemma_row_119()
     assert(row_instruction(119) == Instruction::<Infallible>::Ccmp64 && row_fixed(119) == FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Ccmp64) == FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Ccmp64, FixedBits { mask: 0xffe00c10, value: 0xfa400000 })) by (compute_only);
+    assert(row_operands(119).len() == 4 && row_operands(119)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(119)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(119)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(119)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(119))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 119's decode: the model's decode gives Ccmp64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_119()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(119)) == (v & row_fixed(119).mask == row_fixed(119).value),
+{
+    assert(row_instruction(119) == Instruction::<Infallible>::Ccmp64 && row_fixed(119) == FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Ccmp64) == FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(119)) == (v & row_fixed(119).mask == row_fixed(119).value));
 }
 
@@ -3448,8 +4648,18 @@ proof fn lemma_row_120()
     assert(row_instruction(120) == Instruction::<Infallible>::CcmnImmediate32 && row_fixed(120) == FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::CcmnImmediate32) == FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::CcmnImmediate32, FixedBits { mask: 0xffe00c10, value: 0x3a400800 })) by (compute_only);
+    assert(row_operands(120).len() == 4 && row_operands(120)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(120)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }) && row_operands(120)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(120)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(120))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 120's decode: the model's decode gives CcmnImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_120()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(120)) == (v & row_fixed(120).mask == row_fixed(120).value),
+{
+    assert(row_instruction(120) == Instruction::<Infallible>::CcmnImmediate32 && row_fixed(120) == FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::CcmnImmediate32) == FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(120)) == (v & row_fixed(120).mask == row_fixed(120).value));
 }
 
@@ -3465,8 +4675,18 @@ proof fn lemma_row_121()
     assert(row_instruction(121) == Instruction::<Infallible>::CcmpImmediate32 && row_fixed(121) == FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::CcmpImmediate32) == FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::CcmpImmediate32, FixedBits { mask: 0xffe00c10, value: 0x7a400800 })) by (compute_only);
+    assert(row_operands(121).len() == 4 && row_operands(121)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(121)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }) && row_operands(121)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(121)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(121))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 121's decode: the model's decode gives CcmpImmediate32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_121()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(121)) == (v & row_fixed(121).mask == row_fixed(121).value),
+{
+    assert(row_instruction(121) == Instruction::<Infallible>::CcmpImmediate32 && row_fixed(121) == FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::CcmpImmediate32) == FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(121)) == (v & row_fixed(121).mask == row_fixed(121).value));
 }
 
@@ -3482,8 +4702,18 @@ proof fn lemma_row_122()
     assert(row_instruction(122) == Instruction::<Infallible>::CcmnImmediate64 && row_fixed(122) == FixedBits { mask: 0xffe00c10, value: 0xba400800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::CcmnImmediate64) == FixedBits { mask: 0xffe00c10, value: 0xba400800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::CcmnImmediate64, FixedBits { mask: 0xffe00c10, value: 0xba400800 })) by (compute_only);
+    assert(row_operands(122).len() == 4 && row_operands(122)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(122)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }) && row_operands(122)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(122)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(122))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 122's decode: the model's decode gives CcmnImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_122()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(122)) == (v & row_fixed(122).mask == row_fixed(122).value),
+{
+    assert(row_instruction(122) == Instruction::<Infallible>::CcmnImmediate64 && row_fixed(122) == FixedBits { mask: 0xffe00c10, value: 0xba400800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::CcmnImmediate64) == FixedBits { mask: 0xffe00c10, value: 0xba400800 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(122)) == (v & row_fixed(122).mask == row_fixed(122).value));
 }
 
@@ -3499,8 +4729,18 @@ proof fn lemma_row_123()
     assert(row_instruction(123) == Instruction::<Infallible>::CcmpImmediate64 && row_fixed(123) == FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::CcmpImmediate64) == FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::CcmpImmediate64, FixedBits { mask: 0xffe00c10, value: 0xfa400800 })) by (compute_only);
+    assert(row_operands(123).len() == 4 && row_operands(123)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(123)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }) && row_operands(123)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(123)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(123))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 123's decode: the model's decode gives CcmpImmediate64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_123()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(123)) == (v & row_fixed(123).mask == row_fixed(123).value),
+{
+    assert(row_instruction(123) == Instruction::<Infallible>::CcmpImmediate64 && row_fixed(123) == FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::CcmpImmediate64) == FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(123)) == (v & row_fixed(123).mask == row_fixed(123).value));
 }
 
@@ -3516,8 +4756,18 @@ proof fn lemma_row_124()
     assert(row_instruction(124) == Instruction::<Infallible>::Csel32 && row_fixed(124) == FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Csel32) == FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csel32, FixedBits { mask: 0xffe00c00, value: 0x1a800000 })) by (compute_only);
+    assert(row_operands(124).len() == 4 && row_operands(124)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(124)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(124)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(124)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(124))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 124's decode: the model's decode gives Csel32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_124()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(124)) == (v & row_fixed(124).mask == row_fixed(124).value),
+{
+    assert(row_instruction(124) == Instruction::<Infallible>::Csel32 && row_fixed(124) == FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csel32) == FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(124)) == (v & row_fixed(124).mask == row_fixed(124).value));
 }
 
@@ -3533,8 +4783,18 @@ proof fn lemma_row_125()
     assert(row_instruction(125) == Instruction::<Infallible>::Csinc32 && row_fixed(125) == FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Csinc32) == FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csinc32, FixedBits { mask: 0xffe00c00, value: 0x1a800400 })) by (compute_only);
+    assert(row_operands(125).len() == 4 && row_operands(125)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(125)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(125)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(125)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(125))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 125's decode: the model's decode gives Csinc32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_125()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(125)) == (v & row_fixed(125).mask == row_fixed(125).value),
+{
+    assert(row_instruction(125) == Instruction::<Infallible>::Csinc32 && row_fixed(125) == FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csinc32) == FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(125)) == (v & row_fixed(125).mask == row_fixed(125).value));
 }
 
@@ -3550,8 +4810,18 @@ proof fn lemma_row_126()
     assert(row_instruction(126) == Instruction::<Infallible>::Csinv32 && row_fixed(126) == FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Csinv32) == FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csinv32, FixedBits { mask: 0xffe00c00, value: 0x5a800000 })) by (compute_only);
+    assert(row_operands(126).len() == 4 && row_operands(126)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(126)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(126)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(126)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(126))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 126's decode: the model's decode gives Csinv32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_126()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(126)) == (v & row_fixed(126).mask == row_fixed(126).value),
+{
+    assert(row_instruction(126) == Instruction::<Infallible>::Csinv32 && row_fixed(126) == FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csinv32) == FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(126)) == (v & row_fixed(126).mask == row_fixed(126).value));
 }
 
@@ -3567,8 +4837,18 @@ proof fn lemma_row_127()
     assert(row_instruction(127) == Instruction::<Infallible>::Csneg32 && row_fixed(127) == FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Csneg32) == FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csneg32, FixedBits { mask: 0xffe00c00, value: 0x5a800400 })) by (compute_only);
+    assert(row_operands(127).len() == 4 && row_operands(127)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(127)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(127)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(127)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(127))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 127's decode: the model's decode gives Csneg32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_127()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(127)) == (v & row_fixed(127).mask == row_fixed(127).value),
+{
+    assert(row_instruction(127) == Instruction::<Infallible>::Csneg32 && row_fixed(127) == FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csneg32) == FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(127)) == (v & row_fixed(127).mask == row_fixed(127).value));
 }
 
@@ -3584,8 +4864,18 @@ proof fn lemma_row_128()
     assert(row_instruction(128) == Instruction::<Infallible>::Csel64 && row_fixed(128) == FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Csel64) == FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csel64, FixedBits { mask: 0xffe00c00, value: 0x9a800000 })) by (compute_only);
+    assert(row_operands(128).len() == 4 && row_operands(128)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(128)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(128)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(128)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(128))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 128's decode: the model's decode gives Csel64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_128()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(128)) == (v & row_fixed(128).mask == row_fixed(128).value),
+{
+    assert(row_instruction(128) == Instruction::<Infallible>::Csel64 && row_fixed(128) == FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csel64) == FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(128)) == (v & row_fixed(128).mask == row_fixed(128).value));
 }
 
@@ -3601,8 +4891,18 @@ proof fn lemma_row_129()
     assert(row_instruction(129) == Instruction::<Infallible>::Csinc64 && row_fixed(129) == FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Csinc64) == FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csinc64, FixedBits { mask: 0xffe00c00, value: 0x9a800400 })) by (compute_only);
+    assert(row_operands(129).len() == 4 && row_operands(129)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(129)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(129)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(129)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(129))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 129's decode: the model's decode gives Csinc64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_129()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(129)) == (v & row_fixed(129).mask == row_fixed(129).value),
+{
+    assert(row_instruction(129) == Instruction::<Infallible>::Csinc64 && row_fixed(129) == FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csinc64) == FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(129)) == (v & row_fixed(129).mask == row_fixed(129).value));
 }
 
@@ -3618,8 +4918,18 @@ proof fn lemma_row_130()
     assert(row_instruction(130) == Instruction::<Infallible>::Csinv64 && row_fixed(130) == FixedBits { mask: 0xffe00c00, value: 0xda800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Csinv64) == FixedBits { mask: 0xffe00c00, value: 0xda800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csinv64, FixedBits { mask: 0xffe00c00, value: 0xda800000 })) by (compute_only);
+    assert(row_operands(130).len() == 4 && row_operands(130)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(130)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(130)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(130)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(130))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 130's decode: the model's decode gives Csinv64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_130()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(130)) == (v & row_fixed(130).mask == row_fixed(130).value),
+{
+    assert(row_instruction(130) == Instruction::<Infallible>::Csinv64 && row_fixed(130) == FixedBits { mask: 0xffe00c00, value: 0xda800000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csinv64) == FixedBits { mask: 0xffe00c00, value: 0xda800000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(130)) == (v & row_fixed(130).mask == row_fixed(130).value));
 }
 
@@ -3635,8 +4945,18 @@ proof fn lemma_row_131()
     assert(row_instruction(131) == Instruction::<Infallible>::Csneg64 && row_fixed(131) == FixedBits { mask: 0xffe00c00, value: 0xda800400 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Csneg64) == FixedBits { mask: 0xffe00c00, value: 0xda800400 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Csneg64, FixedBits { mask: 0xffe00c00, value: 0xda800400 })) by (compute_only);
+    assert(row_operands(131).len() == 4 && row_operands(131)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(131)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(131)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(131)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(writes_only_rd(row_operands(131))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 131's decode: the model's decode gives Csneg64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_131()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(131)) == (v & row_fixed(131).mask == row_fixed(131).value),
+{
+    assert(row_instruction(131) == Instruction::<Infallible>::Csneg64 && row_fixed(131) == FixedBits { mask: 0xffe00c00, value: 0xda800400 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Csneg64) == FixedBits { mask: 0xffe00c00, value: 0xda800400 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(131)) == (v & row_fixed(131).mask == row_fixed(131).value));
 }
 
@@ -3652,8 +4972,18 @@ proof fn lemma_row_132()
     assert(row_instruction(132) == Instruction::<Infallible>::Madd32 && row_fixed(132) == FixedBits { mask: 0xffe08000, value: 0x1b000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Madd32) == FixedBits { mask: 0xffe08000, value: 0x1b000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Madd32, FixedBits { mask: 0xffe08000, value: 0x1b000000 })) by (compute_only);
+    assert(row_operands(132).len() == 4 && row_operands(132)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(132)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(132)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(132)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(132))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 132's decode: the model's decode gives Madd32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_132()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(132)) == (v & row_fixed(132).mask == row_fixed(132).value),
+{
+    assert(row_instruction(132) == Instruction::<Infallible>::Madd32 && row_fixed(132) == FixedBits { mask: 0xffe08000, value: 0x1b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Madd32) == FixedBits { mask: 0xffe08000, value: 0x1b000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(132)) == (v & row_fixed(132).mask == row_fixed(132).value));
 }
 
@@ -3669,8 +4999,18 @@ proof fn lemma_row_133()
     assert(row_instruction(133) == Instruction::<Infallible>::Msub32 && row_fixed(133) == FixedBits { mask: 0xffe08000, value: 0x1b008000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Msub32) == FixedBits { mask: 0xffe08000, value: 0x1b008000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Msub32, FixedBits { mask: 0xffe08000, value: 0x1b008000 })) by (compute_only);
+    assert(row_operands(133).len() == 4 && row_operands(133)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(133)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(133)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(133)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(133))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 133's decode: the model's decode gives Msub32 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_133()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(133)) == (v & row_fixed(133).mask == row_fixed(133).value),
+{
+    assert(row_instruction(133) == Instruction::<Infallible>::Msub32 && row_fixed(133) == FixedBits { mask: 0xffe08000, value: 0x1b008000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Msub32) == FixedBits { mask: 0xffe08000, value: 0x1b008000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(133)) == (v & row_fixed(133).mask == row_fixed(133).value));
 }
 
@@ -3686,8 +5026,18 @@ proof fn lemma_row_134()
     assert(row_instruction(134) == Instruction::<Infallible>::Madd64 && row_fixed(134) == FixedBits { mask: 0xffe08000, value: 0x9b000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Madd64) == FixedBits { mask: 0xffe08000, value: 0x9b000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Madd64, FixedBits { mask: 0xffe08000, value: 0x9b000000 })) by (compute_only);
+    assert(row_operands(134).len() == 4 && row_operands(134)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(134)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(134)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(134)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(134))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 134's decode: the model's decode gives Madd64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_134()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(134)) == (v & row_fixed(134).mask == row_fixed(134).value),
+{
+    assert(row_instruction(134) == Instruction::<Infallible>::Madd64 && row_fixed(134) == FixedBits { mask: 0xffe08000, value: 0x9b000000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Madd64) == FixedBits { mask: 0xffe08000, value: 0x9b000000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(134)) == (v & row_fixed(134).mask == row_fixed(134).value));
 }
 
@@ -3703,8 +5053,18 @@ proof fn lemma_row_135()
     assert(row_instruction(135) == Instruction::<Infallible>::Msub64 && row_fixed(135) == FixedBits { mask: 0xffe08000, value: 0x9b008000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Msub64) == FixedBits { mask: 0xffe08000, value: 0x9b008000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Msub64, FixedBits { mask: 0xffe08000, value: 0x9b008000 })) by (compute_only);
+    assert(row_operands(135).len() == 4 && row_operands(135)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(135)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(135)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(135)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(135))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 135's decode: the model's decode gives Msub64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_135()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(135)) == (v & row_fixed(135).mask == row_fixed(135).value),
+{
+    assert(row_instruction(135) == Instruction::<Infallible>::Msub64 && row_fixed(135) == FixedBits { mask: 0xffe08000, value: 0x9b008000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Msub64) == FixedBits { mask: 0xffe08000, value: 0x9b008000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(135)) == (v & row_fixed(135).mask == row_fixed(135).value));
 }
 
@@ -3720,8 +5080,18 @@ proof fn lemma_row_136()
     assert(row_instruction(136) == Instruction::<Infallible>::Smaddl && row_fixed(136) == FixedBits { mask: 0xffe08000, value: 0x9b200000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Smaddl) == FixedBits { mask: 0xffe08000, value: 0x9b200000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Smaddl, FixedBits { mask: 0xffe08000, value: 0x9b200000 })) by (compute_only);
+    assert(row_operands(136).len() == 4 && row_operands(136)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(136)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(136)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(136)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(136))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 136's decode: the model's decode gives Smaddl exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_136()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(136)) == (v & row_fixed(136).mask == row_fixed(136).value),
+{
+    assert(row_instruction(136) == Instruction::<Infallible>::Smaddl && row_fixed(136) == FixedBits { mask: 0xffe08000, value: 0x9b200000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Smaddl) == FixedBits { mask: 0xffe08000, value: 0x9b200000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(136)) == (v & row_fixed(136).mask == row_fixed(136).value));
 }
 
@@ -3737,8 +5107,18 @@ proof fn lemma_row_137()
     assert(row_instruction(137) == Instruction::<Infallible>::Smsubl && row_fixed(137) == FixedBits { mask: 0xffe08000, value: 0x9b208000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Smsubl) == FixedBits { mask: 0xffe08000, value: 0x9b208000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Smsubl, FixedBits { mask: 0xffe08000, value: 0x9b208000 })) by (compute_only);
+    assert(row_operands(137).len() == 4 && row_operands(137)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(137)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(137)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(137)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(137))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 137's decode: the model's decode gives Smsubl exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_137()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(137)) == (v & row_fixed(137).mask == row_fixed(137).value),
+{
+    assert(row_instruction(137) == Instruction::<Infallible>::Smsubl && row_fixed(137) == FixedBits { mask: 0xffe08000, value: 0x9b208000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Smsubl) == FixedBits { mask: 0xffe08000, value: 0x9b208000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(137)) == (v & row_fixed(137).mask == row_fixed(137).value));
 }
 
@@ -3754,8 +5134,18 @@ proof fn lemma_row_138()
     assert(row_instruction(138) == Instruction::<Infallible>::Smulh64 && row_fixed(138) == FixedBits { mask: 0xffe08000, value: 0x9b400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Smulh64) == FixedBits { mask: 0xffe08000, value: 0x9b400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Smulh64, FixedBits { mask: 0xffe08000, value: 0x9b400000 })) by (compute_only);
+    assert(row_operands(138).len() == 3 && row_operands(138)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(138)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(138)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(138))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 138's decode: the model's decode gives Smulh64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_138()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(138)) == (v & row_fixed(138).mask == row_fixed(138).value),
+{
+    assert(row_instruction(138) == Instruction::<Infallible>::Smulh64 && row_fixed(138) == FixedBits { mask: 0xffe08000, value: 0x9b400000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Smulh64) == FixedBits { mask: 0xffe08000, value: 0x9b400000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(138)) == (v & row_fixed(138).mask == row_fixed(138).value));
 }
 
@@ -3771,8 +5161,18 @@ proof fn lemma_row_139()
     assert(row_instruction(139) == Instruction::<Infallible>::Umaddl && row_fixed(139) == FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Umaddl) == FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Umaddl, FixedBits { mask: 0xffe08000, value: 0x9ba00000 })) by (compute_only);
+    assert(row_operands(139).len() == 4 && row_operands(139)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(139)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(139)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(139)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(139))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 139's decode: the model's decode gives Umaddl exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_139()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(139)) == (v & row_fixed(139).mask == row_fixed(139).value),
+{
+    assert(row_instruction(139) == Instruction::<Infallible>::Umaddl && row_fixed(139) == FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Umaddl) == FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(139)) == (v & row_fixed(139).mask == row_fixed(139).value));
 }
 
@@ -3788,8 +5188,18 @@ proof fn lemma_row_140()
     assert(row_instruction(140) == Instruction::<Infallible>::Umsubl && row_fixed(140) == FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Umsubl) == FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Umsubl, FixedBits { mask: 0xffe08000, value: 0x9ba08000 })) by (compute_only);
+    assert(row_operands(140).len() == 4 && row_operands(140)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(140)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(140)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(140)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(140))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 140's decode: the model's decode gives Umsubl exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_140()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(140)) == (v & row_fixed(140).mask == row_fixed(140).value),
+{
+    assert(row_instruction(140) == Instruction::<Infallible>::Umsubl && row_fixed(140) == FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Umsubl) == FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(140)) == (v & row_fixed(140).mask == row_fixed(140).value));
 }
 
@@ -3805,8 +5215,18 @@ proof fn lemma_row_141()
     assert(row_instruction(141) == Instruction::<Infallible>::Umulh64 && row_fixed(141) == FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::Umulh64) == FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::Umulh64, FixedBits { mask: 0xffe08000, value: 0x9bc00000 })) by (compute_only);
+    assert(row_operands(141).len() == 3 && row_operands(141)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(141)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(141)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(writes_only_rd(row_operands(141))) by (compute_only);
     reveal(is_applied);
+}
+
+/// Row 141's decode: the model's decode gives Umulh64 exactly the words holding its fixed bits.
+proof fn lemma_row_decodes_141()
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(141)) == (v & row_fixed(141).mask == row_fixed(141).value),
+{
+    assert(row_instruction(141) == Instruction::<Infallible>::Umulh64 && row_fixed(141) == FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) by (compute_only);
+    assert(fixed_bits(Instruction::<Infallible>::Umulh64) == FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) by (compute_only);
     assert(forall|v: u32| #[trigger] decodes_as(v, row_instruction(141)) == (v & row_fixed(141).mask == row_fixed(141).value));
 }
 
@@ -4101,6 +5521,301 @@ pub proof fn lemma_row(j: int)
         lemma_row_140();
     } else if j == 141 {
         lemma_row_141();
+    }
+}
+
+/// EVERY ROW'S DECODE IS THE MODEL'S: the model's decode gives the row's instruction exactly the words holding its
+/// fixed bits (nothing takes precedence over it).
+pub proof fn lemma_row_decodes(j: int)
+    requires
+        0 <= j < row_count(),
+    ensures
+        forall|v: u32| #[trigger] decodes_as(v, row_instruction(j)) == (v & row_fixed(j).mask == row_fixed(j).value),
+{
+    if j == 0 {
+        lemma_row_decodes_0();
+    } else if j == 1 {
+        lemma_row_decodes_1();
+    } else if j == 2 {
+        lemma_row_decodes_2();
+    } else if j == 3 {
+        lemma_row_decodes_3();
+    } else if j == 4 {
+        lemma_row_decodes_4();
+    } else if j == 5 {
+        lemma_row_decodes_5();
+    } else if j == 6 {
+        lemma_row_decodes_6();
+    } else if j == 7 {
+        lemma_row_decodes_7();
+    } else if j == 8 {
+        lemma_row_decodes_8();
+    } else if j == 9 {
+        lemma_row_decodes_9();
+    } else if j == 10 {
+        lemma_row_decodes_10();
+    } else if j == 11 {
+        lemma_row_decodes_11();
+    } else if j == 12 {
+        lemma_row_decodes_12();
+    } else if j == 13 {
+        lemma_row_decodes_13();
+    } else if j == 14 {
+        lemma_row_decodes_14();
+    } else if j == 15 {
+        lemma_row_decodes_15();
+    } else if j == 16 {
+        lemma_row_decodes_16();
+    } else if j == 17 {
+        lemma_row_decodes_17();
+    } else if j == 18 {
+        lemma_row_decodes_18();
+    } else if j == 19 {
+        lemma_row_decodes_19();
+    } else if j == 20 {
+        lemma_row_decodes_20();
+    } else if j == 21 {
+        lemma_row_decodes_21();
+    } else if j == 22 {
+        lemma_row_decodes_22();
+    } else if j == 23 {
+        lemma_row_decodes_23();
+    } else if j == 24 {
+        lemma_row_decodes_24();
+    } else if j == 25 {
+        lemma_row_decodes_25();
+    } else if j == 26 {
+        lemma_row_decodes_26();
+    } else if j == 27 {
+        lemma_row_decodes_27();
+    } else if j == 28 {
+        lemma_row_decodes_28();
+    } else if j == 29 {
+        lemma_row_decodes_29();
+    } else if j == 30 {
+        lemma_row_decodes_30();
+    } else if j == 31 {
+        lemma_row_decodes_31();
+    } else if j == 32 {
+        lemma_row_decodes_32();
+    } else if j == 33 {
+        lemma_row_decodes_33();
+    } else if j == 34 {
+        lemma_row_decodes_34();
+    } else if j == 35 {
+        lemma_row_decodes_35();
+    } else if j == 36 {
+        lemma_row_decodes_36();
+    } else if j == 37 {
+        lemma_row_decodes_37();
+    } else if j == 38 {
+        lemma_row_decodes_38();
+    } else if j == 39 {
+        lemma_row_decodes_39();
+    } else if j == 40 {
+        lemma_row_decodes_40();
+    } else if j == 41 {
+        lemma_row_decodes_41();
+    } else if j == 42 {
+        lemma_row_decodes_42();
+    } else if j == 43 {
+        lemma_row_decodes_43();
+    } else if j == 44 {
+        lemma_row_decodes_44();
+    } else if j == 45 {
+        lemma_row_decodes_45();
+    } else if j == 46 {
+        lemma_row_decodes_46();
+    } else if j == 47 {
+        lemma_row_decodes_47();
+    } else if j == 48 {
+        lemma_row_decodes_48();
+    } else if j == 49 {
+        lemma_row_decodes_49();
+    } else if j == 50 {
+        lemma_row_decodes_50();
+    } else if j == 51 {
+        lemma_row_decodes_51();
+    } else if j == 52 {
+        lemma_row_decodes_52();
+    } else if j == 53 {
+        lemma_row_decodes_53();
+    } else if j == 54 {
+        lemma_row_decodes_54();
+    } else if j == 55 {
+        lemma_row_decodes_55();
+    } else if j == 56 {
+        lemma_row_decodes_56();
+    } else if j == 57 {
+        lemma_row_decodes_57();
+    } else if j == 58 {
+        lemma_row_decodes_58();
+    } else if j == 59 {
+        lemma_row_decodes_59();
+    } else if j == 60 {
+        lemma_row_decodes_60();
+    } else if j == 61 {
+        lemma_row_decodes_61();
+    } else if j == 62 {
+        lemma_row_decodes_62();
+    } else if j == 63 {
+        lemma_row_decodes_63();
+    } else if j == 64 {
+        lemma_row_decodes_64();
+    } else if j == 65 {
+        lemma_row_decodes_65();
+    } else if j == 66 {
+        lemma_row_decodes_66();
+    } else if j == 67 {
+        lemma_row_decodes_67();
+    } else if j == 68 {
+        lemma_row_decodes_68();
+    } else if j == 69 {
+        lemma_row_decodes_69();
+    } else if j == 70 {
+        lemma_row_decodes_70();
+    } else if j == 71 {
+        lemma_row_decodes_71();
+    } else if j == 72 {
+        lemma_row_decodes_72();
+    } else if j == 73 {
+        lemma_row_decodes_73();
+    } else if j == 74 {
+        lemma_row_decodes_74();
+    } else if j == 75 {
+        lemma_row_decodes_75();
+    } else if j == 76 {
+        lemma_row_decodes_76();
+    } else if j == 77 {
+        lemma_row_decodes_77();
+    } else if j == 78 {
+        lemma_row_decodes_78();
+    } else if j == 79 {
+        lemma_row_decodes_79();
+    } else if j == 80 {
+        lemma_row_decodes_80();
+    } else if j == 81 {
+        lemma_row_decodes_81();
+    } else if j == 82 {
+        lemma_row_decodes_82();
+    } else if j == 83 {
+        lemma_row_decodes_83();
+    } else if j == 84 {
+        lemma_row_decodes_84();
+    } else if j == 85 {
+        lemma_row_decodes_85();
+    } else if j == 86 {
+        lemma_row_decodes_86();
+    } else if j == 87 {
+        lemma_row_decodes_87();
+    } else if j == 88 {
+        lemma_row_decodes_88();
+    } else if j == 89 {
+        lemma_row_decodes_89();
+    } else if j == 90 {
+        lemma_row_decodes_90();
+    } else if j == 91 {
+        lemma_row_decodes_91();
+    } else if j == 92 {
+        lemma_row_decodes_92();
+    } else if j == 93 {
+        lemma_row_decodes_93();
+    } else if j == 94 {
+        lemma_row_decodes_94();
+    } else if j == 95 {
+        lemma_row_decodes_95();
+    } else if j == 96 {
+        lemma_row_decodes_96();
+    } else if j == 97 {
+        lemma_row_decodes_97();
+    } else if j == 98 {
+        lemma_row_decodes_98();
+    } else if j == 99 {
+        lemma_row_decodes_99();
+    } else if j == 100 {
+        lemma_row_decodes_100();
+    } else if j == 101 {
+        lemma_row_decodes_101();
+    } else if j == 102 {
+        lemma_row_decodes_102();
+    } else if j == 103 {
+        lemma_row_decodes_103();
+    } else if j == 104 {
+        lemma_row_decodes_104();
+    } else if j == 105 {
+        lemma_row_decodes_105();
+    } else if j == 106 {
+        lemma_row_decodes_106();
+    } else if j == 107 {
+        lemma_row_decodes_107();
+    } else if j == 108 {
+        lemma_row_decodes_108();
+    } else if j == 109 {
+        lemma_row_decodes_109();
+    } else if j == 110 {
+        lemma_row_decodes_110();
+    } else if j == 111 {
+        lemma_row_decodes_111();
+    } else if j == 112 {
+        lemma_row_decodes_112();
+    } else if j == 113 {
+        lemma_row_decodes_113();
+    } else if j == 114 {
+        lemma_row_decodes_114();
+    } else if j == 115 {
+        lemma_row_decodes_115();
+    } else if j == 116 {
+        lemma_row_decodes_116();
+    } else if j == 117 {
+        lemma_row_decodes_117();
+    } else if j == 118 {
+        lemma_row_decodes_118();
+    } else if j == 119 {
+        lemma_row_decodes_119();
+    } else if j == 120 {
+        lemma_row_decodes_120();
+    } else if j == 121 {
+        lemma_row_decodes_121();
+    } else if j == 122 {
+        lemma_row_decodes_122();
+    } else if j == 123 {
+        lemma_row_decodes_123();
+    } else if j == 124 {
+        lemma_row_decodes_124();
+    } else if j == 125 {
+        lemma_row_decodes_125();
+    } else if j == 126 {
+        lemma_row_decodes_126();
+    } else if j == 127 {
+        lemma_row_decodes_127();
+    } else if j == 128 {
+        lemma_row_decodes_128();
+    } else if j == 129 {
+        lemma_row_decodes_129();
+    } else if j == 130 {
+        lemma_row_decodes_130();
+    } else if j == 131 {
+        lemma_row_decodes_131();
+    } else if j == 132 {
+        lemma_row_decodes_132();
+    } else if j == 133 {
+        lemma_row_decodes_133();
+    } else if j == 134 {
+        lemma_row_decodes_134();
+    } else if j == 135 {
+        lemma_row_decodes_135();
+    } else if j == 136 {
+        lemma_row_decodes_136();
+    } else if j == 137 {
+        lemma_row_decodes_137();
+    } else if j == 138 {
+        lemma_row_decodes_138();
+    } else if j == 139 {
+        lemma_row_decodes_139();
+    } else if j == 140 {
+        lemma_row_decodes_140();
+    } else if j == 141 {
+        lemma_row_decodes_141();
     }
 }
 

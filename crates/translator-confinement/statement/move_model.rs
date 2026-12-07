@@ -221,6 +221,29 @@ proof fn lemma_move_effect(p: Processor<Infallible>, w: u32, rd: u32, half: u64,
         integer_effect(p, w, move_operands(), decoded_integer(word_bits(w))->Some_0)->Ok_0.0
             == Some((rd, if keep { kept_half(x, half, k) } else { (half << ((16 * k) as u64)) as u64 }, RegisterThirtyOne::ZeroRegister)),
 {
+    lemma_move_writes(p, w, rd, half, k, keep, x, if keep { kept_half(x, half, k) } else { (half << ((16 * k) as u64)) as u64 });
+}
+
+/// [`lemma_move_effect`] for the value written, named.
+proof fn lemma_move_writes(p: Processor<Infallible>, w: u32, rd: u32, half: u64, k: u64, keep: bool, x: u64, written: u64)
+    requires
+        rd < 31,
+        half < 0x1_0000,
+        k < 3,
+        decoded_integer(word_bits(w)) == Some(if keep { IntegerOperation::MoveWideKeep } else { IntegerOperation::MoveWideZero }),
+        operands_read(p, w, move_operands()) == Some((
+            Some((rd, RegisterThirtyOne::ZeroRegister)),
+            Some(RegisterWidth::Bits64),
+            seq![half as int, (16 * k) as int],
+        )),
+        p.general_purpose_registers@[rd as int] == x,
+        p.general_purpose_registers@.len() == 31,
+        written == if keep { kept_half(x, half, k) } else { (half << ((16 * k) as u64)) as u64 },
+    ensures
+        integer_effect(p, w, move_operands(), decoded_integer(word_bits(w))->Some_0) is Ok,
+        integer_effect(p, w, move_operands(), decoded_integer(word_bits(w))->Some_0)->Ok_0.0
+            == Some((rd, written, RegisterThirtyOne::ZeroRegister)),
+{
     let ops = move_operands();
     // The register MOVK keeps, x`rd`, is `x`.
     assert(p.general_purpose_registers@[rd as int] == x);
