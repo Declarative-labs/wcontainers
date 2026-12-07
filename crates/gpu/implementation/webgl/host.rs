@@ -36,14 +36,13 @@ fn holds_minimum(format: Format, texels: &[u8]) -> bool {
 /// between rows and slices left out) hold a signed normalised minimum.
 pub(crate) fn write_holds_minimum(
     desc: &TextureDesc,
-    mip: u32,
     origin: [u32; 3],
     extent: [u32; 3],
     data: &[u8],
     row_pitch: usize,
     rows_per_layer: usize,
 ) -> bool {
-    let b = HostCopy::blocks(desc, mip, origin, extent);
+    let b = HostCopy::blocks(desc, origin, extent);
     (0..b.slices).any(|s| {
         (0..b.rows).any(|r| {
             let from = s * row_pitch * rows_per_layer + r * row_pitch;
@@ -60,7 +59,7 @@ pub(crate) fn covers_level(
     extent: [u32; 3],
 ) -> bool {
     let (row, rows, slices) = shape(desc, mip);
-    let b = HostCopy::blocks(desc, mip, origin, extent);
+    let b = HostCopy::blocks(desc, origin, extent);
     origin == [0; 3] && (b.row, b.rows, b.slices) == (row, rows, slices)
 }
 
@@ -90,8 +89,9 @@ fn shape(desc: &TextureDesc, mip: u32) -> (usize, usize, usize) {
     ((w * bytes) as usize, h as usize, slices as usize)
 }
 
-/// A region of one level: first block column and row, first slice, and the blocks and slices it
-/// covers, cut to the level.
+/// A region of one level: first block column and row, first slice, and the bytes of a row of its
+/// blocks, its rows of blocks and its slices. Every region lies inside its level: the back end
+/// refuses any other at the call that names it.
 struct Blocks {
     x: usize,
     y: usize,
@@ -116,19 +116,15 @@ impl HostCopy {
         }
     }
 
-    fn blocks(desc: &TextureDesc, mip: u32, origin: [u32; 3], extent: [u32; 3]) -> Blocks {
+    fn blocks(desc: &TextureDesc, origin: [u32; 3], extent: [u32; 3]) -> Blocks {
         let (bw, bh, bytes) = FORMAT_FACTS[desc.format as usize].block;
-        let (row, rows, slices) = shape(desc, mip);
-        let (x, y) = ((origin[0] / bw) as usize, (origin[1] / bh) as usize);
-        let z = origin[2] as usize;
         Blocks {
-            x,
-            y,
-            z,
-            row: ((extent[0].div_ceil(bw) * bytes) as usize)
-                .min(row.saturating_sub(x * bytes as usize)),
-            rows: (extent[1].div_ceil(bh) as usize).min(rows.saturating_sub(y)),
-            slices: (extent[2] as usize).min(slices.saturating_sub(z)),
+            x: (origin[0] / bw) as usize,
+            y: (origin[1] / bh) as usize,
+            z: origin[2] as usize,
+            row: (extent[0].div_ceil(bw) * bytes) as usize,
+            rows: extent[1].div_ceil(bh) as usize,
+            slices: extent[2] as usize,
         }
     }
 
@@ -145,7 +141,7 @@ impl HostCopy {
         row_pitch: usize,
         rows_per_layer: usize,
     ) {
-        let b = Self::blocks(desc, mip, origin, extent);
+        let b = Self::blocks(desc, origin, extent);
         let (row, rows, _) = shape(desc, mip);
         let bytes_per_block = FORMAT_FACTS[desc.format as usize].block.2 as usize;
         let mut host = self.bytes.borrow_mut();
@@ -189,7 +185,7 @@ impl HostCopy {
         extent: [u32; 3],
         dst: &mut [u8],
     ) -> usize {
-        let b = Self::blocks(desc, mip, origin, extent);
+        let b = Self::blocks(desc, origin, extent);
         let (row, rows, _) = shape(desc, mip);
         let bytes_per_block = FORMAT_FACTS[desc.format as usize].block.2 as usize;
         let host = self.bytes.borrow();

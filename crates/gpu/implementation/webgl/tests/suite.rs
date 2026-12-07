@@ -170,6 +170,31 @@ fn signed_normalised_minimum_judged_by_whole_components() {
 }
 
 #[test]
+fn signed_normalised_levels_drawn_read_back_at_their_level() {
+    sampled(checks::signed_normalised_levels_drawn_read_back_at_their_level);
+}
+
+#[test]
+fn signed_normalised_marks_follow_each_level() {
+    sampled(checks::signed_normalised_marks_follow_each_level);
+}
+
+#[test]
+fn regions_outside_their_level_lose_the_device() {
+    sampled(checks::regions_outside_their_level_lose_the_device);
+}
+
+#[test]
+fn a_view_in_another_format_reads_every_level_and_slice() {
+    sampled(checks::a_view_in_another_format_reads_every_level_and_slice);
+}
+
+#[test]
+fn a_draw_after_an_own_fetch_reads_its_views_levels() {
+    sampled(checks::a_draw_after_an_own_fetch_reads_its_views_levels);
+}
+
+#[test]
 fn half_floats_read_back_as_stored() {
     sampled(checks::half_floats_read_back_as_stored);
 }

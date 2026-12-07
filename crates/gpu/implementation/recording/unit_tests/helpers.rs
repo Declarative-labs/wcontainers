@@ -1232,6 +1232,83 @@ fn a_fitted_resolve_in_slot_one_holds_its_own_resolved_clear() {
     );
 }
 
+/// A resolve target alone of another size than the pass is fitted: a 4 by 4 multisampled target
+/// cleared to red, whose resolve target is 2 by 2, so only the resolve target differs from the
+/// pass's size. It is resolved through a temporary of the pass's size, of which the common area
+/// (2 by 2) is copied back: all 4 of its texels hold red, the resolved value of the clear (WebGPU
+/// `resolveTarget`), and the fitting is counted once.
+#[test]
+fn a_resolve_target_alone_smaller_than_the_pass_holds_the_resolved_clear() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let resolve = k.target(2, 2, Format::Rgba8Unorm);
+    let mut targets = colors(k.target_of(4, 4, Format::Rgba8Unorm, 4));
+    targets.colors[0].as_mut().unwrap().resolve = Some(resolve.clone());
+    passes.set_targets(&mut k.r, targets).unwrap();
+    passes
+        .clear_color(&mut k.r, 0, f32s([1.0, 0.0, 0.0, 1.0]))
+        .unwrap();
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    passes.close(&mut k.r).unwrap();
+    k.healthy();
+    assert_eq!(
+        texture_bytes(&k.r, resolve.texture).unwrap(),
+        [255, 0, 0, 255].repeat(4)
+    );
+    assert_eq!(
+        k.r.slow_paths().counts[SlowPath::AttachmentsFitted as usize],
+        1
+    );
+}
+
+/// A depth target smaller than the colour target sets the pass's size, and the colour target's
+/// copies in and out cover only the common area: a 4 by 4 colour target written blue and a 2 by 2
+/// depth target. A draw over the whole pass writes red into the area it returns (2 by 2); the
+/// colour target's top-left 2 by 2 texels hold red and the other 12 keep blue.
+#[test]
+fn a_smaller_depth_target_bounds_the_pass_and_the_colour_copies() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let color = k.target(4, 4, Format::Rgba8Unorm);
+    let depth = k.target(2, 2, Format::Depth32Float);
+    k.r.write_texture(
+        &TextureRegion {
+            texture: &color.texture,
+            mip: 0,
+            layer: 0,
+            origin: Origin { x: 0, y: 0, z: 0 },
+            stencil: false,
+        },
+        Extent {
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+        },
+        &[0, 0, 255, 255].repeat(16),
+        16,
+        4,
+        WriteMode::Ordered,
+    );
+    let mut targets = colors(color.clone());
+    targets.depth = Some(depth);
+    passes.set_targets(&mut k.r, targets).unwrap();
+    let p = k.program("color");
+    let none = k.depth(None, false);
+    let set = k.params(0, [1.0, 0.0, 0.0, 1.0], 0.5);
+    let area = passes.before_draw(&mut k.r, &[]).unwrap();
+    assert_eq!(area.map(|a| (a.width, a.height)), Some((2, 2)));
+    k.draw((2, 2), area, &p, &none, [Some(&set), None, None, None]);
+    passes.close(&mut k.r).unwrap();
+    k.healthy();
+    let want: Vec<u8> = (0..16)
+        .flat_map(|i| match (i % 4 < 2, i / 4 < 2) {
+            (true, true) => [255, 0, 0, 255],
+            _ => [0, 0, 255, 255],
+        })
+        .collect();
+    assert_eq!(k.read(&color, 4), want);
+}
+
 /// A query past its set's room ends only the interface query that was begun.
 ///
 /// The pass past the room is refused its segment.

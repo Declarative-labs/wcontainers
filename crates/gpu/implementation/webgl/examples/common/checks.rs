@@ -2287,6 +2287,854 @@ pub fn signed_normalised_minimum_judged_by_whole_components() {
     );
 }
 
+/// The texel a pass clears a signed normalised level to in these checks, (32, -64, 127, -127) / 127,
+/// as its bytes.
+const SNORM_DRAWN: [u8; 4] = [32, 0xc0, 0x7f, 0x81];
+
+/// A pass clearing level `mip` of layer or 3D slice `at` of the `rgba8snorm` texture `t`
+/// (`three_d` for a 3D texture) to [`SNORM_DRAWN`], or where `load`, loading it and drawing
+/// nothing, which changes the level without replacing its texels.
+fn snorm_pass(
+    b: &mut host::Backend,
+    t: &<host::Backend as Gpu>::Texture,
+    mip: u32,
+    at: u32,
+    three_d: bool,
+    load: bool,
+) {
+    let (dimension, layer, slice) = match three_d {
+        true => (ViewDimension::D3, 0, at),
+        false => (ViewDimension::D2, at, 0),
+    };
+    let v = crate::kit::view(b, t, Format::Rgba8Snorm, dimension, mip, 1, layer, 1);
+    let clear = [32.0f32, -64.0, 127.0, -127.0].map(|c| (c / 127.0).to_bits());
+    let mut pass = crate::kit::pass(&v, clear, None);
+    let colour = pass.colors[0].as_mut().unwrap();
+    colour.depth_slice = slice;
+    if load {
+        colour.load = LoadOp::Load;
+    }
+    b.begin_pass(&pass);
+    b.end_pass();
+    b.destroy(Object::TextureView(v));
+}
+
+/// Signed normalised levels drawn into read back as drawn at their own level, layer and 3D slice,
+/// on every way out (EXT_render_snorm; the host copy of each drawn level is read back by draws
+/// first): a 4 by 4 `rgba8snorm` 2D array of two levels and two layers, and a 4 by 4 by 4 3D
+/// texture of two levels, every subresource written with texels of its own (no -128). A pass
+/// clears level 1 of layer (or slice) 0 and level 1 is read back, every layer or slice; then a pass
+/// clears level 0 of layer (or slice) 1 and level 0 is read back. Each read goes one way: a read
+/// back, a read back now, a copy into a buffer, a copy into another `rgba8snorm` texture, and a
+/// copy into `rgba8sint`, which takes the GPU's texels by a draw ([`SlowPath::CopyThroughBuffer`]) with no
+/// read of the host copy ([`SlowPath::HostCopyReadBack`]). The cleared subresources hold
+/// [`SNORM_DRAWN`] and every other its own texels.
+pub fn signed_normalised_levels_drawn_read_back_at_their_level() {
+    use crate::kit;
+    let f = Format::Rgba8Snorm;
+    if !host::make().caps().formats.uses[f as usize].contains(FormatUse::RENDER) {
+        return not_run_because(format!("{f:?} does not render here"));
+    }
+    let usage = TextureUsage::RENDER
+        | TextureUsage::SAMPLE
+        | TextureUsage::COPY_SRC
+        | TextureUsage::COPY_DST;
+    // The texels of level `mip`, layer or slice `at`: n texels, bytes 1 to 127.
+    let own = |mip: u32, at: u32, n: u32| -> Vec<u8> {
+        (0..4 * n)
+            .map(|i| ((64 * mip + 16 * at + i) % 127 + 1) as u8)
+            .collect()
+    };
+    for three_d in [false, true] {
+        let (dimension, depth) = match three_d {
+            true => (TextureDimension::D3, 4),
+            false => (TextureDimension::D2, 2),
+        };
+        // Layers or slices of level `mip`.
+        let slices = |mip: u32| if three_d { depth >> mip } else { depth };
+        let side = |mip: u32| 4u32 >> mip;
+        for route in [
+            "read back",
+            "read back now",
+            "into a buffer",
+            "into rgba8snorm",
+            "into rgba8sint",
+        ] {
+            let name = format!("{dimension:?}, {route}");
+            let mut b = host::make();
+            let t = kit::texture(&mut b, dimension, f, [4, 4, depth], 2, usage, false);
+            let region = |mip, at: u32| TextureRegion {
+                texture: &t,
+                mip,
+                layer: if three_d { 0 } else { at },
+                origin: Origin {
+                    x: 0,
+                    y: 0,
+                    z: if three_d { at } else { 0 },
+                },
+                stencil: false,
+            };
+            for mip in 0..2 {
+                for at in 0..slices(mip) {
+                    let n = side(mip) * side(mip);
+                    b.write_texture(
+                        &region(mip, at),
+                        Extent {
+                            width: side(mip),
+                            height: side(mip),
+                            depth_or_layers: 1,
+                        },
+                        &own(mip, at, n),
+                        4 * side(mip),
+                        side(mip),
+                        WriteMode::Ordered,
+                    );
+                }
+            }
+            // Level 1 is drawn and read while level 0 is not drawn yet, then level 0.
+            for mip in [1, 0] {
+                snorm_pass(&mut b, &t, mip, 1 - mip, three_d, false);
+                let whole = Extent {
+                    width: side(mip),
+                    height: side(mip),
+                    depth_or_layers: slices(mip),
+                };
+                let n = side(mip) * side(mip);
+                let want: Vec<u8> = (0..slices(mip))
+                    .flat_map(|at| match (mip, at) {
+                        (1, 0) | (0, 1) => SNORM_DRAWN.repeat(n as usize),
+                        _ => own(mip, at, n),
+                    })
+                    .collect();
+                let len = want.len();
+                let count =
+                    |b: &mut host::Backend, path: SlowPath| b.slow_paths().counts[path as usize];
+                let got = match route {
+                    "read back" => {
+                        let rb = b
+                            .read_back(&ReadSource::Texture {
+                                region: region(mip, 0),
+                                extent: whole,
+                            })
+                            .expect("read_back");
+                        b.submit();
+                        b.wait_read(&rb);
+                        let mut got = vec![0; len];
+                        b.finish_read(rb, &mut got);
+                        got
+                    }
+                    "read back now" => {
+                        let mut got = vec![0; len];
+                        b.read_back_now(
+                            &ReadSource::Texture {
+                                region: region(mip, 0),
+                                extent: whole,
+                            },
+                            &mut got,
+                        )
+                        .expect("read_back_now");
+                        got
+                    }
+                    "into a buffer" => {
+                        let buf = b
+                            .create_buffer(&BufferDesc {
+                                size: len as u64,
+                                usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+                                intent: MapIntent::Rarely,
+                            })
+                            .expect("create_buffer");
+                        b.copy_texture_to_buffer(
+                            &region(mip, 0),
+                            &CopyBufferTexture {
+                                buffer: &buf,
+                                offset: 0,
+                                row_pitch: 4 * side(mip),
+                                rows_per_layer: side(mip),
+                            },
+                            whole,
+                        );
+                        let mut got = vec![0; len];
+                        b.read_back_now(
+                            &ReadSource::Buffer {
+                                buffer: &buf,
+                                offset: 0,
+                                size: len as u64,
+                            },
+                            &mut got,
+                        )
+                        .expect("read_back_now");
+                        got
+                    }
+                    _ => {
+                        let to = if route == "into rgba8snorm" {
+                            f
+                        } else {
+                            Format::Rgba8Sint
+                        };
+                        let u = kit::texture(&mut b, dimension, to, [4, 4, depth], 2, usage, false);
+                        let (gpu, host_reads) = (
+                            count(&mut b, SlowPath::CopyThroughBuffer),
+                            count(&mut b, SlowPath::HostCopyReadBack),
+                        );
+                        b.copy_texture(
+                            &region(mip, 0),
+                            &TextureRegion {
+                                texture: &u,
+                                ..region(mip, 0)
+                            },
+                            whole,
+                        );
+                        if to == Format::Rgba8Sint {
+                            assert!(
+                                count(&mut b, SlowPath::CopyThroughBuffer) > gpu,
+                                "{name}: copied on the GPU"
+                            );
+                            assert_eq!(
+                                count(&mut b, SlowPath::HostCopyReadBack),
+                                host_reads,
+                                "{name}: no host copy read back"
+                            );
+                        }
+                        let mut got = vec![0; len];
+                        b.read_back_now(
+                            &ReadSource::Texture {
+                                region: TextureRegion {
+                                    texture: &u,
+                                    ..region(mip, 0)
+                                },
+                                extent: whole,
+                            },
+                            &mut got,
+                        )
+                        .expect("read_back_now");
+                        got
+                    }
+                };
+                assert_eq!(b.status(), DeviceStatus::Ok, "{name}: level {mip}");
+                assert_eq!(got, want, "{name}: level {mip}");
+            }
+        }
+    }
+}
+
+/// The marks a signed normalised texture keeps per level, each case on its own device with a 4 by
+/// 4 `rgba8snorm` texture: a level holds a minimum (-128) once written with one until a write of
+/// the whole level or of the texels holding it replaces it, and is drawn once a pass changed it
+/// until a write of the whole level. A minimum drawn over cannot be told from the value above, so
+/// reading such a level loses the device as not built; every other case reads back as written or
+/// drawn ([`SNORM_DRAWN`]), the read taking the host copy's texels back by draws
+/// ([`SlowPath::HostCopyReadBack`]) once where the level was drawn since its last whole write, and
+/// never otherwise. Bytes 0x10 hold no minimum.
+pub fn signed_normalised_marks_follow_each_level() {
+    use crate::kit;
+    let f = Format::Rgba8Snorm;
+    if !host::make().caps().formats.uses[f as usize].contains(FormatUse::RENDER) {
+        return not_run_because(format!("{f:?} does not render here"));
+    }
+    let usage = TextureUsage::RENDER
+        | TextureUsage::SAMPLE
+        | TextureUsage::COPY_SRC
+        | TextureUsage::COPY_DST;
+    enum Step {
+        /// Writes (x, y, width, height) of level 0 with texels of these bytes.
+        Write(u32, u32, u32, u32, [u8; 4]),
+        /// Clears level 0 by a pass.
+        Draw,
+        /// Loads level 0 in a pass that draws nothing.
+        Load,
+    }
+    use Step::*;
+    // Each case: its steps, and level 0 read back texel by texel with the host copy read back by
+    // draws that many times (None: the read loses the device).
+    let minimum = [0x80; 4];
+    let plain = [0x10; 4];
+    let cases: [(&str, Vec<Step>, Option<(Vec<[u8; 4]>, u64)>); 7] = [
+        (
+            "drawn over a minimum, then written whole with a minimum",
+            vec![Write(0, 0, 1, 1, minimum), Load, Write(0, 0, 4, 4, minimum)],
+            Some((vec![minimum; 16], 0)),
+        ),
+        (
+            "drawn, then written whole",
+            vec![Draw, Write(0, 0, 4, 4, plain)],
+            Some((vec![plain; 16], 0)),
+        ),
+        (
+            "a minimum written whole over, then drawn",
+            vec![Write(0, 0, 1, 1, minimum), Write(0, 0, 4, 4, plain), Draw],
+            Some((vec![SNORM_DRAWN; 16], 1)),
+        ),
+        (
+            "drawn over a minimum, then written whole",
+            vec![Write(0, 0, 1, 1, minimum), Load, Write(0, 0, 4, 4, plain)],
+            Some((vec![plain; 16], 0)),
+        ),
+        (
+            "a minimum written over, then drawn",
+            vec![
+                Write(0, 0, 4, 4, plain),
+                Write(0, 0, 1, 1, minimum),
+                Write(0, 0, 1, 1, plain),
+                Load,
+            ],
+            Some((vec![plain; 16], 1)),
+        ),
+        (
+            "drawn over a minimum, whose texel is written over",
+            vec![Write(0, 0, 1, 1, minimum), Load, Write(0, 0, 1, 1, plain)],
+            None,
+        ),
+        (
+            "drawn over a minimum, then another minimum written",
+            vec![Write(0, 0, 1, 1, minimum), Load, Write(1, 0, 1, 1, minimum)],
+            None,
+        ),
+    ];
+    for (name, steps, want) in cases {
+        let mut b = host::make();
+        let t = kit::texture(&mut b, TextureDimension::D2, f, [4, 4, 1], 2, usage, false);
+        for step in &steps {
+            match *step {
+                Write(x, y, w, h, texel) => b.write_texture(
+                    &TextureRegion {
+                        origin: Origin { x, y, z: 0 },
+                        ..layer_at(&t, 0, 0, 0, false)
+                    },
+                    Extent {
+                        width: w,
+                        height: h,
+                        depth_or_layers: 1,
+                    },
+                    &texel.repeat((w * h) as usize),
+                    4 * w,
+                    h,
+                    WriteMode::Ordered,
+                ),
+                Draw => snorm_pass(&mut b, &t, 0, 0, false, false),
+                Load => snorm_pass(&mut b, &t, 0, 0, false, true),
+            }
+        }
+        // Each write and pass runs without losing the device, even one drawn over a minimum.
+        assert_eq!(b.status(), DeviceStatus::Ok, "{name}: before the read");
+        let host_reads = b.slow_paths().counts[SlowPath::HostCopyReadBack as usize];
+        let mut got = vec![0; 64];
+        let read = b.read_back_now(
+            &ReadSource::Texture {
+                region: layer_at(&t, 0, 0, 0, false),
+                extent: Extent {
+                    width: 4,
+                    height: 4,
+                    depth_or_layers: 1,
+                },
+            },
+            &mut got,
+        );
+        match want {
+            Some((want, reads)) => {
+                assert!(read.is_ok(), "{name}: {read:?}");
+                assert_eq!(b.status(), DeviceStatus::Ok, "{name}");
+                assert_eq!(got, want.concat(), "{name}");
+                assert_eq!(
+                    b.slow_paths().counts[SlowPath::HostCopyReadBack as usize] - host_reads,
+                    reads,
+                    "{name}: the host copy read back by draws"
+                );
+            }
+            None => assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error), "{name}"),
+        }
+    }
+}
+
+/// Every call naming a texture region outside its level, its texture's layers or slices, or off
+/// its block grid breaks the interface's rules: the device is lost (`LossReason::Error`) with the
+/// rule in the log, also for formats the back end keeps on the host (`rgb9e5ufloat`). Each
+/// case on its own device: a 4 by 4 texture of two levels (and two layers, or a 4 by 4 by 4 3D
+/// one, or `bc1-rgba-unorm`), one region past it in one field alone.
+pub fn regions_outside_their_level_lose_the_device() {
+    use crate::kit;
+    let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    // (case, format, dimension, call, level, layer, origin, extent)
+    type Case = (
+        &'static str,
+        Format,
+        TextureDimension,
+        &'static str,
+        u32,
+        u32,
+        [u32; 3],
+        [u32; 3],
+    );
+    let d2 = TextureDimension::D2;
+    let mut cases: Vec<Case> = Vec::new();
+    for call in [
+        "write",
+        "copy from",
+        "copy into",
+        "into a buffer",
+        "from a buffer",
+        "read back",
+    ] {
+        for format in [Format::Rgba8Unorm, Format::Rgb9e5Float] {
+            cases.extend([
+                (
+                    "a level past the last",
+                    format,
+                    d2,
+                    call,
+                    2,
+                    0,
+                    [0; 3],
+                    [1, 1, 1],
+                ),
+                (
+                    "columns past the level",
+                    format,
+                    d2,
+                    call,
+                    1,
+                    0,
+                    [1, 0, 0],
+                    [2, 1, 1],
+                ),
+                (
+                    "rows past the level",
+                    format,
+                    d2,
+                    call,
+                    1,
+                    0,
+                    [0, 1, 0],
+                    [1, 2, 1],
+                ),
+                (
+                    "layers past the texture",
+                    format,
+                    d2,
+                    call,
+                    0,
+                    1,
+                    [0; 3],
+                    [1, 1, 2],
+                ),
+                (
+                    "slices past the level",
+                    format,
+                    TextureDimension::D3,
+                    call,
+                    1,
+                    0,
+                    [0, 0, 1],
+                    [1, 1, 2],
+                ),
+            ]);
+        }
+        cases.extend([
+            (
+                "blocks past the level",
+                Format::Bc1RgbaUnorm,
+                d2,
+                call,
+                0,
+                0,
+                [4, 0, 0],
+                [4, 4, 1],
+            ),
+            (
+                "a column off the block grid",
+                Format::Bc1RgbaUnorm,
+                d2,
+                call,
+                0,
+                0,
+                [2, 0, 0],
+                [4, 4, 1],
+            ),
+            (
+                "a row off the block grid",
+                Format::Bc1RgbaUnorm,
+                d2,
+                call,
+                0,
+                0,
+                [0, 2, 0],
+                [4, 4, 1],
+            ),
+        ]);
+    }
+    for (case, format, dimension, call, mip, layer, origin, size) in cases {
+        let name = format!("{format:?} {dimension:?}, {call}: {case}");
+        let mut b = host::make();
+        let depth = if dimension == TextureDimension::D3 {
+            4
+        } else {
+            2
+        };
+        let t = kit::texture(&mut b, dimension, format, [4, 4, depth], 2, usage, false);
+        let other = kit::texture(&mut b, dimension, format, [4, 4, depth], 2, usage, false);
+        let block = FORMAT_FACTS[format as usize].block;
+        let at = |texture| TextureRegion {
+            texture,
+            mip,
+            layer,
+            origin: Origin {
+                x: origin[0],
+                y: origin[1],
+                z: origin[2],
+            },
+            stencil: false,
+        };
+        let start = |texture| TextureRegion {
+            texture,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        };
+        let extent = Extent {
+            width: size[0],
+            height: size[1],
+            depth_or_layers: size[2],
+        };
+        let blocks = size[0].div_ceil(block.0) * size[1].div_ceil(block.1) * size[2];
+        let bytes = vec![0x11; (blocks * block.2) as usize];
+        let row = size[0].div_ceil(block.0) * block.2;
+        let rows = size[1].div_ceil(block.1);
+        let buf = b
+            .create_buffer(&BufferDesc {
+                size: 4096,
+                usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+                intent: MapIntent::Rarely,
+            })
+            .expect("create_buffer");
+        let place = CopyBufferTexture {
+            buffer: &buf,
+            offset: 0,
+            row_pitch: 256,
+            rows_per_layer: rows,
+        };
+        assert_eq!(b.status(), DeviceStatus::Ok, "{name}: before the call");
+        let read = match call {
+            "write" => {
+                b.write_texture(&at(&t), extent, &bytes, row, rows, WriteMode::Ordered);
+                None
+            }
+            "copy from" => {
+                b.copy_texture(&at(&t), &start(&other), extent);
+                None
+            }
+            "copy into" => {
+                b.copy_texture(&start(&t), &at(&other), extent);
+                None
+            }
+            "into a buffer" => {
+                b.copy_texture_to_buffer(&at(&t), &place, extent);
+                None
+            }
+            "from a buffer" => {
+                b.copy_buffer_to_texture(&place, &at(&other), extent);
+                None
+            }
+            _ => Some(
+                b.read_back(&ReadSource::Texture {
+                    region: at(&t),
+                    extent,
+                })
+                .err(),
+            ),
+        };
+        if let Some(error) = read {
+            assert!(
+                matches!(error, Some(GpuError::Invalid(_))),
+                "{name}: the read back answered {error:?}"
+            );
+        }
+        assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error), "{name}");
+        assert!(b.last_log().contains("invalid"), "{name}: {}", b.last_log());
+    }
+}
+
+/// A view in another format of one linear group (`rgba8unorm-srgb` of an `rgba8unorm` texture, a
+/// twin the back end keeps in step by copies) reads every level and 3D slice of the texture: a 4
+/// by 4 by 4 3D texture of two levels, each level's slices written with colours of 0 and 255
+/// only (which sRGB decodes exactly), level 1's slice 1 alone (255, 0, 255, 255). A program loads
+/// texel (0, 0) of slice 1 of level 1 and of slice 2 of level 0 through the sRGB view.
+pub fn a_view_in_another_format_reads_every_level_and_slice() {
+    use crate::kit;
+    let mut b = host::make();
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D3,
+            format: Format::Rgba8Unorm,
+            width: 4,
+            height: 4,
+            depth_or_layers: 4,
+            mip_levels: 2,
+            samples: 1,
+            usage,
+            cube: false,
+            reinterpret: true,
+        })
+        .expect("create_texture");
+    let colour = |mip: u32, slice: u32| -> [u8; 4] {
+        match (mip, slice) {
+            (1, 1) => [255, 0, 255, 255],
+            (0, 2) => [0, 255, 255, 255],
+            _ => [255, 255, 0, 255],
+        }
+    };
+    for mip in 0..2u32 {
+        let (side, slices) = (4u32 >> mip, 4u32 >> mip);
+        let bytes: Vec<u8> = (0..slices)
+            .flat_map(|s| colour(mip, s).repeat((side * side) as usize))
+            .collect();
+        b.write_texture(
+            &TextureRegion {
+                mip,
+                ..layer_at(&t, 0, 0, 0, false)
+            },
+            Extent {
+                width: side,
+                height: side,
+                depth_or_layers: slices,
+            },
+            &bytes,
+            4 * side,
+            side,
+            WriteMode::Ordered,
+        );
+    }
+    let v = kit::view(
+        &mut b,
+        &t,
+        Format::Rgba8UnormSrgb,
+        ViewDimension::D3,
+        0,
+        2,
+        0,
+        1,
+    );
+    let kit = kit::Kit::new(&mut b);
+    let p = kit::program(
+        &mut b,
+        "
+@group(0) @binding(32) var t: texture_3d<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(i % 2u) * 4.0 - 1.0, f32(i / 2u) * 4.0 - 1.0, 0.5, 1.0);
+}
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    if at.x < 1.0 { return textureLoad(t, vec3<i32>(0, 0, 1), 1); }
+    return textureLoad(t, vec3<i32>(0, 0, 2), 0);
+}
+",
+        "vs",
+        "fs",
+    );
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 32,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(&v),
+        }])
+        .expect("create_binding_set");
+    let target = kit::texture(
+        &mut b,
+        TextureDimension::D2,
+        Format::Rgba8Unorm,
+        [2, 1, 1],
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+        false,
+    );
+    let tv = kit::target(&mut b, &target, Format::Rgba8Unorm, 0, 0);
+    let vp = [kit::viewport(0.0, 0.0, 2.0, 1.0)];
+    b.begin_pass(&kit::pass(&tv, [0; 4], None));
+    b.draw(&kit::call(
+        &kit,
+        &p,
+        Some(&set),
+        &vp,
+        Topology::TriangleList,
+        3,
+    ));
+    b.end_pass();
+    let got = kit::read(&mut b, &target, 0, 0, [2, 1, 1], 4, false);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    assert_eq!(got, [colour(1, 1), colour(0, 2)].concat());
+}
+
+/// The back end's own fetches bind one level of their source, and a draw after one reads the
+/// levels its view names: an `rgba8unorm` texture of three levels, level 0 (10, 20, 30, 255),
+/// level 1 (40, 50, 60, 255) and level 2 (70, 80, 90, 255), copied out of level 1 twice and then of
+/// level 0 into `rgba8uint` (a copy the back end draws, fetching from the level), each copy followed by
+/// draws sampling the view of levels 1 and 2 at its level 1 (level 2), the view of levels 0 and 1
+/// at levels 0 and 1 (level 0, level 1) and the view of level 0 alone at level 1, which clamps to
+/// its one level (level 0).
+pub fn a_draw_after_an_own_fetch_reads_its_views_levels() {
+    use crate::kit;
+    let mut b = host::make();
+    let f = Format::Rgba8Unorm;
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let t = kit::texture(&mut b, TextureDimension::D2, f, [4, 4, 1], 3, usage, false);
+    let texel = |mip: u32| -> [u8; 4] {
+        match mip {
+            0 => [10, 20, 30, 255],
+            1 => [40, 50, 60, 255],
+            _ => [70, 80, 90, 255],
+        }
+    };
+    for mip in 0..3u32 {
+        let side = 4 >> mip;
+        b.write_texture(
+            &TextureRegion {
+                mip,
+                ..layer_at(&t, 0, 0, 0, false)
+            },
+            Extent {
+                width: side,
+                height: side,
+                depth_or_layers: 1,
+            },
+            &texel(mip).repeat((side * side) as usize),
+            4 * side,
+            side,
+            WriteMode::Ordered,
+        );
+    }
+    let both = kit::view(&mut b, &t, f, ViewDimension::D2, 0, 2, 0, 1);
+    let first = kit::view(&mut b, &t, f, ViewDimension::D2, 0, 1, 0, 1);
+    let upper = kit::view(&mut b, &t, f, ViewDimension::D2, 1, 2, 0, 1);
+    let sampler = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let kit = kit::Kit::new(&mut b);
+    let source = |binding: u32, lod: f32| {
+        format!(
+            "
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding({binding}) var t: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {{
+    return vec4<f32>(f32(i % 2u) * 4.0 - 1.0, f32(i / 2u) * 4.0 - 1.0, 0.5, 1.0);
+}}
+@fragment fn fs() -> @location(0) vec4<f32> {{
+    return textureSampleLevel(t, s, vec2<f32>(0.5), {lod:.1});
+}}
+"
+        )
+    };
+    let target = kit::texture(
+        &mut b,
+        TextureDimension::D2,
+        f,
+        [1, 1, 1],
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+        false,
+    );
+    let tv = kit::target(&mut b, &target, f, 0, 0);
+    let vp = [kit::viewport(0.0, 0.0, 1.0, 1.0)];
+    let u = kit::texture(
+        &mut b,
+        TextureDimension::D2,
+        Format::Rgba8Uint,
+        [4, 4, 1],
+        2,
+        usage,
+        false,
+    );
+    // Each fetch's level, and the draws right after it.
+    for (fetched, first_view) in [(1u32, 0), (1, 1), (0, 0)] {
+        b.copy_texture(
+            &TextureRegion {
+                mip: fetched,
+                ..layer_at(&t, 0, 0, 0, false)
+            },
+            &TextureRegion {
+                mip: fetched,
+                ..layer_at(&u, 0, 0, 0, false)
+            },
+            Extent {
+                width: 4 >> fetched,
+                height: 4 >> fetched,
+                depth_or_layers: 1,
+            },
+        );
+        // Right after the fetch, a draw whose view names the levels a wrong record of the fetch's
+        // would hold: levels 0 and 1, then (after a second fetch of level 1) levels 1 and 2 after
+        // one of level 1; level 0 alone after one of level 0.
+        let draws = match (fetched, first_view) {
+            (1, 0) => [
+                (&both, 0.0, 0),
+                (&both, 1.0, 1),
+                (&first, 1.0, 0),
+                (&upper, 1.0, 2),
+            ],
+            (1, _) => [
+                (&upper, 1.0, 2),
+                (&both, 0.0, 0),
+                (&both, 1.0, 1),
+                (&first, 1.0, 0),
+            ],
+            _ => [
+                (&first, 1.0, 0),
+                (&both, 0.0, 0),
+                (&both, 1.0, 1),
+                (&upper, 1.0, 2),
+            ],
+        };
+        for (view, lod, level) in draws {
+            let p = kit::program(&mut b, &source(32, lod), "vs", "fs");
+            let set = b
+                .create_binding_set(&[
+                    BindingEntry {
+                        binding: 16,
+                        stages: StageSet::FRAGMENT,
+                        resource: BindingResource::Sampler(&sampler),
+                    },
+                    BindingEntry {
+                        binding: 32,
+                        stages: StageSet::FRAGMENT,
+                        resource: BindingResource::Texture(view),
+                    },
+                ])
+                .expect("create_binding_set");
+            b.begin_pass(&kit::pass(&tv, [0; 4], None));
+            b.draw(&kit::call(
+                &kit,
+                &p,
+                Some(&set),
+                &vp,
+                Topology::TriangleList,
+                3,
+            ));
+            b.end_pass();
+            let got = kit::read(&mut b, &target, 0, 0, [1, 1, 1], 4, false);
+            assert_eq!(b.status(), DeviceStatus::Ok);
+            assert_eq!(
+                got,
+                texel(level),
+                "after a fetch of level {fetched}: level {lod} of the view of {}",
+                if std::ptr::eq(view, &first) {
+                    "level 0"
+                } else if std::ptr::eq(view, &both) {
+                    "levels 0 and 1"
+                } else {
+                    "levels 1 and 2"
+                }
+            );
+        }
+    }
+}
+
 /// 16-bit floats and R11G11B10, which GL does not read back, read back as stored (NaN payloads,
 /// infinities and denormals included) through their bits drawn into the unsigned integer twin
 /// (`CopyThroughBuffer`): now, later, and into a buffer, from a region of a layer of a level.

@@ -509,12 +509,12 @@ impl<B: Gpu> PassTracker<B> {
             .targets
             .clone()
             .ok_or(GpuError::Invalid("a draw with no targets set"))?;
+        // The pass's own size (the depth target's where there is one) starts the common area.
         let sizes = targets
             .colors
             .iter()
             .flatten()
             .flat_map(|c| core::iter::once(&c.target).chain(&c.resolve))
-            .chain(&targets.depth)
             .map(|t| (t.width, t.height));
         let size = targets
             .depth

@@ -5029,6 +5029,100 @@ pub fn stencil_copies_take_each_field_of_their_own_region<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Stencil writes and reads land in the level and layer they name, and programs read them there:
+/// a 4 by 4 texture of two levels and two layers, of `stencil8` and of `depth24plus-stencil8` where
+/// the back end copies it out, each subresource's stencil written with bytes of its own; then a
+/// buffer copied into both layers of level 1 in one copy. Each subresource's stencil reads back as
+/// its last bytes, and where the format samples, a program loading the texel at (1, 1) of each
+/// subresource through a stencil view of every level and layer reads it (as red over 255).
+pub fn stencil_writes_land_in_the_level_and_layer_they_name<B: Gpu>(mut b: B) {
+    const LOAD: &str = "
+@group(0) @binding(37) var t: texture_2d_array<u32>;
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let k = min(i32(at.x), 3);
+    return vec4<f32>(f32(textureLoad(t, vec2<i32>(1, 1), k % 2, k / 2).r) / 255.0, 0.0, 0.0, 1.0);
+}
+";
+    for format in [Format::Stencil8, Format::Depth24PlusStencil8] {
+        let uses = b.caps().formats.uses[format as usize];
+        if !uses.contains(FormatUse::COPY_OUT) {
+            continue;
+        }
+        let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE;
+        let t = texture(&mut b, format, (4, 4), 2, 2, usage);
+        let side = |mip: u32| 4u32 >> mip;
+        let at = |mip, layer| TextureRegion {
+            stencil: true,
+            ..region(&t, mip, layer, 0, 0)
+        };
+        let mut held = [[Vec::new(), Vec::new()], [Vec::new(), Vec::new()]];
+        for mip in 0..2u32 {
+            for layer in 0..2u32 {
+                let n = side(mip) * side(mip);
+                let bytes = pattern(n as usize, (16 * mip + 4 * layer + 1) as u8);
+                b.write_texture(
+                    &at(mip, layer),
+                    extent(side(mip), side(mip), 1),
+                    &bytes,
+                    side(mip),
+                    side(mip),
+                    WriteMode::Ordered,
+                );
+                held[mip as usize][layer as usize] = bytes;
+            }
+        }
+        let copied = pattern(8, 200);
+        let src = buffer(&mut b, 8, BufferUsage::COPY_SRC | BufferUsage::COPY_DST);
+        b.write_buffer(&src, 0, &copied, WriteMode::Ordered);
+        b.copy_buffer_to_texture(
+            &CopyBufferTexture {
+                buffer: &src,
+                offset: 0,
+                row_pitch: 2,
+                rows_per_layer: 2,
+            },
+            &at(1, 0),
+            extent(2, 2, 2),
+        );
+        held[1] = [copied[..4].to_vec(), copied[4..].to_vec()];
+        for mip in 0..2u32 {
+            for layer in 0..2u32 {
+                assert_eq!(
+                    read_texture(&mut b, at(mip, layer), extent(side(mip), side(mip), 1), 1),
+                    held[mip as usize][layer as usize],
+                    "{format:?} level {mip}, layer {layer}"
+                );
+            }
+        }
+        if uses.contains(FormatUse::SAMPLE) {
+            let v = b
+                .create_view(
+                    &t,
+                    &TextureViewDesc {
+                        format,
+                        dimension: ViewDimension::D2Array,
+                        base_mip: 0,
+                        mip_count: 2,
+                        base_layer: 0,
+                        layer_count: 2,
+                        stencil: true,
+                    },
+                )
+                .expect("create_view");
+            let got = drawn_row(&mut b, &format!("{ROW_VS}{LOAD}"), 37, &v, false);
+            let want: Vec<u8> = (0..4usize)
+                .flat_map(|k| {
+                    let (mip, layer) = (k / 2, k % 2);
+                    let texel = held[mip][layer][side(mip as u32) as usize + 1];
+                    [texel, 0, 0, 255]
+                })
+                .collect();
+            assert_eq!(got[..16], want, "{format:?} loaded through a stencil view");
+        }
+        ok(&mut b);
+    }
+}
+
 /// The same for the depth and stencil formats a back end copies out, each written with values a
 /// draw writes exactly (float depth in eighths, 16-bit depth and stencil any), 24-bit depth and the
 /// formats with both, each aspect read back: a back end whose API copies these only between
@@ -6381,8 +6475,9 @@ pub fn texture_writes_land_in_the_level_and_layer_they_name<B: Gpu>(mut b: B) {
 
 /// Writes and copies between a buffer and a texture reach the 3D slices or the layers their
 /// region names: a 2 by 2 by 3 3D texture and a 2 by 2 2D array of 3 layers, each of
-/// `rgba8unorm`, and of `b5g6r5unorm` and `rgba8snorm` where the back end copies them out, are
-/// written whole, then
+/// `rgba8unorm`, and of `b5g6r5unorm`, `rgba8snorm` and `rgb9e5ufloat` (which a back end that
+/// cannot read it back keeps on the host) where the back end copies them out, are written whole,
+/// then
 /// slice or layer 1 written from bytes and 2 copied from a buffer (rows packed tight). Slice or
 /// layer 0 keeps its texels and 1 and 2 hold the new ones; 1 and 2 copied into a buffer give the
 /// same bytes.
@@ -6394,6 +6489,7 @@ pub fn buffer_and_texture_copies_reach_the_3d_slices_they_name<B: Gpu>(mut b: B)
                 (d, Format::Rgba8Unorm, 4u32),
                 (d, Format::B5g6r5Unorm, 2),
                 (d, Format::Rgba8Snorm, 4),
+                (d, Format::Rgb9e5Float, 4),
             ]
         });
     for (dimension, format, texel) in cases {
@@ -6494,6 +6590,9 @@ fn exact_texels(format: Format, n: usize, seed: u8) -> Vec<u8> {
         Format::R32Float | Format::Depth32Float => (0..n)
             .flat_map(|i| (f32::from(at(i) % 8) / 8.0).to_le_bytes())
             .collect(),
+        Format::Rgba32Float => (0..4 * n)
+            .flat_map(|i| (f32::from(at(i) % 8) / 8.0).to_le_bytes())
+            .collect(),
         Format::Rgba16Float => (0..4 * n)
             .flat_map(|i| (0x3c00u16 | u16::from(at(i)) & 0x7ff).to_le_bytes())
             .collect(),
@@ -6514,7 +6613,8 @@ fn exact_texels(format: Format, n: usize, seed: u8) -> Vec<u8> {
 
 /// Copies between subresources of two textures, and between a buffer and a subresource, land in
 /// the levels, layers and places they name, on every route a back end takes for the formats: the
-/// same colour format (`rgba8unorm`, `rgba8snorm`, `r32float`, `rgba16float`), two colour formats
+/// same colour format (`rgba8unorm`, `rgba8snorm`, `r32float`, `rgba16float`, `rgba32float`, whose
+/// texels `readPixels` reads as stored), two colour formats
 /// of one typeless group (`rgba8unorm` into `rgba8uint`), a colour format and a depth format of
 /// one group (`r32float` into `depth32float`), and the same depth or stencil format
 /// (`depth32float`, `depth16unorm`, `stencil8`'s stencil), each where the back end copies both
@@ -6530,6 +6630,7 @@ pub fn copies_land_in_the_level_layer_and_place_they_name<B: Gpu>(mut b: B) {
         (Format::Rgba8Snorm, Format::Rgba8Snorm),
         (Format::R32Float, Format::R32Float),
         (Format::Rgba16Float, Format::Rgba16Float),
+        (Format::Rgba32Float, Format::Rgba32Float),
         (Format::Rgba8Unorm, Format::Rgba8Uint),
         (Format::R32Float, Format::Depth32Float),
         (Format::Depth32Float, Format::Depth32Float),
@@ -6744,6 +6845,187 @@ pub fn copies_land_in_the_level_and_face_of_one_layer_and_cube_textures<B: Gpu>(
                 assert_eq!(got, want, "{layers} layers: level {mip}, layer {layer}");
             }
         }
+        ok(&mut b);
+    }
+}
+
+/// Row 0 of a 16 by 16 `rgba8unorm` target that `source`'s `fs` fills with the texture view `v`
+/// on `binding`, and where `sampled`, a nearest sampler on binding 16: the pixel at column x is
+/// what `fs` returns there.
+fn drawn_row<B: Gpu>(
+    b: &mut B,
+    source: &str,
+    binding: u32,
+    v: &B::TextureView,
+    sampled: bool,
+) -> Vec<u8> {
+    const N: u32 = 16;
+    let sampler = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let mut entries = vec![BindingEntry {
+        binding,
+        stages: StageSet::FRAGMENT,
+        resource: BindingResource::Texture(v),
+    }];
+    if sampled {
+        entries.push(BindingEntry {
+            binding: 16,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Sampler(&sampler),
+        });
+    }
+    let set = b.create_binding_set(&entries).expect("create_binding_set");
+    let (target, tv) = rgba8_target(b, N);
+    let quad = vertex_buffer(b, &QUAD);
+    let bl = blend(b, opaque());
+    let ds = depth_test(b, None, false);
+    let rs = raster(b, CullMode::None);
+    let vl = positions(b);
+    let vp = viewport(N, N);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    let p = program(b, source, "vs", "fs");
+    pass_of(
+        b,
+        &color_pass::<B>(&tv, LoadOp::Clear([0; 4])),
+        &[DrawCall {
+            bindings: [Some(&set), None, None, None],
+            ..call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(0, 4),
+            )
+        }],
+    );
+    read_texture(b, region(&target, 0, 0, 0, 0), extent(N, 1, 1), 4)
+}
+
+/// The full-screen quad's vertex stage of the programs [`drawn_row`] draws.
+const ROW_VS: &str = "
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+";
+
+/// A `bc1-rgba-unorm` block every texel of which is the colour of `rgb` (5, 6 and 5 bits): colour 0
+/// is that colour and colour 1 is 0, so colour 0 is the larger and the block has four colours, and
+/// every index is 0, which picks colour 0.
+fn bc1_solid(rgb: [u16; 3]) -> [u8; 8] {
+    let c0 = (rgb[0] << 11 | rgb[1] << 5 | rgb[2]).to_le_bytes();
+    [c0[0], c0[1], 0, 0, 0, 0, 0, 0]
+}
+
+/// Block-compressed writes land in the level, layer and face they name, as programs read them: 4
+/// by 4 `bc1-rgba-unorm` textures of two levels (level 1 is 2 by 2 texels, written as its one 4 by
+/// 4 block), of one layer, of two layers, and a cube. Subresource k (level-major: k = level *
+/// layers + layer) is one block of colour (2 + 2k, 63 - 4k, 31 - 2k) in 5, 6 and 5 bits, which
+/// decodes to each channel's value over its maximum, as 8-bit unorm within 1. A program reads every
+/// subresource through a view of every level and layer (textureLoad, or for the cube a sample
+/// towards the face's centre at the level), one a column.
+pub fn block_compressed_writes_land_in_the_level_layer_and_face_they_name<B: Gpu>(mut b: B) {
+    let format = Format::Bc1RgbaUnorm;
+    if !b.caps().formats.uses[format as usize].contains(FormatUse::SAMPLE) {
+        return;
+    }
+    const LAYERS_2D: &str = "
+@group(0) @binding(32) var t: texture_2d<f32>;
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return textureLoad(t, vec2<i32>(0, 0), min(i32(at.x), 1));
+}
+";
+    const LAYERS_ARRAY: &str = "
+@group(0) @binding(35) var t: texture_2d_array<f32>;
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let k = min(i32(at.x), 3);
+    return textureLoad(t, vec2<i32>(0, 0), k % 2, k / 2);
+}
+";
+    const FACES: &str = "
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(36) var t: texture_cube<f32>;
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let k = min(i32(at.x), 11);
+    var towards = array<vec3<f32>, 6>(
+        vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0),
+        vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
+    return textureSampleLevel(t, s, towards[k % 6], f32(k / 6));
+}
+";
+    let unorm =
+        |v: u16, bits: u32| ((f64::from(v) * 255.0 / f64::from((1u16 << bits) - 1)).round()) as u8;
+    for (layers, cube, dimension, binding, source) in [
+        (1u32, false, ViewDimension::D2, 32, LAYERS_2D),
+        (2, false, ViewDimension::D2Array, 35, LAYERS_ARRAY),
+        (6, true, ViewDimension::Cube, 36, FACES),
+    ] {
+        let t = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format,
+                width: 4,
+                height: 4,
+                depth_or_layers: layers,
+                mip_levels: 2,
+                samples: 1,
+                usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+                cube,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        let colour = |k: u32| [2 + 2 * k as u16, 63 - 4 * k as u16, 31 - 2 * k as u16];
+        for mip in 0..2 {
+            for layer in 0..layers {
+                b.write_texture(
+                    &region(&t, mip, layer, 0, 0),
+                    extent(4, 4, 1),
+                    &bc1_solid(colour(mip * layers + layer)),
+                    8,
+                    1,
+                    WriteMode::Ordered,
+                );
+            }
+        }
+        let v = b
+            .create_view(
+                &t,
+                &TextureViewDesc {
+                    format,
+                    dimension,
+                    base_mip: 0,
+                    mip_count: 2,
+                    base_layer: 0,
+                    layer_count: layers,
+                    stencil: false,
+                },
+            )
+            .expect("create_view");
+        let got = drawn_row(&mut b, &format!("{ROW_VS}{source}"), binding, &v, cube);
+        let read = (2 * layers) as usize;
+        let want: Vec<u8> = (0..read as u32)
+            .flat_map(|k| {
+                let [r, g, bl] = colour(k);
+                [unorm(r, 5), unorm(g, 6), unorm(bl, 5), 255]
+            })
+            .collect();
+        assert_close(&got[..4 * read], &want, 1, 4, read);
         ok(&mut b);
     }
 }
@@ -9390,7 +9672,10 @@ fn depth_words_out<B: Gpu>(
 /// The 24-bit depth words a device may sample alike (2^24 - 2 and 2^24 - 1 both sample to 1.0 where
 /// sampling multiplies by the reciprocal of 2^24 - 1 and rounds), written at level 1 of a
 /// `Depth24Plus` texture, copy out as written: the whole level, and a one-texel rectangle off its
-/// origin, each word in the low 24 bits (`DEPTH24_UNORM` promises the stored word).
+/// origin, each word in the low 24 bits (`DEPTH24_UNORM` promises the stored word). Then level 1 of
+/// a texture of three layers, each layer written with those words in another order (at (1, 1):
+/// 2^24 - 2, 2^24 - 1, 2^24 - 2), copies the texel at (1, 1) of the three layers out in one copy,
+/// each layer's own word.
 pub fn a_24_bit_depth_level_and_a_texel_off_its_origin_copy_out_as_written<B: Gpu>(mut b: B) {
     let format = Format::Depth24Plus;
     if !b.caps().features.contains(Features::DEPTH24_UNORM)
@@ -9414,6 +9699,51 @@ pub fn a_24_bit_depth_level_and_a_texel_off_its_origin_copy_out_as_written<B: Gp
     assert_eq!(low(one), [0xff_fffe], "level 1, the texel at (1, 1)");
     let one = depth_words_out(&mut b, &t, 1, 2, &words, (1, 0), (1, 1));
     assert_eq!(low(one), [0xff_ffff], "level 1, the texel at (1, 0)");
+    let layered = texture(
+        &mut b,
+        format,
+        (4, 4),
+        3,
+        2,
+        TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+    );
+    let layer_words = [
+        words,
+        [0x00_0001, 0xff_fffe, 0xff_fffe, 0xff_ffff],
+        [0xff_ffff, 0x00_0001, 0xff_ffff, 0xff_fffe],
+    ];
+    let written: Vec<u8> = layer_words
+        .iter()
+        .flatten()
+        .copied()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    b.write_texture(
+        &region(&layered, 1, 0, 0, 0),
+        extent(2, 2, 3),
+        &written,
+        8,
+        2,
+        WriteMode::Ordered,
+    );
+    let out = buffer(&mut b, 768, BufferUsage::COPY_SRC | BufferUsage::COPY_DST);
+    b.copy_texture_to_buffer(
+        &region(&layered, 1, 0, 1, 1),
+        &CopyBufferTexture {
+            buffer: &out,
+            offset: 0,
+            row_pitch: 256,
+            rows_per_layer: 1,
+        },
+        extent(1, 1, 3),
+    );
+    let got = read_buffer(&mut b, &out, 0, 768);
+    let word = |at: usize| u32::from_le_bytes(got[at..at + 4].try_into().expect("a word"));
+    assert_eq!(
+        low(vec![word(0), word(256), word(512)]),
+        layer_words.map(|w| w[3]),
+        "level 1, the texel at (1, 1) of layers 0, 1 and 2"
+    );
     ok(&mut b);
 }
 
@@ -15031,6 +15361,16 @@ macro_rules! tests {
         #[test]
         fn copies_land_in_the_level_and_face_of_one_layer_and_cube_textures() {
             $crate::copies_land_in_the_level_and_face_of_one_layer_and_cube_textures($value);
+        }
+
+        #[test]
+        fn block_compressed_writes_land_in_the_level_layer_and_face_they_name() {
+            $crate::block_compressed_writes_land_in_the_level_layer_and_face_they_name($value);
+        }
+
+        #[test]
+        fn stencil_writes_land_in_the_level_and_layer_they_name() {
+            $crate::stencil_writes_land_in_the_level_and_layer_they_name($value);
         }
 
         #[test]

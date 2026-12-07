@@ -349,6 +349,52 @@ fn region_of<O: OpenGlEs>(gpu: &Gl<O>, r: &TextureRegion<'_, Gl<O>>) -> Option<R
     })
 }
 
+/// Whether `extent` from the corner of `region` lies inside its level and texture, as the interface
+/// lets a region name (the recording back end's rule): a level the texture has, a corner on the
+/// block grid, columns and rows inside the level's whole blocks, and layers (or 3D slices) inside
+/// the level's.
+fn fits(region: &Region, extent: Extent) -> bool {
+    let d = &region.texture.desc;
+    if region.mip >= d.mip_levels {
+        return false;
+    }
+    let (bw, bh, _) = FORMAT_FACTS[d.format as usize].block;
+    let inside = |at: u32, count: u32, side: u32, block: u32| {
+        at.is_multiple_of(block)
+            && u64::from(at) + u64::from(count)
+                <= u64::from((side >> region.mip).max(1).next_multiple_of(block))
+    };
+    let first = corner(region)[2];
+    inside(region.origin.x, extent.width, d.width, bw)
+        && inside(region.origin.y, extent.height, d.height, bh)
+        && u64::from(first) + u64::from(extent.depth_or_layers)
+            <= u64::from(host::slices(d, region.mip))
+}
+
+/// The region `r` names over `extent`, while its texture is not destroyed and the region fits
+/// ([`fits`]); else the call broke the interface's rules, and the device is lost.
+fn placed<O: OpenGlEs>(
+    gpu: &mut Gl<O>,
+    r: &TextureRegion<'_, Gl<O>>,
+    extent: Extent,
+) -> Option<Region> {
+    let Some(region) = region_of(gpu, r) else {
+        invalid(gpu, GpuError::GONE.into());
+        return None;
+    };
+    if !fits(&region, extent) {
+        invalid(
+            gpu,
+            format!(
+                "a region of {:?} at level {}, layer {}, {:?} outside its level",
+                extent, region.mip, region.layer, region.origin
+            ),
+        );
+        return None;
+    }
+    Some(region)
+}
+
 /// The buffer part `p` names, while its buffer is not destroyed.
 fn place_of<O: OpenGlEs>(gpu: &Gl<O>, p: &CopyBufferTexture<'_, Gl<O>>) -> Option<Place> {
     Some(Place {
@@ -505,6 +551,22 @@ fn source_of<O: OpenGlEs>(gpu: &Gl<O>, s: &ReadSource<'_, Gl<O>>) -> Option<Sour
             extent: *extent,
         },
     })
+}
+
+/// The source `s` names for a read back, while what it names is not destroyed and a texture
+/// region fits ([`fits`]); else the call broke the interface's rules, and the device is lost.
+fn read_source<O: OpenGlEs>(
+    gpu: &mut Gl<O>,
+    s: &ReadSource<'_, Gl<O>>,
+) -> Result<Source, GpuError> {
+    let source = source_of(gpu, s).ok_or(GpuError::Invalid(GpuError::GONE))?;
+    if let Source::Texture { region, extent } = &source
+        && !fits(region, *extent)
+    {
+        invalid(gpu, format!("a read back of {extent:?} outside its level"));
+        return Err(GpuError::Invalid("webgl: a read back outside its level"));
+    }
+    Ok(source)
 }
 
 /// WebGL 2 has no resource tables, so none is ever made.
@@ -1966,10 +2028,12 @@ fn open_writes<O: OpenGlEs>(gpu: &mut Gl<O>) {
     gpu.applied.raster = 0;
 }
 
+/// The framebuffer of `key`, each attachment point's level and layer of the texture at its place
+/// in `textures`, made if new (which binds it for drawing, as `applied` records).
 fn framebuffer<O: OpenGlEs>(
     gpu: &mut Gl<O>,
     key: FramebufferKey,
-    views: &[Option<&ViewRef>],
+    textures: &[Option<&TextureRef>],
 ) -> u32 {
     if let Some(fb) = gpu.framebuffers.get(&key) {
         return *fb;
@@ -1979,11 +2043,10 @@ fn framebuffer<O: OpenGlEs>(
         let fb = platform::one(|n| gl.gen_framebuffers(n)).expect("a framebuffer object");
         gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, fb);
         let mut draw_buffers = [gles::NONE; MAX_COLOR_TARGETS];
-        for (i, view) in views.iter().enumerate() {
-            let (Some(view), Some((_, mip, layer))) = (view, key[i]) else {
+        for (i, texture) in textures.iter().enumerate() {
+            let (Some(t), Some((_, mip, layer))) = (texture, key[i]) else {
                 continue;
             };
-            let t = &view.texture;
             let point = if i < MAX_COLOR_TARGETS {
                 draw_buffers[i] = gles::COLOR_ATTACHMENT0 + i as u32;
                 gles::COLOR_ATTACHMENT0 + i as u32
@@ -2136,7 +2199,7 @@ fn texture_framebuffer<O: OpenGlEs>(
 /// drawing, as `applied` records).
 fn own_framebuffer<O: OpenGlEs>(gpu: &mut Gl<O>, parts: &[(&TextureRef, u32, u32)]) -> u32 {
     let mut key: FramebufferKey = [None; MAX_COLOR_TARGETS + 1];
-    let mut views: [Option<ViewRef>; MAX_COLOR_TARGETS + 1] = Default::default();
+    let mut textures: [Option<&TextureRef>; MAX_COLOR_TARGETS + 1] = [None; MAX_COLOR_TARGETS + 1];
     let mut colour = 0;
     for &(texture, mip, layer) in parts {
         let slot = if FORMAT_FACTS[texture.desc.format as usize].depth_stencil {
@@ -2146,22 +2209,9 @@ fn own_framebuffer<O: OpenGlEs>(gpu: &mut Gl<O>, parts: &[(&TextureRef, u32, u32
             colour - 1
         };
         key[slot] = Some((texture.id, mip, layer));
-        views[slot] = Some(Handle(Rc::new(ViewObj {
-            id: 0,
-            texture: texture.clone(),
-            desc: TextureViewDesc {
-                format: texture.desc.format,
-                dimension: ViewDimension::D2,
-                base_mip: mip,
-                mip_count: 1,
-                base_layer: layer,
-                layer_count: 1,
-                stencil: false,
-            },
-        })));
+        textures[slot] = Some(texture);
     }
-    let views = views.each_ref().map(Option::as_ref);
-    framebuffer(gpu, key, &views)
+    framebuffer(gpu, key, &textures)
 }
 
 /// Draws the depth (or with `region.stencil` the stencil) of a region into a new `r32uint` texture
@@ -2387,7 +2437,8 @@ fn fetch<O: OpenGlEs>(
 }
 
 /// Binds level `mip` of `src` alone on unit 0 for the back end's own fetches, through a nearest
-/// sampler (GLES leaves a depth texture without comparison incomplete under linear filters).
+/// sampler (GLES leaves a depth texture without comparison incomplete under linear filters). The
+/// level range is set at each fetch, and recorded as the texture's for the draws after it.
 fn bind_source<O: OpenGlEs>(gpu: &mut Gl<O>, src: &TextureRef, mip: u32) -> Result<(), GpuError> {
     let Some(raw) = src.tex() else {
         return Err(unbuilt(gpu, "fetches of multisampled textures"));
@@ -2395,11 +2446,10 @@ fn bind_source<O: OpenGlEs>(gpu: &mut Gl<O>, src: &TextureRef, mip: u32) -> Resu
     bind_scratch(gpu, src.target, raw);
     let sampler = point_sampler(gpu)?;
     let gl = &gpu.gl;
-    if src.levels.get() != (mip, mip) {
-        gl.tex_parameteri(src.target, gles::TEXTURE_BASE_LEVEL, mip as i32);
-        gl.tex_parameteri(src.target, gles::TEXTURE_MAX_LEVEL, mip as i32);
-        src.levels.set((mip, mip));
-    }
+    let levels = (mip, mip);
+    gl.tex_parameteri(src.target, gles::TEXTURE_BASE_LEVEL, levels.0 as i32);
+    gl.tex_parameteri(src.target, gles::TEXTURE_MAX_LEVEL, levels.1 as i32);
+    src.levels.set(levels);
     gl.bind_sampler(0, sampler);
     // The next draw binds its own sampler on unit 0 again.
     gpu.applied.units[0].1 = Id::MAX;
@@ -2507,7 +2557,7 @@ fn write_depth<O: OpenGlEs>(
     };
     upload(gpu, &src, extent, texels, row_pitch, rows_per_layer);
     if dst.stencil {
-        stencil_by_draw(gpu, &src, dst, extent);
+        stencil_by_draw(gpu, &scratch, dst, extent);
     } else if copy_by_draw(gpu, &src, dst, extent) {
         gpu.record_slow_path(SlowPath::DepthWrittenByDraw);
     } else {
@@ -2516,12 +2566,13 @@ fn write_depth<O: OpenGlEs>(
     destroy_held(gpu, Held::Texture(scratch));
 }
 
-/// Writes the stencil of `dst` from the `r8uint` texels of `src` (2D or 2D array), layer by
-/// layer: one draw sets the region's stencil to 0, then one per bit sets that bit where the
-/// source has it ([`SlowPath::StencilWrittenByDraw`]). Depth stays.
-fn stencil_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent: Extent) {
+/// Writes the stencil of `dst` from the `r8uint` texels of `src`, a texture of one level (2D or 2D
+/// array) holding the region's texels from its corner, a layer of it each layer of the region:
+/// one draw sets the region's stencil to 0, then one per bit sets that bit where the source has it
+/// ([`SlowPath::StencilWrittenByDraw`]). Depth stays.
+fn stencil_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &TextureRef, dst: &Region, extent: Extent) {
     gpu.record_slow_path(SlowPath::StencilWrittenByDraw);
-    let k = usize::from(src.texture.target == gles::TEXTURE_2D_ARRAY);
+    let k = usize::from(src.target == gles::TEXTURE_2D_ARRAY);
     if gpu.stencil_write[k].is_none() {
         match depth::build_stencil_write(&gpu.gl, k == 1) {
             Ok(p) => gpu.stencil_write[k] = Some(p),
@@ -2531,7 +2582,7 @@ fn stencil_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, ext
             }
         }
     }
-    if bind_source(gpu, &src.texture, src.mip).is_err() {
+    if bind_source(gpu, src, 0).is_err() {
         return fail(gpu, LossReason::OutOfMemory);
     }
     let rect = [
@@ -2551,12 +2602,7 @@ fn stencil_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, ext
         let (gl, v) = (&gpu.gl, &mut gpu.values);
         let replace = [gles::KEEP, gles::KEEP, gles::REPLACE];
         gl.use_program(program.program);
-        gl.uniform3i(
-            program.at,
-            src.origin.x as i32 - rect[0],
-            src.origin.y as i32 - rect[1],
-            (src.layer + i) as i32,
-        );
+        gl.uniform3i(program.at, -rect[0], -rect[1], i as i32);
         gl.enable(gles::STENCIL_TEST);
         v.stencil_test = true;
         gl.stencil_op(replace[0], replace[1], replace[2]);
@@ -4386,11 +4432,8 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         rows_per_layer: u32,
         mode: WriteMode,
     ) {
-        match region_of(self, region) {
-            Some(region) => {
-                write_texture_held(self, &region, extent, data, row_pitch, rows_per_layer, mode)
-            }
-            None => invalid(self, GpuError::GONE.into()),
+        if let Some(region) = placed(self, region, extent) {
+            write_texture_held(self, &region, extent, data, row_pitch, rows_per_layer, mode);
         }
     }
 
@@ -4463,7 +4506,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             self.pass_unwritten = unwritten;
             self.applied.blend = 0;
         }
-        let fb = framebuffer(self, key, &views);
+        let fb = framebuffer(self, key, &views.map(|v| v.map(|v| &v.texture)));
         let gl = &self.gl;
         let mut start_discard = Points::default();
         let mut end_discard = Points::default();
@@ -4716,9 +4759,22 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         dst: &TextureRegion<'_, Self>,
         extent: Extent,
     ) {
-        match (region_of(self, src), region_of(self, dst)) {
-            (Some(src), Some(dst)) => copy_texture_held(self, &src, &dst, extent),
-            _ => invalid(self, GpuError::GONE.into()),
+        let Some(from) = placed(self, src, extent) else {
+            return;
+        };
+        // The extent counts the source's texels; the destination takes as many blocks.
+        let (sbw, sbh, _) = FORMAT_FACTS[from.texture.desc.format as usize].block;
+        let Some(to) = region_of(self, dst) else {
+            return invalid(self, GpuError::GONE.into());
+        };
+        let (dbw, dbh, _) = FORMAT_FACTS[to.texture.desc.format as usize].block;
+        let into = Extent {
+            width: extent.width.div_ceil(sbw) * dbw,
+            height: extent.height.div_ceil(sbh) * dbh,
+            depth_or_layers: extent.depth_or_layers,
+        };
+        if let Some(to) = placed(self, dst, into) {
+            copy_texture_held(self, &from, &to, extent);
         }
     }
 
@@ -4728,9 +4784,11 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         dst: &TextureRegion<'_, Self>,
         extent: Extent,
     ) {
-        match (place_of(self, src), region_of(self, dst)) {
-            (Some(src), Some(dst)) => copy_buffer_to_texture_held(self, &src, &dst, extent),
-            _ => invalid(self, GpuError::GONE.into()),
+        let Some(src) = place_of(self, src) else {
+            return invalid(self, GpuError::GONE.into());
+        };
+        if let Some(dst) = placed(self, dst, extent) {
+            copy_buffer_to_texture_held(self, &src, &dst, extent);
         }
     }
 
@@ -4740,9 +4798,11 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         dst: &CopyBufferTexture<'_, Self>,
         extent: Extent,
     ) {
-        match (region_of(self, src), place_of(self, dst)) {
-            (Some(src), Some(dst)) => copy_texture_to_buffer_held(self, &src, &dst, extent),
-            _ => invalid(self, GpuError::GONE.into()),
+        let Some(dst) = place_of(self, dst) else {
+            return invalid(self, GpuError::GONE.into());
+        };
+        if let Some(src) = placed(self, src, extent) {
+            copy_texture_to_buffer_held(self, &src, &dst, extent);
         }
     }
 
@@ -4888,7 +4948,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
     }
 
     fn read_back(&mut self, src: &ReadSource<'_, Self>) -> Result<Self::Readback, GpuError> {
-        let src = source_of(self, src).ok_or(GpuError::Invalid(GpuError::GONE))?;
+        let src = read_source(self, src)?;
         let r = read_back_held(self, &src)?;
         let number = id(self);
         self.objects.readbacks.insert(number, r);
@@ -5180,7 +5240,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         src: &ReadSource<'_, Self>,
         dst: &mut [u8],
     ) -> Result<(), GpuError> {
-        let src = source_of(self, src).ok_or(GpuError::Invalid(GpuError::GONE))?;
+        let src = read_source(self, src)?;
         read_back_now_held(self, &src, dst)
     }
 
@@ -5980,12 +6040,12 @@ fn write_texture_held<O: OpenGlEs>(
     let snorm = format::signed_normalised(t.desc.format);
     let level = 1 << region.mip;
     if snorm && host::covers_level(&t.desc, region.mip, corner, size) {
-        // Every texel of the level is the host's again.
+        // Every texel of the level is the host's again. Whether it holds a minimum is the write's
+        // alone, which the marks below take.
         t.drawn.set(t.drawn.get() & !level);
-        t.minimum.set(t.minimum.get() & !level);
     }
-    let wrote_minimum = snorm
-        && host::write_holds_minimum(&t.desc, region.mip, corner, size, data, pitch, per_layer);
+    let wrote_minimum =
+        snorm && host::write_holds_minimum(&t.desc, corner, size, data, pitch, per_layer);
     if wrote_minimum {
         // Texels drawn since are read back while a draw still reads them exactly.
         if t.minimum.get() & level == 0 {

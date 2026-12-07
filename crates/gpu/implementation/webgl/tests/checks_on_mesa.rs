@@ -81,6 +81,31 @@ fn signed_normalised_minimum_judged_by_whole_components() {
 }
 
 #[test]
+fn signed_normalised_levels_drawn_read_back_at_their_level() {
+    reached(checks::signed_normalised_levels_drawn_read_back_at_their_level);
+}
+
+#[test]
+fn signed_normalised_marks_follow_each_level() {
+    reached(checks::signed_normalised_marks_follow_each_level);
+}
+
+#[test]
+fn regions_outside_their_level_lose_the_device() {
+    reached(checks::regions_outside_their_level_lose_the_device);
+}
+
+#[test]
+fn a_view_in_another_format_reads_every_level_and_slice() {
+    reached(checks::a_view_in_another_format_reads_every_level_and_slice);
+}
+
+#[test]
+fn a_draw_after_an_own_fetch_reads_its_views_levels() {
+    reached(checks::a_draw_after_an_own_fetch_reads_its_views_levels);
+}
+
+#[test]
 fn mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program() {
     reached(checks::mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program);
 }
