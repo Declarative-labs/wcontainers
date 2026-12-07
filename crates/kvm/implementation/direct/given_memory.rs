@@ -41,63 +41,48 @@ fn a_length_of_zero_is_refused() {
 }
 
 #[test]
-fn bytes_by_value_are_all_or_none_up_to_the_end() {
+fn bytes_by_value_are_the_bytes_at_their_offset_up_to_the_end() {
     let machine = machine();
     let mut memory = memory(&machine, 0, FIRST);
     let end = LENGTH as u64;
     assert_eq!(memory.len(), end);
-    assert!(memory.write_array_at(end - 4, [1, 2, 3, 4]));
-    assert_eq!(memory.read_array_at::<4>(end - 4), Some([1, 2, 3, 4]));
-    assert!(
-        !memory.write_array_at(end - 3, [9; 4]),
-        "one byte would lie past the end"
-    );
-    assert_eq!(
-        memory.read_array_at::<3>(end - 3),
-        Some([2, 3, 4]),
-        "a refused store stores none"
-    );
-    assert_eq!(memory.read_array_at::<4>(end - 3), None);
-    assert!(memory.write_array_at(0, [5]));
-    assert_eq!(memory.read_array_at::<2>(0), Some([5, 0]));
+    memory.write_array_at(end - 4, [1, 2, 3, 4]);
+    assert_eq!(memory.read_array_at::<4>(end - 4), [1, 2, 3, 4]);
+    assert_eq!(memory.read_array_at::<3>(end - 3), [2, 3, 4]);
+    memory.write_array_at(0, [5]);
+    assert_eq!(memory.read_array_at::<2>(0), [5, 0]);
 }
 
 #[test]
-fn bytes_through_buffers_stop_at_the_end() {
+fn bytes_through_buffers_are_the_bytes_at_their_offset_up_to_the_end() {
     let machine = machine();
     let mut memory = memory(&machine, 0, FIRST);
     let end = LENGTH as u64;
-    assert_eq!(memory.write_at(end - 3, &[6, 7]), 2);
-    assert_eq!(memory.write_at(end - 1, &[8, 9]), 1);
-    let mut into = [u8::MAX; 4];
-    assert_eq!(memory.read_at(end - 3, &mut into), 3);
-    assert_eq!(into, [6, 7, 8, u8::MAX]);
-    assert_eq!(memory.read_at(end, &mut into), 0);
-    assert_eq!(memory.write_at(end, &[1]), 0);
+    memory.write_at(end - 3, &[6, 7]);
+    memory.write_at(end - 1, &[8]);
+    let mut into = [u8::MAX; 3];
+    memory.read_at(end - 3, &mut into);
+    assert_eq!(into, [6, 7, 8]);
+    let mut nothing = [u8::MAX; 0];
+    memory.read_at(end, &mut nothing);
+    memory.write_at(end, &[]);
+    assert_eq!(memory.read_array_at::<3>(end - 3), [6, 7, 8]);
 }
 
 #[test]
-fn a_copy_takes_as_many_bytes_as_both_hold() {
+fn a_copy_takes_the_bytes_asked_for() {
     let machine = machine();
     let mut source = memory(&machine, 0, FIRST);
     let mut target = memory(&machine, 1, SECOND);
     let end = LENGTH as u64;
-    assert!(source.write_array_at(16, [10, 11, 12, 13]));
-    assert!(source.write_array_at(end - 1, [14]));
-    assert_eq!(
-        target.copy_from(end - 2, &source, 16, 4),
-        2,
-        "the target holds two bytes from the offset"
-    );
-    assert_eq!(target.read_array_at::<2>(end - 2), Some([10, 11]));
-    assert_eq!(
-        target.copy_from(32, &source, end - 1, 4),
-        1,
-        "the source holds one byte from the offset"
-    );
-    assert_eq!(target.read_array_at::<2>(32), Some([14, 0]));
-    assert_eq!(target.copy_from(48, &source, 17, 3), 3);
-    assert_eq!(target.read_array_at::<4>(48), Some([11, 12, 13, 0]));
+    source.write_array_at(16, [10, 11, 12, 13]);
+    source.write_array_at(end - 1, [14]);
+    target.copy_from(end - 2, &source, 16, 2);
+    assert_eq!(target.read_array_at::<2>(end - 2), [10, 11]);
+    target.copy_from(32, &source, end - 1, 1);
+    assert_eq!(target.read_array_at::<2>(32), [14, 0]);
+    target.copy_from(48, &source, 17, 3);
+    assert_eq!(target.read_array_at::<4>(48), [11, 12, 13, 0]);
 }
 
 #[test]

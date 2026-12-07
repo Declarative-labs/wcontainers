@@ -18,11 +18,11 @@ pub fn gives_zeroed_memory_that_holds_what_is_written<T: Kvm>(_: T) {
     };
     assert_eq!(memory.len(), length as u64);
     let mut read = vec![u8::MAX; length];
-    assert_eq!(memory.read(&mut read), length);
+    memory.read(&mut read);
     assert!(read.iter().all(|byte| *byte == 0), "fresh memory is zeroed");
     let written: Vec<u8> = (0..length).map(|offset| offset as u8).collect();
-    assert_eq!(memory.write(&written), length);
-    assert_eq!(memory.read(&mut read), length);
+    memory.write(&written);
+    memory.read(&mut read);
     assert!(read == written);
 }
 
@@ -50,12 +50,12 @@ pub fn gives_memory_again_to_another_machine<T: Kvm>(_: T) {
     let written: Vec<u8> = (0..length)
         .map(|offset| (offset as u8).reverse_bits())
         .collect();
-    assert_eq!(memory.write(&written), length);
+    memory.write(&written);
     drop(first);
     let second = make_machine();
     assert!(T::set_user_memory_region_again(&second, 0, start, &memory).is_ok());
     let mut read = vec![u8::MIN; length];
-    assert_eq!(memory.read(&mut read), length);
+    memory.read(&mut read);
     assert!(read == written, "memory given again holds what it held");
 }
 

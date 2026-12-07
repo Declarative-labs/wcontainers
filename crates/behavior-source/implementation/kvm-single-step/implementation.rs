@@ -936,20 +936,24 @@ impl KvmSingleStepMachine {
         self.write_bytes(at, &entry.to_le_bytes());
     }
 
-    fn read_bytes(&self, at: u64, into: &mut [u8]) {
-        let length = into.len();
-        if self.memory.read_at(Self::offset(at), into) != length {
-            panic!("{at:#x} and {length:#x} bytes on lie past guest memory");
+    /// The offset of the `length` bytes from `at` in guest memory, which they must lie inside, as `read_at` and
+    /// `write_at` require.
+    fn inside(&self, at: u64, length: usize) -> u64 {
+        let offset = Self::offset(at);
+        match offset.checked_add(length as u64) {
+            Some(end) if end <= self.memory.len() => offset,
+            _ => panic!("{at:#x} and {length:#x} bytes on lie past guest memory"),
         }
     }
 
+    fn read_bytes(&self, at: u64, into: &mut [u8]) {
+        let offset = self.inside(at, into.len());
+        self.memory.read_at(offset, into);
+    }
+
     fn write_bytes(&mut self, at: u64, bytes: &[u8]) {
-        if self.memory.write_at(Self::offset(at), bytes) != bytes.len() {
-            panic!(
-                "{at:#x} and {:#x} bytes on lie past guest memory",
-                bytes.len()
-            );
-        }
+        let offset = self.inside(at, bytes.len());
+        self.memory.write_at(offset, bytes);
     }
 
     fn read_slot(&self, slot: u64) -> Slot {

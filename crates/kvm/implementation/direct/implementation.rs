@@ -8,7 +8,7 @@ use kvm_ioctls::VmFd;
 use memmap2::{MmapOptions, MmapRaw};
 use thiserror::Error;
 use wcontainers_kvm::Kvm;
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// KVM, called directly through kvm-ioctls.
@@ -131,33 +131,27 @@ impl VolatileBytes for GuestMemory {
         self.bytes.len()
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         self.bytes.read_array_at(offset)
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
-        self.bytes.read_at(offset, into)
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
+        self.bytes.read_at(offset, into);
     }
 }
 
 /// Forwards to the base type.
 impl VolatileBytesMut for GuestMemory {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        self.bytes.write_array_at(offset, bytes)
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+        self.bytes.write_array_at(offset, bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
-        self.bytes.write_at(offset, bytes)
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+        self.bytes.write_at(offset, bytes);
     }
 
-    fn copy_from(
-        &mut self,
-        offset: u64,
-        source: &GuestMemory,
-        source_offset: u64,
-        length: usize,
-    ) -> usize {
+    fn copy_from(&mut self, offset: u64, source: &GuestMemory, source_offset: u64, length: usize) {
         self.bytes
-            .copy_from(offset, &source.bytes, source_offset, length)
+            .copy_from(offset, &source.bytes, source_offset, length);
     }
 }

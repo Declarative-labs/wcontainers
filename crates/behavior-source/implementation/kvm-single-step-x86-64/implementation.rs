@@ -77,13 +77,14 @@ impl Drop for PooledMemory {
 /// Gives the machine its memory: that of a machine dropped before, zeroed, or else fresh memory from KVM.
 fn give_memory(machine: &VmFd) -> Result<GuestMemory, SetUpError> {
     let unused = UNUSED_MEMORY.lock().unwrap_or_else(PoisonError::into_inner).pop();
-    let Some(memory) = unused else {
+    let Some(mut memory) = unused else {
         return DirectKvm::set_user_memory_region(machine, 0, 0, MEMORY_BYTES as usize)
             .map_err(|error| refused("giving KVM the memory", error));
     };
     let zeros = vec![0; ZEROED_AT_ONCE];
     for start in (0..memory.len()).step_by(ZEROED_AT_ONCE) {
-        assert_eq!(memory.write_at(start, &zeros), ZEROED_AT_ONCE, "inside guest memory");
+        let length = ZEROED_AT_ONCE.min((memory.len() - start) as usize);
+        memory.write_at(start, &zeros[..length]);
     }
     DirectKvm::set_user_memory_region_again(machine, 0, 0, &memory)
         .map_err(|error| refused("giving KVM the memory again", error))?;
@@ -821,10 +822,16 @@ impl SingleStepMachine {
         self.memory.0.as_ref().expect("the memory goes to the pool only when the machine is dropped")
     }
 
+    /// The guest memory to write, which is in the pool only once the machine is dropped.
+    fn guest_memory_mut(&mut self) -> &mut GuestMemory {
+        self.memory.0.as_mut().expect("the memory goes to the pool only when the machine is dropped")
+    }
+
     /// Copies the guest's bytes from `at` into the buffer, which it fills.
     fn read_into(&self, at: u64, into: &mut [u8]) {
-        let length = into.len();
-        assert_eq!(self.guest_memory().read_at(at, into), length, "inside guest memory");
+        let memory = self.guest_memory();
+        assert!(is_inside(memory.len(), at, into.len()), "inside guest memory");
+        memory.read_at(at, into);
     }
 
     fn read_bytes(&self, at: u64, length: u64) -> Vec<u8> {
@@ -834,7 +841,9 @@ impl SingleStepMachine {
     }
 
     fn write_bytes(&mut self, at: u64, bytes: &[u8]) {
-        assert_eq!(self.guest_memory().write_at(at, bytes), bytes.len(), "inside guest memory");
+        let memory = self.guest_memory_mut();
+        assert!(is_inside(memory.len(), at, bytes.len()), "inside guest memory");
+        memory.write_at(at, bytes);
     }
 
     fn fill_zeros(&mut self, at: u64, length: u64) {
@@ -1255,3 +1264,8 @@ fn compose_page(page: u64, memory: &[MemoryDelta<'_, X86_64>], bytes: &mut [u8])
 
 // The default MXCSR a state starts from fits what the handler loads.
 const _: () = assert!(MXCSR_DEFAULT <= u16::MAX as u32);
+
+/// Whether the `length` bytes from `at` lie inside memory of `size` bytes, as `read_at` and `write_at` require.
+fn is_inside(size: u64, at: u64, length: usize) -> bool {
+    at.checked_add(length as u64).is_some_and(|end| end <= size)
+}

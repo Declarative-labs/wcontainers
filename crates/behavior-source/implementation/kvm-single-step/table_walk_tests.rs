@@ -65,22 +65,14 @@ pub(crate) struct Walk {
 /// Reads one 8-byte descriptor at a guest-physical address.
 pub(crate) fn read_descriptor(chip: &KvmSingleStepMachine, at: u64) -> u64 {
     let mut bytes = [0; 8];
-    assert_eq!(
-        chip.memory.read_at(at - GUEST_MEMORY_START, &mut bytes),
-        8,
-        "{at:#x}"
-    );
+    chip.memory.read_at(at - GUEST_MEMORY_START, &mut bytes);
     u64::from_le_bytes(bytes)
 }
 
 /// Reads one page of guest-physical memory.
 pub(crate) fn read_page(chip: &KvmSingleStepMachine, at: u64) -> Vec<u8> {
     let mut bytes = vec![0; PAGE_SIZE as usize];
-    assert_eq!(
-        chip.memory.read_at(at - GUEST_MEMORY_START, &mut bytes),
-        PAGE_SIZE as usize,
-        "{at:#x}"
-    );
+    chip.memory.read_at(at - GUEST_MEMORY_START, &mut bytes);
     bytes
 }
 

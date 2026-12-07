@@ -146,10 +146,7 @@ const BLOCK_UXN: u64 = 1 << 54;
 /// Reads the 512 entries of the table at the guest-physical address.
 fn read_table(chip: &crate::KvmSingleStepMachine, table: u64) -> Vec<u64> {
     let mut bytes = vec![0; PAGE_SIZE as usize];
-    assert_eq!(
-        chip.memory.read_at(table - MEMORY_BASE, &mut bytes),
-        bytes.len()
-    );
+    chip.memory.read_at(table - MEMORY_BASE, &mut bytes);
     bytes
         .chunks(8)
         .map(|entry| u64::from_le_bytes(entry.try_into().unwrap_or_default()))
@@ -208,10 +205,7 @@ fn the_set_up_writes_the_handler_and_the_registers_its_entry_needs() {
     };
     let linear = |address: u64| 0xFFFF_0000_0000_0000 + address;
     let mut code = vec![0; HANDLER_CODE.len()];
-    assert_eq!(
-        chip.memory.read_at(HANDLER - MEMORY_BASE, &mut code),
-        code.len()
-    );
+    chip.memory.read_at(HANDLER - MEMORY_BASE, &mut code);
     assert!(code == HANDLER_CODE, "the handler's code");
     assert_eq!(
         (chip.entry, chip.entry_pstate),
