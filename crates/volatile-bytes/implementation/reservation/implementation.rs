@@ -70,10 +70,35 @@ impl<Reservation: SharedVolatileBytesMut> VolatileBytes for ReservedBytes<Reserv
 }
 
 impl<Reservation: SharedVolatileBytesMut> VolatileBytesMut for ReservedBytes<Reservation> {
+    closed spec fn write_log_sequence(&self) -> Seq<
+        wcontainers_volatile_bytes::memory_allocation::MemoryWrite,
+    > {
+        self.reservation.write_log_sequence()
+    }
+
+    proof fn borrow_write_log(tracked &self) -> (tracked log:
+        &wcontainers_volatile_bytes::memory_allocation::MemoryWriteLog) {
+        self.reservation.borrow_write_log()
+    }
+
     fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
         let length = self.len();
         if offset <= length && LENGTH as u64 <= length - offset {
-            self.reservation.write_array_at(offset, bytes)
+            let written = self.reservation.write_array_at(offset, bytes);
+            proof {
+                assert(wcontainers_volatile_bytes::writes_to(
+                    old(self).spec_view_target(),
+                    offset,
+                    bytes@,
+                    LENGTH as nat,
+                ) =~= wcontainers_volatile_bytes::writes_to(
+                    old(self).reservation.spec_view_target(),
+                    offset,
+                    bytes@,
+                    LENGTH as nat,
+                ));
+            }
+            written
         } else {
             false
         }
@@ -93,6 +118,17 @@ impl<Reservation: SharedVolatileBytesMut> VolatileBytesMut for ReservedBytes<Res
         proof {
             assert forall|index: int| 0 <= index < written implies part@[index]
                 == bytes@[index] by {}
+            assert(wcontainers_volatile_bytes::writes_to(
+                old(self).spec_view_target(),
+                offset,
+                bytes@,
+                written as nat,
+            ) =~= wcontainers_volatile_bytes::writes_to(
+                old(self).reservation.spec_view_target(),
+                offset,
+                part@,
+                written as nat,
+            ));
         }
         written
     }
@@ -120,12 +156,30 @@ impl<Reservation: SharedVolatileBytesMut> VolatileBytesMut for ReservedBytes<Res
                     offset,
                     bytes,
                     moved,
+                ) && self.reservation.write_log_sequence() == old(
+                    self,
+                ).reservation.write_log_sequence() + wcontainers_volatile_bytes::writes_to(
+                    old(self).reservation.spec_view_target(),
+                    offset,
+                    bytes,
+                    moved as nat,
                 );
             assert(wcontainers_volatile_bytes::ever_holds(
                 source.spec_view_target(),
                 source_offset,
                 bytes,
                 moved,
+            ));
+            assert(wcontainers_volatile_bytes::writes_to(
+                old(self).spec_view_target(),
+                offset,
+                bytes,
+                moved as nat,
+            ) =~= wcontainers_volatile_bytes::writes_to(
+                old(self).reservation.spec_view_target(),
+                offset,
+                bytes,
+                moved as nat,
             ));
         }
         moved
@@ -190,6 +244,16 @@ impl<Reservation: SharedVolatileBytesMut> ExtendableVolatileBytesMut for Reserve
                 length <= self.reservation.spec_view_target().length,
                 old(self).spec_view_target().length <= position,
                 zeros@ == Seq::new(ZEROS_PER_WRITE as nat, |index: int| 0u8),
+                wcontainers_volatile_bytes::writes_only_between(
+                    old(self).reservation.write_log_sequence(),
+                    self.reservation.write_log_sequence(),
+                    old(self).reservation.spec_view_target(),
+                    old(self).spec_view_target().length,
+                    position,
+                ),
+                position > length ==> self.reservation.write_log_sequence() == old(
+                    self,
+                ).reservation.write_log_sequence(),
                 forall|offset: u64|
                     old(self).spec_view_target().length <= offset < position
                         ==> #[trigger] wcontainers_volatile_bytes::ever_holds(

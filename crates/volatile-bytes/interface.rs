@@ -70,6 +70,15 @@ pub trait VolatileBytes {
 }
 
 pub trait VolatileBytesMut: VolatileBytes + Sized {
+    /// The writes made through these bytes, in chronological order.
+    spec fn write_log_sequence(&self) -> Seq<crate::memory_allocation::MemoryWrite>;
+
+    proof fn borrow_write_log(tracked &self) -> (tracked log:
+        &crate::memory_allocation::MemoryWriteLog)
+        ensures
+            crate::memory_allocation::write_log_as_sequence(*log) == self.write_log_sequence(),
+    ;
+
     /// Stores the bytes by value at the offset, all of them or, if any would lie past the end, none.
     fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> (written:
         bool)
@@ -77,6 +86,9 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
             final(self).spec_view_target() == old(self).spec_view_target(),
             written <==> offset + LENGTH <= old(self).spec_view_target().length,
             written ==> ever_holds(old(self).spec_view_target(), offset, bytes@, LENGTH),
+            written ==> final(self).write_log_sequence() == old(self).write_log_sequence()
+                + writes_to(old(self).spec_view_target(), offset, bytes@, LENGTH as nat),
+            !written ==> final(self).write_log_sequence() == old(self).write_log_sequence(),
     ;
 
     /// Copies bytes from the buffer to the offset, as many as the shorter of the two holds, and returns how many; none to past the end.
@@ -86,16 +98,34 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
             final(self).spec_view_target() == old(self).spec_view_target(),
             count == copied(old(self).spec_view_target().length, offset, bytes@.len()),
             ever_holds(old(self).spec_view_target(), offset, bytes@, count),
+            final(self).write_log_sequence() == old(self).write_log_sequence() + writes_to(
+                old(self).spec_view_target(),
+                offset,
+                bytes@,
+                count as nat,
+            ),
     {
         for index in usize::MIN..bytes.len()
             invariant
                 self.spec_view_target() == old(self).spec_view_target(),
                 index as nat <= copied(old(self).spec_view_target().length, offset, bytes@.len()),
                 ever_holds(old(self).spec_view_target(), offset, bytes@, index),
+                self.write_log_sequence() == old(self).write_log_sequence() + writes_to(
+                    old(self).spec_view_target(),
+                    offset,
+                    bytes@,
+                    index as nat,
+                ),
         {
             if !self.write_array_at(offset + index as u64, [bytes[index]]) {
                 return index;
             }
+            assert(self.write_log_sequence() =~= old(self).write_log_sequence() + writes_to(
+                old(self).spec_view_target(),
+                offset,
+                bytes@,
+                (index + 1) as nat,
+            ));
         }
         bytes.len()
     }
@@ -106,6 +136,12 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
             final(self).spec_view_target() == old(self).spec_view_target(),
             count == copied(old(self).spec_view_target().length, 0, bytes@.len()),
             ever_holds(old(self).spec_view_target(), 0, bytes@, count),
+            final(self).write_log_sequence() == old(self).write_log_sequence() + writes_to(
+                old(self).spec_view_target(),
+                0,
+                bytes@,
+                count as nat,
+            ),
     {
         self.write_at(u64::MIN, bytes)
     }
@@ -134,6 +170,8 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                         count,
                     )
                     &&& ever_holds(old(self).spec_view_target(), offset, bytes, count)
+                    &&& final(self).write_log_sequence() == old(self).write_log_sequence()
+                        + writes_to(old(self).spec_view_target(), offset, bytes, count as nat)
                 },
     ;
 }
@@ -166,6 +204,7 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
         ensures
             views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
             views_bytes_of(narrowed, *old(self), offset as int, length as int),
+            final(self).write_log_sequence() == old(self).write_log_sequence(),
             final(self).spec_view_target().ownership.frac()
                 + narrowed.spec_view_target().ownership.frac() == old(
                 self,
@@ -181,6 +220,8 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             final(self).spec_view_target().ownership.frac() == old(
                 self,
             ).spec_view_target().ownership.frac() + other.spec_view_target().ownership.frac(),
+            final(self).write_log_sequence() == old(self).write_log_sequence()
+                + other.write_log_sequence(),
     ;
 }
 
@@ -196,6 +237,13 @@ pub trait ExtendableVolatileBytesMut: VolatileBytesMut {
             set is Ok ==> views_bytes_of(*final(self), *old(self), 0, length as int),
             set is Err ==> *final(self) == *old(self),
             final(self).spec_view_target().ownership == old(self).spec_view_target().ownership,
+            writes_only_between(
+                old(self).write_log_sequence(),
+                final(self).write_log_sequence(),
+                old(self).spec_view_target(),
+                old(self).spec_view_target().length,
+                final(self).spec_view_target().length,
+            ),
             forall|offset: u64, byte: u8|
                 old(self).spec_view_target().length <= offset
                     < final(self).spec_view_target().length && Self::revealed_byte_expectation()
@@ -231,6 +279,37 @@ pub open spec fn ever_holds(
             target.start as int + offset + index,
             bytes[index],
         )
+}
+
+/// The log entries of the first `count` values, each written to its own byte of the target from the offset on.
+pub open spec fn writes_to(
+    target: MemoryViewTarget,
+    offset: u64,
+    bytes: Seq<u8>,
+    count: nat,
+) -> Seq<crate::memory_allocation::MemoryWrite> {
+    Seq::new(
+        count,
+        |index: int|
+            crate::memory_allocation::MemoryWrite {
+                position: (target.start + offset + index) as nat,
+                value: bytes[index],
+            },
+    )
+}
+
+/// Whether the later log is the earlier one and then only writes to the target's bytes from `from` up to `to`.
+pub open spec fn writes_only_between(
+    earlier: Seq<crate::memory_allocation::MemoryWrite>,
+    later: Seq<crate::memory_allocation::MemoryWrite>,
+    target: MemoryViewTarget,
+    from: u64,
+    to: u64,
+) -> bool {
+    &&& earlier.is_prefix_of(later)
+    &&& forall|index: int|
+        earlier.len() <= index < later.len() ==> target.start + from <= (
+        #[trigger] later[index]).position < target.start + to
 }
 
 /// Whether bytes are a view of `length` bytes of other bytes, starting `offset` bytes in.
