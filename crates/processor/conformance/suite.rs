@@ -7,20 +7,24 @@ use wcontainers_logical_core::LogicalCore;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_processor::Processor;
 
-/// Checks that the machine has at least one core and that listing again gives the same numbers and kinds.
-pub fn lists_the_same_cores_again<
+/// Checks that the machine hands out at least one core and that no two cores have the same number.
+pub fn hands_out_each_core_with_its_own_number<
     Memory: wcontainers_memory::Memory,
     MemoryCapabilities: MemoryCapabilityTable<Memory>,
     Cores: Processor<Memory, MemoryCapabilities>,
 >(
     cores: Cores,
 ) {
-    let (Ok(first), Ok(second)) = (cores.list_cores(), cores.list_cores()) else {
-        panic!("the cores could not be listed");
+    let Ok(cores) = cores.into_cores() else {
+        panic!("the cores could not be handed out");
     };
-    assert!(!first.is_empty() && first.len() == second.len());
-    for (core, core_again) in first.iter().zip(&second) {
-        assert!(core == core_again);
+    assert!(!cores.is_empty());
+    for (position, core) in cores.iter().enumerate() {
+        assert!(
+            !cores[..position]
+                .iter()
+                .any(|other| other.core_index() == core.core_index())
+        );
     }
 }
 
@@ -32,39 +36,42 @@ pub fn runs_the_work_on_the_calling_thread<
 >(
     cores: Cores,
 ) {
-    let Ok(listed) = cores.list_cores() else {
-        panic!("the cores could not be listed");
+    let Ok(cores) = cores.into_cores() else {
+        panic!("the cores could not be handed out");
     };
-    for (number, _) in &listed {
+    for mut core in cores {
         let caller = thread::current().id();
-        let Ok(worker) = cores.run_on_core(*number, (), |_, ()| thread::current().id()) else {
+        let Ok(worker) = core.run((), |_, ()| thread::current().id()) else {
             panic!("the thread could not be held on the core");
         };
         assert!(worker == caller);
     }
 }
 
-/// Checks that the work runs once for each listed core, each run on a thread of its own with that core's kind, and that what each run returned is returned.
-pub fn runs_the_work_once_for_each_listed_core<
+/// Checks that the work runs once for each core, each run on a thread of its own with that core's kind, and that what each run returned is returned.
+pub fn runs_the_work_once_for_each_core<
     Memory: wcontainers_memory::Memory,
     MemoryCapabilities: MemoryCapabilityTable<Memory>,
     Cores: Processor<Memory, MemoryCapabilities>,
 >(
     cores: Cores,
 ) {
-    let Ok(listed) = cores.list_cores() else {
-        panic!("the cores could not be listed");
+    let Ok(cores) = cores.into_cores() else {
+        panic!("the cores could not be handed out");
     };
+    let count = cores.len();
     let started = Mutex::new(Vec::new());
     let returned: Vec<_> = thread::scope(|scope| {
-        let runs: Vec<_> = listed
-            .iter()
-            .map(|(number, _)| {
-                scope.spawn(|| {
-                    cores.run_on_core(*number, (), |core, ()| {
+        let runs: Vec<_> = cores
+            .into_iter()
+            .map(|mut core| {
+                let started = &started;
+                scope.spawn(move || {
+                    let kind = core.kind();
+                    core.run((), |core, ()| {
                         let thread = thread::current().id();
                         started.lock().unwrap().push(thread);
-                        (core.kind(), thread)
+                        (core.kind() == kind, thread)
                     })
                 })
             })
@@ -79,9 +86,9 @@ pub fn runs_the_work_once_for_each_listed_core<
             .collect()
     });
     let started = started.into_inner().unwrap();
-    assert!(returned.len() == listed.len() && started.len() == listed.len());
-    for (position, ((kind, thread), listed_core)) in returned.iter().zip(&listed).enumerate() {
-        assert!(*kind == listed_core.1);
+    assert!(returned.len() == count && started.len() == count);
+    for (position, (same_kind, thread)) in returned.iter().enumerate() {
+        assert!(*same_kind);
         assert!(*thread != thread::current().id());
         assert!(started.contains(thread));
         assert!(
@@ -99,8 +106,8 @@ pub fn runs_the_work_once_for_each_listed_core<
 macro_rules! tests {
     ($value:expr) => {
         #[test]
-        fn lists_the_same_cores_again() {
-            $crate::lists_the_same_cores_again($value);
+        fn hands_out_each_core_with_its_own_number() {
+            $crate::hands_out_each_core_with_its_own_number($value);
         }
 
         #[test]
@@ -109,8 +116,8 @@ macro_rules! tests {
         }
 
         #[test]
-        fn runs_the_work_once_for_each_listed_core() {
-            $crate::runs_the_work_once_for_each_listed_core($value);
+        fn runs_the_work_once_for_each_core() {
+            $crate::runs_the_work_once_for_each_core($value);
         }
     };
 }
