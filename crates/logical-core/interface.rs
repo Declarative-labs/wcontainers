@@ -5,6 +5,11 @@ extern crate alloc;
 use alloc::vec::Vec;
 use thiserror::Error;
 use vstd::prelude::*;
+#[allow(
+    unused_imports,
+    reason = "only specifications use it, which a build without Verus drops"
+)]
+use wcontainers_address_space::AddressSpaceCapability as _;
 use wcontainers_address_space::{AddressRange, AddressSpace, PlacedMemoryShards};
 use wcontainers_machine_owned::MachineOwned;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
@@ -414,8 +419,7 @@ pub open spec fn copy_allows_access<
     &&& copies.contains_key(capability)
     &&& copies.index(capability).contains((start, shard))
     &&& start_in_task <= address
-    &&& start + shard.backing.spec_view_target().length
-        <= MemoryCapabilities::AddressSpace::length_of(capability)
+    &&& start + shard.backing.spec_view_target().length <= capability.length()
     &&& wcontainers_address_space::shard_allows_access(
         start,
         shard,

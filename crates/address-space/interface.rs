@@ -13,6 +13,25 @@ use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
 
+/// A capability that reaches one address space.
+pub trait AddressSpaceCapability: Sized + Clone + CapabilityConfig<
+    Self,
+> + PartialEq + MachineOwned {
+    /// How many addresses the address space covers, from zero.
+    spec fn length(&self) -> u64;
+
+    /// Shows that a clone of a capability equals it.
+    proof fn lemma_clone_is_equal()
+        ensures
+            vstd::pervasive::obeys_clone_eq::<Self>(),
+    ;
+
+    fn len(&self) -> (length: u64)
+        ensures
+            length == self.length(),
+    ;
+}
+
 /// A table of memory shards under the addresses they start at, which the cores that joined it read through.
 pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + CapabilityTable<
     u64,
@@ -25,10 +44,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
     Config = Memory,
 > {
     /// A type that refers to this address space, as a capability that can be placed in some separate capability table.
-    type AddressSpaceCapability: CapabilityConfig<Self::AddressSpaceCapability> + PartialEq;
-
-    /// How many addresses the address space that a capability reaches covers, from zero.
-    spec fn length_of(capability: Self::AddressSpaceCapability) -> u64;
+    type AddressSpaceCapability: self::AddressSpaceCapability;
 
     spec fn capability(&self) -> Self::AddressSpaceCapability;
 
@@ -109,7 +125,8 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
     broadcast proof fn lemma_always_true(&self)
         ensures
             shards_are_disjoint(#[trigger] self.state()),
-            memory_shards_lie_within(self.state(), Self::length_of(self.capability())),
+            memory_shards_lie_within(self.state(), self.capability().length()),
+            self.capability().machine() == self.machine(),
             forall|shard: MemoryShard<Memory::View>| #[trigger]
                 self.create_requirements(shard) == (
                 shard.backing.spec_view_target().ownership@.machine == self.machine()),
@@ -128,15 +145,9 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
             config == capability,
     ;
 
-    /// Reads how many addresses this address space covers.
-    fn len(&self) -> (length: u64)
+    fn as_capability(&self) -> (capability: &Self::AddressSpaceCapability)
         ensures
-            length == Self::length_of(self.capability()),
-    ;
-
-    fn make_capability(&self) -> (capability: Self::AddressSpaceCapability)
-        ensures
-            capability == self.capability(),
+            *capability == self.capability(),
     ;
 
     /// Looks up the shard that contains an address, with the address the shard starts at.
