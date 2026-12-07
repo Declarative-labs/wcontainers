@@ -6,6 +6,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use support::SPACE_LENGTH;
 use wcontainers_address_space::{AddressRange, AddressSpace};
@@ -37,12 +38,13 @@ const KEPT: u64 = SHARD_LENGTH * 3;
 /// How many times the scenario runs.
 const RUNS: usize = 200;
 
-/// How many times a core invalidates, or the kernel asks, before the test gives up on a row that never clears.
-const ROUNDS_BEFORE_GIVING_UP: usize = 1 << u16::BITS;
+/// How long a wait lasts before the test gives up on it: far longer than a thread of a loaded machine waits to run.
+const PATIENCE: Duration = Duration::from_secs(u8::MAX as u64);
 
-/// Yields until the condition holds; a core's thread that ends first, or one wait too many, fails the test.
+/// Yields until the condition holds; a core's thread that ends first, or a wait past the test's patience, fails the test.
 fn wait_until(condition: impl Fn() -> bool, ended: impl Fn() -> bool, what: &str) {
-    for _ in usize::MIN..ROUNDS_BEFORE_GIVING_UP {
+    let deadline = Instant::now() + PATIENCE;
+    while Instant::now() < deadline {
         if condition() {
             return;
         }
@@ -99,9 +101,10 @@ fn run_core(
         length: SHARD_LENGTH,
     }];
     let mut invalidates = usize::MIN;
+    let deadline = Instant::now() + PATIENCE;
     loop {
         assert!(
-            invalidates < ROUNDS_BEFORE_GIVING_UP,
+            Instant::now() < deadline,
             "core {number}'s row never cleared"
         );
         let mut space = space.lock().unwrap();
@@ -223,11 +226,9 @@ fn three_cores_on_three_threads_store_and_clear_their_rows() {
             length: SHARD_LENGTH,
         }];
         let mut questions = usize::MIN;
+        let deadline = Instant::now() + PATIENCE;
         loop {
-            assert!(
-                questions < ROUNDS_BEFORE_GIVING_UP,
-                "a core's row never cleared"
-            );
+            assert!(Instant::now() < deadline, "a core's row never cleared");
             questions += 1;
             let space = space.lock().unwrap();
             if (u64::MIN..CORES).all(|number| {
