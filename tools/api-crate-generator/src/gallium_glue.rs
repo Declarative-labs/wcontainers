@@ -478,6 +478,19 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
             // (Its conditions read the flat copy's fields, copied before it: C decides from its copy, never from Mesa's
             // structure read again.)
             let around = to.strip_suffix(field.c.as_str()).ok_or_else(|| format!("{to}: not the field {}", field.c))?;
+            let source = from.strip_suffix(field.c.as_str()).ok_or_else(|| format!("{from}: not the field {}", field.c))?;
+            // (An object a condition reads is read from Mesa's structure once, here: its key and the member selected both
+            // come from that one read, so a pointer Mesa changes meanwhile, even to none, is never read twice. The
+            // structure's own copy of the field is left to this line: see `read_by_union`.)
+            if let Some(object) = object_read(conditions) {
+                let outer = inner.rsplit_once('.').map(|(outer, _)| outer).ok_or_else(|| format!("{inner}: an object condition in a union outside a structure"))?;
+                let Some(Kind::Object(kind)) = fields(outer, header)?.into_iter().find(|sibling| sibling.c == object).map(|sibling| sibling.kind) else {
+                    return Err(format!("{inner}: its condition reads {object}, which is no object of {outer}"));
+                };
+                let base = HANDLE_KINDS.iter().find(|(_, handle)| *handle == kind).map(|(base, _)| *base).ok_or_else(|| format!("{kind}: no C type"))?;
+                let _ = writeln!(out, "{pad}const {base} *read_{object} = {source}{object};");
+                let _ = writeln!(out, "{pad}{around}{object} = wc_key_of_{}(read_{object});", crate::names::snake_case(kind));
+            }
             let members = fields(inner, header)?;
             let member = |name: &str| members.iter().find(|member| member.c == name).ok_or_else(|| format!("{inner}: no member {name}"));
             // (Where the structure around it selects no member, none is read: every member stays zero.)
@@ -487,7 +500,7 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
             for (at, (condition, name)) in conditions.iter().enumerate() {
                 let opening = if at == 0 && none.is_none() { "if" } else { "} else if" };
                 // (A condition on an object the structure names reads that field of Mesa's structure: see OBJECT_CONDITION.)
-                let condition = condition.strip_prefix(OBJECT_CONDITION).map_or_else(|| Ok(format!("{around}{condition}")), |object| from.strip_suffix(field.c.as_str()).map(|source| format!("{source}{object}")).ok_or_else(|| format!("{from}: not the field {}", field.c)))?;
+                let condition = condition.strip_prefix(OBJECT_CONDITION).map_or_else(|| format!("{around}{condition}"), |object| format!("read_{object}"));
                 let _ = writeln!(out, "{pad}{opening} ({condition}) {{");
                 c_copy(member(name)?, &format!("{from}.{name}"), &format!("{to}.{name}"), header, indent + 1, out, flags)?;
             }
@@ -496,8 +509,8 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
             let _ = writeln!(out, "{pad}}}");
         }
         Kind::Nested(inner) => {
-            for nested in fields(inner, header)? {
-                c_copy(&nested, &format!("{from}.{}", nested.c), &format!("{to}.{}", nested.c), header, indent, out, flags)?;
+            for nested in fields(inner, header)?.iter().filter(|nested| !read_by_union(inner, nested, header)) {
+                c_copy(nested, &format!("{from}.{}", nested.c), &format!("{to}.{}", nested.c), header, indent, out, flags)?;
             }
         }
     }
@@ -519,12 +532,24 @@ struct UnionSelected {
     otherwise: &'static str,
 }
 
-/// What starts a union's condition on an object its structure names (UnionSelected).
+/// What starts a union's condition on an object its structure names (UnionSelected): `*field->member`.
 ///
-/// The field naming the object is read from Mesa's structure a second time, after its key was copied: where Mesa
-/// changes it between the two, the member selected is that of another object of Mesa's, and the implementation is given
-/// a well-formed value all the same (the member's numbers, the others zero), as any value Mesa may give.
+/// The field naming the object is read from Mesa's structure once, where the union is copied, and both its key and the
+/// condition come from that read (`read_field->member`): whatever Mesa does to the field meanwhile, the member selected
+/// is that of the object whose key the copy holds, and no pointer is read twice (none is read where the key is 0).
 const OBJECT_CONDITION: &str = "*";
+
+/// The object field a union's conditions read (`resource` of `*resource->target`), if any.
+fn object_read(conditions: &[(&str, &str)]) -> Option<String> {
+    conditions.iter().find_map(|(condition, _)| condition.strip_prefix(OBJECT_CONDITION).and_then(|object| object.split_once("->")).map(|(field, _)| field.to_string()))
+}
+
+/// Whether a field of a structure is an object a union of the same structure reads in a condition: the union's copy
+/// copies its key, from the one read of it, so the structure's copy leaves it out.
+fn read_by_union(structure: &str, field: &Field, header: &Header) -> bool {
+    matches!(field.kind, Kind::Object(_))
+        && UNION_SELECTED.iter().any(|rule| rule.union.rsplit_once('.').is_some_and(|(outer, _)| outer == structure) && header.unions.iter().any(|union| union == rule.union) && object_read(rule.conditions).as_deref() == Some(field.c.as_str()))
+}
 
 /// Each union a served structure holds, with the member selected.
 const UNION_SELECTED: &[UnionSelected] = &[
@@ -598,7 +623,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
         if !filled_or_held(name) && served.contains(name.as_str()) {
             let mut body = String::new();
             let mut flags = Vec::new();
-            for field in &fields {
+            for field in fields.iter().filter(|field| !read_by_union(name, field, header)) {
                 c_copy(field, &format!("in->{}", field.c), &format!("out->{}", field.c), header, 0, &mut body, &mut flags)?;
             }
             flag_copies.push((format!("void {}_from(", c_flat(name)), flags));
@@ -1026,7 +1051,7 @@ fn flag_plants(flat_c: &str, flat_rs: &str, copies: &[(String, Vec<String>)]) ->
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Field, Kind, MemoryLength, c_copy, calls_in, counts_missing, field_layouts, fields, flag_plants, flat_value, keys_of, names_keys, owned_value, refuses};
+    use super::{Field, Kind, MemoryLength, c_copy, calls_in, counts_missing, field_layouts, fields, flag_plants, flat_value, keys_of, names_keys, object_read, owned_value, read_by_union, refuses};
     use crate::cheader::read;
 
     fn field(kind: Kind, dims: &[usize]) -> Field {
@@ -1098,6 +1123,23 @@ mod tests {
             c_copy(&field, &format!("in->{}", field.c), &format!("out->{}", field.c), &header, 0, &mut out, &mut Vec::new()).expect("copied");
         }
         assert_eq!(out, "    out->index_size = in->index_size;\n    out->has_user_indices = in->has_user_indices;\n    if (out->index_size == 0) {\n        /* No member selected: none read, each left zero. */\n    } else if (out->has_user_indices) {\n        out->index.user = (uintptr_t)in->index.user;\n    } else {\n        out->index.resource = wc_key_of_resource(in->index.resource);\n    }\n");
+    }
+
+    /// A union whose condition reads an object its structure names reads that object from Mesa's structure once: the
+    /// key and the condition come from the one read, and the structure's own copy of the field is left to it.
+    #[test]
+    fn an_object_a_union_reads_is_read_once() {
+        let header = read(&["struct pipe_resource { int target; };\nstruct pipe_image_view { struct pipe_resource *resource; unsigned access; union { struct { unsigned a; } tex; struct { unsigned b; } tex2d_from_buf; struct { unsigned c; } buf; } u; };".to_string()]);
+        let mut out = String::new();
+        for field in fields("pipe_image_view", &header).expect("fields").iter().filter(|field| !read_by_union("pipe_image_view", field, &header)) {
+            c_copy(field, &format!("in->{}", field.c), &format!("out->{}", field.c), &header, 0, &mut out, &mut Vec::new()).expect("copied");
+        }
+        assert_eq!(
+            out,
+            "    out->access = in->access;\n    const struct pipe_resource *read_resource = in->resource;\n    out->resource = wc_key_of_resource(read_resource);\n    if (out->resource == 0) {\n        /* No member selected: none read, each left zero. */\n    } else if (read_resource->target != PIPE_BUFFER) {\n        out->u.tex.a = in->u.tex.a;\n    } else if (out->access & PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER) {\n        out->u.tex2d_from_buf.b = in->u.tex2d_from_buf.b;\n    } else {\n        out->u.buf.c = in->u.buf.c;\n    }\n"
+        );
+        assert_eq!(object_read(&[("x", "a"), ("*resource->target != 0", "b")]).as_deref(), Some("resource"));
+        assert_eq!(object_read(&[("x", "a")]), None);
     }
 
     /// Each call of a function in a line is found with its argument, nested parentheses kept inside it.

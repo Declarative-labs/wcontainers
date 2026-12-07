@@ -105,7 +105,7 @@ const COPIES: &[(&str, &[i64])] = &[
     ("bind_sampler_states' states", &[2, 0x81, 0x82]),
     ("set_stream_output_targets' targets and offsets", &[2, 0, 91, 0, 92]),
     ("set_sampler_views' views", &[2, 0, 0]),
-    ("set_shader_images' views", &[2, 7, 4, 5, 6, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 7, 13, 14, 15, 0, 0, 0, 0, 0, 11, 12, 0, 0, 0, 0]),
+    ("set_shader_images' views", &[2, 7, 4, 5, 6, 1, 2, 3, 0, 1, 0, 0, 0, 0, 0, 0, 7, 13, 14, 15, 0, 0, 0, 0, 0, 11, 12, 0, 0, 0, 0]),
 ];
 
 /// Gallium lets the client change or free its memory once a call returns, and another of its threads may change it
@@ -1293,9 +1293,10 @@ fn vertex_and_shader_buffers_set_as_given() {
 }
 
 /// Shader images set reach the implementation as given: each resource by the glue's handle of it, every number whole,
-/// the stage past Mesa's table too, and of each view's union the member Mesa's readers read (`tex` for a texture, `buf`
-/// for a buffer, `tex2d_from_buf` for a buffer with PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER, none for no resource), the others
-/// zero; then a count with none given, the first view alone, and views given with a count of 0 (no allocation made). A list whose copy's allocation is refused and a view of a resource its screen
+/// the stage past Mesa's table too, and of each view's union the member Mesa's readers read (`tex` for a texture, whatever
+/// its access says; `buf` for a buffer; `tex2d_from_buf` for a buffer whose access has the bit
+/// PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER, other bits too; none for no resource), the others zero; the texture's two flags
+/// each value, and each different from the other (llvmpipe's lp_jit.c reads all three this way); then a count with none given, the first view alone, and views given with a count of 0 (no allocation made). A list whose copy's allocation is refused and a view of a resource its screen
 /// never made reach nothing; nothing is left. A process of its own.
 #[test]
 fn shader_images_set_as_given() {
@@ -1321,12 +1322,16 @@ fn images_run(run: &str) -> Option<Result<(), String>> {
         let (texture, buffer) = (Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0)), Arc::new(wcontainers_gallium_recording::Object::new("Resource", 1)));
         let top = TOP_BIT_32 + PAST_16_BITS;
         let (no_tex, no_buf, no_tex2d) = (ImageViewUTex { first_layer: 0, last_layer: 0, level: 0, single_layer_view: false, is_2d_view_of_3d: false }, ImageViewUBuf { offset: 0, size: 0 }, Tex2dFromBuf { offset: 0, row_stride: 0, width: 0, height: 0 });
-        let tex = ImageViewUTex { first_layer: u32::from(TOP_BIT_16) + 21, last_layer: u32::from(TOP_BIT_16) + 22, level: 0x80 + 23, single_layer_view: true, is_2d_view_of_3d: true };
+        let tex = ImageViewUTex { first_layer: u32::from(TOP_BIT_16) + 21, last_layer: u32::from(TOP_BIT_16) + 22, level: 0x80 + 23, single_layer_view: true, is_2d_view_of_3d: false };
+        let other_tex = ImageViewUTex { first_layer: u32::from(TOP_BIT_16) + 71, last_layer: u32::from(TOP_BIT_16) + 72, level: 0x80 + 73, single_layer_view: false, is_2d_view_of_3d: true };
+        // (Mesa's p_defines.h: PIPE_IMAGE_ACCESS_READ_WRITE 3, PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER 1 << 4.)
+        let (read_write, tex2d_from_buffer) = (3, 1 << 4);
         let images = [
             ImageView { resource: Some(&texture), format: Format(5262), access: TOP_BIT_16 + 1, shader_access: TOP_BIT_16 + 11, u: ImageViewU { tex, buf: no_buf, tex2d_from_buf: no_tex2d } },
             ImageView { resource: Some(&buffer), format: Format(5263), access: TOP_BIT_16 + 2, shader_access: TOP_BIT_16 + 12, u: ImageViewU { tex: no_tex, buf: ImageViewUBuf { offset: top + 31, size: top + 32 }, tex2d_from_buf: no_tex2d } },
-            ImageView { resource: Some(&buffer), format: Format(5264), access: TOP_BIT_16 + 0x10, shader_access: TOP_BIT_16 + 13, u: ImageViewU { tex: no_tex, buf: no_buf, tex2d_from_buf: Tex2dFromBuf { offset: top + 41, row_stride: TOP_BIT_16 + 42, width: TOP_BIT_16 + 43, height: TOP_BIT_16 + 44 } } },
+            ImageView { resource: Some(&buffer), format: Format(5264), access: TOP_BIT_16 + tex2d_from_buffer + read_write, shader_access: TOP_BIT_16 + 13, u: ImageViewU { tex: no_tex, buf: no_buf, tex2d_from_buf: Tex2dFromBuf { offset: top + 41, row_stride: TOP_BIT_16 + 42, width: TOP_BIT_16 + 43, height: TOP_BIT_16 + 44 } } },
             ImageView { resource: None, format: Format(5265), access: TOP_BIT_16 + 4, shader_access: TOP_BIT_16 + 14, u: ImageViewU { tex: no_tex, buf: no_buf, tex2d_from_buf: no_tex2d } },
+            ImageView { resource: Some(&texture), format: Format(5266), access: TOP_BIT_16 + tex2d_from_buffer, shader_access: TOP_BIT_16 + 15, u: ImageViewU { tex: other_tex, buf: no_buf, tex2d_from_buf: no_tex2d } },
         ];
         let stage = MesaShaderStage(i32::try_from(PAST_16_BITS + 5).unwrap_or(i32::MAX));
         let none: Option<&[ImageView<'_, wcontainers_gallium_recording::Object>]> = None;
@@ -1336,7 +1341,7 @@ fn images_run(run: &str) -> Option<Result<(), String>> {
             PLAIN_CONTEXT.to_string(),
             RESOURCE_FILLED.to_string(),
             buffer_made.clone(),
-            format!("set_shader_images shader {stage:?} start_slot {} count 4 unbind_num_trailing_slots {} images {:?}", top + 61, top + 62, Some(&images[..])),
+            format!("set_shader_images shader {stage:?} start_slot {} count 5 unbind_num_trailing_slots {} images {:?}", top + 61, top + 62, Some(&images[..])),
             format!("set_shader_images shader {stage:?} start_slot {} count 2 unbind_num_trailing_slots {} images {none:?}", top + 63, top + 64),
             format!("set_shader_images shader {stage:?} start_slot {} count 1 unbind_num_trailing_slots {} images {:?}", top + 67, top + 68, Some(&images[..1])),
             format!("set_shader_images shader {stage:?} start_slot {} count 0 unbind_num_trailing_slots {} images {:?}", top + 65, top + 66, Some(&images[..0])),

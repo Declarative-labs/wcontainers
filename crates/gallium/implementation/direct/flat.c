@@ -667,13 +667,14 @@ void wc_flat_pipe_grid_info_from(const struct pipe_grid_info *in, struct wc_flat
 void wc_flat_pipe_image_view_from(const struct pipe_image_view *in, struct wc_flat_pipe_image_view *out)
 {
     memset(out, 0, sizeof *out);
-    out->resource = wc_key_of_resource(in->resource);
     out->format = in->format;
     out->access = in->access;
     out->shader_access = in->shader_access;
+    const struct pipe_resource *read_resource = in->resource;
+    out->resource = wc_key_of_resource(read_resource);
     if (out->resource == 0) {
         /* No member selected: none read, each left zero. */
-    } else if (in->resource->target != PIPE_BUFFER) {
+    } else if (read_resource->target != PIPE_BUFFER) {
         out->u.tex.first_layer = in->u.tex.first_layer;
         out->u.tex.last_layer = in->u.tex.last_layer;
         out->u.tex.level = in->u.tex.level;

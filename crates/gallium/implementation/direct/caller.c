@@ -1872,10 +1872,12 @@ int wc_caller_buffers(uintptr_t first, uintptr_t second)
     return status;
 }
 
-/* Shader images set through a context of the first screen (tests/served.rs's `images_run`): four views of a stage past
+/* Shader images set through a context of the first screen (tests/served.rs's `images_run`): five views of a stage past
  * Mesa's table, each number a value of its own: a view of the first screen's texture (`tex` read), of its buffer
- * (`buf`), of the buffer with PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER (`tex2d_from_buf`), and of no resource whose union
- * holds numbers (none read); then a count with none given (the slots unbound), the first view alone, and views given with a count of 0 while
+ * (`buf`), of the buffer with PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER and the read and write bits (`tex2d_from_buf`: llvmpipe
+ * tests the one bit), of no resource whose union holds numbers (none read), and of the texture with
+ * PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER (`tex` still: a texture's view reads `tex` whatever its access says). The two views
+ * of the texture give its two flags each value, and different values from each other; then a count with none given (the slots unbound), the first view alone, and views given with a count of 0 while
  * the next allocation is refused (none is made). Then each refused (reaching nothing): the
  * allocation of C's copy refused, and as Mesa never would, a view of the second screen's resource. 0 when the context
  * and the three resources were made, else 2; everything is let go of and both screens destroyed. */
@@ -1894,9 +1896,9 @@ int wc_caller_images(uintptr_t first, uintptr_t second)
         status = 2;
     } else {
         const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
-        struct pipe_image_view images[4];
+        struct pipe_image_view images[5];
         memset(images, 0, sizeof images);
-        for (unsigned i = 0; i < 4; i++) {
+        for (unsigned i = 0; i < 5; i++) {
             images[i].format = (enum pipe_format)(5262 + i);
             images[i].access = (uint16_t)(WC_TOP_BIT_16 + 1 + i);
             images[i].shader_access = (uint16_t)(WC_TOP_BIT_16 + 11 + i);
@@ -1906,20 +1908,27 @@ int wc_caller_images(uintptr_t first, uintptr_t second)
         images[0].u.tex.last_layer = WC_TOP_BIT_16 + 22;
         images[0].u.tex.level = 0x80 + 23;
         images[0].u.tex.single_layer_view = true;
-        images[0].u.tex.is_2d_view_of_3d = true;
+        images[0].u.tex.is_2d_view_of_3d = false;
         images[1].resource = buffer;
         images[1].u.buf.offset = top + 31;
         images[1].u.buf.size = top + 32;
         images[2].resource = buffer;
-        images[2].access = (uint16_t)(WC_TOP_BIT_16 + PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER);
+        images[2].access = (uint16_t)(WC_TOP_BIT_16 + PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER + PIPE_IMAGE_ACCESS_READ_WRITE);
         images[2].u.tex2d_from_buf.offset = top + 41;
         images[2].u.tex2d_from_buf.row_stride = WC_TOP_BIT_16 + 42;
         images[2].u.tex2d_from_buf.width = WC_TOP_BIT_16 + 43;
         images[2].u.tex2d_from_buf.height = WC_TOP_BIT_16 + 44;
         images[3].u.buf.offset = top + 51;
         images[3].u.buf.size = top + 52;
+        images[4].resource = texture;
+        images[4].access = (uint16_t)(WC_TOP_BIT_16 + PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER);
+        images[4].u.tex.first_layer = WC_TOP_BIT_16 + 71;
+        images[4].u.tex.last_layer = WC_TOP_BIT_16 + 72;
+        images[4].u.tex.level = 0x80 + 73;
+        images[4].u.tex.single_layer_view = false;
+        images[4].u.tex.is_2d_view_of_3d = true;
         const mesa_shader_stage stage = (mesa_shader_stage)(WC_PAST_16_BITS + 5);
-        ctx->set_shader_images(ctx, stage, top + 61, 4, top + 62, images);
+        ctx->set_shader_images(ctx, stage, top + 61, 5, top + 62, images);
         ctx->set_shader_images(ctx, stage, top + 63, 2, top + 64, NULL);
         ctx->set_shader_images(ctx, stage, top + 67, 1, top + 68, images);
         /* Views given with a count of 0 copy none: with the next allocation refused the call still reaches. */
@@ -6733,7 +6742,10 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
         images[0].u.tex.first_layer = 1;
         images[0].u.tex.last_layer = 2;
         images[0].u.tex.level = 3;
-        /* (Both flags false here, both true in wc_caller_images.) */
+        /* (The two flags different from each other, so that either copied from the other shows; wc_caller_images gives
+         * them each way round.) */
+        images[0].u.tex.single_layer_view = false;
+        images[0].u.tex.is_2d_view_of_3d = true;
         images[1].resource = buffer;
         images[1].format = (enum pipe_format)13;
         images[1].access = 14;
