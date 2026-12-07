@@ -2,7 +2,6 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use wcontainers_volatile_bytes::StandaloneVolatileBytes;
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// The bytes each call of `owned` hands out, and the number of calls the tests make at most.

@@ -1,4 +1,3 @@
-use wcontainers_volatile_bytes::StandaloneVolatileBytes;
 use wcontainers_volatile_bytes_shared_mapping::{Mapped, SharedMapping};
 
 /// Returns fresh anonymous memory of the length.

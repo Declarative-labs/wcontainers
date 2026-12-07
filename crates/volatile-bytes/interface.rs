@@ -349,12 +349,3 @@ pub open spec fn copied(length: u64, offset: u64, buffer: nat) -> nat {
 }
 
 } // verus!
-#[allow(
-    reviewable::trait_not_verified,
-    reason = "the contract is not written yet"
-)]
-pub trait StandaloneVolatileBytes: VolatileBytesMut {
-    type Config;
-
-    fn new(config: Self::Config) -> Self;
-}

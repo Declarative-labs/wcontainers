@@ -7,7 +7,7 @@ mod proofs;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering::Relaxed};
 
-use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, StandaloneVolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
 
 // TODO: the copies call the C library's memmove because Rust has no copy that tolerates a source another party changes. Check on https://github.com/rust-lang/rust/issues/158947 (volatile atomics), https://github.com/rust-lang/rfcs/pull/3301 (a per-byte atomic copy) and https://github.com/rust-lang/rfcs/pull/2728 (volatile atomics); replace the call with Rust's own copy when one is stable.
 
@@ -56,10 +56,8 @@ impl PointerBytes {
     }
 }
 
-impl StandaloneVolatileBytes for PointerBytes {
-    type Config = PointerAndLength;
-
-    fn new(config: PointerAndLength) -> PointerBytes {
+impl PointerBytes {
+    pub fn new(config: PointerAndLength) -> PointerBytes {
         PointerBytes { pointer: AtomicPtr::new(config.pointer), length: config.length }
     }
 }

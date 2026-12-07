@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use memmap2::{MmapOptions, MmapRaw};
 use thiserror::Error;
-use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, StandaloneVolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// Bytes of a mapping that another party, such as a guest or another process, may read and write at any moment.
@@ -21,7 +21,7 @@ pub struct SharedMapping {
     _map: Arc<MmapRaw>,
 }
 
-/// A mapping made and checked, from which `StandaloneVolatileBytes::new` makes a `SharedMapping`.
+/// A mapping made and checked, from which `SharedMapping::new` makes a `SharedMapping`.
 pub struct Mapped(MmapRaw);
 
 #[derive(Debug, Error)]
@@ -74,10 +74,8 @@ impl Mapped {
     }
 }
 
-impl StandaloneVolatileBytes for SharedMapping {
-    type Config = Mapped;
-
-    fn new(config: Mapped) -> SharedMapping {
+impl SharedMapping {
+    pub fn new(config: Mapped) -> SharedMapping {
         let map = config.0;
         #[expect(unsafe_code, reason = "memory the host mapped, which only the base type reaches")]
         // SAFETY: the bytes stay mapped while any view lives, since each holds the `Arc` of the map. A `Mapped` is made

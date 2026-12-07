@@ -2,7 +2,7 @@
 //! process writes, and every check of a file mapping.
 #![cfg(target_os = "linux")]
 
-use wcontainers_volatile_bytes::{SharedVolatileBytesMut, StandaloneVolatileBytes, VolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_shared_mapping::{Mapped, SharedMapping};
 
 /// The bytes the other party writes, from the start: an odd count, so that its copies end mid-word.

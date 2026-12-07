@@ -4,8 +4,7 @@
 use vstd::prelude::*;
 use vstd::slice::slice_subrange;
 use wcontainers_volatile_bytes::{
-    ExtendableVolatileBytesMut, SharedVolatileBytesMut, StandaloneVolatileBytes, VolatileBytes,
-    VolatileBytesMut,
+    ExtendableVolatileBytesMut, SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut,
 };
 
 verus! {
@@ -313,10 +312,8 @@ impl<Reservation: SharedVolatileBytesMut> ExtendableVolatileBytesMut for Reserve
 
 } // verus!
 /// Starts with no bytes at the start of the reservation.
-impl<Reservation: SharedVolatileBytesMut> StandaloneVolatileBytes for ReservedBytes<Reservation> {
-    type Config = Reservation;
-
-    fn new(reservation: Reservation) -> Self {
+impl<Reservation: SharedVolatileBytesMut> ReservedBytes<Reservation> {
+    pub fn new(reservation: Reservation) -> Self {
         ReservedBytes {
             reservation,
             length: u64::MIN,
