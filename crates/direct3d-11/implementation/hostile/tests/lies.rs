@@ -1038,13 +1038,14 @@ fn data_not_yet_available_crosses_both_glues_as_not_ready_and_leaves_the_callers
         .expect("the hostile world's context");
     let query = objects.query().expect("the hostile world's query");
     let mut held = [0x5a_u8; 8];
-    let mut bytes = core::cell::RefCell::new(&mut held[..]);
-    let ready = context.get_data(
-        wcontainers_direct3d_11::AsynchronousRef::Query(query),
-        Some(&mut bytes),
-        0,
-    );
-    drop(bytes);
+    let ready = {
+        let mut bytes = core::cell::RefCell::new(&mut held[..]);
+        context.get_data(
+            wcontainers_direct3d_11::AsynchronousRef::Query(query),
+            Some(&mut bytes),
+            0,
+        )
+    };
     assert_eq!(
         (ready, held),
         (Ok(false), [0x5a; 8]),

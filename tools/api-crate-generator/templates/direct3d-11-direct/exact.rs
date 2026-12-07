@@ -1354,7 +1354,8 @@ fn device_and_context() -> (Library, usize, usize) {
 /// targets and the depth stencil view, ppRenderTargetViews and pDepthStencilView then ignored; NumUAVs
 /// D3D11_KEEP_UNORDERED_ACCESS_VIEWS keeps the unordered access views, ppUnorderedAccessViews and pUAVInitialCounts then
 /// ignored. Given both, with a depth stencil view and initial counts that are no object and no memory, the call reaches
-/// the implementation; given no render target and a null depth stencil view (pDepthStencilView may be NULL), it does too.
+/// the implementation with every list kept (none, not an empty list, which would unbind); given no render target and a
+/// null depth stencil view (pDepthStencilView may be NULL), it does too, with the empty lists that unbind.
 #[test]
 fn what_a_kept_count_ignores_is_never_read_and_a_null_depth_view_is_none() {
     let _serial = serial();
@@ -1365,14 +1366,20 @@ fn what_a_kept_count_ignores_is_never_read_and_a_null_depth_view_is_none() {
     let place = "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews";
     let reached = || wcontainers_direct3d_11_recorder::calls(place).len();
     let before = reached();
+    let from = wcontainers_direct3d_11_recorder::arguments_logged();
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` is the serving glue's; both counts keep, so the header has the call read no pointer given.
     unsafe { exact_set_targets_and_views(context, KEEP, core::ptr::null(), NOWHERE, 0, KEEP, core::ptr::null(), NOWHERE as *const u32) };
     assert_eq!(reached(), before + 1, "both counts kept: the call reached the implementation");
+    let kept = received_since(from, place);
+    assert!(kept.len() == 1 && kept[0].contains("render_target_views=None") && kept[0].contains("unordered_access_views=None"), "both lists kept, not emptied: {kept:?}");
+    let from = wcontainers_direct3d_11_recorder::arguments_logged();
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` is the serving glue's; no render target, no depth stencil view, no unordered access view.
     unsafe { exact_set_targets_and_views(context, 0, core::ptr::null(), 0, 0, 0, core::ptr::null(), core::ptr::null()) };
     assert_eq!(reached(), before + 2, "a null depth stencil view: the call reached the implementation");
+    let emptied = received_since(from, place);
+    assert!(emptied.len() == 1 && emptied[0].contains("render_target_views=Some([])") && emptied[0].contains("unordered_access_views=Some([])"), "both lists empty, which unbinds: {emptied:?}");
     released(context);
     released(device);
 }

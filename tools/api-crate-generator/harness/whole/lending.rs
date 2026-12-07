@@ -214,3 +214,48 @@ fn a_subresource_stays_busy_until_its_unmap_ends() {
     assert_eq!(after, None, "after the Unmap ended, a Map from another thread is lent");
     assert_eq!(recorder::calls("ID3D11DeviceContext::Map").len(), maps_before + 1, "that Map reached the implementation");
 }
+
+/// The glue refuses only the same subresource mapped twice (its record is by context, resource and subresource): two
+/// buffers mapped at once are each lent, each through memory of its own, and each Unmap ends only its own.
+#[test]
+fn two_resources_mapped_at_once_are_each_lent_memory_of_their_own() {
+    let (device, context) = device();
+    let first = device.create_buffer(&buffer_desc(), None).expect("a buffer");
+    let second = device.create_buffer(&buffer_desc(), None).expect("a second buffer");
+    let maps_before = recorder::calls("ID3D11DeviceContext::Map").len();
+    let mut one = context.map(ResourceRef::Buffer(&first), 0, WRITE, 0).expect("the first buffer mapped");
+    let mut other = context.map(ResourceRef::Buffer(&second), 0, WRITE, 0).expect("the second buffer mapped while the first is");
+    assert_eq!(recorder::calls("ID3D11DeviceContext::Map").len(), maps_before + 2, "both Maps reached the implementation");
+    let lent = usize::try_from(one.data.len().min(other.data.len())).expect("a length");
+    one.data.write(&vec![OWN; lent]);
+    other.data.write(&vec![WRITTEN; lent]);
+    let (mut seen_one, mut seen_other) = (vec![0_u8; lent], vec![0_u8; lent]);
+    one.data.read(&mut seen_one);
+    other.data.read(&mut seen_other);
+    assert_eq!((seen_one, seen_other), (vec![OWN; lent], vec![WRITTEN; lent]), "each view holds what was written through it");
+    context.unmap(ResourceRef::Buffer(&first), 0);
+    let mut still = vec![0_u8; lent];
+    other.data.read(&mut still);
+    assert_eq!(still, vec![WRITTEN; lent], "the first Unmap left the second mapping lent");
+    context.unmap(ResourceRef::Buffer(&second), 0);
+    drop((one, other));
+}
+
+/// The serving glue lends a subresource at most its rows a page apart, or 64 KiB for a small one (lengths.rs
+/// `within_served_bound_*`): an implementation's pitches past that are refused (E_FAIL) and its mapping given back. The 8
+/// by 8 level of a 16 by 16 RGBA8 texture: 8 rows 8192 bytes apart are 64 KiB, lent; 8193 apart, refused.
+#[test]
+fn pitches_at_the_served_bound_are_lent_and_one_past_it_refused() {
+    let (device, context) = device();
+    let desc = Texture2DDesc { width: 16, height: 16, mip_levels: 2, array_size: 1, format: Format(28), sample_desc: SampleDesc { count: 1, quality: 0 }, usage: Usage(0), bind_flags: 0x8, cpu_access_flags: 0, misc_flags: 0 };
+    let texture = device.create_texture_2d(&desc, &[]).expect("a texture");
+    RecordedBytes::pitches_next(8192, 8192 * 8);
+    let lent = context.map(ResourceRef::Texture2D(&texture), 1, WRITE, 0).map(drop);
+    assert_eq!(lent, Ok(()), "pitches at the bound are lent");
+    context.unmap(ResourceRef::Texture2D(&texture), 1);
+    let from = recorder::arguments_logged();
+    RecordedBytes::pitches_next(8193, 8193 * 8);
+    assert_eq!(context.map(ResourceRef::Texture2D(&texture), 1, WRITE, 0).err(), Some(wcontainers_component_object_model::constants::E_FAIL), "pitches one past the bound are refused");
+    let unmaps = recorder::arguments_since(from).iter().filter(|line| line.starts_with("ID3D11DeviceContext::Unmap(")).count();
+    assert_eq!(unmaps, 1, "the implementation's mapping given back");
+}

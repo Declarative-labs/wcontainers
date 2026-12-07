@@ -221,11 +221,6 @@ impl Shadow {
         self.block.as_ref().map_or(0, |block| block.address)
     }
 
-    /// Returns the length lent.
-    pub fn length(&self) -> usize {
-        self.length
-    }
-
     /// Copies the implementation's bytes in by `source`'s one `read`, of as many bytes as both hold: no more than the
     /// one length the implementation answered, so the read's requirement holds.
     pub fn fill_from(&mut self, source: &impl VolatileBytes) {

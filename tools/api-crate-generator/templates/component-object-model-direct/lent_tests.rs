@@ -101,6 +101,8 @@ fn revoked_memory_keeps_its_length_reads_zeros_and_keeps_no_write() {
     assert!(into.iter().all(|&byte| byte == FILL));
     memory.write_at(1, &[7, 8]);
     assert_eq!(kept.read_array_at::<3>(0), [FILL, 7, 8], "a clone sees the write");
+    memory.write_array_at(3, [9, 10]);
+    assert_eq!(kept.read_array_at::<3>(2), [8, 9, 10], "an array written by value");
     assert_eq!(memory.read_array_at::<2>(LENGTH as u64 - 1), [FILL, 0], "past the end, the byte inside and a zero");
     memory.write_at(LENGTH as u64 - 1, &[3, 4]);
     let mut last = [BEFORE; 3];
@@ -237,6 +239,30 @@ fn a_shadow_keeps_what_was_filled_and_goes_back_to_the_pool_only_at_unmap() {
     let other = Shadow::allocate(LENGTH, LENGTH as u64).expect("a small block");
     assert_ne!(other.address(), address, "a block dropped while lent is never lent again");
     assert!(Shadow::allocate(usize::MAX, 0).is_none());
+}
+
+/// A block dropped while lent is lent again only once more than `ABANDONED_BYTES` (64 MiB) of blocks dropped later wait
+/// behind it: then the oldest goes back to the pool and a Map of its size class takes it. Blocks of 4 MiB, a class no
+/// other test lends: the block comes back after 16 of them (68 MiB), or after 15 when another test's small block
+/// dropped meanwhile also waits.
+#[test]
+fn a_block_dropped_while_lent_comes_back_after_64_mib_of_later_ones() {
+    const CLASS: usize = 4 << 20;
+    let first = Shadow::allocate(CLASS, 0).expect("a block of 4 MiB");
+    let address = first.address();
+    drop(first);
+    let mut dropped_after = 0_usize;
+    let again = loop {
+        let block = Shadow::allocate(CLASS, 0).expect("a block of 4 MiB");
+        if block.address() == address || dropped_after > 32 {
+            break block;
+        }
+        drop(block);
+        dropped_after += 1;
+    };
+    assert_eq!(again.address(), address, "the block dropped while lent came back");
+    assert!([15, 16].contains(&dropped_after), "it came back after {dropped_after} later blocks of 4 MiB, not after 64 MiB of them");
+    again.give_back();
 }
 
 /// A discarding Map lends a block an earlier lending left full of its bytes: `clear` writes zeros over every byte lent,

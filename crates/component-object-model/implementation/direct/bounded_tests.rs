@@ -234,6 +234,7 @@ fn guards(address: usize) -> Vec<u8> {
 fn no_request_through_a_pointer_view_reaches_past_its_end() {
     let (mut view, address) = guarded();
     let (mut other, _) = guarded();
+    assert_eq!(view.len(), SIDE as u64, "the length of the view under it");
     for offset in OFFSETS {
         for wanted in [0, 1, 3, 8, 9, 20] {
             view.write_at(offset, &vec![0x11; wanted]);

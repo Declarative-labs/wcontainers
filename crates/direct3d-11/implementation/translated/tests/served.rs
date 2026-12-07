@@ -2710,6 +2710,36 @@ fn an_unordered_access_view_direct3d_refuses_is_invalid_either_way() {
     assert!(invalid(front.create_unordered_access_view(&held, None)));
 }
 
+#[test]
+fn append_and_counter_views_are_of_structured_buffers_and_one_or_the_other() {
+    // D3D11_BUFFER_UAV_FLAG's page: APPEND and COUNTER are for a structured buffer's view (a RWStructuredBuffer), and the
+    // front's rule (device.rs `create_buffer_uav`) takes one or the other, never both, and neither with RAW. A structured
+    // buffer's view with one is made; with both, or on a typed or raw view, it is E_INVALIDARG.
+    use wcontainers_direct3d_11::UnorderedAccessView as _;
+    use wcontainers_direct3d_11::enumerations::*;
+    use wcontainers_directx_graphics_infrastructure_interface::enumerations::{DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_UINT, DXGI_FORMAT_UNKNOWN};
+    let access = D3D11_BIND_UNORDERED_ACCESS.0.cast_unsigned();
+    let (raw, append, counter) = (D3D11_BUFFER_UAV_FLAG_RAW.0.cast_unsigned(), D3D11_BUFFER_UAV_FLAG_APPEND.0.cast_unsigned(), D3D11_BUFFER_UAV_FLAG_COUNTER.0.cast_unsigned());
+    let (device, _, _) = at_11_0();
+    let structured = device.create_buffer(&bound_16(access, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED.0.cast_unsigned(), 4), None).expect("a structured buffer");
+    let typed = device.create_buffer(&bound_16(access, 0, 0), None).expect("a typed buffer");
+    let words = device.create_buffer(&bound_16(access, D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS.0.cast_unsigned(), 0), None).expect("a buffer raw views read");
+    for flags in [append, counter] {
+        let asked = access_view(DXGI_FORMAT_UNKNOWN, D3D11_UAV_DIMENSION_BUFFER, [0, 4, flags]);
+        let view = device.create_unordered_access_view(ResourceRef::Buffer(&structured), Some(&asked)).expect("an append or counter view");
+        assert_eq!(view.get_desc(), asked);
+    }
+    let refused = [
+        (&structured, access_view(DXGI_FORMAT_UNKNOWN, D3D11_UAV_DIMENSION_BUFFER, [0, 4, append | counter])),
+        (&typed, access_view(DXGI_FORMAT_R32_UINT, D3D11_UAV_DIMENSION_BUFFER, [0, 4, append])),
+        (&typed, access_view(DXGI_FORMAT_R32_UINT, D3D11_UAV_DIMENSION_BUFFER, [0, 4, counter])),
+        (&words, access_view(DXGI_FORMAT_R32_TYPELESS, D3D11_UAV_DIMENSION_BUFFER, [0, 4, raw | counter])),
+    ];
+    for (buffer, asked) in refused {
+        assert_eq!(device.create_unordered_access_view(ResourceRef::Buffer(buffer), Some(&asked)).err(), Some(E_INVALIDARG), "{asked:?}");
+    }
+}
+
 static UAV_CLEAR_LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 fn note_uav_clear_log(line: &str) {

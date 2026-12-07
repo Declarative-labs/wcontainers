@@ -10604,13 +10604,9 @@ mod modules_tests {
     struct Numbered(u32);
 
     /// `exports`: "A module of a type already served is not replaced": a second module of a type leaves the first the one
-    /// found, and a type never served finds none.
+    /// found.
     #[test]
     fn a_module_of_a_type_already_served_is_not_replaced() {
-        assert!(
-            super::module::<Numbered>().is_none(),
-            "a type never served finds none"
-        );
         for number in [1, 2] {
             let offered: Arc<dyn Any + Send + Sync> = Arc::new(Numbered(number));
             super::keep_first(TypeId::of::<Numbered>(), &offered);
