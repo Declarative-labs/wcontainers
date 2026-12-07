@@ -45,26 +45,12 @@ impl<Reservation: SharedVolatileBytesMut> VolatileBytes for ReservedBytes<Reserv
         }
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
-        let length = self.len();
-        if offset <= length && LENGTH as u64 <= length - offset {
-            self.reservation.read_array_at(offset)
-        } else {
-            None
-        }
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+        self.reservation.read_array_at(offset)
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
-        let length = self.len();
-        let count = if offset >= length {
-            usize::MIN
-        } else if into.len() as u64 <= length - offset {
-            into.len()
-        } else {
-            (length - offset) as usize
-        };
-        let (part, _) = into.split_at_mut(count);
-        self.reservation.read_at(offset, part)
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
+        self.reservation.read_at(offset, into)
     }
 }
 
@@ -80,122 +66,75 @@ impl<Reservation: SharedVolatileBytesMut> VolatileBytesMut for ReservedBytes<Res
         self.reservation.borrow_write_log()
     }
 
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        let length = self.len();
-        if offset <= length && LENGTH as u64 <= length - offset {
-            let written = self.reservation.write_array_at(offset, bytes);
-            proof {
-                assert(wcontainers_volatile_bytes::writes_to(
-                    old(self).spec_view_target(),
-                    offset,
-                    bytes@,
-                    LENGTH as nat,
-                ) =~= wcontainers_volatile_bytes::writes_to(
-                    old(self).reservation.spec_view_target(),
-                    offset,
-                    bytes@,
-                    LENGTH as nat,
-                ));
-            }
-            written
-        } else {
-            false
-        }
-    }
-
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
-        let length = self.len();
-        let count = if offset >= length {
-            usize::MIN
-        } else if bytes.len() as u64 <= length - offset {
-            bytes.len()
-        } else {
-            (length - offset) as usize
-        };
-        let part = slice_subrange(bytes, usize::MIN, count);
-        let written = self.reservation.write_at(offset, part);
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+        self.reservation.write_array_at(offset, bytes);
         proof {
-            assert forall|index: int| 0 <= index < written implies part@[index]
-                == bytes@[index] by {}
             assert(wcontainers_volatile_bytes::writes_to(
                 old(self).spec_view_target(),
                 offset,
                 bytes@,
-                written as nat,
             ) =~= wcontainers_volatile_bytes::writes_to(
                 old(self).reservation.spec_view_target(),
                 offset,
-                part@,
-                written as nat,
+                bytes@,
             ));
         }
-        written
     }
 
-    /// Cuts the length to what both views hold, so that the reservations, which may be longer, copy no more.
-    fn copy_from(
-        &mut self,
-        offset: u64,
-        source: &Self,
-        source_offset: u64,
-        length: usize,
-    ) -> usize {
-        let room = copied_count(self.len(), offset, length);
-        let count = copied_count(source.len(), source_offset, room);
-        let moved = self.reservation.copy_from(offset, &source.reservation, source_offset, count);
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+        self.reservation.write_at(offset, bytes);
         proof {
-            let bytes = choose|bytes: Seq<u8>| #[trigger]
-                wcontainers_volatile_bytes::ever_holds(
-                    source.reservation.spec_view_target(),
-                    source_offset,
-                    bytes,
-                    moved,
-                ) && wcontainers_volatile_bytes::ever_holds(
-                    old(self).reservation.spec_view_target(),
-                    offset,
-                    bytes,
-                    moved,
-                ) && self.reservation.write_log_sequence() == old(
-                    self,
-                ).reservation.write_log_sequence() + wcontainers_volatile_bytes::writes_to(
-                    old(self).reservation.spec_view_target(),
-                    offset,
-                    bytes,
-                    moved as nat,
-                );
+            assert(wcontainers_volatile_bytes::writes_to(
+                old(self).spec_view_target(),
+                offset,
+                bytes@,
+            ) =~= wcontainers_volatile_bytes::writes_to(
+                old(self).reservation.spec_view_target(),
+                offset,
+                bytes@,
+            ));
+        }
+    }
+
+    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+        self.reservation.copy_from(offset, &source.reservation, source_offset, length);
+        proof {
+            let bytes = choose|bytes: Seq<u8>|
+                {
+                    &&& bytes.len() == length
+                    &&& #[trigger] wcontainers_volatile_bytes::ever_holds(
+                        source.reservation.spec_view_target(),
+                        source_offset,
+                        bytes,
+                    )
+                    &&& wcontainers_volatile_bytes::ever_holds(
+                        old(self).reservation.spec_view_target(),
+                        offset,
+                        bytes,
+                    )
+                    &&& self.reservation.write_log_sequence() == old(
+                        self,
+                    ).reservation.write_log_sequence() + wcontainers_volatile_bytes::writes_to(
+                        old(self).reservation.spec_view_target(),
+                        offset,
+                        bytes,
+                    )
+                };
             assert(wcontainers_volatile_bytes::ever_holds(
                 source.spec_view_target(),
                 source_offset,
                 bytes,
-                moved,
             ));
             assert(wcontainers_volatile_bytes::writes_to(
                 old(self).spec_view_target(),
                 offset,
                 bytes,
-                moved as nat,
             ) =~= wcontainers_volatile_bytes::writes_to(
                 old(self).reservation.spec_view_target(),
                 offset,
                 bytes,
-                moved as nat,
             ));
         }
-        moved
-    }
-}
-
-/// Returns how many bytes a copy of `length` at the offset moves in bytes of the length held: none past the end.
-fn copied_count(held: u64, offset: u64, length: usize) -> (count: usize)
-    ensures
-        count == wcontainers_volatile_bytes::copied(held, offset, length as nat),
-{
-    if offset >= held {
-        usize::MIN
-    } else if length as u64 <= held - offset {
-        length
-    } else {
-        (held - offset) as usize
     }
 }
 
@@ -225,6 +164,14 @@ impl<Reservation: SharedVolatileBytesMut> ExtendableVolatileBytesMut for Reserve
     Reservation,
 > {
     type Error = PastReservation;
+
+    closed spec fn set_length_error_is_applicable(
+        &self,
+        length: u64,
+        error: PastReservation,
+    ) -> bool {
+        length > self.reservation.spec_view_target().length
+    }
 
     open spec fn revealed_byte_expectation() -> Option<u8> {
         Some(0)
@@ -259,7 +206,6 @@ impl<Reservation: SharedVolatileBytesMut> ExtendableVolatileBytesMut for Reserve
                         self.reservation.spec_view_target(),
                         offset,
                         Seq::empty().push(0u8),
-                        1,
                     ),
             decreases length - position,
         {
@@ -269,7 +215,7 @@ impl<Reservation: SharedVolatileBytesMut> ExtendableVolatileBytesMut for Reserve
                 ZEROS_PER_WRITE
             };
             let part = slice_subrange(zeros.as_slice(), usize::MIN, count);
-            let written = self.reservation.write_at(position, part);
+            self.reservation.write_at(position, part);
             proof {
                 let reserved = self.reservation.spec_view_target();
                 assert forall|offset: u64|
@@ -278,14 +224,13 @@ impl<Reservation: SharedVolatileBytesMut> ExtendableVolatileBytesMut for Reserve
                     reserved,
                     offset,
                     Seq::empty().push(0u8),
-                    1,
                 ) by {
                     if offset >= position {
                         assert(part@[offset - position] == 0u8);
                     }
                 }
             }
-            position = position + written as u64;
+            position = position + count as u64;
         }
         self.length = length;
         proof {
@@ -296,13 +241,11 @@ impl<Reservation: SharedVolatileBytesMut> ExtendableVolatileBytesMut for Reserve
                 self.spec_view_target(),
                 offset,
                 Seq::empty().push(0u8),
-                1,
             ) by {
                 assert(wcontainers_volatile_bytes::ever_holds(
                     reserved,
                     offset,
                     Seq::empty().push(0u8),
-                    1,
                 ));
             }
         }

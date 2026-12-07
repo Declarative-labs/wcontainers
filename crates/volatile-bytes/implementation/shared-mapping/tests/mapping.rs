@@ -39,10 +39,10 @@ fn copies_across_page_edges_exactly() {
                 let start = edge - before;
                 // The bytes copied and 16 on either side, which start as zero and must stay so.
                 let window = (start - 16) as u64;
-                assert_eq!(whole.write_at(window, &vec![0; count + 32]), count + 32);
-                assert_eq!(whole.write_at(start as u64, &pattern[..count]), count);
+                whole.write_at(window, &vec![0; count + 32]);
+                whole.write_at(start as u64, &pattern[..count]);
                 let mut all = vec![0; count + 32];
-                assert_eq!(whole.read_at(window, &mut all), count + 32);
+                whole.read_at(window, &mut all);
                 assert_eq!(all[16..16 + count], pattern[..count], "{count} at {start}");
                 assert!(all[..16].iter().chain(&all[16 + count..]).all(|&byte| byte == 0), "{count} at {start}");
             }
@@ -69,9 +69,9 @@ fn copy_while_another_writes(memory: &mut SharedMapping) {
     for round in 0..ROUNDS {
         let value = 0x10 + (round % 16) as u8;
         memory.write_at(OTHER as u64, &[value; MINE]);
-        assert_eq!(memory.read_at(OTHER as u64, &mut read[..MINE]), MINE);
+        memory.read_at(OTHER as u64, &mut read[..MINE]);
         assert!(read[..MINE].iter().all(|&byte| byte == value), "the other party's copies changed this thread's bytes");
-        assert_eq!(memory.read_at(0, &mut read[..OTHER]), OTHER);
+        memory.read_at(0, &mut read[..OTHER]);
         for &byte in &read[..OTHER] {
             assert!(byte == 0 || WRITTEN.contains(&byte), "{byte:#x} was never written");
             seen.iter_mut().zip(WRITTEN).for_each(|(seen, written)| *seen |= byte == written);
@@ -142,7 +142,9 @@ mod file {
             .spawn()
             .expect("the other process starts");
         let (deadline, mut first) = (Instant::now() + Duration::from_secs(30), [0]);
-        while memory.read(&mut first) == 1 && first[0] == 0 {
+        memory.read(&mut first);
+        while first[0] == 0 {
+            memory.read(&mut first);
             assert!(Instant::now() < deadline, "the other process never started");
         }
         copy_while_another_writes(&mut memory);
@@ -194,7 +196,7 @@ mod file {
         assert_eq!(rustix::io::pwrite(&file, &every, 0), Ok(every.len()));
         let offset = page() - 8;
         let mut read = vec![0; page()];
-        assert_eq!(map(&file, offset as u64, page()).expect("inside").read(&mut read), page());
+        map(&file, offset as u64, page()).expect("inside").read(&mut read);
         assert_eq!(read, every[offset..offset + page()]);
     }
 
@@ -206,7 +208,8 @@ mod file {
         let mut memory = map(&file, 0, length).expect("inside");
         let (mut expected, written) = (vec![0; length], [u8::MAX, u8::MAX - 1]);
         for offset in [0, 1, page() - 1, page(), length - 1] {
-            assert_eq!(memory.write_at(offset as u64, &written), written.len().min(length - offset), "{offset}");
+            let count = written.len().min(length - offset);
+            memory.write_at(offset as u64, &written[..count]);
             expected[offset..].iter_mut().zip(written).for_each(|(byte, written)| *byte = written);
             let mut read = vec![0; length];
             assert_eq!(rustix::io::pread(&file, &mut read, 0), Ok(length));

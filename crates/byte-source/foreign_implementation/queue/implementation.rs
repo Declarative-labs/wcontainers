@@ -14,13 +14,29 @@ verus! {
 impl ByteSource for VecDeque<u8> {
     type Error = BoundedSourceError<Infallible>;
 
-    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<usize, BoundedSourceError<Infallible>> {
+    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<
+        usize,
+        BoundedSourceError<Infallible>,
+    > {
         if self.is_empty() {
             return Err(BoundedSourceError::Empty);
         }
+        let length = into.len();
         let (front, back) = self.as_slices();
-        let from_front = into.write(front);
-        let count = from_front + into.write_at(from_front as u64, back);
+        let from_front = if front.len() as u64 <= length {
+            front.len()
+        } else {
+            length as usize
+        };
+        into.write(&front[..from_front]);
+        let room = length - from_front as u64;
+        let from_back = if back.len() as u64 <= room {
+            back.len()
+        } else {
+            room as usize
+        };
+        into.write_at(from_front as u64, &back[..from_back]);
+        let count = from_front + from_back;
         self.drain(..count);
         Ok(count)
     }

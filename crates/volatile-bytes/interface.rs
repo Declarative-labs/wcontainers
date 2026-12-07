@@ -53,7 +53,26 @@ pub trait VolatileBytes {
                 ever_holds(self.spec_view_target(), offset, into@.take(index as int)),
         {
             let [byte] = self.read_array_at(offset + index as u64);
+            proof {
+                let target = self.spec_view_target();
+                assert(crate::memory_allocation::allocation_ever_holds(
+                    target.ownership@,
+                    target.start as int + offset as int + index as int,
+                    byte,
+                ));
+                assert forall|position: int|
+                    0 <= position < index implies crate::memory_allocation::allocation_ever_holds(
+                    target.ownership@,
+                    target.start as int + offset as int + position,
+                    #[trigger] into@[position],
+                ) by {
+                    assert(into@.take(index as int)[position] == into@[position]);
+                }
+            }
             into[index] = byte;
+        }
+        proof {
+            assert(into@.take(into@.len() as int) =~= into@);
         }
     }
 
@@ -119,6 +138,9 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                 ),
         {
             self.write_array_at(offset + index as u64, [bytes[index]]);
+        }
+        proof {
+            assert(bytes@.take(bytes@.len() as int) =~= bytes@);
         }
     }
 

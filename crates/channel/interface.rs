@@ -252,7 +252,8 @@ pub trait Channel<M: Message> {
             },
     {
         let borrowed = self.read(limit)?;
-        let length = buffer.len();
+        let ghost length = buffer.spec_view_target().length;
+        let lent = borrowed.len();
         let mut count = usize::MIN;
         let ghost target = old(buffer).spec_view_target();
         let ghost positions = old(self).readable(limit);
@@ -264,31 +265,26 @@ pub trait Channel<M: Message> {
                     messages <= most,
             ;
         }
-        while (count as u64) < length
+        while (count as u64) < lent
             invariant
-                count as u64 <= borrowed.length() <= length,
+                count as u64 <= lent == borrowed.length() <= length,
                 wcontainers_volatile_bytes::views_bytes_of(*buffer, *old(buffer), 0, length as int),
                 placed.len() == count,
-                wcontainers_volatile_bytes::ever_holds(target, 0, placed, count),
+                wcontainers_volatile_bytes::ever_holds(target, 0, placed),
                 forall|index: int|
                     0 <= index < count ==> wcontainers_volatile_bytes::ever_holds(
                         old(self).written_from()[positions[index / M::length() as int] as int],
                         (index % M::length() as int) as u64,
                         seq![#[trigger] placed[index]],
-                        1,
                     ),
-            decreases length - count as u64,
+            decreases lent - count as u64,
         {
             if count == usize::MAX {
                 return Ok(count);
             }
             let mut byte = [u8::MIN];
-            if borrowed.read_at(count as u64, &mut byte) == usize::MIN {
-                return Ok(count);
-            }
-            if !buffer.write_array_at(count as u64, byte) {
-                return Ok(count);
-            }
+            borrowed.read_at(count as u64, &mut byte);
+            buffer.write_array_at(count as u64, byte);
             proof {
                 placed = placed.push(byte[0]);
             }
@@ -325,7 +321,6 @@ pub open spec fn lends<M: Message, Bytes: LentBytes>(
             written_from[positions[index / M::length() as int] as int],
             (index % M::length() as int) as u64,
             seq![value],
-            1,
         )
 }
 
@@ -338,13 +333,13 @@ pub open spec fn ever_held_written_bytes<M: Message>(
 ) -> bool {
     exists|values: Seq<u8>|
         {
-            &&& #[trigger] wcontainers_volatile_bytes::ever_holds(target, 0, values, count)
+            &&& values.len() == count
+            &&& #[trigger] wcontainers_volatile_bytes::ever_holds(target, 0, values)
             &&& forall|index: int|
                 0 <= index < count ==> wcontainers_volatile_bytes::ever_holds(
                     written_from[positions[index / M::length() as int] as int],
                     (index % M::length() as int) as u64,
                     seq![#[trigger] values[index]],
-                    1,
                 )
         }
 }
@@ -391,12 +386,7 @@ pub open spec fn is_held_in_order(
     index: int,
 ) -> bool {
     &&& held[index].len() <= targets[index].length
-    &&& wcontainers_volatile_bytes::ever_holds(
-        targets[index],
-        0,
-        held[index],
-        held[index].len() as usize,
-    )
+    &&& wcontainers_volatile_bytes::ever_holds(targets[index], 0, held[index])
     &&& held[index].len() > 0 ==> forall|earlier: int|
         0 <= earlier < index ==> #[trigger] held[earlier].len() == targets[earlier].length
 }
