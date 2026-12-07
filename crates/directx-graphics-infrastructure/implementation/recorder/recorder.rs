@@ -101,6 +101,25 @@ fn answered_one_of() -> Option<i32> {
     i32::try_from(ONE_OF.load(Ordering::SeqCst)).ok()
 }
 
+/// Whether a getter of a bound object (src/api.rs `Exception::BoundObject`: a swap chain's buffer) answers one made by
+/// the API value that binds it (`answer_bound`).
+static ANSWER_BOUND: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether a getter of a bound object answers one made by the API value that binds it from now on (else E_NOTIMPL,
+/// as before any test set it), so that a test drives the glues' serving of an object of another API's tables.
+pub fn answer_bound(bound: bool) {
+    ANSWER_BOUND.store(bound, Ordering::SeqCst);
+}
+
+/// Whether a getter of a bound object answers one (`answer_bound`).
+#[allow(
+    dead_code,
+    reason = "a recorder binding no other API's bound object reads none"
+)]
+fn answering_bound() -> bool {
+    ANSWER_BOUND.load(Ordering::SeqCst)
+}
+
 /// Whether the recorder answers none where it may (`answer_none`).
 #[allow(
     dead_code,
@@ -1096,6 +1115,9 @@ pub trait Recorded:
         GraphicsAnalysis = RecordedGraphicsAnalysis<Self>,
     >
 {
+    /// The `Buffer` a getter of one answers when a test asked for one (`answer_bound`), else none.
+    fn made_buffer()
+    -> Option<<Self as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Buffer>;
 }
 
 impl<A: Recorded> directx_graphics_infrastructure::Adapter4 for RecordedAdapter<A> {
@@ -7698,8 +7720,7 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         let _ = &buffer;
         record(format!("IDXGISwapChain::GetBuffer(buffer={:?})", buffer));
         record_arguments(format!("IDXGISwapChain::GetBuffer(buffer={:?})", buffer));
-        // A structure or a bound object: the recorder makes none.
-        Err(E_NOTIMPL)
+        A::made_buffer().ok_or(E_NOTIMPL)
     }
     fn set_fullscreen_state(
         &self,
@@ -8982,4 +9003,8 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
     }
 }
 
-impl Recorded for Recorder {}
+impl Recorded for Recorder {
+    fn made_buffer() -> Option<RecordedSurface<Self>> {
+        answering_bound().then(RecordedSurface::new)
+    }
+}

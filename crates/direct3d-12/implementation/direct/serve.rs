@@ -745,14 +745,14 @@ impl<A: direct3d_12::Direct3D12> UnknownFound<A> {
 }
 
 /// Every module served, for the life of the program: the exports find theirs by type.
-static MODULES: Mutex<Vec<Arc<dyn Any + Send + Sync>>> = Mutex::new(Vec::new());
+static MODULES: Mutex<std::collections::BTreeMap<core::any::TypeId, Arc<dyn Any + Send + Sync>>> =
+    Mutex::new(std::collections::BTreeMap::new());
 
 fn module<M: Send + Sync + 'static>() -> Option<Arc<M>> {
     let held = MODULES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .find(|module| module.is::<M>())
+        .get(&core::any::TypeId::of::<M>())
         .cloned();
     held.and_then(|module| module.downcast::<M>().ok())
 }
@@ -760,12 +760,13 @@ fn module<M: Send + Sync + 'static>() -> Option<Arc<M>> {
 /// Serves `module` as the library: the exports C calls, which call it. A module of a type already served
 /// is not replaced.
 pub fn exports<M: direct3d_12::Direct3D12>(module: M) -> Library {
-    {
-        let mut modules = MODULES.lock().unwrap_or_else(PoisonError::into_inner);
-        if !modules.iter().any(|held| held.is::<M>()) {
-            modules.push(Arc::new(module));
-        }
-    }
+    let offered: Arc<dyn Any + Send + Sync> = Arc::new(module);
+    MODULES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(core::any::TypeId::of::<M>())
+        .or_insert_with(|| Arc::clone(&offered));
+    drop(offered);
     Library {
         d_3d12_create_device: export_d_3d12_create_device::<M>,
     }
@@ -1233,7 +1234,6 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12CommandQueueDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateCommandQueue: pDesc, as the header declares it for the C side"
@@ -1245,7 +1245,6 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
             });
             let desc = desc.ok_or(E_INVALIDARG)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateCommandQueue: riid, as the header declares it for the C side"
@@ -1466,7 +1465,6 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let type_ = direct3d_12::enumerations::CommandListType(type_);
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateCommandAllocator: riid, as the header declares it for the C side"
@@ -1689,7 +1687,6 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc, as the header declares it for the C side"
@@ -1929,7 +1926,6 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
             let desc_9_bytes = desc_9_bytes.ok_or(E_INVALIDARG)?;
             desc.cached_pso.cached_blob = desc_9_bytes;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateGraphicsPipelineState: riid, as the header declares it for the C side"
@@ -2153,7 +2149,6 @@ pub(crate) unsafe extern "system" fn device_create_compute_pipeline_state<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateComputePipelineState: pDesc, as the header declares it for the C side"
@@ -2229,7 +2224,6 @@ pub(crate) unsafe extern "system" fn device_create_compute_pipeline_state<
             let desc_2_bytes = desc_2_bytes.ok_or(E_INVALIDARG)?;
             desc.cached_pso.cached_blob = desc_2_bytes;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateComputePipelineState: riid, as the header declares it for the C side"
@@ -2480,7 +2474,6 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                 return Err(E_INVALIDARG);
             }
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateCommandList: riid, as the header declares it for the C side"
@@ -2707,7 +2700,6 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut descriptor_heap_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12DescriptorHeapDescLayout>()];
-            let descriptor_heap_desc_null = descriptor_heap_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateDescriptorHeap: pDescriptorHeapDesc, as the header declares it for the C side"
@@ -2722,7 +2714,6 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
             });
             let descriptor_heap_desc = descriptor_heap_desc.ok_or(E_INVALIDARG)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateDescriptorHeap: riid, as the header declares it for the C side"
@@ -2986,7 +2977,6 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                 .map(|element| get_u8(element, usize::MIN))
                 .collect();
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateRootSignature: riid, as the header declares it for the C side"
@@ -3221,7 +3211,6 @@ pub(crate) unsafe extern "system" fn device_create_shader_resource_view<V: direc
             }
             let mut desc_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderResourceViewDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateShaderResourceView: pDesc, as the header declares it for the C side"
@@ -3233,9 +3222,6 @@ pub(crate) unsafe extern "system" fn device_create_shader_resource_view<V: direc
                     &desc_bytes,
                 )
             });
-            if !desc_read && !desc_null {
-                return None;
-            }
             let call_device = crate::heaps::identity_of(&found);
             let dest_descriptor_found = usize::try_from(dest_descriptor).ok().and_then(|address| crate::heaps::served_heap::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(address, direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV.0, call_device.as_ref()))?;
             let () = found.value().create_shader_resource_view(
@@ -3287,7 +3273,6 @@ pub(crate) unsafe extern "system" fn device_create_render_target_view<V: direct3
             }
             let mut desc_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetViewDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateRenderTargetView: pDesc, as the header declares it for the C side"
@@ -3299,9 +3284,6 @@ pub(crate) unsafe extern "system" fn device_create_render_target_view<V: direct3
                     &desc_bytes,
                 )
             });
-            if !desc_read && !desc_null {
-                return None;
-            }
             let call_device = crate::heaps::identity_of(&found);
             let dest_descriptor_found = usize::try_from(dest_descriptor).ok().and_then(|address| crate::heaps::served_heap::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(address, direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0, call_device.as_ref()))?;
             let () = found.value().create_render_target_view(
@@ -3344,7 +3326,6 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut heap_properties_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12HeapPropertiesLayout>()];
-            let heap_properties_null = heap_properties.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateCommittedResource: pHeapProperties, as the header declares it for the C side"
@@ -3361,7 +3342,6 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
             let heap_flags = direct3d_12::enumerations::HeapFlags(heap_flags);
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateCommittedResource: pDesc, as the header declares it for the C side"
@@ -3376,7 +3356,6 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                 direct3d_12::enumerations::ResourceStates(initial_resource_state);
             let mut optimized_clear_value_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12ClearValueLayout>()];
-            let optimized_clear_value_null = optimized_clear_value.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateCommittedResource: pOptimizedClearValue, as the header declares it for the C side"
@@ -3389,11 +3368,7 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                     &optimized_clear_value_bytes,
                 )
             });
-            if !optimized_clear_value_read && !optimized_clear_value_null {
-                return Err(E_INVALIDARG);
-            }
             let mut riid_resource_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_resource_null = riid_resource.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateCommittedResource: riidResource, as the header declares it for the C side"
@@ -3637,7 +3612,6 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
             let initial_value = initial_value;
             let flags = direct3d_12::enumerations::FenceFlags(flags);
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateFence: riid, as the header declares it for the C side"
@@ -3869,7 +3843,6 @@ pub(crate) unsafe extern "system" fn device_get_copyable_footprints<V: direct3d_
             let found = object::<V>(KEY, this.addr())?;
             let mut resource_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceDescLayout>()];
-            let resource_desc_null = resource_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::GetCopyableFootprints: pResourceDesc, as the header declares it for the C side"
@@ -4004,7 +3977,6 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12QueryHeapDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateQueryHeap: pDesc, as the header declares it for the C side"
@@ -4016,7 +3988,6 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
             });
             let desc = desc.ok_or(E_INVALIDARG)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12Device::CreateQueryHeap: riid, as the header declares it for the C side"
@@ -5035,7 +5006,6 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
             let found = object::<V>(KEY, this.addr())?;
             let mut dst_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout>()];
-            let dst_null = dst.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12GraphicsCommandList::CopyTextureRegion: pDst, as the header declares it for the C side"
@@ -5073,7 +5043,6 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
             let dst_z = dst_z;
             let mut src_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout>()];
-            let src_null = src.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12GraphicsCommandList::CopyTextureRegion: pSrc, as the header declares it for the C side"
@@ -5108,7 +5077,6 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
             src.resource = src_0_found.as_ref().map(|found| found.value());
             let mut src_box_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12BoxLayout>()];
-            let src_box_null = src_box.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12GraphicsCommandList::CopyTextureRegion: pSrcBox, as the header declares it for the C side"
@@ -5117,9 +5085,6 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
             let src_box_read = unsafe { read_bytes(src_box, &mut src_box_bytes) };
             let src_box = src_box_read
                 .then(|| decode_windows_win32_graphics_direct_3d12_d_3d12_box(&src_box_bytes));
-            if !src_box_read && !src_box_null {
-                return None;
-            }
             let () = found.value().copy_texture_region(
                 &dst,
                 dst_x,
@@ -5650,7 +5615,6 @@ pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_index_buffer<
             let found = object::<V>(KEY, this.addr())?;
             let mut view_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12IndexBufferViewLayout>()];
-            let view_null = view.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D12GraphicsCommandList::IASetIndexBuffer: pView, as the header declares it for the C side"
@@ -5661,9 +5625,6 @@ pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_index_buffer<
                 decode_windows_win32_graphics_direct_3d12_d_3d12_index_buffer_view(&view_bytes)
             });
             let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
-            if !view_read && !view_null {
-                return None;
-            }
             let view_held =
                 match &view {
                     None => None,
@@ -6746,7 +6707,6 @@ pub(crate) unsafe extern "system" fn export_d_3d12_create_device<M: direct3d_12:
             let minimum_feature_level =
                 direct3d_common::enumerations::FeatureLevel(minimum_feature_level);
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "D3D12CreateDevice: riid, as the header declares it for the C side"

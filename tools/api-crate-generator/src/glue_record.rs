@@ -130,6 +130,22 @@ fn answered_one_of() -> Option<i32> {
     i32::try_from(ONE_OF.load(Ordering::SeqCst)).ok()
 }
 
+/// Whether a getter of a bound object (src/api.rs `Exception::BoundObject`: a swap chain's buffer) answers one made by
+/// the API value that binds it (`answer_bound`).
+static ANSWER_BOUND: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether a getter of a bound object answers one made by the API value that binds it from now on (else E_NOTIMPL,
+/// as before any test set it), so that a test drives the glues' serving of an object of another API's tables.
+pub fn answer_bound(bound: bool) {
+    ANSWER_BOUND.store(bound, Ordering::SeqCst);
+}
+
+/// Whether a getter of a bound object answers one (`answer_bound`).
+#[allow(dead_code, reason = "a recorder binding no other API's bound object reads none")]
+fn answering_bound() -> bool {
+    ANSWER_BOUND.load(Ordering::SeqCst)
+}
+
 /// Whether the recorder answers none where it may (`answer_none`).
 #[allow(dead_code, reason = "a recorder with no method that may answer none reads none")]
 fn answering_none() -> bool {
@@ -885,6 +901,14 @@ impl Writer<'_, '_> {
                     let _ = name;
                     return text;
                 }
+                Part::BoundOut { .. } if !self.hostile.get() && self.g.bound_object(place).is_some() && (result.starts_with("Result<") || result.starts_with("Option<")) => {
+                    // A bound object: the one the API value that binds it makes when a test asked for one, else none.
+                    let Some(Exception::BoundObject { name, .. }) = self.g.bound_object(place) else { return text };
+                    let made = format!("A::made_{}()", super::snake(name));
+                    let answer = if result.starts_with("Result<") { format!("{made}.ok_or(E_NOTIMPL)") } else { made };
+                    let _ = writeln!(text, "        {answer}\n    }}");
+                    return text;
+                }
                 Part::StructOut { .. } | Part::BoundOut { .. } => {
                     let none = if fallback == "Default::default()" {
                         self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no structure or bound object of {result}"));
@@ -935,6 +959,12 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "        {value}\n    }}");
         }
         text
+    }
+
+    /// What the API value's maker of a bound object of `kind` answers: the recorder's, one when a test asked for one
+    /// (`answer_bound`); the hostile implementation's, none (its getters of a bound object answer as before).
+    fn bound_made(hostile: bool, kind: &str) -> String {
+        if hostile { "None".to_string() } else { format!("answering_bound().then(Recorded{kind}::new)") }
     }
 
     /// The text of API `api`'s recorder crate.
@@ -1001,7 +1031,14 @@ impl Writer<'_, '_> {
         for s in &supers {
             bound.push_str(&format!(" + {s}"));
         }
-        let _ = writeln!(text, "\n/// An API value whose objects are this recorder's.\npub trait Recorded: {bound} {{}}\n");
+        // Each bound object of this API (src/api.rs `Exception::BoundObject`) is made by the API value that binds it.
+        let mut makers = String::new();
+        for exception in spec.exceptions {
+            if let Exception::BoundObject { name, .. } = exception {
+                let _ = write!(makers, "    /// The `{name}` a getter of one answers when a test asked for one (`answer_bound`), else none.\n    fn made_{}() -> Option<<Self as {top}>::{name}>;\n", super::snake(name));
+            }
+        }
+        let _ = writeln!(text, "\n/// An API value whose objects are this recorder's.\npub trait Recorded: {bound} {{\n{makers}}}\n");
         // Each kind's traits, as the calling glue implements them.
         for &kind in &own_kinds {
             let k = &g.kinds[kind];
@@ -1083,7 +1120,15 @@ impl Writer<'_, '_> {
                 let glued = self.glue_of(function, &function.name).ok();
                 text.push_str(&self.recorded_method(function, glued.as_ref(), &rust_name, &inputs, &result, &function.name, api));
             }
-            let _ = writeln!(text, "}}\n\nimpl Recorded for Recorder {{}}\n");
+            let mut makers = String::new();
+            for exception in spec.exceptions {
+                if let Exception::BoundObject { name, kind, .. } = exception
+                    && let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k))
+                {
+                    let _ = write!(makers, "    fn made_{}() -> Option<Recorded{}<Self>> {{\n        {}\n    }}\n", super::snake(name), g.kinds[kind_index].name, Self::bound_made(hostile, &g.kinds[kind_index].name));
+                }
+            }
+            let _ = writeln!(text, "}}\n\nimpl Recorded for Recorder {{\n{makers}}}\n");
             for folder in spec.supertraits {
                 let Some(other) = g.apis.iter().position(|a| a.folder == *folder) else { continue };
                 let other_top = g.top_path(other, usize::MAX);
@@ -1111,7 +1156,20 @@ impl Writer<'_, '_> {
                 }
                 self.current.set(saved);
                 let _ = writeln!(text, "impl {other_top} for Recorder {{\n{}\n{functions}}}\n", lines.join("\n"));
-                let _ = writeln!(text, "impl {other_recorder}::Recorded for Recorder {{}}\n");
+                let mut makers = String::new();
+                for exception in other_spec.exceptions {
+                    let Exception::BoundObject { name, .. } = exception else { continue };
+                    for binding in spec.exceptions {
+                        if let Exception::Binds { api: bound_api, name: bound_name, kind } = binding
+                            && bound_api == folder
+                            && bound_name == name
+                            && let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k))
+                        {
+                            let _ = write!(makers, "    fn made_{}() -> Option<Recorded{}<Self>> {{\n        {}\n    }}\n", super::snake(name), g.kinds[kind_index].name, Self::bound_made(hostile, &g.kinds[kind_index].name));
+                        }
+                    }
+                }
+                let _ = writeln!(text, "impl {other_recorder}::Recorded for Recorder {{\n{makers}}}\n");
             }
         }
         if hostile {

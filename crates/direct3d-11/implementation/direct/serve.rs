@@ -5519,14 +5519,14 @@ pub(crate) fn upload_length_found<A: direct3d_11::Direct3D11>(
 }
 
 /// Every module served, for the life of the program: the exports find theirs by type.
-static MODULES: Mutex<Vec<Arc<dyn Any + Send + Sync>>> = Mutex::new(Vec::new());
+static MODULES: Mutex<std::collections::BTreeMap<core::any::TypeId, Arc<dyn Any + Send + Sync>>> =
+    Mutex::new(std::collections::BTreeMap::new());
 
 fn module<M: Send + Sync + 'static>() -> Option<Arc<M>> {
     let held = MODULES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .find(|module| module.is::<M>())
+        .get(&core::any::TypeId::of::<M>())
         .cloned();
     held.and_then(|module| module.downcast::<M>().ok())
 }
@@ -5543,12 +5543,13 @@ where
     directx_graphics_infrastructure_direct::bind_buffer::<<M as direct3d_11::Direct3D11>::Texture2D>(
         texture_2d_interfaces::<<M as direct3d_11::Direct3D11>::Texture2D>,
     );
-    {
-        let mut modules = MODULES.lock().unwrap_or_else(PoisonError::into_inner);
-        if !modules.iter().any(|held| held.is::<M>()) {
-            modules.push(Arc::new(module));
-        }
-    }
+    let offered: Arc<dyn Any + Send + Sync> = Arc::new(module);
+    MODULES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(core::any::TypeId::of::<M>())
+        .or_insert_with(|| Arc::clone(&offered));
+    drop(offered);
     Library {
         d_3d11_create_device: export_d_3d11_create_device::<M>,
         d_3d11_create_device_and_swap_chain: export_d_3d11_create_device_and_swap_chain::<M>,
@@ -6069,7 +6070,6 @@ pub(crate) unsafe extern "system" fn class_linkage_get_class_instance<
                 return Err(E_POINTER);
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let class_instance_name_null = class_instance_name.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11ClassLinkage::GetClassInstance: pClassInstanceName, as the header declares it for the C side"
@@ -6138,7 +6138,6 @@ pub(crate) unsafe extern "system" fn class_linkage_create_class_instance<
                 return Err(E_POINTER);
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let class_type_name_null = class_type_name.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11ClassLinkage::CreateClassInstance: pClassTypeName, as the header declares it for the C side"
@@ -6828,7 +6827,6 @@ pub unsafe extern "system" fn device_create_buffer<V: direct3d_11::Device>(
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11BufferDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateBuffer: pDesc, as the header declares it for the C side"
@@ -6941,7 +6939,6 @@ pub unsafe extern "system" fn device_create_texture_1d<V: direct3d_11::Device>(
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11Texture1dDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateTexture1D: pDesc, as the header declares it for the C side"
@@ -7056,7 +7053,6 @@ pub unsafe extern "system" fn device_create_texture_2d<V: direct3d_11::Device>(
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11Texture2dDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateTexture2D: pDesc, as the header declares it for the C side"
@@ -7174,7 +7170,6 @@ pub unsafe extern "system" fn device_create_texture_3d<V: direct3d_11::Device>(
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11Texture3dDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateTexture3D: pDesc, as the header declares it for the C side"
@@ -7291,7 +7286,6 @@ pub unsafe extern "system" fn device_create_shader_resource_view<V: direct3d_11:
                 ResourceRefFound::<V::Api>::find(resource.addr()).ok_or(E_INVALIDARG)?;
             let mut desc_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11ShaderResourceViewDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateShaderResourceView: pDesc, as the header declares it for the C side"
@@ -7303,9 +7297,6 @@ pub unsafe extern "system" fn device_create_shader_resource_view<V: direct3d_11:
                     &desc_bytes,
                 )
             });
-            if !desc_read && !desc_null {
-                return Err(E_INVALIDARG);
-            }
             let sr_view_value = found
                 .value()
                 .create_shader_resource_view(resource_found.get(), desc.as_ref())?;
@@ -7367,7 +7358,6 @@ pub unsafe extern "system" fn device_create_unordered_access_view<V: direct3d_11
                 ResourceRefFound::<V::Api>::find(resource.addr()).ok_or(E_INVALIDARG)?;
             let mut desc_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11UnorderedAccessViewDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateUnorderedAccessView: pDesc, as the header declares it for the C side"
@@ -7379,9 +7369,6 @@ pub unsafe extern "system" fn device_create_unordered_access_view<V: direct3d_11
                     &desc_bytes,
                 )
             });
-            if !desc_read && !desc_null {
-                return Err(E_INVALIDARG);
-            }
             let ua_view_value = found
                 .value()
                 .create_unordered_access_view(resource_found.get(), desc.as_ref())?;
@@ -7443,7 +7430,6 @@ pub unsafe extern "system" fn device_create_render_target_view<V: direct3d_11::D
                 ResourceRefFound::<V::Api>::find(resource.addr()).ok_or(E_INVALIDARG)?;
             let mut desc_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11RenderTargetViewDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateRenderTargetView: pDesc, as the header declares it for the C side"
@@ -7455,9 +7441,6 @@ pub unsafe extern "system" fn device_create_render_target_view<V: direct3d_11::D
                     &desc_bytes,
                 )
             });
-            if !desc_read && !desc_null {
-                return Err(E_INVALIDARG);
-            }
             let rt_view_value = found
                 .value()
                 .create_render_target_view(resource_found.get(), desc.as_ref())?;
@@ -7519,7 +7502,6 @@ pub unsafe extern "system" fn device_create_depth_stencil_view<V: direct3d_11::D
                 ResourceRefFound::<V::Api>::find(resource.addr()).ok_or(E_INVALIDARG)?;
             let mut desc_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11DepthStencilViewDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateDepthStencilView: pDesc, as the header declares it for the C side"
@@ -7531,9 +7513,6 @@ pub unsafe extern "system" fn device_create_depth_stencil_view<V: direct3d_11::D
                     &desc_bytes,
                 )
             });
-            if !desc_read && !desc_null {
-                return Err(E_INVALIDARG);
-            }
             let depth_stencil_view_value = found
                 .value()
                 .create_depth_stencil_view(resource_found.get(), desc.as_ref())?;
@@ -8463,7 +8442,6 @@ pub unsafe extern "system" fn device_create_blend_state<V: direct3d_11::Device>(
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut blend_state_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11BlendDescLayout>()];
-            let blend_state_desc_null = blend_state_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateBlendState: pBlendStateDesc, as the header declares it for the C side"
@@ -8529,7 +8507,6 @@ pub unsafe extern "system" fn device_create_depth_stencil_state<V: direct3d_11::
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut depth_stencil_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11DepthStencilDescLayout>()];
-            let depth_stencil_desc_null = depth_stencil_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateDepthStencilState: pDepthStencilDesc, as the header declares it for the C side"
@@ -8606,7 +8583,6 @@ pub unsafe extern "system" fn device_create_rasterizer_state<V: direct3d_11::Dev
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut rasterizer_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11RasterizerDescLayout>()];
-            let rasterizer_desc_null = rasterizer_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateRasterizerState: pRasterizerDesc, as the header declares it for the C side"
@@ -8674,7 +8650,6 @@ pub unsafe extern "system" fn device_create_sampler_state<V: direct3d_11::Device
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut sampler_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11SamplerDescLayout>()];
-            let sampler_desc_null = sampler_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateSamplerState: pSamplerDesc, as the header declares it for the C side"
@@ -8739,7 +8714,6 @@ pub unsafe extern "system" fn device_create_query<V: direct3d_11::Device>(
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut query_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11QueryDescLayout>()];
-            let query_desc_null = query_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateQuery: pQueryDesc, as the header declares it for the C side"
@@ -8825,7 +8799,6 @@ pub unsafe extern "system" fn device_create_predicate<V: direct3d_11::Device>(
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut predicate_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11QueryDescLayout>()];
-            let predicate_desc_null = predicate_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreatePredicate: pPredicateDesc, as the header declares it for the C side"
@@ -8894,7 +8867,6 @@ pub unsafe extern "system" fn device_create_counter<V: direct3d_11::Device>(
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut counter_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11CounterDescLayout>()];
-            let counter_desc_null = counter_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::CreateCounter: pCounterDesc, as the header declares it for the C side"
@@ -9013,7 +8985,6 @@ pub unsafe extern "system" fn device_open_shared_resource<V: direct3d_11::Device
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let h_resource = component_object_model::structures::Handle(h_resource);
             let mut returned_interface_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let returned_interface_null = returned_interface.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::OpenSharedResource: ReturnedInterface, as the header declares it for the C side"
@@ -10052,7 +10023,6 @@ pub unsafe extern "system" fn device_set_private_data<V: direct3d_11::Device>(
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut guid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let guid_null = guid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::SetPrivateData: guid, as the header declares it for the C side"
@@ -10115,7 +10085,6 @@ pub unsafe extern "system" fn device_set_private_data_interface<V: direct3d_11::
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut guid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let guid_null = guid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device::SetPrivateDataInterface: guid, as the header declares it for the C side"
@@ -10496,7 +10465,6 @@ pub unsafe extern "system" fn device1_create_blend_state1<V: direct3d_11::Device
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut blend_state_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11BlendDesc1Layout>()];
-            let blend_state_desc_null = blend_state_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device1::CreateBlendState1: pBlendStateDesc, as the header declares it for the C side"
@@ -10564,7 +10532,6 @@ pub unsafe extern "system" fn device1_create_rasterizer_state1<V: direct3d_11::D
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut rasterizer_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11RasterizerDesc1Layout>()];
-            let rasterizer_desc_null = rasterizer_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device1::CreateRasterizerState1: pRasterizerDesc, as the header declares it for the C side"
@@ -10665,7 +10632,6 @@ pub unsafe extern "system" fn device1_create_device_context_state<V: direct3d_11
                 .collect();
             let sdk_version = sdk_version;
             let mut emulated_interface_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let emulated_interface_null = emulated_interface.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device1::CreateDeviceContextState: EmulatedInterface, as the header declares it for the C side"
@@ -10768,7 +10734,6 @@ pub unsafe extern "system" fn device1_open_shared_resource1<V: direct3d_11::Devi
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let h_resource = component_object_model::structures::Handle(h_resource);
             let mut returned_interface_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let returned_interface_null = returned_interface.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device1::OpenSharedResource1: returnedInterface, as the header declares it for the C side"
@@ -11630,7 +11595,6 @@ pub unsafe extern "system" fn device1_open_shared_resource_by_name<V: direct3d_1
                 return Err(E_POINTER);
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let lp_name_null = lp_name.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device1::OpenSharedResourceByName: lpName, as the header declares it for the C side"
@@ -11646,7 +11610,6 @@ pub unsafe extern "system" fn device1_open_shared_resource_by_name<V: direct3d_1
                 .collect::<Vec<u16>>();
             let dw_desired_access = dw_desired_access;
             let mut returned_interface_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let returned_interface_null = returned_interface.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device1::OpenSharedResourceByName: returnedInterface, as the header declares it for the C side"
@@ -12713,7 +12676,6 @@ pub unsafe extern "system" fn device3_create_rasterizer_state2<V: direct3d_11::D
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut rasterizer_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11RasterizerDesc2Layout>()];
-            let rasterizer_desc_null = rasterizer_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device3::CreateRasterizerState2: pRasterizerDesc, as the header declares it for the C side"
@@ -12785,7 +12747,6 @@ pub unsafe extern "system" fn device3_create_shader_resource_view1<V: direct3d_1
                 ResourceRefFound::<V::Api>::find(resource.addr()).ok_or(E_INVALIDARG)?;
             let mut desc1_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11ShaderResourceViewDesc1Layout>()];
-            let desc1_null = desc1.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device3::CreateShaderResourceView1: pDesc1, as the header declares it for the C side"
@@ -12797,9 +12758,6 @@ pub unsafe extern "system" fn device3_create_shader_resource_view1<V: direct3d_1
                     &desc1_bytes,
                 )
             });
-            if !desc1_read && !desc1_null {
-                return Err(E_INVALIDARG);
-            }
             let sr_view1_value = found
                 .value()
                 .create_shader_resource_view1(resource_found.get(), desc1.as_ref())?;
@@ -12861,7 +12819,6 @@ pub unsafe extern "system" fn device3_create_unordered_access_view1<V: direct3d_
                 ResourceRefFound::<V::Api>::find(resource.addr()).ok_or(E_INVALIDARG)?;
             let mut desc1_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11UnorderedAccessViewDesc1Layout>()];
-            let desc1_null = desc1.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device3::CreateUnorderedAccessView1: pDesc1, as the header declares it for the C side"
@@ -12873,9 +12830,6 @@ pub unsafe extern "system" fn device3_create_unordered_access_view1<V: direct3d_
                     &desc1_bytes,
                 )
             });
-            if !desc1_read && !desc1_null {
-                return Err(E_INVALIDARG);
-            }
             let ua_view1_value = found
                 .value()
                 .create_unordered_access_view1(resource_found.get(), desc1.as_ref())?;
@@ -12937,7 +12891,6 @@ pub unsafe extern "system" fn device3_create_render_target_view1<V: direct3d_11:
                 ResourceRefFound::<V::Api>::find(resource.addr()).ok_or(E_INVALIDARG)?;
             let mut desc1_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11RenderTargetViewDesc1Layout>()];
-            let desc1_null = desc1.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device3::CreateRenderTargetView1: pDesc1, as the header declares it for the C side"
@@ -12949,9 +12902,6 @@ pub unsafe extern "system" fn device3_create_render_target_view1<V: direct3d_11:
                     &desc1_bytes,
                 )
             });
-            if !desc1_read && !desc1_null {
-                return Err(E_INVALIDARG);
-            }
             let rt_view1_value = found
                 .value()
                 .create_render_target_view1(resource_found.get(), desc1.as_ref())?;
@@ -13010,7 +12960,6 @@ pub unsafe extern "system" fn device3_create_query1<V: direct3d_11::Device3>(
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut query_desc1_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11QueryDesc1Layout>()];
-            let query_desc1_null = query_desc1.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device3::CreateQuery1: pQueryDesc1, as the header declares it for the C side"
@@ -13336,7 +13285,6 @@ pub(crate) unsafe extern "system" fn device5_open_shared_fence<V: direct3d_11::D
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let h_fence = component_object_model::structures::Handle(h_fence);
             let mut returned_interface_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let returned_interface_null = returned_interface.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device5::OpenSharedFence: ReturnedInterface, as the header declares it for the C side"
@@ -14203,7 +14151,6 @@ pub(crate) unsafe extern "system" fn device5_create_fence<V: direct3d_11::Device
             let initial_value = initial_value;
             let flags = direct3d_11::enumerations::FenceFlag(flags);
             let mut returned_interface_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let returned_interface_null = returned_interface.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11Device5::CreateFence: ReturnedInterface, as the header declares it for the C side"
@@ -15121,7 +15068,6 @@ pub unsafe extern "system" fn device_child_set_private_data<V: direct3d_11::Devi
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut guid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let guid_null = guid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceChild::SetPrivateData: guid, as the header declares it for the C side"
@@ -15186,7 +15132,6 @@ pub unsafe extern "system" fn device_child_set_private_data_interface<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut guid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let guid_null = guid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceChild::SetPrivateDataInterface: guid, as the header declares it for the C side"
@@ -17487,7 +17432,6 @@ pub unsafe extern "system" fn device_context_copy_subresource_region<
             let src_subresource = src_subresource;
             let mut src_box_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11BoxLayout>()];
-            let src_box_null = src_box.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceContext::CopySubresourceRegion: pSrcBox, as the header declares it for the C side"
@@ -17496,9 +17440,6 @@ pub unsafe extern "system" fn device_context_copy_subresource_region<
             let src_box_read = unsafe { read_bytes(src_box, &mut src_box_bytes) };
             let src_box = src_box_read
                 .then(|| decode_windows_win32_graphics_direct_3d11_d_3d11_box(&src_box_bytes));
-            if !src_box_read && !src_box_null {
-                return None;
-            }
             let () = found.value().copy_subresource_region(
                 dst_resource_found.get(),
                 dst_subresource,
@@ -17572,7 +17513,6 @@ pub unsafe extern "system" fn device_context_update_subresource<V: direct3d_11::
             let dst_subresource = dst_subresource;
             let mut dst_box_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11BoxLayout>()];
-            let dst_box_null = dst_box.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceContext::UpdateSubresource: pDstBox, as the header declares it for the C side"
@@ -17581,9 +17521,6 @@ pub unsafe extern "system" fn device_context_update_subresource<V: direct3d_11::
             let dst_box_read = unsafe { read_bytes(dst_box, &mut dst_box_bytes) };
             let dst_box = dst_box_read
                 .then(|| decode_windows_win32_graphics_direct_3d11_d_3d11_box(&dst_box_bytes));
-            if !dst_box_read && !dst_box_null {
-                return None;
-            }
             let src_data_length = upload_length_found(
                 &dst_resource_found,
                 dst_subresource,
@@ -19003,32 +18940,26 @@ pub unsafe extern "system" fn device_context_vs_get_constant_buffers<
             } else {
                 constant_buffers_length / size_of::<usize>()
             };
-            if constant_buffers_value.len() > constant_buffers_room {
-                for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            constant_buffers_value.truncate(constant_buffers_room);
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
-            if !constant_buffers.is_null() {
-                for (value, bytes) in constant_buffers_value.into_iter().zip(
-                    constant_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in constant_buffers_value.into_iter().zip(
+                constant_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((constant_buffers_bytes,))
         });
@@ -19090,34 +19021,28 @@ pub unsafe extern "system" fn device_context_ps_get_shader_resources<
             } else {
                 shader_resource_views_length / size_of::<usize>()
             };
-            if shader_resource_views_value.len() > shader_resource_views_room {
-                for extra in shader_resource_views_value.drain(shader_resource_views_room..) {
-                    drop(extra);
-                }
-            }
+            shader_resource_views_value.truncate(shader_resource_views_room);
             let mut shader_resource_views_bytes = vec![u8::MIN; shader_resource_views_length];
-            if !shader_resource_views.is_null() {
-                for (value, bytes) in shader_resource_views_value.into_iter().zip(
-                    shader_resource_views_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                shader_resource_view_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in shader_resource_views_value.into_iter().zip(
+                shader_resource_views_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            shader_resource_view_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((shader_resource_views_bytes,))
         });
@@ -19177,34 +19102,28 @@ pub unsafe extern "system" fn device_context_ps_get_samplers<V: direct3d_11::Dev
             } else {
                 samplers_length / size_of::<usize>()
             };
-            if samplers_value.len() > samplers_room {
-                for extra in samplers_value.drain(samplers_room..) {
-                    drop(extra);
-                }
-            }
+            samplers_value.truncate(samplers_room);
             let mut samplers_bytes = vec![u8::MIN; samplers_length];
-            if !samplers.is_null() {
-                for (value, bytes) in samplers_value.into_iter().zip(
-                    samplers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                sampler_state_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::SamplerState,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in samplers_value.into_iter().zip(
+                samplers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            sampler_state_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::SamplerState,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((samplers_bytes,))
         });
@@ -19266,32 +19185,26 @@ pub unsafe extern "system" fn device_context_ps_get_constant_buffers<
             } else {
                 constant_buffers_length / size_of::<usize>()
             };
-            if constant_buffers_value.len() > constant_buffers_room {
-                for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            constant_buffers_value.truncate(constant_buffers_room);
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
-            if !constant_buffers.is_null() {
-                for (value, bytes) in constant_buffers_value.into_iter().zip(
-                    constant_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in constant_buffers_value.into_iter().zip(
+                constant_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((constant_buffers_bytes,))
         });
@@ -19407,32 +19320,26 @@ pub unsafe extern "system" fn device_context_ia_get_vertex_buffers<
             } else {
                 vertex_buffers_length / size_of::<usize>()
             };
-            if vertex_buffers_value.len() > vertex_buffers_room {
-                for extra in vertex_buffers_value.drain(vertex_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            vertex_buffers_value.truncate(vertex_buffers_room);
             let mut vertex_buffers_bytes = vec![u8::MIN; vertex_buffers_length];
-            if !vertex_buffers.is_null() {
-                for (value, bytes) in vertex_buffers_value.into_iter().zip(
-                    vertex_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in vertex_buffers_value.into_iter().zip(
+                vertex_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             let mut strides_bytes = vec![u8::MIN; strides_length];
             for (value, bytes) in strides_value.iter().zip(
@@ -19615,32 +19522,26 @@ pub unsafe extern "system" fn device_context_gs_get_constant_buffers<
             } else {
                 constant_buffers_length / size_of::<usize>()
             };
-            if constant_buffers_value.len() > constant_buffers_room {
-                for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            constant_buffers_value.truncate(constant_buffers_room);
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
-            if !constant_buffers.is_null() {
-                for (value, bytes) in constant_buffers_value.into_iter().zip(
-                    constant_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in constant_buffers_value.into_iter().zip(
+                constant_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((constant_buffers_bytes,))
         });
@@ -19741,34 +19642,28 @@ pub unsafe extern "system" fn device_context_vs_get_shader_resources<
             } else {
                 shader_resource_views_length / size_of::<usize>()
             };
-            if shader_resource_views_value.len() > shader_resource_views_room {
-                for extra in shader_resource_views_value.drain(shader_resource_views_room..) {
-                    drop(extra);
-                }
-            }
+            shader_resource_views_value.truncate(shader_resource_views_room);
             let mut shader_resource_views_bytes = vec![u8::MIN; shader_resource_views_length];
-            if !shader_resource_views.is_null() {
-                for (value, bytes) in shader_resource_views_value.into_iter().zip(
-                    shader_resource_views_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                shader_resource_view_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in shader_resource_views_value.into_iter().zip(
+                shader_resource_views_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            shader_resource_view_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((shader_resource_views_bytes,))
         });
@@ -19828,34 +19723,28 @@ pub unsafe extern "system" fn device_context_vs_get_samplers<V: direct3d_11::Dev
             } else {
                 samplers_length / size_of::<usize>()
             };
-            if samplers_value.len() > samplers_room {
-                for extra in samplers_value.drain(samplers_room..) {
-                    drop(extra);
-                }
-            }
+            samplers_value.truncate(samplers_room);
             let mut samplers_bytes = vec![u8::MIN; samplers_length];
-            if !samplers.is_null() {
-                for (value, bytes) in samplers_value.into_iter().zip(
-                    samplers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                sampler_state_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::SamplerState,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in samplers_value.into_iter().zip(
+                samplers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            sampler_state_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::SamplerState,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((samplers_bytes,))
         });
@@ -19986,34 +19875,28 @@ pub unsafe extern "system" fn device_context_gs_get_shader_resources<
             } else {
                 shader_resource_views_length / size_of::<usize>()
             };
-            if shader_resource_views_value.len() > shader_resource_views_room {
-                for extra in shader_resource_views_value.drain(shader_resource_views_room..) {
-                    drop(extra);
-                }
-            }
+            shader_resource_views_value.truncate(shader_resource_views_room);
             let mut shader_resource_views_bytes = vec![u8::MIN; shader_resource_views_length];
-            if !shader_resource_views.is_null() {
-                for (value, bytes) in shader_resource_views_value.into_iter().zip(
-                    shader_resource_views_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                shader_resource_view_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in shader_resource_views_value.into_iter().zip(
+                shader_resource_views_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            shader_resource_view_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((shader_resource_views_bytes,))
         });
@@ -20073,34 +19956,28 @@ pub unsafe extern "system" fn device_context_gs_get_samplers<V: direct3d_11::Dev
             } else {
                 samplers_length / size_of::<usize>()
             };
-            if samplers_value.len() > samplers_room {
-                for extra in samplers_value.drain(samplers_room..) {
-                    drop(extra);
-                }
-            }
+            samplers_value.truncate(samplers_room);
             let mut samplers_bytes = vec![u8::MIN; samplers_length];
-            if !samplers.is_null() {
-                for (value, bytes) in samplers_value.into_iter().zip(
-                    samplers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                sampler_state_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::SamplerState,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in samplers_value.into_iter().zip(
+                samplers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            sampler_state_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::SamplerState,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((samplers_bytes,))
         });
@@ -20161,34 +20038,28 @@ pub unsafe extern "system" fn device_context_om_get_render_targets<
             } else {
                 render_target_views_length / size_of::<usize>()
             };
-            if render_target_views_value.len() > render_target_views_room {
-                for extra in render_target_views_value.drain(render_target_views_room..) {
-                    drop(extra);
-                }
-            }
+            render_target_views_value.truncate(render_target_views_room);
             let mut render_target_views_bytes = vec![u8::MIN; render_target_views_length];
-            if !render_target_views.is_null() {
-                for (value, bytes) in render_target_views_value.into_iter().zip(
-                    render_target_views_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                render_target_view_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::RenderTargetView,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in render_target_views_value.into_iter().zip(
+                render_target_views_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            render_target_view_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::RenderTargetView,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             let depth_stencil_view_served = match depth_stencil_view_value.take() {
                 Some(value) => Some(serve(
@@ -20306,45 +20177,35 @@ pub unsafe extern "system" fn device_context_om_get_render_targets_and_unordered
             } else {
                 render_target_views_length / size_of::<usize>()
             };
-            if render_target_views_value.len() > render_target_views_room {
-                for extra in render_target_views_value.drain(render_target_views_room..) {
-                    drop(extra);
-                }
-            }
+            render_target_views_value.truncate(render_target_views_room);
             let mut unordered_access_views_value = unordered_access_views_value;
             let unordered_access_views_room = if unordered_access_views.is_null() {
                 usize::MIN
             } else {
                 unordered_access_views_length / size_of::<usize>()
             };
-            if unordered_access_views_value.len() > unordered_access_views_room {
-                for extra in unordered_access_views_value.drain(unordered_access_views_room..) {
-                    drop(extra);
-                }
-            }
+            unordered_access_views_value.truncate(unordered_access_views_room);
             let mut render_target_views_bytes = vec![u8::MIN; render_target_views_length];
-            if !render_target_views.is_null() {
-                for (value, bytes) in render_target_views_value.into_iter().zip(
-                    render_target_views_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                render_target_view_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::RenderTargetView,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in render_target_views_value.into_iter().zip(
+                render_target_views_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            render_target_view_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::RenderTargetView,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             let depth_stencil_view_served = match depth_stencil_view_value.take() {
                 Some(value) => Some(serve(
@@ -20358,28 +20219,26 @@ pub unsafe extern "system" fn device_context_om_get_render_targets_and_unordered
                 None => None,
             };
             let mut unordered_access_views_bytes = vec![u8::MIN; unordered_access_views_length];
-            if !unordered_access_views.is_null() {
-                for (value, bytes) in unordered_access_views_value.into_iter().zip(
-                    unordered_access_views_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                unordered_access_view_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::UnorderedAccessView,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in unordered_access_views_value.into_iter().zip(
+                unordered_access_views_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            unordered_access_view_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::UnorderedAccessView,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((
                 render_target_views_bytes,
@@ -20639,32 +20498,26 @@ pub unsafe extern "system" fn device_context_so_get_targets<V: direct3d_11::Devi
             } else {
                 so_targets_length / size_of::<usize>()
             };
-            if so_targets_value.len() > so_targets_room {
-                for extra in so_targets_value.drain(so_targets_room..) {
-                    drop(extra);
-                }
-            }
+            so_targets_value.truncate(so_targets_room);
             let mut so_targets_bytes = vec![u8::MIN; so_targets_length];
-            if !so_targets.is_null() {
-                for (value, bytes) in so_targets_value.into_iter().zip(
-                    so_targets_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in so_targets_value.into_iter().zip(
+                so_targets_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((so_targets_bytes,))
         });
@@ -20938,34 +20791,28 @@ pub unsafe extern "system" fn device_context_hs_get_shader_resources<
             } else {
                 shader_resource_views_length / size_of::<usize>()
             };
-            if shader_resource_views_value.len() > shader_resource_views_room {
-                for extra in shader_resource_views_value.drain(shader_resource_views_room..) {
-                    drop(extra);
-                }
-            }
+            shader_resource_views_value.truncate(shader_resource_views_room);
             let mut shader_resource_views_bytes = vec![u8::MIN; shader_resource_views_length];
-            if !shader_resource_views.is_null() {
-                for (value, bytes) in shader_resource_views_value.into_iter().zip(
-                    shader_resource_views_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                shader_resource_view_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in shader_resource_views_value.into_iter().zip(
+                shader_resource_views_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            shader_resource_view_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((shader_resource_views_bytes,))
         });
@@ -21025,34 +20872,28 @@ pub unsafe extern "system" fn device_context_hs_get_samplers<V: direct3d_11::Dev
             } else {
                 samplers_length / size_of::<usize>()
             };
-            if samplers_value.len() > samplers_room {
-                for extra in samplers_value.drain(samplers_room..) {
-                    drop(extra);
-                }
-            }
+            samplers_value.truncate(samplers_room);
             let mut samplers_bytes = vec![u8::MIN; samplers_length];
-            if !samplers.is_null() {
-                for (value, bytes) in samplers_value.into_iter().zip(
-                    samplers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                sampler_state_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::SamplerState,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in samplers_value.into_iter().zip(
+                samplers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            sampler_state_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::SamplerState,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((samplers_bytes,))
         });
@@ -21114,32 +20955,26 @@ pub unsafe extern "system" fn device_context_hs_get_constant_buffers<
             } else {
                 constant_buffers_length / size_of::<usize>()
             };
-            if constant_buffers_value.len() > constant_buffers_room {
-                for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            constant_buffers_value.truncate(constant_buffers_room);
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
-            if !constant_buffers.is_null() {
-                for (value, bytes) in constant_buffers_value.into_iter().zip(
-                    constant_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in constant_buffers_value.into_iter().zip(
+                constant_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((constant_buffers_bytes,))
         });
@@ -21201,34 +21036,28 @@ pub unsafe extern "system" fn device_context_ds_get_shader_resources<
             } else {
                 shader_resource_views_length / size_of::<usize>()
             };
-            if shader_resource_views_value.len() > shader_resource_views_room {
-                for extra in shader_resource_views_value.drain(shader_resource_views_room..) {
-                    drop(extra);
-                }
-            }
+            shader_resource_views_value.truncate(shader_resource_views_room);
             let mut shader_resource_views_bytes = vec![u8::MIN; shader_resource_views_length];
-            if !shader_resource_views.is_null() {
-                for (value, bytes) in shader_resource_views_value.into_iter().zip(
-                    shader_resource_views_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                shader_resource_view_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in shader_resource_views_value.into_iter().zip(
+                shader_resource_views_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            shader_resource_view_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((shader_resource_views_bytes,))
         });
@@ -21288,34 +21117,28 @@ pub unsafe extern "system" fn device_context_ds_get_samplers<V: direct3d_11::Dev
             } else {
                 samplers_length / size_of::<usize>()
             };
-            if samplers_value.len() > samplers_room {
-                for extra in samplers_value.drain(samplers_room..) {
-                    drop(extra);
-                }
-            }
+            samplers_value.truncate(samplers_room);
             let mut samplers_bytes = vec![u8::MIN; samplers_length];
-            if !samplers.is_null() {
-                for (value, bytes) in samplers_value.into_iter().zip(
-                    samplers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                sampler_state_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::SamplerState,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in samplers_value.into_iter().zip(
+                samplers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            sampler_state_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::SamplerState,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((samplers_bytes,))
         });
@@ -21377,32 +21200,26 @@ pub unsafe extern "system" fn device_context_ds_get_constant_buffers<
             } else {
                 constant_buffers_length / size_of::<usize>()
             };
-            if constant_buffers_value.len() > constant_buffers_room {
-                for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            constant_buffers_value.truncate(constant_buffers_room);
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
-            if !constant_buffers.is_null() {
-                for (value, bytes) in constant_buffers_value.into_iter().zip(
-                    constant_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in constant_buffers_value.into_iter().zip(
+                constant_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((constant_buffers_bytes,))
         });
@@ -21464,34 +21281,28 @@ pub unsafe extern "system" fn device_context_cs_get_shader_resources<
             } else {
                 shader_resource_views_length / size_of::<usize>()
             };
-            if shader_resource_views_value.len() > shader_resource_views_room {
-                for extra in shader_resource_views_value.drain(shader_resource_views_room..) {
-                    drop(extra);
-                }
-            }
+            shader_resource_views_value.truncate(shader_resource_views_room);
             let mut shader_resource_views_bytes = vec![u8::MIN; shader_resource_views_length];
-            if !shader_resource_views.is_null() {
-                for (value, bytes) in shader_resource_views_value.into_iter().zip(
-                    shader_resource_views_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                shader_resource_view_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in shader_resource_views_value.into_iter().zip(
+                shader_resource_views_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            shader_resource_view_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((shader_resource_views_bytes,))
         });
@@ -21558,34 +21369,28 @@ pub unsafe extern "system" fn device_context_cs_get_unordered_access_views<
             } else {
                 unordered_access_views_length / size_of::<usize>()
             };
-            if unordered_access_views_value.len() > unordered_access_views_room {
-                for extra in unordered_access_views_value.drain(unordered_access_views_room..) {
-                    drop(extra);
-                }
-            }
+            unordered_access_views_value.truncate(unordered_access_views_room);
             let mut unordered_access_views_bytes = vec![u8::MIN; unordered_access_views_length];
-            if !unordered_access_views.is_null() {
-                for (value, bytes) in unordered_access_views_value.into_iter().zip(
-                    unordered_access_views_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                unordered_access_view_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::UnorderedAccessView,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in unordered_access_views_value.into_iter().zip(
+                unordered_access_views_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            unordered_access_view_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::UnorderedAccessView,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((unordered_access_views_bytes,))
         });
@@ -21645,34 +21450,28 @@ pub unsafe extern "system" fn device_context_cs_get_samplers<V: direct3d_11::Dev
             } else {
                 samplers_length / size_of::<usize>()
             };
-            if samplers_value.len() > samplers_room {
-                for extra in samplers_value.drain(samplers_room..) {
-                    drop(extra);
-                }
-            }
+            samplers_value.truncate(samplers_room);
             let mut samplers_bytes = vec![u8::MIN; samplers_length];
-            if !samplers.is_null() {
-                for (value, bytes) in samplers_value.into_iter().zip(
-                    samplers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                sampler_state_interfaces::<
-                                    <V::Api as direct3d_11::Direct3D11>::SamplerState,
-                                >,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in samplers_value.into_iter().zip(
+                samplers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            sampler_state_interfaces::<
+                                <V::Api as direct3d_11::Direct3D11>::SamplerState,
+                            >,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((samplers_bytes,))
         });
@@ -21734,32 +21533,26 @@ pub unsafe extern "system" fn device_context_cs_get_constant_buffers<
             } else {
                 constant_buffers_length / size_of::<usize>()
             };
-            if constant_buffers_value.len() > constant_buffers_room {
-                for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            constant_buffers_value.truncate(constant_buffers_room);
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
-            if !constant_buffers.is_null() {
-                for (value, bytes) in constant_buffers_value.into_iter().zip(
-                    constant_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in constant_buffers_value.into_iter().zip(
+                constant_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Some((constant_buffers_bytes,))
         });
@@ -22106,7 +21899,6 @@ pub unsafe extern "system" fn device_context1_copy_subresource_region1<
             let src_subresource = src_subresource;
             let mut src_box_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11BoxLayout>()];
-            let src_box_null = src_box.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceContext1::CopySubresourceRegion1: pSrcBox, as the header declares it for the C side"
@@ -22115,9 +21907,6 @@ pub unsafe extern "system" fn device_context1_copy_subresource_region1<
             let src_box_read = unsafe { read_bytes(src_box, &mut src_box_bytes) };
             let src_box = src_box_read
                 .then(|| decode_windows_win32_graphics_direct_3d11_d_3d11_box(&src_box_bytes));
-            if !src_box_read && !src_box_null {
-                return None;
-            }
             let copy_flags = copy_flags;
             let () = found.value().copy_subresource_region1(
                 dst_resource_found.get(),
@@ -22166,7 +21955,6 @@ pub unsafe extern "system" fn device_context1_update_subresource1<
             let dst_subresource = dst_subresource;
             let mut dst_box_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11BoxLayout>()];
-            let dst_box_null = dst_box.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceContext1::UpdateSubresource1: pDstBox, as the header declares it for the C side"
@@ -22175,9 +21963,6 @@ pub unsafe extern "system" fn device_context1_update_subresource1<
             let dst_box_read = unsafe { read_bytes(dst_box, &mut dst_box_bytes) };
             let dst_box = dst_box_read
                 .then(|| decode_windows_win32_graphics_direct_3d11_d_3d11_box(&dst_box_bytes));
-            if !dst_box_read && !dst_box_null {
-                return None;
-            }
             let src_data_length = upload_length_found(
                 &dst_resource_found,
                 dst_subresource,
@@ -23002,32 +22787,26 @@ pub unsafe extern "system" fn device_context1_vs_get_constant_buffers1<
             } else {
                 constant_buffers_length / size_of::<usize>()
             };
-            if constant_buffers_value.len() > constant_buffers_room {
-                for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            constant_buffers_value.truncate(constant_buffers_room);
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
-            if !constant_buffers.is_null() {
-                for (value, bytes) in constant_buffers_value.into_iter().zip(
-                    constant_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in constant_buffers_value.into_iter().zip(
+                constant_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             let mut first_constant_bytes = vec![u8::MIN; first_constant_length];
             for (value, bytes) in first_constant_value.iter().zip(
@@ -23140,32 +22919,26 @@ pub unsafe extern "system" fn device_context1_hs_get_constant_buffers1<
             } else {
                 constant_buffers_length / size_of::<usize>()
             };
-            if constant_buffers_value.len() > constant_buffers_room {
-                for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            constant_buffers_value.truncate(constant_buffers_room);
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
-            if !constant_buffers.is_null() {
-                for (value, bytes) in constant_buffers_value.into_iter().zip(
-                    constant_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in constant_buffers_value.into_iter().zip(
+                constant_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             let mut first_constant_bytes = vec![u8::MIN; first_constant_length];
             for (value, bytes) in first_constant_value.iter().zip(
@@ -23278,32 +23051,26 @@ pub unsafe extern "system" fn device_context1_ds_get_constant_buffers1<
             } else {
                 constant_buffers_length / size_of::<usize>()
             };
-            if constant_buffers_value.len() > constant_buffers_room {
-                for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            constant_buffers_value.truncate(constant_buffers_room);
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
-            if !constant_buffers.is_null() {
-                for (value, bytes) in constant_buffers_value.into_iter().zip(
-                    constant_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in constant_buffers_value.into_iter().zip(
+                constant_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             let mut first_constant_bytes = vec![u8::MIN; first_constant_length];
             for (value, bytes) in first_constant_value.iter().zip(
@@ -23416,32 +23183,26 @@ pub unsafe extern "system" fn device_context1_gs_get_constant_buffers1<
             } else {
                 constant_buffers_length / size_of::<usize>()
             };
-            if constant_buffers_value.len() > constant_buffers_room {
-                for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            constant_buffers_value.truncate(constant_buffers_room);
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
-            if !constant_buffers.is_null() {
-                for (value, bytes) in constant_buffers_value.into_iter().zip(
-                    constant_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in constant_buffers_value.into_iter().zip(
+                constant_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             let mut first_constant_bytes = vec![u8::MIN; first_constant_length];
             for (value, bytes) in first_constant_value.iter().zip(
@@ -23554,32 +23315,26 @@ pub unsafe extern "system" fn device_context1_ps_get_constant_buffers1<
             } else {
                 constant_buffers_length / size_of::<usize>()
             };
-            if constant_buffers_value.len() > constant_buffers_room {
-                for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            constant_buffers_value.truncate(constant_buffers_room);
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
-            if !constant_buffers.is_null() {
-                for (value, bytes) in constant_buffers_value.into_iter().zip(
-                    constant_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in constant_buffers_value.into_iter().zip(
+                constant_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             let mut first_constant_bytes = vec![u8::MIN; first_constant_length];
             for (value, bytes) in first_constant_value.iter().zip(
@@ -23692,32 +23447,26 @@ pub unsafe extern "system" fn device_context1_cs_get_constant_buffers1<
             } else {
                 constant_buffers_length / size_of::<usize>()
             };
-            if constant_buffers_value.len() > constant_buffers_room {
-                for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    drop(extra);
-                }
-            }
+            constant_buffers_value.truncate(constant_buffers_room);
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
-            if !constant_buffers.is_null() {
-                for (value, bytes) in constant_buffers_value.into_iter().zip(
-                    constant_buffers_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value
-                        .take()
-                        .and_then(|value| {
-                            serve(
-                                KEY,
-                                value,
-                                record(),
-                                buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
-                            )
-                        })
-                        .map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in constant_buffers_value.into_iter().zip(
+                constant_buffers_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value
+                    .take()
+                    .and_then(|value| {
+                        serve(
+                            KEY,
+                            value,
+                            record(),
+                            buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
+                        )
+                    })
+                    .map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             let mut first_constant_bytes = vec![u8::MIN; first_constant_length];
             for (value, bytes) in first_constant_value.iter().zip(
@@ -24172,7 +23921,6 @@ pub unsafe extern "system" fn device_context2_copy_tile_mappings<V: direct3d_11:
                 ResourceRefFound::<V::Api>::find(dest_tiled_resource.addr()).ok_or(E_INVALIDARG)?;
             let mut dest_region_start_coordinate_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11TiledResourceCoordinateLayout>()];
-            let dest_region_start_coordinate_null = dest_region_start_coordinate.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceContext2::CopyTileMappings: pDestRegionStartCoordinate, as the header declares it for the C side"
@@ -24195,7 +23943,6 @@ pub unsafe extern "system" fn device_context2_copy_tile_mappings<V: direct3d_11:
                     .ok_or(E_INVALIDARG)?;
             let mut source_region_start_coordinate_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11TiledResourceCoordinateLayout>()];
-            let source_region_start_coordinate_null = source_region_start_coordinate.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceContext2::CopyTileMappings: pSourceRegionStartCoordinate, as the header declares it for the C side"
@@ -24216,7 +23963,6 @@ pub unsafe extern "system" fn device_context2_copy_tile_mappings<V: direct3d_11:
                 source_region_start_coordinate.ok_or(E_INVALIDARG)?;
             let mut tile_region_size_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11TileRegionSizeLayout>()];
-            let tile_region_size_null = tile_region_size.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceContext2::CopyTileMappings: pTileRegionSize, as the header declares it for the C side"
@@ -24271,7 +24017,6 @@ pub unsafe extern "system" fn device_context2_copy_tiles<V: direct3d_11::DeviceC
             let tiled_resource_found = ResourceRefFound::<V::Api>::find(tiled_resource.addr())?;
             let mut tile_region_start_coordinate_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11TiledResourceCoordinateLayout>()];
-            let tile_region_start_coordinate_null = tile_region_start_coordinate.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceContext2::CopyTiles: pTileRegionStartCoordinate, as the header declares it for the C side"
@@ -24291,7 +24036,6 @@ pub unsafe extern "system" fn device_context2_copy_tiles<V: direct3d_11::DeviceC
             let tile_region_start_coordinate = tile_region_start_coordinate?;
             let mut tile_region_size_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11TileRegionSizeLayout>()];
-            let tile_region_size_null = tile_region_size.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceContext2::CopyTiles: pTileRegionSize, as the header declares it for the C side"
@@ -24451,7 +24195,6 @@ pub unsafe extern "system" fn device_context2_set_marker_int<V: direct3d_11::Dev
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let label_null = label.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceContext2::SetMarkerInt: pLabel, as the header declares it for the C side"
@@ -24492,7 +24235,6 @@ pub unsafe extern "system" fn device_context2_begin_event_int<V: direct3d_11::De
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let label_null = label.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11DeviceContext2::BeginEventInt: pLabel, as the header declares it for the C side"
@@ -25283,7 +25025,6 @@ pub(crate) unsafe extern "system" fn info_queue_add_message<V: direct3d_11::Info
             let category = direct3d_11::enumerations::MessageCategory(category);
             let severity = direct3d_11::enumerations::MessageSeverity(severity);
             let id = direct3d_11::enumerations::MessageId(id);
-            let description_null = description.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11InfoQueue::AddMessage: pDescription, as the header declares it for the C side"
@@ -25324,7 +25065,6 @@ pub(crate) unsafe extern "system" fn info_queue_add_application_message<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let severity = direct3d_11::enumerations::MessageSeverity(severity);
-            let description_null = description.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11InfoQueue::AddApplicationMessage: pDescription, as the header declares it for the C side"
@@ -26102,41 +25842,25 @@ pub unsafe extern "system" fn resource_get_type<V: direct3d_11::Resource>(
                 found.part::<Recorded<direct3d_11::structures::BufferDesc>>()
             {
                 let answer = crate::lengths::type_of_buffer(recorded);
-                return Some(({
-                    let mut resource_dimension_bytes = [u8::MIN; size_of::<i32>()];
-                    put_i32(&mut resource_dimension_bytes, usize::MIN, answer.0);
-                    resource_dimension_bytes
-                },));
+                return Some((i32::to_le_bytes(answer.0),));
             }
             if let Some(Recorded(recorded)) =
                 found.part::<Recorded<direct3d_11::structures::Texture1DDesc>>()
             {
                 let answer = crate::lengths::type_of_texture_1d(recorded);
-                return Some(({
-                    let mut resource_dimension_bytes = [u8::MIN; size_of::<i32>()];
-                    put_i32(&mut resource_dimension_bytes, usize::MIN, answer.0);
-                    resource_dimension_bytes
-                },));
+                return Some((i32::to_le_bytes(answer.0),));
             }
             if let Some(Recorded(recorded)) =
                 found.part::<Recorded<direct3d_11::structures::Texture2DDesc>>()
             {
                 let answer = crate::lengths::type_of_texture_2d(recorded);
-                return Some(({
-                    let mut resource_dimension_bytes = [u8::MIN; size_of::<i32>()];
-                    put_i32(&mut resource_dimension_bytes, usize::MIN, answer.0);
-                    resource_dimension_bytes
-                },));
+                return Some((i32::to_le_bytes(answer.0),));
             }
             if let Some(Recorded(recorded)) =
                 found.part::<Recorded<direct3d_11::structures::Texture3DDesc>>()
             {
                 let answer = crate::lengths::type_of_texture_3d(recorded);
-                return Some(({
-                    let mut resource_dimension_bytes = [u8::MIN; size_of::<i32>()];
-                    put_i32(&mut resource_dimension_bytes, usize::MIN, answer.0);
-                    resource_dimension_bytes
-                },));
+                return Some((i32::to_le_bytes(answer.0),));
             }
             let resource_dimension_value = found.value().get_type();
             drop(found);
@@ -26495,7 +26219,6 @@ pub(crate) unsafe extern "system" fn shader_trace_get_initial_register_contents<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut register_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11TraceRegisterLayout>()];
-            let register_null = register.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11ShaderTrace::GetInitialRegisterContents: pRegister, as the header declares it for the C side"
@@ -26751,7 +26474,6 @@ pub(crate) unsafe extern "system" fn shader_trace_factory_create_shader_trace<
             let shader_found = shader_found.ok_or(E_INVALIDARG)?;
             let mut trace_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11ShaderTraceDescLayout>()];
-            let trace_desc_null = trace_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11ShaderTraceFactory::CreateShaderTrace: pTraceDesc, as the header declares it for the C side"
@@ -27392,7 +27114,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_output_target_re
             >(KEY, video_processor.addr())?;
             let enable = enable != 0;
             let mut rect_bytes = [u8::MIN; size_of::<WindowsWin32FoundationRectLayout>()];
-            let rect_null = rect.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext::VideoProcessorSetOutputTargetRect: pRect, as the header declares it for the C side"
@@ -27400,9 +27121,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_output_target_re
             // SAFETY: the metadata's `pRect` is `In` and `Const`: one `Rect` of 16 bytes, readable for the call.
             let rect_read = unsafe { read_bytes(rect, &mut rect_bytes) };
             let rect = rect_read.then(|| decode_windows_win32_foundation_rect(&rect_bytes));
-            if !rect_read && !rect_null {
-                return None;
-            }
             let () = found.value().video_processor_set_output_target_rect(
                 video_processor_found.value(),
                 enable,
@@ -27442,7 +27160,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_output_backgroun
             let y_cb_cr = y_cb_cr != 0;
             let mut color_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoColorLayout>()];
-            let color_null = color.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext::VideoProcessorSetOutputBackgroundColor: pColor, as the header declares it for the C side"
@@ -27490,7 +27207,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_output_color_spa
             >(KEY, video_processor.addr())?;
             let mut color_space_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoProcessorColorSpaceLayout>()];
-            let color_space_null = color_space.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext::VideoProcessorSetOutputColorSpace: pColorSpace, as the header declares it for the C side"
@@ -27948,7 +27664,6 @@ pub unsafe extern "system" fn video_context_video_processor_get_output_extension
                 <V::Api as direct3d_11::Direct3D11>::VideoProcessor,
             >(KEY, video_processor.addr())?;
             let mut extension_guid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let extension_guid_null = extension_guid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext::VideoProcessorGetOutputExtension: pExtensionGuid, as the header declares it for the C side"
@@ -28043,7 +27758,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_color_spa
             let stream_index = stream_index;
             let mut color_space_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoProcessorColorSpaceLayout>()];
-            let color_space_null = color_space.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext::VideoProcessorSetStreamColorSpace: pColorSpace, as the header declares it for the C side"
@@ -28099,7 +27813,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_output_ra
             let repeat_frame = repeat_frame != 0;
             let mut custom_rate_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiRationalLayout>()];
-            let custom_rate_null = custom_rate.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext::VideoProcessorSetStreamOutputRate: pCustomRate, as the header declares it for the C side"
@@ -28109,9 +27822,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_output_ra
             let custom_rate = custom_rate_read.then(|| {
                 decode_windows_win32_graphics_dxgi_common_dxgi_rational(&custom_rate_bytes)
             });
-            if !custom_rate_read && !custom_rate_null {
-                return None;
-            }
             let () = found.value().video_processor_set_stream_output_rate(
                 video_processor_found.value(),
                 stream_index,
@@ -28154,7 +27864,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_source_re
             let stream_index = stream_index;
             let enable = enable != 0;
             let mut rect_bytes = [u8::MIN; size_of::<WindowsWin32FoundationRectLayout>()];
-            let rect_null = rect.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext::VideoProcessorSetStreamSourceRect: pRect, as the header declares it for the C side"
@@ -28162,9 +27871,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_source_re
             // SAFETY: the metadata's `pRect` is `In` and `Const`: one `Rect` of 16 bytes, readable for the call.
             let rect_read = unsafe { read_bytes(rect, &mut rect_bytes) };
             let rect = rect_read.then(|| decode_windows_win32_foundation_rect(&rect_bytes));
-            if !rect_read && !rect_null {
-                return None;
-            }
             let () = found.value().video_processor_set_stream_source_rect(
                 video_processor_found.value(),
                 stream_index,
@@ -28206,7 +27912,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_dest_rect
             let stream_index = stream_index;
             let enable = enable != 0;
             let mut rect_bytes = [u8::MIN; size_of::<WindowsWin32FoundationRectLayout>()];
-            let rect_null = rect.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext::VideoProcessorSetStreamDestRect: pRect, as the header declares it for the C side"
@@ -28214,9 +27919,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_dest_rect
             // SAFETY: the metadata's `pRect` is `In` and `Const`: one `Rect` of 16 bytes, readable for the call.
             let rect_read = unsafe { read_bytes(rect, &mut rect_bytes) };
             let rect = rect_read.then(|| decode_windows_win32_foundation_rect(&rect_bytes));
-            if !rect_read && !rect_null {
-                return None;
-            }
             let () = found.value().video_processor_set_stream_dest_rect(
                 video_processor_found.value(),
                 stream_index,
@@ -28361,7 +28063,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_pixel_asp
             let enable = enable != 0;
             let mut source_aspect_ratio_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiRationalLayout>()];
-            let source_aspect_ratio_null = source_aspect_ratio.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext::VideoProcessorSetStreamPixelAspectRatio: pSourceAspectRatio, as the header declares it for the C side"
@@ -28372,12 +28073,8 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_pixel_asp
             let source_aspect_ratio = source_aspect_ratio_read.then(|| {
                 decode_windows_win32_graphics_dxgi_common_dxgi_rational(&source_aspect_ratio_bytes)
             });
-            if !source_aspect_ratio_read && !source_aspect_ratio_null {
-                return None;
-            }
             let mut destination_aspect_ratio_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiRationalLayout>()];
-            let destination_aspect_ratio_null = destination_aspect_ratio.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext::VideoProcessorSetStreamPixelAspectRatio: pDestinationAspectRatio, as the header declares it for the C side"
@@ -28394,9 +28091,6 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_pixel_asp
                     &destination_aspect_ratio_bytes,
                 )
             });
-            if !destination_aspect_ratio_read && !destination_aspect_ratio_null {
-                return None;
-            }
             let () = found.value().video_processor_set_stream_pixel_aspect_ratio(
                 video_processor_found.value(),
                 stream_index,
@@ -29468,7 +29162,6 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_extension
             >(KEY, video_processor.addr())?;
             let stream_index = stream_index;
             let mut extension_guid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let extension_guid_null = extension_guid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext::VideoProcessorGetStreamExtension: pExtensionGuid, as the header declares it for the C side"
@@ -29627,7 +29320,6 @@ pub unsafe extern "system" fn video_context_decryption_blt<V: direct3d_11::Video
                 object::<<V::Api as direct3d_11::Direct3D11>::Texture2D>(KEY, dst_surface.addr())?;
             let mut encrypted_block_info_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11EncryptedBlockInfoLayout>()];
-            let encrypted_block_info_null = encrypted_block_info.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext::DecryptionBlt: pEncryptedBlockInfo, as the header declares it for the C side"
@@ -29640,9 +29332,6 @@ pub unsafe extern "system" fn video_context_decryption_blt<V: direct3d_11::Video
                     &encrypted_block_info_bytes,
                 )
             });
-            if !encrypted_block_info_read && !encrypted_block_info_null {
-                return None;
-            }
             let content_key_absent = content_key.is_null();
             let content_key_size_most = usize::try_from(content_key_size)
                 .ok()
@@ -30380,7 +30069,6 @@ pub unsafe extern "system" fn video_context1_decoder_enable_downsampling<
                 directx_graphics_infrastructure::enumerations::ColorSpaceType(input_color_space);
             let mut output_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoSampleDescLayout>()];
-            let output_desc_null = output_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext1::DecoderEnableDownsampling: pOutputDesc, as the header declares it for the C side"
@@ -30432,7 +30120,6 @@ pub unsafe extern "system" fn video_context1_decoder_update_downsampling<
                     .ok_or(E_INVALIDARG)?;
             let mut output_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoSampleDescLayout>()];
-            let output_desc_null = output_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoContext1::DecoderUpdateDownsampling: pOutputDesc, as the header declares it for the C side"
@@ -31492,7 +31179,6 @@ pub unsafe extern "system" fn video_device_create_video_decoder<V: direct3d_11::
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut video_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoDecoderDescLayout>()];
-            let video_desc_null = video_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::CreateVideoDecoder: pVideoDesc, as the header declares it for the C side"
@@ -31507,7 +31193,6 @@ pub unsafe extern "system" fn video_device_create_video_decoder<V: direct3d_11::
             let video_desc = video_desc.ok_or(E_INVALIDARG)?;
             let mut config_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoDecoderConfigLayout>()];
-            let config_null = config.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::CreateVideoDecoder: pConfig, as the header declares it for the C side"
@@ -31695,7 +31380,6 @@ pub unsafe extern "system" fn video_device_create_crypto_session<V: direct3d_11:
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut crypto_type_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let crypto_type_null = crypto_type.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::CreateCryptoSession: pCryptoType, as the header declares it for the C side"
@@ -31705,7 +31389,6 @@ pub unsafe extern "system" fn video_device_create_crypto_session<V: direct3d_11:
             let crypto_type = crypto_type_read.then(|| decode_guid(&crypto_type_bytes));
             let crypto_type = crypto_type.ok_or(E_INVALIDARG)?;
             let mut decoder_profile_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let decoder_profile_null = decoder_profile.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::CreateCryptoSession: pDecoderProfile, as the header declares it for the C side"
@@ -31714,11 +31397,7 @@ pub unsafe extern "system" fn video_device_create_crypto_session<V: direct3d_11:
             let decoder_profile_read =
                 unsafe { read_bytes(decoder_profile, &mut decoder_profile_bytes) };
             let decoder_profile = decoder_profile_read.then(|| decode_guid(&decoder_profile_bytes));
-            if !decoder_profile_read && !decoder_profile_null {
-                return Err(E_INVALIDARG);
-            }
             let mut key_exchange_type_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let key_exchange_type_null = key_exchange_type.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::CreateCryptoSession: pKeyExchangeType, as the header declares it for the C side"
@@ -31787,7 +31466,6 @@ pub unsafe extern "system" fn video_device_create_video_decoder_output_view<
                 ResourceRefFound::<V::Api>::find(resource.addr()).ok_or(E_INVALIDARG)?;
             let mut desc_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoDecoderOutputViewDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::CreateVideoDecoderOutputView: pDesc, as the header declares it for the C side"
@@ -31870,7 +31548,6 @@ pub unsafe extern "system" fn video_device_create_video_processor_input_view<
                 .ok_or(E_INVALIDARG)?;
             let mut desc_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoProcessorInputViewDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::CreateVideoProcessorInputView: pDesc, as the header declares it for the C side"
@@ -31955,7 +31632,6 @@ pub unsafe extern "system" fn video_device_create_video_processor_output_view<
                 .ok_or(E_INVALIDARG)?;
             let mut desc_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoProcessorOutputViewDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::CreateVideoProcessorOutputView: pDesc, as the header declares it for the C side"
@@ -32033,7 +31709,6 @@ pub unsafe extern "system" fn video_device_create_video_processor_enumerator<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes = [u8::MIN;
                 size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoProcessorContentDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::CreateVideoProcessorEnumerator: pDesc, as the header declares it for the C side"
@@ -32172,7 +31847,6 @@ pub unsafe extern "system" fn video_device_check_video_decoder_format<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut decoder_profile_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let decoder_profile_null = decoder_profile.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::CheckVideoDecoderFormat: pDecoderProfile, as the header declares it for the C side"
@@ -32230,7 +31904,6 @@ pub unsafe extern "system" fn video_device_get_video_decoder_config_count<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoDecoderDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::GetVideoDecoderConfigCount: pDesc, as the header declares it for the C side"
@@ -32285,7 +31958,6 @@ pub unsafe extern "system" fn video_device_get_video_decoder_config<V: direct3d_
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoDecoderDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::GetVideoDecoderConfig: pDesc, as the header declares it for the C side"
@@ -32346,7 +32018,6 @@ pub unsafe extern "system" fn video_device_get_content_protection_caps<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut crypto_type_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let crypto_type_null = crypto_type.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::GetContentProtectionCaps: pCryptoType, as the header declares it for the C side"
@@ -32354,11 +32025,7 @@ pub unsafe extern "system" fn video_device_get_content_protection_caps<
             // SAFETY: the metadata's `pCryptoType` is `In` and `Const`: one `Guid` of 16 bytes, readable for the call.
             let crypto_type_read = unsafe { read_bytes(crypto_type, &mut crypto_type_bytes) };
             let crypto_type = crypto_type_read.then(|| decode_guid(&crypto_type_bytes));
-            if !crypto_type_read && !crypto_type_null {
-                return Err(E_INVALIDARG);
-            }
             let mut decoder_profile_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let decoder_profile_null = decoder_profile.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::GetContentProtectionCaps: pDecoderProfile, as the header declares it for the C side"
@@ -32367,9 +32034,6 @@ pub unsafe extern "system" fn video_device_get_content_protection_caps<
             let decoder_profile_read =
                 unsafe { read_bytes(decoder_profile, &mut decoder_profile_bytes) };
             let decoder_profile = decoder_profile_read.then(|| decode_guid(&decoder_profile_bytes));
-            if !decoder_profile_read && !decoder_profile_null {
-                return Err(E_INVALIDARG);
-            }
             let caps_value = found
                 .value()
                 .get_content_protection_caps(crypto_type.as_ref(), decoder_profile.as_ref())?;
@@ -32423,7 +32087,6 @@ pub unsafe extern "system" fn video_device_check_crypto_key_exchange<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut crypto_type_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let crypto_type_null = crypto_type.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::CheckCryptoKeyExchange: pCryptoType, as the header declares it for the C side"
@@ -32433,7 +32096,6 @@ pub unsafe extern "system" fn video_device_check_crypto_key_exchange<
             let crypto_type = crypto_type_read.then(|| decode_guid(&crypto_type_bytes));
             let crypto_type = crypto_type.ok_or(E_INVALIDARG)?;
             let mut decoder_profile_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let decoder_profile_null = decoder_profile.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::CheckCryptoKeyExchange: pDecoderProfile, as the header declares it for the C side"
@@ -32442,9 +32104,6 @@ pub unsafe extern "system" fn video_device_check_crypto_key_exchange<
             let decoder_profile_read =
                 unsafe { read_bytes(decoder_profile, &mut decoder_profile_bytes) };
             let decoder_profile = decoder_profile_read.then(|| decode_guid(&decoder_profile_bytes));
-            if !decoder_profile_read && !decoder_profile_null {
-                return Err(E_INVALIDARG);
-            }
             let index = index;
             let key_exchange_type_value = found.value().check_crypto_key_exchange(
                 &crypto_type,
@@ -32490,7 +32149,6 @@ pub unsafe extern "system" fn video_device_set_private_data<V: direct3d_11::Vide
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut guid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let guid_null = guid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::SetPrivateData: guid, as the header declares it for the C side"
@@ -32555,7 +32213,6 @@ pub unsafe extern "system" fn video_device_set_private_data_interface<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut guid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let guid_null = guid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice::SetPrivateDataInterface: guid, as the header declares it for the C side"
@@ -32610,7 +32267,6 @@ pub unsafe extern "system" fn video_device1_get_crypto_session_private_data_size
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut crypto_type_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let crypto_type_null = crypto_type.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::GetCryptoSessionPrivateDataSize: pCryptoType, as the header declares it for the C side"
@@ -32620,7 +32276,6 @@ pub unsafe extern "system" fn video_device1_get_crypto_session_private_data_size
             let crypto_type = crypto_type_read.then(|| decode_guid(&crypto_type_bytes));
             let crypto_type = crypto_type.ok_or(E_INVALIDARG)?;
             let mut decoder_profile_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let decoder_profile_null = decoder_profile.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::GetCryptoSessionPrivateDataSize: pDecoderProfile, as the header declares it for the C side"
@@ -32629,11 +32284,7 @@ pub unsafe extern "system" fn video_device1_get_crypto_session_private_data_size
             let decoder_profile_read =
                 unsafe { read_bytes(decoder_profile, &mut decoder_profile_bytes) };
             let decoder_profile = decoder_profile_read.then(|| decode_guid(&decoder_profile_bytes));
-            if !decoder_profile_read && !decoder_profile_null {
-                return Err(E_INVALIDARG);
-            }
             let mut key_exchange_type_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let key_exchange_type_null = key_exchange_type.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::GetCryptoSessionPrivateDataSize: pKeyExchangeType, as the header declares it for the C side"
@@ -32722,7 +32373,6 @@ pub unsafe extern "system" fn video_device1_get_video_decoder_caps<V: direct3d_1
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut decoder_profile_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let decoder_profile_null = decoder_profile.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::GetVideoDecoderCaps: pDecoderProfile, as the header declares it for the C side"
@@ -32736,7 +32386,6 @@ pub unsafe extern "system" fn video_device1_get_video_decoder_caps<V: direct3d_1
             let sample_height = sample_height;
             let mut frame_rate_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiRationalLayout>()];
-            let frame_rate_null = frame_rate.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::GetVideoDecoderCaps: pFrameRate, as the header declares it for the C side"
@@ -32749,7 +32398,6 @@ pub unsafe extern "system" fn video_device1_get_video_decoder_caps<V: direct3d_1
             let frame_rate = frame_rate.ok_or(E_INVALIDARG)?;
             let bit_rate = bit_rate;
             let mut crypto_type_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let crypto_type_null = crypto_type.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::GetVideoDecoderCaps: pCryptoType, as the header declares it for the C side"
@@ -32757,9 +32405,6 @@ pub unsafe extern "system" fn video_device1_get_video_decoder_caps<V: direct3d_1
             // SAFETY: the metadata's `pCryptoType` is `In` and `Const`: one `Guid` of 16 bytes, readable for the call.
             let crypto_type_read = unsafe { read_bytes(crypto_type, &mut crypto_type_bytes) };
             let crypto_type = crypto_type_read.then(|| decode_guid(&crypto_type_bytes));
-            if !crypto_type_read && !crypto_type_null {
-                return Err(E_INVALIDARG);
-            }
             let decoder_caps_value = found.value().get_video_decoder_caps(
                 &decoder_profile,
                 sample_width,
@@ -32820,7 +32465,6 @@ pub unsafe extern "system" fn video_device1_check_video_decoder_downsampling<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut input_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoDecoderDescLayout>()];
-            let input_desc_null = input_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::CheckVideoDecoderDownsampling: pInputDesc, as the header declares it for the C side"
@@ -32837,7 +32481,6 @@ pub unsafe extern "system" fn video_device1_check_video_decoder_downsampling<
                 directx_graphics_infrastructure::enumerations::ColorSpaceType(input_color_space);
             let mut input_config_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoDecoderConfigLayout>()];
-            let input_config_null = input_config.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::CheckVideoDecoderDownsampling: pInputConfig, as the header declares it for the C side"
@@ -32852,7 +32495,6 @@ pub unsafe extern "system" fn video_device1_check_video_decoder_downsampling<
             let input_config = input_config.ok_or(E_INVALIDARG)?;
             let mut frame_rate_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiRationalLayout>()];
-            let frame_rate_null = frame_rate.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::CheckVideoDecoderDownsampling: pFrameRate, as the header declares it for the C side"
@@ -32865,7 +32507,6 @@ pub unsafe extern "system" fn video_device1_check_video_decoder_downsampling<
             let frame_rate = frame_rate.ok_or(E_INVALIDARG)?;
             let mut output_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoSampleDescLayout>()];
-            let output_desc_null = output_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::CheckVideoDecoderDownsampling: pOutputDesc, as the header declares it for the C side"
@@ -32949,7 +32590,6 @@ pub unsafe extern "system" fn video_device1_recommend_video_decoder_downsample_p
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut input_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoDecoderDescLayout>()];
-            let input_desc_null = input_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::RecommendVideoDecoderDownsampleParameters: pInputDesc, as the header declares it for the C side"
@@ -32966,7 +32606,6 @@ pub unsafe extern "system" fn video_device1_recommend_video_decoder_downsample_p
                 directx_graphics_infrastructure::enumerations::ColorSpaceType(input_color_space);
             let mut input_config_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11VideoDecoderConfigLayout>()];
-            let input_config_null = input_config.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::RecommendVideoDecoderDownsampleParameters: pInputConfig, as the header declares it for the C side"
@@ -32981,7 +32620,6 @@ pub unsafe extern "system" fn video_device1_recommend_video_decoder_downsample_p
             let input_config = input_config.ok_or(E_INVALIDARG)?;
             let mut frame_rate_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiRationalLayout>()];
-            let frame_rate_null = frame_rate.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3D11VideoDevice1::RecommendVideoDecoderDownsampleParameters: pFrameRate, as the header declares it for the C side"
@@ -33690,7 +33328,6 @@ pub(crate) unsafe extern "system" fn user_defined_annotation_begin_event<
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let name_null = name.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3DUserDefinedAnnotation::BeginEvent: Name, as the header declares it for the C side"
@@ -33757,7 +33394,6 @@ pub(crate) unsafe extern "system" fn user_defined_annotation_set_marker<
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let name_null = name.is_null();
             #[expect(
                 unsafe_code,
                 reason = "ID3DUserDefinedAnnotation::SetMarker: Name, as the header declares it for the C side"
@@ -34036,7 +33672,6 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device_and_swap_chain<
             let sdk_version = sdk_version;
             let mut swap_chain_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout>()];
-            let swap_chain_desc_null = swap_chain_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "D3D11CreateDeviceAndSwapChain: pSwapChainDesc, as the header declares it for the C side"
@@ -34047,9 +33682,6 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device_and_swap_chain<
             let swap_chain_desc = swap_chain_desc_read.then(|| {
                 decode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc(&swap_chain_desc_bytes)
             });
-            if !swap_chain_desc_read && !swap_chain_desc_null {
-                return Err(E_INVALIDARG);
-            }
             if swap_chain_desc
                 .as_ref()
                 .is_some_and(|value| !crate::lengths::checked_swap_chain(value))

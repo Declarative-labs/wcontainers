@@ -15627,11 +15627,6 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
                 count
             }
         };
-        if render_target_views.map(|values| u32::try_from(values.len()).ok())
-            != render_target_views.map(|values| u32::try_from(values.len()).ok())
-        {
-            return;
-        }
         if num_rt_vs != 0xffffffff && num_rt_vs > 8 {
             return;
         }
@@ -15649,11 +15644,6 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
                 count
             }
         };
-        if unordered_access_views.map(|values| u32::try_from(values.len()).ok())
-            != unordered_access_views.map(|values| u32::try_from(values.len()).ok())
-        {
-            return;
-        }
         if uav_initial_counts.is_some_and(|values| {
             !values.is_empty() && u32::try_from(values.len()).ok() != Some(num_ua_vs)
         }) {

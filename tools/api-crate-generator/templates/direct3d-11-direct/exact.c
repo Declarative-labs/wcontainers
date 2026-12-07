@@ -26,6 +26,7 @@ typedef int32_t HRESULT;
 typedef void *Entry;
 
 #define S_OK 0
+#define S_FALSE 1
 #define E_NOTIMPL ((HRESULT)0x80004001u)
 #define E_NOINTERFACE ((HRESULT)0x80004002u)
 #define E_POINTER ((HRESULT)0x80004003u)
@@ -221,6 +222,27 @@ void exact_set_blend(void *context, void *state, const float *factor, uint32_t m
 typedef void (*GetObjectsFunction)(void *, uint32_t, uint32_t, void **);
 void exact_get_objects(void *context, uint32_t slot, uint32_t start, uint32_t count, void **out) {
     SLOT(context, slot, GetObjectsFunction)(context, start, count, out);
+}
+
+/* A setter of `count` objects from `start` (ID3D11DeviceContext::VSSetConstantBuffers, slot 7, and its like), `objects`
+   as given. */
+typedef void (*SetObjectsFunction)(void *, uint32_t, uint32_t, void *const *);
+void exact_set_objects(void *context, uint32_t slot, uint32_t start, uint32_t count, void *const *objects) {
+    SLOT(context, slot, SetObjectsFunction)(context, start, count, objects);
+}
+
+/* IDXGISwapChain::GetBuffer (slot 9, dxgi.h) of `swap_chain`: buffer `index` asked for as `riid` (as given), the status;
+   `*out` held 0xa5 bytes before. */
+typedef HRESULT (*GetBufferFunction)(void *, uint32_t, const void *, void **);
+HRESULT exact_get_buffer(void *swap_chain, uint32_t index, const void *riid, void **out) {
+    memset(out, 0xa5, sizeof *out);
+    return SLOT(swap_chain, 9, GetBufferFunction)(swap_chain, index, riid, out);
+}
+
+/* ID3D11DeviceContext::RSSetViewports (slot 44) of `context`: `count` viewports at `viewports`, as given. */
+typedef void (*SetCountedFunction)(void *, uint32_t, const void *);
+void exact_set_viewports(void *context, uint32_t count, const void *viewports) {
+    SLOT(context, 44, SetCountedFunction)(context, count, viewports);
 }
 
 /* ID3D11DeviceContext::RSGetViewports (slot 95): `*count` in, the number answered out; `viewports` as given. */
@@ -557,6 +579,22 @@ static void room(uint32_t *count, const void *array) {
     *count = 0;
 }
 
+/* ID3D11DeviceContext::GetData of the stand-in (slot 29): while the test has not set the data ready, S_FALSE (the
+   page's "not yet available") and nothing written; once set, S_OK and DataSize bytes of DATA_BYTE at pData. */
+#define DATA_BYTE 0x3c
+static atomic_int data_ready;
+void exact_system_data_ready(int ready) { atomic_store(&data_ready, ready); }
+/* Whether the last GetData the stand-in saw was given a null pData. */
+static atomic_int data_null;
+int exact_system_data_null(void) { return atomic_load(&data_null); }
+static HRESULT get_data(void *this, void *asynchronous, void *data, uint32_t size, uint32_t flags) {
+    (void)this, (void)asynchronous, (void)flags;
+    atomic_store(&data_null, data == NULL);
+    if (!atomic_load(&data_ready)) return S_FALSE;
+    if (data) memset(data, DATA_BYTE, size);
+    return S_OK;
+}
+
 static void rs_get_viewports(void *this, uint32_t *count, void *viewports) { (void)this, room(count, viewports); }
 static void rs_get_scissor_rects(void *this, uint32_t *count, void *rects) { (void)this, room(count, rects); }
 static HRESULT get_display_mode_list(void *this, int32_t format, uint32_t flags, uint32_t *count, void *modes) {
@@ -738,6 +776,7 @@ static void tables(void) {
     resource_table[10] = (Entry)get_desc;
     fill(dxgi_device_table, sizeof dxgi_device_table / sizeof *dxgi_device_table);
     dxgi_device_table[8] = (Entry)create_surface;
+    context_table[29] = (Entry)get_data;
     context_table[95] = (Entry)rs_get_viewports;
     context_table[96] = (Entry)rs_get_scissor_rects;
     fill(output_table, sizeof output_table / sizeof *output_table);

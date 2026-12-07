@@ -924,3 +924,90 @@ fn a_dead_relation_gives_way_to_the_next_object_handed_out() {
     let once_more = d3d11::Device::get_immediate_context(&device).expect("an immediate context, from the record");
     assert!(again == once_more, "after the first context died, two GetImmediateContext answered two objects");
 }
+
+/// ID3D11Debug::GetSwapChain hands out the swap chain the debug layer reports on, and none where it reports on none:
+/// through both glues an implementation answering none comes back as none (the serving glue writes null, COM's "no
+/// object", and the calling glue reads null as none), and one answering a swap chain comes back as a swap chain.
+#[test]
+fn a_debug_layer_reporting_on_no_swap_chain_answers_none_through_both_glues() {
+    let (device, _context) = device();
+    let UnknownObject::Debug(debug) = object(&device, &d3d11::constants::IID_ID3D11_DEBUG) else {
+        panic!("a debug object")
+    };
+    recorder::answer_none(true);
+    let none = d3d11::Debug::get_swap_chain(&debug);
+    recorder::answer_none(false);
+    let some = d3d11::Debug::get_swap_chain(&debug);
+    assert!(matches!(none, Ok(None)), "answered none: {:?}", none.as_ref().map(Option::is_some));
+    assert!(matches!(some, Ok(Some(_))), "answered a swap chain: {:?}", some.as_ref().map(Option::is_some));
+}
+
+/// IDXGISwapChain::GetBuffer's page: "a pointer to one of the swap chain's back buffers"; for Direct3D 11 a back buffer
+/// is an ID3D11Texture2D, the type Direct3D 11 binds as DXGI's buffer (src/api.rs `Binds`). A buffer the implementation
+/// makes crosses both glues through Direct3D 11's tables, which its glue registered with DXGI's: asked for once, it is
+/// that object; asked for again at the same index, the same object comes back without the implementation being asked.
+#[test]
+fn a_swap_chains_buffer_the_implementation_makes_crosses_as_the_binding_apis_texture() {
+    let (swap_chain, _device, _level, _context) = api()
+        .create_device_and_swap_chain(
+            None,
+            DriverType(1),
+            Hmodule(0),
+            CreateDeviceFlag(0),
+            &LEVELS,
+            SDK_VERSION,
+            Some(&swap_chain_desc()),
+        )
+        .expect("a device and a swap chain");
+    let asked = || {
+        dxgi_recorder::calls("IDXGISwapChain::GetBuffer").len()
+            + recorder::calls("IDXGISwapChain::GetBuffer").len()
+    };
+    let before = asked();
+    recorder::answer_bound(true);
+    let first = dxgi::SwapChain::get_buffer(&swap_chain, 0);
+    let again = dxgi::SwapChain::get_buffer(&swap_chain, 0);
+    recorder::answer_bound(false);
+    let first = first.expect("the implementation's buffer, through Direct3D 11's tables");
+    let again = again.expect("the buffer kept");
+    assert!(first == again, "the same object at the same index");
+    assert_eq!(asked(), before + 1, "the implementation asked once");
+}
+
+/// VSSetConstantBuffers1's pFirstConstant and pNumConstants are `_In_reads_opt_(NumBuffers)` (d3d11_1.h): either may be
+/// left out. Left out (empty), the call reaches the implementation with neither (the calling glue passes null, which the
+/// serving glue reads as no element); given for each buffer, with both.
+#[test]
+fn optional_lists_left_out_reach_the_implementation_as_none_given() {
+    let (_device, context) = device();
+    let place = "ID3D11DeviceContext1::VSSetConstantBuffers1";
+    let from = recorder::arguments_logged();
+    d3d11::DeviceContext1::vs_set_constant_buffers1(&context, 3, &[None, None], &[], &[]);
+    d3d11::DeviceContext1::vs_set_constant_buffers1(&context, 3, &[None, None], &[16, 32], &[48, 64]);
+    let received: Vec<String> = recorder::arguments_since(from)
+        .into_iter()
+        .filter(|call| call.starts_with(place))
+        .collect();
+    assert_eq!(received.len(), 2, "both calls reached the implementation: {received:?}");
+    assert!(received[0].contains("first_constant=[], num_constants=[]"), "{received:?}");
+    assert!(received[1].contains("first_constant=[16, 32], num_constants=[48, 64]"), "{received:?}");
+}
+
+/// OMSetRenderTargetsAndUnorderedAccessViews' pUAVInitialCounts is `_In_reads_opt_(NumUAVs)` (d3d11.h): it may be left
+/// out while views are given. Left out (empty), with one view slot given, the call reaches the implementation with the
+/// view slot and no counts; given, with them.
+#[test]
+fn unordered_access_views_without_initial_counts_reach_the_implementation() {
+    let (_device, context) = device();
+    let place = "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews";
+    let from = recorder::arguments_logged();
+    d3d11::DeviceContext::om_set_render_targets_and_unordered_access_views(&context, Some(&[]), None, 1, Some(&[None]), Some(&[]));
+    d3d11::DeviceContext::om_set_render_targets_and_unordered_access_views(&context, Some(&[]), None, 1, Some(&[None]), Some(&[7]));
+    let received: Vec<String> = recorder::arguments_since(from)
+        .into_iter()
+        .filter(|call| call.starts_with(place))
+        .collect();
+    assert_eq!(received.len(), 2, "both calls reached the implementation: {received:?}");
+    assert!(received[0].ends_with("unordered_access_views=Some([\"none\"]), uav_initial_counts=None)"), "{received:?}");
+    assert!(received[1].ends_with("unordered_access_views=Some([\"none\"]), uav_initial_counts=Some([7]))"), "{received:?}");
+}

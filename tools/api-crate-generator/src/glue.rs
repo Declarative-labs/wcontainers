@@ -477,6 +477,8 @@ impl<'g, 'a> Writer<'g, 'a> {
         let mirror = mirror_name(ident);
         let mut mirror_fields = String::new();
         let mut mirror_names: Vec<String> = Vec::new();
+        // A union's members written by the largest-member rule, each with its size, in declaration order.
+        let mut union_members: Vec<(String, u64)> = Vec::new();
         let mut decode = String::new();
         let mut encode = String::new();
         let union = record.kind == RecordKind::Union;
@@ -660,8 +662,10 @@ impl<'g, 'a> Writer<'g, 'a> {
             if !decode_only {
                 let statement = self.write_value(&field.ty, record, rust_name, &at, &format!("value.{name}"))?;
                 if union {
-                    // A union is written as the largest of its members that is not all zeros: exact for a value read
-                    // from C (every member holds the same bytes) and for one built with the other members zeroed.
+                    // A union is written as the largest of its members that is not all zeros, the first declared of
+                    // members of one size: exact for a value read from C (every member holds the same bytes) and for one
+                    // built with the other members zeroed.
+                    union_members.push((name.clone(), places.get(field_index).map_or(0, |place| place.1)));
                     let _ = writeln!(encode, "    {{\n        let mut scratch = [u8::MIN; size_of::<{mirror}>()];\n        {{\n            let bytes = &mut scratch[..];\n            {statement}\n        }}");
                     let _ = writeln!(encode, "        if scratch != [u8::MIN; size_of::<{mirror}>()] && size_of::<{field_mirror}>() > chosen.0 {{\n            chosen = (size_of::<{field_mirror}>(), scratch);\n        }}\n    }}");
                 } else {
@@ -682,6 +686,18 @@ impl<'g, 'a> Writer<'g, 'a> {
             };
             for member in &mirror_names {
                 let _ = writeln!(test, "    let alone = {path} {{ {member}: full.{member}{others} }};\n    let mut bytes = [u8::MIN; size_of::<{mirror}>()];\n    encode_{ident}(&alone, &mut bytes);\n    assert_eq!(decode_{ident}(&bytes).{member}, full.{member}, \"{} member {member} alone\");", record.name);
+            }
+            // Of two members of one size, each not all zeros and holding other bytes, the first declared is written.
+            let rest = if mirror_names.len() > 2 { ", ..zero" } else { "" };
+            let mut tied = false;
+            for (at, (first, first_size)) in union_members.iter().enumerate() {
+                for (second, _) in union_members[at + 1..].iter().filter(|(_, size)| size == first_size) {
+                    if !tied {
+                        let _ = writeln!(test, "    let ones = decode_{ident}(&[u8::MAX; size_of::<{mirror}>()]);");
+                        tied = true;
+                    }
+                    let _ = writeln!(test, "    let both = {path} {{ {first}: full.{first}, {second}: ones.{second}{rest} }};\n    let mut bytes = [u8::MIN; size_of::<{mirror}>()];\n    encode_{ident}(&both, &mut bytes);\n    assert_eq!(decode_{ident}(&bytes).{first}, full.{first}, \"{} {first} before {second}, of one size\");", record.name);
+                }
             }
             test.push_str("}\n");
             self.union_tests.borrow_mut().push((ident.to_string(), test));

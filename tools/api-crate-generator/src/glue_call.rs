@@ -492,7 +492,8 @@ impl Writer<'_, '_> {
                         for (user, part) in &users {
                             if matches!(part, Part::ValuesIn { optional: true, .. }) {
                                 let _ = writeln!(body, "        if {user}.is_some_and(|values| !values.is_empty() && {c}::try_from(values.len()).ok() != Some({name})) {{ {fail} }}");
-                            } else {
+                            } else if **user != first {
+                                // (The array whose count is the count is never compared with itself.)
                                 let _ = writeln!(body, "        if {user}.map(|values| {c}::try_from(values.len()).ok()) != {first}.map(|values| {c}::try_from(values.len()).ok()) {{ {fail} }}");
                             }
                         }

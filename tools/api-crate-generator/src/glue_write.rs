@@ -307,7 +307,6 @@ impl Writer<'_, '_> {
                 Part::Count => {}
                 Part::StructIn { optional, coded } => {
                     let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; size_of::<{}>()];", coded.mirror);
-                    let _ = writeln!(inner, "            let {name}_null = {name}.is_null();");
                     let _ = writeln!(inner, "            #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "            // SAFETY: the metadata's `{metadata}` is `In` and `Const`: one `{}` of {} bytes, readable for the call.", coded.path.rsplit("::").next().unwrap_or(""), coded.size);
                     let _ = writeln!(inner, "            let {name}_read = unsafe {{ read_bytes({name}, &mut {name}_bytes) }};");
@@ -319,7 +318,7 @@ impl Writer<'_, '_> {
                         let judged = self.addresses_judged(coded, api_type, "value");
                         let built = self.addresses_built(coded, "value", "held");
                         if *optional {
-                            let _ = writeln!(inner, "            if !{name}_read && !{name}_null {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                            // (Read is false only for null, which is none: `read_bytes`.)
                             let _ = writeln!(inner, "            let {name}_held = match &{name} {{ None => None, Some(value) => Some({}) }};", fail(&judged, "E_INVALIDARG"));
                             let _ = writeln!(inner, "            let {name} = {name}.as_ref().zip({name}_held.as_ref()).map(|(value, held)| {built});");
                             args.push(format!("{name}.as_ref()"));
@@ -337,7 +336,7 @@ impl Writer<'_, '_> {
                         self.indirect_read(&mut inner, coded, name, place, metadata, api_type, status);
                         args.push(format!("&{name}"));
                     } else if *optional {
-                        let _ = writeln!(inner, "            if !{name}_read && !{name}_null {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                        // (Read is false only for null, which is none: `read_bytes`.)
                         // A description the header's ranges judge (an exception line) is judged as soon as it is read, so
                         // that nothing it counts is read past those ranges.
                         if let Some(rule) = self.checked_rule(place, metadata) {
@@ -575,7 +574,9 @@ impl Writer<'_, '_> {
                 }
                 Part::TextIn { wide, optional } => {
                     let (unit, typedef) = if *wide { ("u16", "PWSTR") } else { ("u8", "PSTR") };
-                    let _ = writeln!(inner, "            let {name}_null = {name}.is_null();");
+                    if *optional {
+                        let _ = writeln!(inner, "            let {name}_null = {name}.is_null();");
+                    }
                     let _ = writeln!(inner, "            #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "            // SAFETY: the metadata's `{metadata}` is a `{typedef}` and `In`: units of a `{unit}` ending at the first zero unit, readable for the call, or null.");
                     let _ = writeln!(inner, "            let {name}_text = unsafe {{ read_text({name}, size_of::<{unit}>(), MOST_TEXT_UNITS) }};");
@@ -784,12 +785,13 @@ impl Writer<'_, '_> {
                 let path = self.record_path(&record_key);
                 let answer = match (&glued.returned, outs.as_slice()) {
                     (Some(returned), []) => format!("({},)", Self::convert_out(returned, "answer")),
-                    (None, [(name, Part::ValueOut { size, element }, _)]) => {
+                    (None, [(_, Part::ValueOut { element, .. }, _)]) => {
                         let c = match element.as_ref() {
                             Part::Value { c, .. } => c.clone(),
                             _ => "u32".to_string(),
                         };
-                        format!("({{ let mut {name}_bytes = [u8::MIN; {}]; put_{c}(&mut {name}_bytes, usize::MIN, {}); {name}_bytes }},)", super::size_text(element, *size), Self::convert_out(element, "answer"))
+                        // The value's own bytes, as the put helpers write them (little-endian): every byte of the out.
+                        format!("({c}::to_le_bytes({}),)", Self::convert_out(element, "answer"))
                     }
                     _ => continue,
                 };
@@ -942,7 +944,8 @@ impl Writer<'_, '_> {
             for (name, part, _) in &outs {
                 if let Part::ObjectsOut { .. } = part {
                     let _ = writeln!(inner, "            let mut {name}_value = {name}_value;\n            let {name}_room = if {name}.is_null() {{ usize::MIN }} else {{ {name}_length / size_of::<usize>() }};");
-                    let _ = writeln!(inner, "            if {name}_value.len() > {name}_room {{\n                for extra in {name}_value.drain({name}_room..) {{\n                    drop(extra);\n                }}\n            }}");
+                    // (Each element is shielded: its drop, here one by one, is caught.)
+                    let _ = writeln!(inner, "            {name}_value.truncate({name}_room);");
                 }
             }
             for (name, part, _) in &outs {
@@ -1115,12 +1118,12 @@ impl Writer<'_, '_> {
                     Part::ObjectsOut { kind, .. } => {
                         let kind_type = self.kind_type(*kind, api_type);
                         let interfaces = self.interfaces_fn(*kind, self.current.get());
-                        // Exactly the room C gave, each element one reference or null; none served through a null array.
+                        // Exactly the room C gave, each element one reference or null; none served through a null array (its
+                        // room is none, so the list was cut to nothing above).
                         let _ = writeln!(inner, "            let mut {name}_bytes = vec![u8::MIN; {name}_length];");
-                        let _ = writeln!(inner, "            if !{name}.is_null() {{");
-                        let _ = writeln!(inner, "                for (value, bytes) in {name}_value.into_iter().zip({name}_bytes.as_chunks_mut::<{{ size_of::<usize>() }}>().0.iter_mut()) {{");
-                        let _ = writeln!(inner, "                    let address = value.take().and_then(|value| serve(KEY, value, record(), {interfaces}::<{kind_type}>)).map_or(usize::MIN, |served| served.into_address().get());");
-                        let _ = writeln!(inner, "                    put_usize(bytes, usize::MIN, address);\n                }}\n            }}");
+                        let _ = writeln!(inner, "            for (value, bytes) in {name}_value.into_iter().zip({name}_bytes.as_chunks_mut::<{{ size_of::<usize>() }}>().0.iter_mut()) {{");
+                        let _ = writeln!(inner, "                let address = value.take().and_then(|value| serve(KEY, value, record(), {interfaces}::<{kind_type}>)).map_or(usize::MIN, |served| served.into_address().get());");
+                        let _ = writeln!(inner, "                put_usize(bytes, usize::MIN, address);\n            }}");
                         written.push(format!("{name}_bytes"));
                     }
                     Part::CountByPointer => {
@@ -1764,9 +1767,9 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         }
         let _ = writeln!(library, "}}\n");
         let _ = writeln!(exports_fn, "/// Every module served, for the life of the program: the exports find theirs by type.");
-        let _ = writeln!(exports_fn, "static MODULES: Mutex<Vec<Arc<dyn Any + Send + Sync>>> = Mutex::new(Vec::new());\n");
+        let _ = writeln!(exports_fn, "static MODULES: Mutex<std::collections::BTreeMap<core::any::TypeId, Arc<dyn Any + Send + Sync>>> = Mutex::new(std::collections::BTreeMap::new());\n");
         let _ = writeln!(exports_fn, "fn module<M: Send + Sync + 'static>() -> Option<Arc<M>> {{");
-        let _ = writeln!(exports_fn, "    let held = MODULES.lock().unwrap_or_else(PoisonError::into_inner).iter().find(|module| module.is::<M>()).cloned();");
+        let _ = writeln!(exports_fn, "    let held = MODULES.lock().unwrap_or_else(PoisonError::into_inner).get(&core::any::TypeId::of::<M>()).cloned();");
         let _ = writeln!(exports_fn, "    held.and_then(|module| module.downcast::<M>().ok())\n}}\n");
         let _ = writeln!(exports_fn, "/// Serves `module` as the library: the exports C calls, which call it. A module of a type already served");
         let _ = writeln!(exports_fn, "/// is not replaced.");
@@ -1785,8 +1788,11 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         for bind in &binds {
             let _ = writeln!(exports_fn, "{bind}");
         }
-        let _ = writeln!(exports_fn, "    {{\n        let mut modules = MODULES.lock().unwrap_or_else(PoisonError::into_inner);");
-        let _ = writeln!(exports_fn, "        if !modules.iter().any(|held| held.is::<M>()) {{ modules.push(Arc::new(module)); }}\n    }}");
+        // The first module of a type is kept; one not kept is dropped after the lock is given back (no code of the
+        // module's runs under a lock of the glue's).
+        let _ = writeln!(exports_fn, "    let offered: Arc<dyn Any + Send + Sync> = Arc::new(module);");
+        let _ = writeln!(exports_fn, "    MODULES.lock().unwrap_or_else(PoisonError::into_inner).entry(core::any::TypeId::of::<M>()).or_insert_with(|| Arc::clone(&offered));");
+        let _ = writeln!(exports_fn, "    drop(offered);");
         let fields: Vec<String> = export_fields.iter().map(|(name, _, entry, _)| format!("{name}: {entry}::<M>")).collect();
         let _ = writeln!(exports_fn, "    Library {{ {} }}\n}}\n", fields.join(", "));
         // Any implementation reached as if it were the system's library: the calling glue over our own exports of it.
@@ -1956,11 +1962,11 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let Exception::BoundObject { name, .. } = exception else { continue };
         let snake_name = snake(name);
         let upper_name = snake_name.to_ascii_uppercase();
-        let _ = writeln!(found_enums, "/// The tables of each type served as a `{name}`, by the glue of the API that binds it.\nstatic BOUND_{upper_name}: Mutex<Vec<(core::any::TypeId, Interfaces)>> = Mutex::new(Vec::new());\n");
+        let _ = writeln!(found_enums, "/// The tables of each type served as a `{name}`, by the glue of the API that binds it.\nstatic BOUND_{upper_name}: Mutex<std::collections::BTreeMap<core::any::TypeId, Interfaces>> = Mutex::new(std::collections::BTreeMap::new());\n");
         let _ = writeln!(found_enums, "/// Registers the tables of `B`, the type an API built on this one binds as its `{name}`.\npub fn bind_{snake_name}<B: 'static>(interfaces: Interfaces) {{");
-        let _ = writeln!(found_enums, "    let mut bound = BOUND_{upper_name}.lock().unwrap_or_else(PoisonError::into_inner);\n    if !bound.iter().any(|(kind, _)| *kind == core::any::TypeId::of::<B>()) {{ bound.push((core::any::TypeId::of::<B>(), interfaces)); }}\n}}\n");
+        let _ = writeln!(found_enums, "    BOUND_{upper_name}.lock().unwrap_or_else(PoisonError::into_inner).entry(core::any::TypeId::of::<B>()).or_insert(interfaces);\n}}\n");
         let _ = writeln!(found_enums, "/// Returns the tables registered for `B`, if any.\npub fn bound_{snake_name}<B: 'static>() -> Option<Interfaces> {{");
-        let _ = writeln!(found_enums, "    let bound = BOUND_{upper_name}.lock().unwrap_or_else(PoisonError::into_inner);\n    bound.iter().find(|(kind, _)| *kind == core::any::TypeId::of::<B>()).map(|(_, interfaces)| *interfaces)\n}}\n");
+        let _ = writeln!(found_enums, "    BOUND_{upper_name}.lock().unwrap_or_else(PoisonError::into_inner).get(&core::any::TypeId::of::<B>()).copied()\n}}\n");
     }
     let calling = writer.calling(api, &interfaces, &export_fields.iter().map(|(n, _, _, gl)| (n.clone(), gl)).collect::<Vec<_>>(), &functions);
     // The crate's files.

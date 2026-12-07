@@ -17362,7 +17362,11 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
     }
 }
 
-impl directx_graphics_infrastructure_hostile::Hostile for HostileLibrary {}
+impl directx_graphics_infrastructure_hostile::Hostile for HostileLibrary {
+    fn made_buffer() -> Option<HostileTexture2D<Self>> {
+        None
+    }
+}
 
 /// Each list that can hold objects, taken by a method of this API the calling glue calls through to the implementation
 /// (not refused by its form, not pinned), by its place, with each path an object in it is held at (`ELEMENT`, or a field

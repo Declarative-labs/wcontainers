@@ -1495,6 +1495,9 @@ pub trait Hostile:
         GraphicsAnalysis = HostileGraphicsAnalysis<Self>,
     >
 {
+    /// The `Buffer` a getter of one answers when a test asked for one (`answer_bound`), else none.
+    fn made_buffer()
+    -> Option<<Self as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Buffer>;
 }
 
 impl<A: Hostile> directx_graphics_infrastructure::Adapter4 for HostileAdapter<A> {
@@ -7344,7 +7347,11 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
     }
 }
 
-impl Hostile for HostileLibrary {}
+impl Hostile for HostileLibrary {
+    fn made_buffer() -> Option<HostileSurface<Self>> {
+        None
+    }
+}
 
 /// Each list that can hold objects, taken by a method of this API the calling glue calls through to the implementation
 /// (not refused by its form, not pinned), by its place, with each path an object in it is held at (`ELEMENT`, or a field

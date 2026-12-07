@@ -1779,37 +1779,36 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> UnknownF
 }
 
 /// The tables of each type served as a `Buffer`, by the glue of the API that binds it.
-static BOUND_BUFFER: Mutex<Vec<(core::any::TypeId, Interfaces)>> = Mutex::new(Vec::new());
+static BOUND_BUFFER: Mutex<std::collections::BTreeMap<core::any::TypeId, Interfaces>> =
+    Mutex::new(std::collections::BTreeMap::new());
 
 /// Registers the tables of `B`, the type an API built on this one binds as its `Buffer`.
 pub fn bind_buffer<B: 'static>(interfaces: Interfaces) {
-    let mut bound = BOUND_BUFFER.lock().unwrap_or_else(PoisonError::into_inner);
-    if !bound
-        .iter()
-        .any(|(kind, _)| *kind == core::any::TypeId::of::<B>())
-    {
-        bound.push((core::any::TypeId::of::<B>(), interfaces));
-    }
+    BOUND_BUFFER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(core::any::TypeId::of::<B>())
+        .or_insert(interfaces);
 }
 
 /// Returns the tables registered for `B`, if any.
 pub(crate) fn bound_buffer<B: 'static>() -> Option<Interfaces> {
-    let bound = BOUND_BUFFER.lock().unwrap_or_else(PoisonError::into_inner);
-    bound
-        .iter()
-        .find(|(kind, _)| *kind == core::any::TypeId::of::<B>())
-        .map(|(_, interfaces)| *interfaces)
+    BOUND_BUFFER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&core::any::TypeId::of::<B>())
+        .copied()
 }
 
 /// Every module served, for the life of the program: the exports find theirs by type.
-static MODULES: Mutex<Vec<Arc<dyn Any + Send + Sync>>> = Mutex::new(Vec::new());
+static MODULES: Mutex<std::collections::BTreeMap<core::any::TypeId, Arc<dyn Any + Send + Sync>>> =
+    Mutex::new(std::collections::BTreeMap::new());
 
 fn module<M: Send + Sync + 'static>() -> Option<Arc<M>> {
     let held = MODULES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .find(|module| module.is::<M>())
+        .get(&core::any::TypeId::of::<M>())
         .cloned();
     held.and_then(|module| module.downcast::<M>().ok())
 }
@@ -1819,12 +1818,13 @@ fn module<M: Send + Sync + 'static>() -> Option<Arc<M>> {
 pub fn exports<M: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
     module: M,
 ) -> Library {
-    {
-        let mut modules = MODULES.lock().unwrap_or_else(PoisonError::into_inner);
-        if !modules.iter().any(|held| held.is::<M>()) {
-            modules.push(Arc::new(module));
-        }
-    }
+    let offered: Arc<dyn Any + Send + Sync> = Arc::new(module);
+    MODULES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(core::any::TypeId::of::<M>())
+        .or_insert_with(|| Arc::clone(&offered));
+    drop(offered);
     Library {
         create_dxgi_factory: export_create_dxgi_factory::<M>,
         create_dxgi_factory1: export_create_dxgi_factory1::<M>,
@@ -2060,7 +2060,6 @@ pub unsafe extern "system" fn adapter_check_interface_support<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut interface_name_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let interface_name_null = interface_name.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIAdapter::CheckInterfaceSupport: InterfaceName, as the header declares it for the C side"
@@ -2623,7 +2622,6 @@ pub(crate) unsafe extern "system" fn decode_swap_chain_set_source_rect<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut rect_bytes = [u8::MIN; size_of::<WindowsWin32FoundationRectLayout>()];
-            let rect_null = rect.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIDecodeSwapChain::SetSourceRect: pRect, as the header declares it for the C side"
@@ -2660,7 +2658,6 @@ pub(crate) unsafe extern "system" fn decode_swap_chain_set_target_rect<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut rect_bytes = [u8::MIN; size_of::<WindowsWin32FoundationRectLayout>()];
-            let rect_null = rect.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIDecodeSwapChain::SetTargetRect: pRect, as the header declares it for the C side"
@@ -2978,7 +2975,6 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSurfaceDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIDevice::CreateSurface: pDesc, as the header declares it for the C side"
@@ -2992,7 +2988,6 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
             let usage = directx_graphics_infrastructure::enumerations::Usage(usage);
             let mut shared_resource_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSharedResourceLayout>()];
-            let shared_resource_null = shared_resource.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIDevice::CreateSurface: pSharedResource, as the header declares it for the C side"
@@ -3003,9 +2998,6 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
             let shared_resource = shared_resource_read.then(|| {
                 decode_windows_win32_graphics_dxgi_dxgi_shared_resource(&shared_resource_bytes)
             });
-            if !shared_resource_read && !shared_resource_null {
-                return Err(E_INVALIDARG);
-            }
             let surface_value = found.value().create_surface(
                 &desc,
                 num_surfaces,
@@ -3020,22 +3012,16 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
             } else {
                 surface_length / size_of::<usize>()
             };
-            if surface_value.len() > surface_room {
-                for extra in surface_value.drain(surface_room..) {
-                    drop(extra);
-                }
-            }
+            surface_value.truncate(surface_room);
             let mut surface_bytes = vec![u8::MIN; surface_length];
-            if !surface.is_null() {
-                for (value, bytes) in surface_value.into_iter().zip(
-                    surface_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value.take().and_then(|value| serve(KEY, value, record(), surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>)).map_or(usize::MIN, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in surface_value.into_iter().zip(
+                surface_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value.take().and_then(|value| serve(KEY, value, record(), surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>)).map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Ok((surface_bytes,))
         });
@@ -3573,7 +3559,6 @@ pub unsafe extern "system" fn device_sub_object_get_device<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIDeviceSubObject::GetDevice: riid, as the header declares it for the C side"
@@ -3876,7 +3861,6 @@ pub unsafe extern "system" fn factory_create_swap_chain<
             let device_found = device_found.ok_or(E_INVALIDARG)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory::CreateSwapChain: pDesc, as the header declares it for the C side"
@@ -4090,7 +4074,6 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
             let h_wnd = component_object_model::structures::Hwnd(h_wnd);
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory2::CreateSwapChainForHwnd: pDesc, as the header declares it for the C side"
@@ -4102,7 +4085,6 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
             let desc = desc.ok_or(E_INVALIDARG)?;
             let mut fullscreen_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainFullscreenDescLayout>()];
-            let fullscreen_desc_null = fullscreen_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory2::CreateSwapChainForHwnd: pFullscreenDesc, as the header declares it for the C side"
@@ -4115,9 +4097,6 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
                     &fullscreen_desc_bytes,
                 )
             });
-            if !fullscreen_desc_read && !fullscreen_desc_null {
-                return Err(E_INVALIDARG);
-            }
             let restrict_to_output_found = if restrict_to_output.is_null() {
                 None
             } else {
@@ -4194,7 +4173,6 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_core_window<
             let window_found = window_found.ok_or(E_INVALIDARG)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory2::CreateSwapChainForCoreWindow: pDesc, as the header declares it for the C side"
@@ -4555,7 +4533,6 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_composition<
             let device_found = device_found.ok_or(E_INVALIDARG)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory2::CreateSwapChainForComposition: pDesc, as the header declares it for the C side"
@@ -4647,7 +4624,6 @@ pub unsafe extern "system" fn factory4_enum_warp_adapter<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory4::EnumWarpAdapter: riid, as the header declares it for the C side"
@@ -4841,7 +4817,6 @@ pub unsafe extern "system" fn factory6_enum_adapter_by_gpu_preference<
             let gpu_preference =
                 directx_graphics_infrastructure::enumerations::GpuPreference(gpu_preference);
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory6::EnumAdapterByGpuPreference: riid, as the header declares it for the C side"
@@ -5049,7 +5024,6 @@ pub(crate) unsafe extern "system" fn factory_media_create_swap_chain_for_composi
             let h_surface = component_object_model::structures::Handle(h_surface);
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle: pDesc, as the header declares it for the C side"
@@ -5131,7 +5105,6 @@ pub(crate) unsafe extern "system" fn factory_media_create_decode_swap_chain_for_
             let h_surface = component_object_model::structures::Handle(h_surface);
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiDecodeSwapChainDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle: pDesc, as the header declares it for the C side"
@@ -5780,7 +5753,6 @@ pub(crate) unsafe extern "system" fn info_queue_add_message<
             let severity =
                 directx_graphics_infrastructure::enumerations::InfoQueueMessageSeverity(severity);
             let id = id;
-            let description_null = description.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIInfoQueue::AddMessage: pDescription, as the header declares it for the C side"
@@ -5822,7 +5794,6 @@ pub(crate) unsafe extern "system" fn info_queue_add_application_message<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let severity =
                 directx_graphics_infrastructure::enumerations::InfoQueueMessageSeverity(severity);
-            let description_null = description.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIInfoQueue::AddApplicationMessage: pDescription, as the header declares it for the C side"
@@ -6255,7 +6226,6 @@ pub unsafe extern "system" fn object_set_private_data<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut name_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let name_null = name.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIObject::SetPrivateData: Name, as the header declares it for the C side"
@@ -6317,7 +6287,6 @@ pub unsafe extern "system" fn object_set_private_data_interface<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut name_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let name_null = name.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIObject::SetPrivateDataInterface: Name, as the header declares it for the C side"
@@ -6361,7 +6330,6 @@ pub unsafe extern "system" fn object_get_parent<V: directx_graphics_infrastructu
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIObject::GetParent: riid, as the header declares it for the C side"
@@ -6617,7 +6585,6 @@ pub unsafe extern "system" fn output_find_closest_matching_mode<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut mode_to_match_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>()];
-            let mode_to_match_null = mode_to_match.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIOutput::FindClosestMatchingMode: pModeToMatch, as the header declares it for the C side"
@@ -6817,7 +6784,6 @@ pub unsafe extern "system" fn output_set_gamma_control<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut array_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiGammaControlLayout>()];
-            let array_null = array.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIOutput::SetGammaControl: pArray, as the header declares it for the C side"
@@ -7110,7 +7076,6 @@ pub unsafe extern "system" fn output1_find_closest_matching_mode1<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut mode_to_match_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>()];
-            let mode_to_match_null = mode_to_match.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIOutput1::FindClosestMatchingMode1: pModeToMatch, as the header declares it for the C side"
@@ -8329,7 +8294,6 @@ pub unsafe extern "system" fn surface1_release_dc<V: directx_graphics_infrastruc
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut dirty_rect_bytes = [u8::MIN; size_of::<WindowsWin32FoundationRectLayout>()];
-            let dirty_rect_null = dirty_rect.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGISurface1::ReleaseDC: pDirtyRect, as the header declares it for the C side"
@@ -8338,9 +8302,6 @@ pub unsafe extern "system" fn surface1_release_dc<V: directx_graphics_infrastruc
             let dirty_rect_read = unsafe { read_bytes(dirty_rect, &mut dirty_rect_bytes) };
             let dirty_rect =
                 dirty_rect_read.then(|| decode_windows_win32_foundation_rect(&dirty_rect_bytes));
-            if !dirty_rect_read && !dirty_rect_null {
-                return Err(E_INVALIDARG);
-            }
             let () = found.value().release_dc(dirty_rect.as_ref())?;
             drop(found);
             Ok(())
@@ -8377,7 +8338,6 @@ pub unsafe extern "system" fn surface2_get_resource<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGISurface2::GetResource: riid, as the header declares it for the C side"
@@ -8813,7 +8773,6 @@ pub unsafe extern "system" fn swap_chain_resize_target<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut new_target_parameters_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>()];
-            let new_target_parameters_null = new_target_parameters.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGISwapChain::ResizeTarget: pNewTargetParameters, as the header declares it for the C side"
@@ -9128,7 +9087,6 @@ pub unsafe extern "system" fn swap_chain1_get_core_window<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut refiid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let refiid_null = refiid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGISwapChain1::GetCoreWindow: refiid, as the header declares it for the C side"
@@ -9316,7 +9274,6 @@ pub unsafe extern "system" fn swap_chain1_set_background_color<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut color_bytes = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiRgbaLayout>()];
-            let color_null = color.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGISwapChain1::SetBackgroundColor: pColor, as the header declares it for the C side"
@@ -9663,7 +9620,6 @@ pub unsafe extern "system" fn swap_chain2_set_matrix_transform<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut matrix_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiMatrix3X2FLayout>()];
-            let matrix_null = matrix.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGISwapChain2::SetMatrixTransform: pMatrix, as the header declares it for the C side"
@@ -10136,7 +10092,6 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory<
             }
             let found = module::<M>().ok_or(E_FAIL)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "CreateDXGIFactory: riid, as the header declares it for the C side"
@@ -10253,7 +10208,6 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory1<
             }
             let found = module::<M>().ok_or(E_FAIL)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "CreateDXGIFactory1: riid, as the header declares it for the C side"
@@ -10372,7 +10326,6 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory2<
             let found = module::<M>().ok_or(E_FAIL)?;
             let flags = directx_graphics_infrastructure::enumerations::CreateFactoryFlags(flags);
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "CreateDXGIFactory2: riid, as the header declares it for the C side"
@@ -10539,7 +10492,6 @@ pub(crate) unsafe extern "system" fn export_dxgi_get_debug_interface1<
             let found = module::<M>().ok_or(E_FAIL)?;
             let flags = flags;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "DXGIGetDebugInterface1: riid, as the header declares it for the C side"

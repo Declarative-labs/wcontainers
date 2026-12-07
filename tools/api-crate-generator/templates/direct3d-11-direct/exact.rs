@@ -66,6 +66,8 @@ unsafe extern "C" {
     fn exact_system_map_null(null: i32);
     fn exact_system_answer_dxgi_device(iid: *const u8);
     fn exact_system_rooms(answer: u32);
+    fn exact_system_data_ready(ready: i32);
+    fn exact_system_data_null() -> i32;
     fn exact_system_rooms_seen(out: *mut u64);
     fn exact_system_output() -> Raw;
     fn exact_system_surfaces(out: *mut u64);
@@ -89,6 +91,9 @@ unsafe extern "C" {
     fn exact_set_blend(context: usize, state: usize, factor: *const f32, mask: u32);
     fn exact_get_objects(context: usize, slot: u32, start: u32, count: u32, out: *mut usize);
     fn exact_get_viewports(context: usize, count: *mut u32, viewports: *mut u8);
+    fn exact_set_viewports(context: usize, count: u32, viewports: *const u8);
+    fn exact_set_objects(context: usize, slot: u32, start: u32, count: u32, objects: *const usize);
+    fn exact_get_buffer(swap_chain: usize, index: u32, riid: *const u8, out: *mut usize) -> i32;
     fn exact_class_instance(device: usize, linkage: *mut usize, instance: *mut usize) -> i32;
 }
 
@@ -565,6 +570,48 @@ fn create_query_hands_out_the_kind_the_object_answers() {
     println!("CREATE QUERY: 6 predicates as predicates, 10 queries as queries, a query without ID3D11Query1 refused");
 }
 
+/// GetData's page: S_FALSE when the data is not yet available, S_OK once it is. The calling glue answers the first as
+/// not ready (false), writing nothing to the caller's bytes (the exception line of src/api.rs: the system wrote nothing),
+/// and the second as ready (true), the caller's bytes then the system's (exact.c's stand-in: every byte DATA_BYTE).
+#[test]
+fn data_not_yet_available_answers_not_ready_and_leaves_the_callers_bytes_as_they_were() {
+    let _serial = serial();
+    /// What the caller's bytes hold before each call.
+    const BEFORE: u8 = 0xa5;
+    /// What exact.c's stand-in writes in every byte of data that is ready (exact.c `DATA_BYTE`).
+    const DATA_BYTE: u8 = 0x3c;
+    /// D3D11_QUERY_EVENT.
+    const EVENT: i32 = 0;
+    let (device, context) = stand_in();
+    answer(KIND_QUERY, &[IID_IUNKNOWN, ids::IID_ID3D11_DEVICE_CHILD, ids::IID_ID3D11_ASYNCHRONOUS, ids::IID_ID3D11_QUERY, ids::IID_ID3D11_QUERY1]);
+    let Ok(d3d11::QueryObject::Query(query)) = device.create_query(&d3d11::structures::QueryDesc { query: d3d11::enumerations::QueryKind(EVENT), misc_flags: 0 }) else {
+        panic!("an event query of the stand-in")
+    };
+    let mut answers = Vec::new();
+    for ready in [false, true] {
+        let mut bytes = wcontainers_direct3d_11_recorder::RecordedBytes::new();
+        let length = usize::try_from(bytes.len()).expect("the bytes' length");
+        assert_eq!(bytes.write(&vec![BEFORE; length]), length);
+        #[expect(unsafe_code, reason = "exact.c's stand-in, told whether its data is ready")]
+        // SAFETY: a plain store of the stand-in's.
+        unsafe { exact_system_data_ready(i32::from(ready)) };
+        let answer = context.get_data(d3d11::AsynchronousRef::Query(&query), Some(&mut bytes), 0);
+        let mut held = vec![0_u8; length];
+        assert_eq!(bytes.read(&mut held), length);
+        answers.push((answer, held.iter().all(|byte| *byte == BEFORE), held.iter().all(|byte| *byte == DATA_BYTE)));
+    }
+    // No bytes (the page: "If NULL, GetData will be used only to check status"): the system is given a null pData.
+    let status_only = context.get_data(d3d11::AsynchronousRef::Query(&query), None::<&mut wcontainers_direct3d_11_recorder::RecordedBytes>, 0);
+    #[expect(unsafe_code, reason = "exact.c's stand-in, asked what it saw and told its data is not ready")]
+    // SAFETY: plain loads and a store of the stand-in's.
+    let null_given = unsafe { exact_system_data_null() };
+    #[expect(unsafe_code, reason = "exact.c's stand-in, told its data is not ready")]
+    // SAFETY: as above.
+    unsafe { exact_system_data_ready(0) };
+    assert_eq!(answers, [(Ok(false), true, false), (Ok(true), false, true)], "not yet: false, the bytes kept; ready: true, the system's bytes");
+    assert_eq!((status_only, null_given), (Ok(true), 1), "no bytes: the status asked with a null pData");
+}
+
 /// One byte more than the reference says the serving glue lends: C touches it, and AddressSanitizer must stop it.
 extern "C" fn one_past_the_lent_memory(row_pitch: u32, depth_pitch: u32) -> u64 {
     lent_by_reference(row_pitch, depth_pitch) + 1
@@ -917,27 +964,31 @@ fn a_resource_description_past_the_ranges_never_reaches_the_system() {
 }
 
 /// CreateTexture1D, CreateTexture2D and CreateTexture3D's pInitialData: one D3D11_SUBRESOURCE_DATA for each subresource
-/// (MipLevels x ArraySize). The calling glue refuses a list of another length with E_INVALIDARG before the system reads
-/// it, and passes one of the length (here one texel of DXGI_FORMAT_R8G8B8A8_UNORM, one subresource).
+/// (MipLevels x ArraySize). The calling glue refuses a list of another length, longer or shorter, with E_INVALIDARG
+/// before the system reads it, and passes one of the length (texels of DXGI_FORMAT_R8G8B8A8_UNORM: one subresource of
+/// one texel, or two mip levels of a texture two texels wide, two subresources).
 #[test]
 fn initial_data_of_another_count_than_the_subresources_never_reaches_the_system() {
     let _serial = serial();
     let (device, _context) = stand_in();
     let invalid = wcontainers_component_object_model::constants::E_INVALIDARG;
-    let texel = SubresourceData { sys_mem: vec![0_u8; 4], sys_mem_pitch: 4, sys_mem_slice_pitch: 4 };
-    for (count, reaches) in [(2, false), (1, true)] {
-        let initial = vec![texel.clone(); count];
+    let texels = SubresourceData { sys_mem: vec![0_u8; 64], sys_mem_pitch: 8, sys_mem_slice_pitch: 16 };
+    // The stand-in reads nothing of the records (no lengths named): only whether a call reaches it is judged here.
+    expect_lengths(&[]);
+    // (mip levels, records given, whether the records match the subresources)
+    for (mips, count, reaches) in [(1, 2, false), (1, 1, true), (2, 1, false), (2, 2, true)] {
+        let initial = vec![texels.clone(); count];
         let before = seen()[0];
         let answers = [
-            device.create_texture_1d(&reference::texture_1d_desc(1, 1, 1, 28), &initial).err(),
-            device.create_texture_2d(&reference::texture_2d_desc(1, 1, 1, 1, 28), &initial).err(),
-            device.create_texture_3d(&reference::texture_3d_desc(1, 1, 1, 1, 28), &initial).err(),
+            device.create_texture_1d(&reference::texture_1d_desc(2, mips, 1, 28), &initial).err(),
+            device.create_texture_2d(&reference::texture_2d_desc(2, 2, mips, 1, 28), &initial).err(),
+            device.create_texture_3d(&reference::texture_3d_desc(2, 2, 2, mips, 28), &initial).err(),
         ];
         if reaches {
-            assert_eq!(answers, [None; 3], "one subresource's data: each is made");
+            assert_eq!(answers, [None; 3], "{mips} subresources' data for {mips}: each is made");
             assert_eq!(seen()[0], before + 3, "each reached the system");
         } else {
-            assert_eq!(answers, [Some(invalid); 3], "two subresources' data for one");
+            assert_eq!(answers, [Some(invalid); 3], "{count} subresources' data for {mips}");
             assert_eq!(seen()[0], before, "none reached the system");
         }
     }
@@ -1363,9 +1414,11 @@ fn a_getter_of_objects_writes_null_for_none_and_nothing_through_null() {
     unsafe { exact_get_objects(context, VS_GET_CONSTANT_BUFFERS, 0, 2, out.as_mut_ptr()) };
     drop(answering);
     assert_eq!(out, [0, 0], "both answered none");
+    let live = wcontainers_direct3d_11_recorder::live();
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: as above, now through a null array, which the header lets C pass.
     unsafe { exact_get_objects(context, VS_GET_CONSTANT_BUFFERS, 0, 2, core::ptr::null_mut()) };
+    assert_eq!(wcontainers_direct3d_11_recorder::live(), live, "through a null array every object the implementation answered is given back");
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: as above.
     unsafe { exact_get_objects(context, VS_GET_CONSTANT_BUFFERS, 0, 2, out.as_mut_ptr()) };
@@ -1377,17 +1430,27 @@ fn a_getter_of_objects_writes_null_for_none_and_nothing_through_null() {
     released(device);
 }
 
-/// RSGetViewports' page: with pViewports NULL, *pNumViewports is set to the number of viewports bound; with an array of
-/// *pNumViewports, that many are written and *pNumViewports is the number written (here the implementation's five cut to
-/// the room of two, and its five whole in a room of eight).
+/// RSGetViewports' page: with pViewports NULL, *pNumViewports is set to the number of viewports bound, whatever it held
+/// (here all ones, past the glue's limit on a room, which a null array never asks); with an array of *pNumViewports, that
+/// many are written and *pNumViewports is the number written (here the implementation's five cut to the room of two, and
+/// its five whole in a room of eight, whose three elements past them read zero: src/glue_write.rs's rule for a list out,
+/// exactly the room C gave, a shorter list ending in zeros).
 #[test]
 fn a_list_asked_how_many_of_answers_its_length_through_null_and_the_number_written_otherwise() {
     let _serial = serial();
     /// D3D11_VIEWPORT's bytes: six floats.
     const VIEWPORT: usize = 6 * size_of::<f32>();
     let (_library, device, context) = device_and_context();
+    // pNumViewports is `_Inout_` (d3d11.h): a null one is refused before the implementation sees the call.
+    let before = wcontainers_direct3d_11_recorder::calls("ID3D11DeviceContext::RSGetViewports").len();
+    let mut ignored = [0xa5_u8; VIEWPORT];
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` is the serving glue's; a null count, which the glue must refuse, and an array of one viewport.
+    unsafe { exact_get_viewports(context, core::ptr::null_mut(), ignored.as_mut_ptr()) };
+    assert_eq!(wcontainers_direct3d_11_recorder::calls("ID3D11DeviceContext::RSGetViewports").len(), before, "a null count never reached the implementation");
+    assert_eq!(ignored, [0xa5_u8; VIEWPORT], "nothing written through the array");
     wcontainers_direct3d_11_recorder::answer_lists_of(Some(5));
-    let mut asked = 2_u32;
+    let mut asked = u32::MAX;
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` is the serving glue's; no array, which the header lets C pass.
     unsafe { exact_get_viewports(context, &mut asked, core::ptr::null_mut()) };
@@ -1405,8 +1468,83 @@ fn a_list_asked_how_many_of_answers_its_length_through_null_and_the_number_writt
     unsafe { exact_get_viewports(context, &mut asked, wide.as_mut_ptr()) };
     wcontainers_direct3d_11_recorder::answer_lists_of(None);
     assert_eq!((through_null, cut, asked), (5, 2, 5), "through null, in a room of two, in a room of eight");
+    assert!(wide[5 * VIEWPORT..].iter().all(|byte| *byte == 0), "the room past the five answered reads zero: {:?}", &wide[5 * VIEWPORT..]);
     released(context);
     released(device);
+}
+
+/// RSSetViewports' pViewports is `_In_reads_opt_(NumViewports)` (d3d11.h): an optional array, which C may pass as null.
+/// A null array is no viewport, whatever the count: the call reaches the implementation with an empty list, never
+/// reading the null; an array of two reaches it with those two.
+#[test]
+fn a_null_optional_array_reaches_the_implementation_as_no_element_whatever_its_count() {
+    let _serial = serial();
+    /// D3D11_VIEWPORT's bytes: six floats.
+    const VIEWPORT: usize = 6 * size_of::<f32>();
+    let (_library, device, context) = device_and_context();
+    let place = "ID3D11DeviceContext::RSSetViewports";
+    let from = wcontainers_direct3d_11_recorder::arguments_logged();
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` is the serving glue's; a null array, which the header lets C pass.
+    unsafe { exact_set_viewports(context, 3, core::ptr::null()) };
+    let viewports: Vec<u8> = [1.0_f32, 2.0, 3.0, 4.0, 0.0, 1.0, 5.0, 6.0, 7.0, 8.0, 0.25, 0.75].iter().flat_map(|value| value.to_le_bytes()).collect();
+    assert_eq!(viewports.len(), 2 * VIEWPORT, "two viewports");
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: as above, `viewports` holding two D3D11_VIEWPORTs.
+    unsafe { exact_set_viewports(context, 2, viewports.as_ptr()) };
+    let received = received_since(from, place);
+    assert_eq!(
+        received,
+        [
+            format!("{place}(viewports=[])"),
+            format!(
+                "{place}(viewports=[Viewport {{ top_left_x: 1.0, top_left_y: 2.0, width: 3.0, height: 4.0, min_depth: 0.0, max_depth: 1.0 }}, Viewport {{ top_left_x: 5.0, top_left_y: 6.0, width: 7.0, height: 8.0, min_depth: 0.25, max_depth: 0.75 }}])"
+            ),
+        ],
+        "a null array of three, then two viewports"
+    );
+    released(context);
+    released(device);
+}
+
+/// VSSetConstantBuffers' ppConstantBuffers is `_In_reads_opt_(NumBuffers)` (d3d11.h): a null array is that many null
+/// buffers, each slot unbound. The call reaches the implementation with every element none.
+#[test]
+fn a_null_optional_array_of_objects_reaches_the_implementation_as_that_many_nones() {
+    let _serial = serial();
+    const VS_SET_CONSTANT_BUFFERS: u32 = 7;
+    let (_library, device, context) = device_and_context();
+    let place = "ID3D11DeviceContext::VSSetConstantBuffers";
+    let from = wcontainers_direct3d_11_recorder::arguments_logged();
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` is the serving glue's; a null array, which the header lets C pass.
+    unsafe { exact_set_objects(context, VS_SET_CONSTANT_BUFFERS, 1, 2, core::ptr::null()) };
+    assert_eq!(received_since(from, place), [format!("{place}(start_slot=1, constant_buffers=[\"none\", \"none\"])")], "two slots unbound");
+    released(context);
+    released(device);
+}
+
+/// IDXGISwapChain::GetBuffer's riid names the interface the buffer is answered as; asked with none (a null riid) the call
+/// is refused with E_INVALIDARG before the implementation sees it, and null is written through ppSurface.
+#[test]
+fn a_swap_chains_buffer_asked_as_no_interface_is_refused() {
+    let _serial = serial();
+    let library = exports(Recorder);
+    let (mut level, mut swap_chain, mut device, mut context) = (0_i32, 0_usize, 0_usize, 0_usize);
+    #[expect(unsafe_code, reason = "exact.c's caller, given the serving glue's own D3D11CreateDeviceAndSwapChain")]
+    // SAFETY: the serving glue's export, which takes what d3d11.h declares; the outs are ours.
+    let status = unsafe { exact_create_device_and_swap_chain(library.d_3d11_create_device_and_swap_chain as usize, &mut level, &mut swap_chain, &mut device, &mut context) };
+    assert!(status >= 0 && swap_chain != 0, "a swap chain: {status:#x}");
+    let asked = || wcontainers_directx_graphics_infrastructure_recorder::calls("IDXGISwapChain::GetBuffer").len() + wcontainers_direct3d_11_recorder::calls("IDXGISwapChain::GetBuffer").len();
+    let before = asked();
+    let mut out = 0_usize;
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `swap_chain` is the serving glue's; a null riid, which the glue must refuse; the out is ours.
+    let refused = unsafe { exact_get_buffer(swap_chain, 0, core::ptr::null(), &mut out) };
+    assert_eq!((refused, out, asked()), (wcontainers_component_object_model::constants::E_INVALIDARG.0, 0, before), "refused, null written, the implementation never asked");
+    for object in [swap_chain, context, device] {
+        released(object);
+    }
 }
 
 /// D3D11CreateDevice and D3D11CreateDeviceAndSwapChain given no levels take "the default array" of D3D11CreateDevice's

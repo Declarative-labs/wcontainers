@@ -101,6 +101,25 @@ fn answered_one_of() -> Option<i32> {
     i32::try_from(ONE_OF.load(Ordering::SeqCst)).ok()
 }
 
+/// Whether a getter of a bound object (src/api.rs `Exception::BoundObject`: a swap chain's buffer) answers one made by
+/// the API value that binds it (`answer_bound`).
+static ANSWER_BOUND: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether a getter of a bound object answers one made by the API value that binds it from now on (else E_NOTIMPL,
+/// as before any test set it), so that a test drives the glues' serving of an object of another API's tables.
+pub fn answer_bound(bound: bool) {
+    ANSWER_BOUND.store(bound, Ordering::SeqCst);
+}
+
+/// Whether a getter of a bound object answers one (`answer_bound`).
+#[allow(
+    dead_code,
+    reason = "a recorder binding no other API's bound object reads none"
+)]
+fn answering_bound() -> bool {
+    ANSWER_BOUND.load(Ordering::SeqCst)
+}
+
 /// Whether the recorder answers none where it may (`answer_none`).
 #[allow(
     dead_code,
