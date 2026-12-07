@@ -674,8 +674,13 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     let (resource_c, resource_rust) = resource_fills(header)?;
     let (caps_c, caps_checks, _) = caps_filled(header)?;
     let (programs_c, programs_rust) = program_fills(header)?;
-    write(direct.join("caller.c"), &format!("{HEADER_C}{}", include_str!("../templates/gallium/caller.c").replace("/* FILLED */\n", &fills_c).replace("/* CAPS FILLED */\n", &caps_c).replace("/* RESOURCE FILLED */\n", &resource_c).replace("/* PROGRAMS FILLED */\n", &programs_c)))?;
-    write(direct.join("tests").join("served.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/served.rs").replace("// FILLED\n", &fills_rust).replace("// CAPS CHECKS\n", &caps_checks).replace("// RESOURCE FILLED\n", &resource_rust).replace("// PROGRAMS FILLED\n", &programs_rust)))?;
+    // (Each structure with a flattening function: `served` here is the serving glue's report, so the structures are asked
+    // again.)
+    let served_structures: BTreeSet<&str> = crate::gallium_serve::served_structures().into_iter().collect();
+    let copied: Vec<&String> = writer.done.iter().filter(|name| !name.contains('.') && !filled_or_held(name) && served_structures.contains(name.as_str())).collect();
+    let (flat_c_filled, flat_rust_filled, flat_report) = flat_filled(header, &copied)?;
+    write(direct.join("caller.c"), &format!("{HEADER_C}{}", include_str!("../templates/gallium/caller.c").replace("/* FILLED */\n", &fills_c).replace("/* CAPS FILLED */\n", &caps_c).replace("/* RESOURCE FILLED */\n", &resource_c).replace("/* PROGRAMS FILLED */\n", &programs_c).replace("/* FLAT FILLED */\n", &flat_c_filled)))?;
+    write(direct.join("tests").join("served.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/served.rs").replace("// FILLED\n", &fills_rust).replace("// CAPS CHECKS\n", &caps_checks).replace("// RESOURCE FILLED\n", &resource_rust).replace("// PROGRAMS FILLED\n", &programs_rust).replace("// FLAT FILLED\n", &flat_rust_filled)))?;
     // The plant list goes beside the crates written, never into a crate: only source is kept in the repository.
     let plants = crate_folder.ancestors().nth(2).ok_or("the crate's folder is under <out>/crates")?.join("plants");
     std::fs::create_dir_all(&plants).map_err(|error| error.to_string())?;
@@ -692,7 +697,70 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     std::fs::create_dir_all(direct.join("tests").join("clang_layouts")).map_err(|error| error.to_string())?;
     write(direct.join("tests").join("clang_layouts").join("mod.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/clang_layouts.rs")))?;
     let counted: Vec<&str> = COUNTED.to_vec();
-    Ok(crate::plants::reported("gallium-caps", &caps) + &crate::plants::reported("gallium-flags", &flags) + &crate::plants::reported("gallium-cleanup", &cleanup) + &format!("GALLIUM GLUE: {} flat structures ({} with a flattening function), {field_count} fields; counted kinds {}\n{served}", writer.done.len(), writer.done.iter().filter(|name| !name.contains('.')).count(), counted.join(" ")))
+    Ok(crate::plants::reported("gallium-caps", &caps) + &crate::plants::reported("gallium-flags", &flags) + &crate::plants::reported("gallium-cleanup", &cleanup) + &flat_report + &format!("GALLIUM GLUE: {} flat structures ({} with a flattening function), {field_count} fields; counted kinds {}\n{served}", writer.done.len(), writer.done.iter().filter(|name| !name.contains('.')).count(), counted.join(" ")))
+}
+
+/// Whether a structure's flat copy holds numbers, flags and colors alone, through structures held by value (no object,
+/// client memory or union): its copy and its owned structure need nothing but its own values.
+fn plain(name: &str, header: &Header) -> bool {
+    fields(name, header).is_ok_and(|fields| {
+        fields.iter().all(|field| match &field.kind {
+            Kind::Number { .. } | Kind::Flag | Kind::Color => true,
+            Kind::Nested(inner) => !header.unions.contains(inner) && plain(inner, header),
+            Kind::Object(_) | Kind::Memory(_) => false,
+        })
+    })
+}
+
+/// For the plain copies' test: caller.c's `wc_caller_flat_filled`, which fills each plain structure Mesa passes for a
+/// seed of `filled_seeded` and copies it by its flat.c function into the test's bytes; served.rs's FLAT_FILLED (each
+/// case with the owned structure it must reach the trait as) and `flat_filled_owned` (each case's owned structure made
+/// by flat.rs); and the report's line. A structure `filled_seeded` cannot fill is named in the report as left out.
+fn flat_filled(header: &Header, copied: &[&String]) -> Result<(String, String, String), String> {
+    let seeds = crate::gallium_interface::NARROW_SEEDS + 1;
+    let mut c = "/* Each plain structure Mesa passes (numbers and flags alone) filled for a seed of the generator's filled_seeded and\n * copied by its flat.c function into `flat`, `room` bytes of the test's (tests/served.rs's FLAT_FILLED says what each must\n * reach the trait as): 0, or 1 where `room` is short or no case is `which` and `seed`. */\nint wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room);\nint wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room)\n{\n    switch (which * SEEDS + seed) {\n".replace("SEEDS", &seeds.to_string());
+    let mut cases = String::from("/// Each case of caller.c's `wc_caller_flat_filled`: the structure, its number, the seed, and the owned structure it must\n/// reach the trait as (its Debug text), every field the value caller.c set.\nconst FLAT_FILLED: &[(&str, u32, u32, &str)] = &[\n");
+    let mut owned = String::from("/// The owned structure flat.rs makes of case `which`'s flat copy in `bytes`, as its Debug text; none for no case.\nfn flat_filled_owned(which: u32, bytes: &[u8]) -> Option<String> {\n    use wcontainers_gallium_direct::flat;\n    let held = wcontainers_gallium_direct::held::Held::<Recording>::new();\n    match which {\n");
+    let (mut which, mut left) = (0_u32, Vec::new());
+    for name in copied {
+        if !plain(name, header) {
+            continue;
+        }
+        // (Past every value the other fillings take.)
+        let mut text = String::new();
+        let mut expected = Vec::new();
+        let mut failed = None;
+        for seed in 0..seeds {
+            let mut counter = 9000_u64;
+            match crate::gallium_interface::filled_seeded(header, name, "in.", &mut counter, seed) {
+                Ok((assignments, debug, _)) => {
+                    let indented: String = assignments.lines().map(|line| format!("    {line}\n")).collect();
+                    let flat = c_flat(name);
+                    let _ = writeln!(text, "    case {}: {{\n        struct {name} in;\n        struct {flat} out;\n        memset(&in, 0, sizeof in);\n{indented}        if (room < sizeof out)\n            return 1;\n        {flat}_from(&in, &out);\n        memcpy(flat, &out, sizeof out);\n        return 0;\n    }}", which * seeds + seed);
+                    expected.push(if refuses(name, header) { format!("Some({debug})") } else { debug });
+                }
+                Err(problem) => {
+                    failed = Some(problem);
+                    break;
+                }
+            }
+        }
+        if let Some(problem) = failed {
+            left.push(format!("{name} ({problem})"));
+            continue;
+        }
+        c.push_str(&text);
+        for (seed, debug) in expected.iter().enumerate() {
+            let _ = writeln!(cases, "    ({name:?}, {which}, {seed}, {debug:?}),");
+        }
+        let _ = writeln!(owned, "        {which} => Some(format!(\"{{:?}}\", read_flat::<flat::{}>(bytes).owned(&held))),", rust_flat(name));
+        which += 1;
+    }
+    c.push_str("    default:\n        return 1;\n    }\n}\n");
+    cases.push_str("];\n\n");
+    owned.push_str("        _ => None,\n    }\n}\n");
+    let report = format!("FLAT FILLED: {which} plain structures, {seeds} seeds each; left out {}{}\n", left.len(), left.iter().map(|line| format!("\n  {line}")).collect::<String>());
+    Ok((c, cases + &owned, report))
 }
 
 /// The served states the hostile caller's first case makes, each filled field by field: (the C function, its
@@ -834,10 +902,20 @@ fn field_layouts(header: &Header, done: &BTreeSet<String>) -> Result<(String, St
     Ok((cases, rows, left, which))
 }
 
-/// The seeds of the capabilities test, each the counter's start: every field of every capability structure takes a
-/// value of its own, the second seed's two past the first's, so that each flag is true in one seed and false in the
-/// other (`filled` turns a flag every second field).
-const CAPS_SEEDS: [u64; 2] = [0, 2];
+/// The seeds of the capabilities test, each the counter's start and the filling's seed: every field of every capability
+/// structure takes a value of its own, the second seed's two past the first's, so that each flag is true in one seed and
+/// false in the other (`filled` turns a flag every second field); and then one seed for each of `filled_seeded`'s later
+/// seeds, in which each flag and narrow number takes a bit of its own number, so that any two differ in some seed.
+const CAPS_SEEDS: [(u64, u32); 2 + crate::gallium_interface::NARROW_SEEDS as usize] = {
+    let mut seeds = [(2, 0); 2 + crate::gallium_interface::NARROW_SEEDS as usize];
+    seeds[0] = (0, 0);
+    let mut later = 1;
+    while later <= crate::gallium_interface::NARROW_SEEDS {
+        seeds[1 + later as usize] = (2, later);
+        later += 1;
+    }
+    seeds
+};
 
 /// One numbered check of caller.c's `wc_caller_caps_filled` for each assignment `filled` wrote, and its name in
 /// served.rs's `CAPS_CHECKS`.
@@ -862,18 +940,18 @@ pub(crate) fn caps_filled(header: &Header) -> Result<(String, String, String), S
     let mut names = String::from("/// What each check of caller.c's `wc_caller_caps_filled` holds, by its number less one.\nconst CAPS_CHECKS: &[&str] = &[\n");
     let (mut shader, mut caps, mut compute) = (String::new(), String::new(), String::new());
     let mut number = 0;
-    for (seed, start) in CAPS_SEEDS.iter().enumerate() {
+    for (seed, (start, filling)) in CAPS_SEEDS.iter().enumerate() {
         let mut counter = *start;
         let _ = writeln!(c, "    if (seed == {seed}) {{");
         for stage in 0..stages {
-            let (assignments, _, rust) = crate::gallium_interface::filled(header, "pipe_shader_caps", &format!("screen->shader_caps[{stage}]."), &mut counter)?;
+            let (assignments, _, rust) = crate::gallium_interface::filled_seeded(header, "pipe_shader_caps", &format!("screen->shader_caps[{stage}]."), &mut counter, *filling)?;
             caps_checks(&assignments, seed, &mut number, &mut c, &mut names);
             let _ = writeln!(shader, "        ({seed}, {stage}) => {rust},");
         }
-        let (assignments, _, rust) = crate::gallium_interface::filled(header, "pipe_caps", "screen->caps.", &mut counter)?;
+        let (assignments, _, rust) = crate::gallium_interface::filled_seeded(header, "pipe_caps", "screen->caps.", &mut counter, *filling)?;
         caps_checks(&assignments, seed, &mut number, &mut c, &mut names);
         let _ = writeln!(caps, "        {seed} => {rust},");
-        let (assignments, _, rust) = crate::gallium_interface::filled(header, "pipe_compute_caps", "screen->compute_caps.", &mut counter)?;
+        let (assignments, _, rust) = crate::gallium_interface::filled_seeded(header, "pipe_compute_caps", "screen->compute_caps.", &mut counter, *filling)?;
         caps_checks(&assignments, seed, &mut number, &mut c, &mut names);
         let _ = writeln!(compute, "        {seed} => {rust},");
         let _ = writeln!(c, "    }}");

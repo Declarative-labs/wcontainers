@@ -81,6 +81,7 @@ unsafe extern "C" {
     fn wc_caller_target_destroy(context: usize, target: usize);
     fn wc_caller_targets(context: usize, count: u32, targets: *const usize, targets_given: i32, offsets: *const u32, offsets_given: i32, output_prim: u32);
     fn wc_caller_copied(which: i32, seen: *mut i64, room: usize, seen_count: *mut usize) -> i32;
+    fn wc_caller_flat_filled(which: u32, seed: u32, flat: *mut u8, room: usize) -> i32;
 }
 
 /// The most values caller.c's stub notes in one case (its WC_SEEN_ROOM).
@@ -200,6 +201,44 @@ const EXPECTED: &[&[&str]] = &[
 
 // FILLED
 // RESOURCE FILLED
+// FLAT FILLED
+
+/// The bytes the plain copies' test gives caller.c's `wc_caller_flat_filled` for one flat copy (past the largest).
+const FLAT_ROOM: usize = 4096;
+
+/// The flat copy flat.c wrote at the start of `bytes`, read whole.
+///
+/// `T` is one of flat.rs's mirrors, which hold numbers alone (each valid for any bits).
+fn read_flat<T: Copy>(bytes: &[u8]) -> T {
+    assert!(bytes.len() >= size_of::<T>(), "the bytes hold the flat copy");
+    #[expect(unsafe_code, reason = "flat.c's copy in the test's bytes, read as its Rust mirror (flat.rs): numbers alone, of C's layout, which tests/layouts.rs holds equal")]
+    // SAFETY: `bytes` holds at least size_of::<T>() bytes, checked above; read_unaligned needs no alignment; `T` is a
+    // flat.rs mirror of C's layout whose every field is a number, valid for any bits.
+    unsafe {
+        core::ptr::read_unaligned(bytes.as_ptr().cast::<T>())
+    }
+}
+
+/// Every plain structure Mesa passes (numbers and flags alone) reaches the trait with each field its own value: caller.c
+/// fills it for each seed of the generator's `filled_seeded` (seed 0 every number a value of its own; each later seed
+/// every flag and narrow number one bit of its own number, so that any two fields differ in some seed), flat.c copies it
+/// and flat.rs makes its owned structure, which must be FLAT_FILLED's: a copy that takes one field from another shows.
+#[test]
+fn every_plain_copy_keeps_each_field_s_own_value() {
+    let mut wrong = Vec::new();
+    for (name, which, seed, expected) in FLAT_FILLED {
+        let mut flat = vec![0_u8; FLAT_ROOM];
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_flat_filled writes at most `room` bytes to `flat`, ours and live for the call")]
+        // SAFETY: `flat` holds FLAT_ROOM bytes, the room given.
+        let status = unsafe { wc_caller_flat_filled(*which, *seed, flat.as_mut_ptr(), FLAT_ROOM) };
+        let owned = flat_filled_owned(*which, &flat);
+        if status != 0 || owned.as_deref() != Some(*expected) {
+            wrong.push(format!("{name} seed {seed}: status {status}, owned {owned:?}, expected {expected}"));
+        }
+    }
+    assert!(!FLAT_FILLED.is_empty(), "the generator wrote cases");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
 /// How every case makes its context: caller.c's private pointer (0x5a5a) and PIPE_CONTEXT_ROBUST_BUFFER_ACCESS (1 << 2).
 const CONTEXT_CREATED: &str = "context_create priv_ 23130 flags 4";
 

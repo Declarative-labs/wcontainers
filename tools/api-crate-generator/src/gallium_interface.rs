@@ -238,6 +238,11 @@ struct Structures<'h> {
     text: String,
     unmapped: Vec<String>,
     defines: BTreeMap<String, String>,
+    /// The filling's seed (`filled_seeded`): 0 the counter's values alone, a later one each narrow field a bit of its
+    /// own index.
+    seed: u32,
+    /// How many narrow fields the filling has given a value (`filled_seeded`).
+    narrow: u64,
 }
 
 impl Structures<'_> {
@@ -379,7 +384,19 @@ impl Structures<'_> {
 /// receive for it, and the owned structure as a Rust expression (in a crate that names the trait's types). The fields
 /// left out are left zero by the caller's memset.
 pub fn filled(header: &Header, name: &str, path: &str, counter: &mut u64) -> Result<(String, String, String), String> {
-    let mut structures = Structures { header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone() };
+    filled_seeded(header, name, path, counter, 0)
+}
+
+/// How many seeds past 0 `filled_seeded` takes: each narrow field (a flag, a bit-field of 8 bits or fewer, a byte) is
+/// numbered from 1 in the order filled, and in seed `s` takes bit `s - 1` of its number, so that any two of up to
+/// 2^NARROW_SEEDS - 2 narrow fields differ in some seed, and each is 0 in one seed and 1 in another.
+pub const NARROW_SEEDS: u32 = 9;
+
+/// `filled` for a seed: seed 0 is `filled`'s values; a later seed (1 to NARROW_SEEDS) gives every narrow field (a flag,
+/// a bit-field of 8 bits or fewer, a byte) bit `seed - 1` of its number, every other field `filled`'s value. A copy that
+/// takes one field's value from another of the same structure shows in some seed.
+pub fn filled_seeded(header: &Header, name: &str, path: &str, counter: &mut u64, seed: u32) -> Result<(String, String, String), String> {
+    let mut structures = Structures { header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone(), seed, narrow: 0 };
     let mut assignments = String::new();
     let (debug, rust) = structures.filled(name, path, counter, &mut assignments)?;
     Ok((assignments, debug, rust))
@@ -464,6 +481,26 @@ impl Structures<'_> {
             }
             (None, None) => 1000 + *counter,
         };
+        // (A later seed gives a narrow field a bit of its own number instead: see `filled_seeded`. A count keeps its array's
+        // length.)
+        let narrow = length.is_none() && (numeric == "bool" || numeric == "u8" || numeric == "i8" || width.is_some_and(|bits| bits <= u8::BITS));
+        if narrow {
+            self.narrow += 1;
+        }
+        if narrow && self.seed > 0 {
+            let bit = (self.narrow >> (self.seed - 1)) & 1;
+            let (c, shown) = match (numeric, values_name(numeric)) {
+                ("bool", _) => (bit.to_string(), (bit == 1).to_string()),
+                (_, Some(name)) => (bit.to_string(), format!("{name}({bit})")),
+                _ => (bit.to_string(), bit.to_string()),
+            };
+            let rust = match values_name(numeric) {
+                Some(_) => format!("{numeric}({bit})"),
+                None => shown.clone(),
+            };
+            let _ = writeln!(assignments, "    {place} = {c};");
+            return Ok((shown, rust));
+        }
         let (c, debug, rust) = match numeric {
             "f32" | "f64" => (format!("{value}.25f"), format!("{value}.25"), format!("{value}.25")),
             // Flags change every second field, so that both values cross the glue (the two vertex elements, six fields
@@ -503,6 +540,11 @@ impl Structures<'_> {
         let _ = writeln!(assignments, "    {place} = {c};");
         Ok((debug, rust))
     }
+}
+
+/// The name of a declared value's type (`Format` of `values::Format`), or none for any other type.
+fn values_name(ty: &str) -> Option<&str> {
+    ty.strip_prefix("values::")
 }
 
 /// The structures a filled structure holds by value, which take defaults too (pipe_caps holds pipe_mesh_caps).
@@ -802,7 +844,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     header.known_numbers = values.known.clone();
     header.field_value_types = values.field_types(&header.field_families);
     let header = header;
-    let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone() };
+    let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone(), seed: 0, narrow: 0 };
     let mut screen_methods = String::new();
     let mut context_methods = String::new();
     let mut failures = Vec::new();
@@ -910,12 +952,12 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Structures, filled, number, signature, zero_of};
+    use super::{Structures, filled, filled_seeded, number, signature, zero_of};
     use crate::cheader::{Header, read};
     use crate::gallium::{Entry, Role};
 
     fn structures(header: &Header) -> Structures<'_> {
-        Structures { header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone() }
+        Structures { header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone(), seed: 0, narrow: 0 }
     }
 
     /// The method of pipe_context's pointer `pointer`, declared `declaration` (a member of the structure), with `roles`.
@@ -1007,6 +1049,22 @@ mod tests {
         assert_eq!(assignments, "    x->a = 65537;\n    x->b = 3;\n    x->c = 1;\n    x->d = 0;\n    x->e = 0;\n    x->f = 1;\n    x->g = 263;\n    x->h = 33032u;\n    x->i = 9223372041149743113ull;\n    x->j = -65546;\n    x->k = -267;\n    x->l = 2147549196u;\n    x->m = 2147549197u;\n    x->n = 270;\n");
         assert_eq!(debug, "S { a: 65537, b: 3, c: true, d: false, e: false, f: true, g: 263, h: 33032, i: 9223372041149743113, j: -65546, k: -267, l: 2147549196, m: 2147549197, n: 270 }");
         assert_eq!(rust, debug);
+    }
+
+    /// A later seed gives each narrow field (a flag, a bit-field of 8 bits or fewer, a byte) one bit of its own number, in
+    /// filling order from 1, and every other field the value seed 0 gives: two narrow fields differ in some seed.
+    #[test]
+    fn later_seeds_give_narrow_fields_a_bit_of_their_number() {
+        let header = read(&["struct s { unsigned a:32; unsigned b:3; bool c; bool d; uint8_t e; unsigned f:9; };".to_string()]);
+        let filled_in = |seed| {
+            let mut counter = 0;
+            filled_seeded(&header, "s", "x->", &mut counter, seed).expect("filled")
+        };
+        // b, c, d and e are narrow, numbered 1 to 4; a and f take seed 0's values in every seed.
+        assert_eq!(filled_in(1).0, "    x->a = 65537;\n    x->b = 1;\n    x->c = 0;\n    x->d = 1;\n    x->e = 0;\n    x->f = 262;\n");
+        assert_eq!(filled_in(2).1, "S { a: 65537, b: 0, c: true, d: true, e: 0, f: 262 }");
+        assert_eq!(filled_in(3).1, "S { a: 65537, b: 0, c: false, d: false, e: 1, f: 262 }");
+        assert_eq!(filled_in(0), filled(&header, "s", "x->", &mut 0).expect("filled"));
     }
 
     /// A declared value takes its carrier's sign bit as a whole number does; a bit-field one stays within its width.
