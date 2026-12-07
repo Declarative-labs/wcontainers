@@ -52,13 +52,15 @@ const NULL_TRIES: u32 = 1024;
 const LIMIT_TRIES: u64 = 4096;
 
 /// What one run counts, in the order the C writes them.
-const COUNTED: [&str; 31] = [
-    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted", "answered", "answered_wrong", "descriptors_passed", "outs_compared", "outs_dropped", "addresses_passed", "failed_outs", "failed_out_wrong",
+const COUNTED: [&str; 33] = [
+    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted", "answered", "answered_wrong", "descriptors_passed", "outs_compared", "outs_dropped", "addresses_passed", "failed_outs", "failed_out_wrong", "null_riids", "null_riid_accepted",
 ];
 
 /// The bit of a case's word in `answered` (caller.c) that says the case was called with its checked description zeroed;
 /// the bits below it are its out-pointers' (bit n: a call with out-pointer n null succeeded).
 const CHECKED_BIT: u32 = 32;
+/// The bit of a word of `answered` set when a case or export reached its answer with its interface id passed null.
+const NULL_RIID_BIT: u32 = 33;
 
 /// The size in C of a single out a failed call of the serving glue writes zeros to (src/glue_write.rs: every out is
 /// written on every path, zeros on failure), as C names it; none for an array out (zeros only within the glue's limit), a
@@ -128,6 +130,8 @@ struct Caller {
     null_answered: Vec<u32>,
     /// Per case, then per export: whether it takes a description an exception line has the glues judge.
     checked: Vec<bool>,
+    /// Per case, then per export: whether it takes an interface id.
+    riids: Vec<bool>,
     /// Per case, then per export: every optional out-pointer by the header's annotation, with its kind.
     optional_outs: Vec<Vec<(u32, OutKind)>>,
     /// Per case, then per export: whether the glues serve it (else it is refused, E_NOTIMPL, and asks nothing).
@@ -445,6 +449,10 @@ impl Writer<'_, '_> {
             if glued.parts.iter().zip(&method.params).any(|((_, part), param)| matches!(part, Part::StructIn { .. }) && self.checked_param(place, &param.name)) {
                 let _ = writeln!(text, "        if (s->zero_checked) {{ s->counted[CHECKED_CALLS]++; if (st != (int32_t)0x80070057u) s->counted[CHECKED_ACCEPTED]++; }}");
             }
+            // An interface id passed null is refused E_INVALIDARG before the implementation is asked.
+            if !riids.is_empty() || glued.parts.iter().any(|(_, part)| matches!(part, Part::Riid)) {
+                let _ = writeln!(text, "        if (s->null_riid) {{ s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }}");
+            }
             // A required out-pointer passed null is answered E_POINTER before anything else.
             for (position, ((_, part), param)) in glued.parts.iter().zip(&method.params).enumerate() {
                 if position < 32 && matches!(part, Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. }) && !param.is_optional {
@@ -487,7 +495,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(c, "/* {HEADER}\n   The hostile C caller (tools/api-crate-generator/src/glue_c_caller.rs). */\n");
         c.push_str(C_PRELUDE);
         let count = plan.interfaces.len();
-        let _ = writeln!(c, "#define INTERFACES {count}\n#define MOST {MOST}u\n#define MOST_BYTES {MOST_BYTES}u\n#define CHECKED_BIT {CHECKED_BIT}\n#define NULL_TRIES {NULL_TRIES}\n#define LIMIT_TRIES {LIMIT_TRIES}\n");
+        let _ = writeln!(c, "#define INTERFACES {count}\n#define MOST {MOST}u\n#define MOST_BYTES {MOST_BYTES}u\n#define CHECKED_BIT {CHECKED_BIT}\n#define NULL_RIID_BIT {NULL_RIID_BIT}\n#define NULL_TRIES {NULL_TRIES}\n#define LIMIT_TRIES {LIMIT_TRIES}\n");
         // Interface ids, bases and the interfaces each one's slots may be called through.
         let _ = writeln!(c, "static const uint8_t IIDS[INTERFACES][16] = {{");
         for key in &plan.interfaces {
@@ -665,6 +673,7 @@ impl Writer<'_, '_> {
             reach,
             null_answered: case_null_answered.into_iter().chain(export_null_answered).collect(),
             checked: case_checked.into_iter().chain(export_checked).collect(),
+            riids: case_riid.iter().chain(&export_riid).copied().collect(),
             optional_outs: case_optional_outs.into_iter().chain(export_optional_outs).collect(),
             glued: case_glued.into_iter().chain(export_glued).collect(),
             compared: case_compared.into_iter().chain(export_compared).collect(),
@@ -997,7 +1006,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let interfaces: Vec<Key> = g.interface_api.keys().filter(|key| g.read.interfaces.contains_key(*key)).cloned().collect();
     let index: BTreeMap<Key, usize> = interfaces.iter().enumerate().map(|(at, key)| (key.clone(), at)).collect();
     let plan = Plan { interfaces, index };
-    let Caller { c, exports, called, case_names, reach, null_answered, checked, optional_outs, glued, compared, limits, .. } = writer.c_caller(&plan)?;
+    let Caller { c, exports, called, case_names, reach, null_answered, checked, riids, optional_outs, glued, compared, limits, .. } = writer.c_caller(&plan)?;
     // The interfaces no object the caller can hold answers must be exactly those src/api.rs names, each with its reason.
     // The spike's slice is Direct3D 11 cut down; Direct3D 12 is cut to what its users call, a set of its own kind.
     let sliced = g.apis.iter().any(|api| api.folder == "direct3d-11" && !api.only.is_empty());
@@ -1096,6 +1105,13 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
         words(checked.iter().map(ToString::to_string).collect())
     );
     let _ = writeln!(lib, "/// The bit of a word of `Counted::answered` set when the case was called with its checked description zeroed.\npub const CHECKED_BIT: u32 = {CHECKED_BIT};\n");
+    let _ = writeln!(
+        lib,
+        "/// Per case, then per export: whether it takes an interface id (the null id sweep calls it with none).\npub const RIIDS: [bool; {}] = [\n{}\n];\n",
+        riids.len(),
+        words(riids.iter().map(ToString::to_string).collect())
+    );
+    let _ = writeln!(lib, "/// The bit of a word of `Counted::answered` set when the case reached its answer with its interface id null.\npub const NULL_RIID_BIT: u32 = {NULL_RIID_BIT};\n");
     let _ = writeln!(lib, "/// What one run counted, how many times it called each case (then each export) on its own object, and what its sweeps\n/// saw answered.\npub struct Counted {{\n    /// In the order of `COUNTED`.\n    pub counts: [u64; {}],\n    /// In the order of `CASES`, then `EXPORT_NAMES`.\n    pub reached: Vec<u64>,\n    /// In the same order: bit n (n below `CHECKED_BIT`) set when a call with out-pointer n null succeeded, and bit\n    /// `CHECKED_BIT` when the case was called with its checked description zeroed.\n    pub answered: Vec<u64>,\n}}\n", COUNTED.len());
     let _ = writeln!(
         lib,
@@ -1252,7 +1268,7 @@ const C_PRELUDE: &str = r#"#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, ADDRESSES_PASSED, FAILED_OUTS, FAILED_OUT_WRONG, COUNTED };
+enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, ADDRESSES_PASSED, FAILED_OUTS, FAILED_OUT_WRONG, NULL_RIIDS, NULL_RIID_ACCEPTED, COUNTED };
 
 typedef struct GuidAbi { uint32_t data1; uint16_t data2, data3; uint8_t data4[8]; } GuidAbi;
 
@@ -1295,6 +1311,8 @@ struct State {
     int polite;
     /* While set, a description the header's ranges judge is passed as zeros (the checked sweep). */
     int zero_checked;
+    /* While set, every interface id is passed null (the null id sweep); set by a call that reached its answer then. */
+    int null_riid, riid_seen;
     /* How many calls of the implementation's methods were made on this thread so far (Rust's, from the hostile
        implementations' own counts). */
     uint64_t (*asked)(void);
@@ -1590,6 +1608,7 @@ static void put_text(State *s, uint8_t *at) {
 }
 
 static uint8_t *pick_riid(State *s, int *interface) {
+    if (s->null_riid) return NULL;
     if (s->forced_riid >= 0) {
         uint8_t *forced = malloc(16);
         if (forced) { memcpy(forced, IIDS[s->forced_riid], 16); *interface = s->forced_riid; }
@@ -1911,6 +1930,37 @@ static void sweep(State *s, const uintptr_t *exports) {
     }
     s->polite = 0;
     s->zero_checked = 0;
+    /* Each case and export taking an interface id, called politely with the id null: refused E_INVALIDARG before the
+       implementation is asked (counted NULL_RIID_ACCEPTED otherwise), every out given left zeros (FAILED_OUT_WRONG
+       otherwise). */
+    s->null_riid = 1;
+    s->polite = 1;
+    for (uint64_t which = 0; which < CASES; which++) {
+        if (!CASE_RIID[which]) continue;
+        void *right = NULL;
+        for (uint64_t at = 0; at < INTERFACES && !right; at++)
+            if (s->count[at] && is_a((int)at, CASE_INTERFACE[which])) right = s->held[at][0];
+        if (!right) continue;
+        s->riid_seen = 0;
+        for (int again = 0; again < 8 && !s->riid_seen; again++) {
+            uint64_t asked_before = s->asked();
+            call_slot(s, which, right);
+            if (s->asked() != asked_before) s->counted[NULL_RIID_ACCEPTED]++;
+        }
+        if (s->riid_seen) s->answered[which] |= 1ull << NULL_RIID_BIT;
+    }
+    for (uint64_t which = 0; which < EXPORTS; which++) {
+        if (!EXPORT_RIID[which]) continue;
+        s->riid_seen = 0;
+        for (int again = 0; again < 8 && !s->riid_seen; again++) {
+            uint64_t asked_before = s->asked();
+            call_export(s, exports, which);
+            if (s->asked() != asked_before) s->counted[NULL_RIID_ACCEPTED]++;
+        }
+        if (s->riid_seen) s->answered[CASES + which] |= 1ull << NULL_RIID_BIT;
+    }
+    s->polite = 0;
+    s->null_riid = 0;
     s->exact = 0;
 }
 

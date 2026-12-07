@@ -9,7 +9,7 @@ use wcontainers_direct3d_12_direct as direct3d_12_direct;
 use wcontainers_directx_graphics_infrastructure_direct as directx_graphics_infrastructure_direct;
 
 /// What one run counts, in the order the C writes them.
-pub const COUNTED: [&str; 31] = [
+pub const COUNTED: [&str; 33] = [
     "calls",
     "swept",
     "skipped",
@@ -41,6 +41,8 @@ pub const COUNTED: [&str; 31] = [
     "addresses_passed",
     "failed_outs",
     "failed_out_wrong",
+    "null_riids",
+    "null_riid_accepted",
 ];
 
 /// How many exports the C takes.
@@ -1226,11 +1228,77 @@ pub const CHECKED: [bool; 764] = [
 /// The bit of a word of `Counted::answered` set when the case was called with its checked description zeroed.
 pub const CHECKED_BIT: u32 = 32;
 
+/// Per case, then per export: whether it takes an interface id (the null id sweep calls it with none).
+pub const RIIDS: [bool; 764] = [
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, true, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, true, true, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, true, true, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, true, true, true, true, true, false, true, false, true, false,
+    false, false, false, false, false, false, false, false, false, true, false, false, false,
+    false, false, false, false, false, true, false, false, true, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    true, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, true, false, true, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, true, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, false, true, false, true, false, false,
+    false, false, false, false, false, false, false, false, false, true, false, false, false,
+    false, false, false, false, false, false, false, false, false, false, false, false, false,
+    false, false, false, false, false, false, false, false, true, true, true, false, false, true,
+    false, false, true,
+];
+
+/// The bit of a word of `Counted::answered` set when the case reached its answer with its interface id null.
+pub const NULL_RIID_BIT: u32 = 33;
+
 /// What one run counted, how many times it called each case (then each export) on its own object, and what its sweeps
 /// saw answered.
 pub struct Counted {
     /// In the order of `COUNTED`.
-    pub counts: [u64; 31],
+    pub counts: [u64; 33],
     /// In the order of `CASES`, then `EXPORT_NAMES`.
     pub reached: Vec<u64>,
     /// In the same order: bit n (n below `CHECKED_BIT`) set when a call with out-pointer n null succeeded, and bit
@@ -1391,7 +1459,7 @@ pub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Cou
     if exports.len() != EXPORTS {
         return None;
     }
-    let mut counts = [0_u64; 31];
+    let mut counts = [0_u64; 33];
     let mut reached = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];
     let mut answered = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];
     #[expect(
@@ -1442,7 +1510,7 @@ pub fn self_test() -> Option<[u64; 13]> {
 #[derive(Clone)]
 pub struct Compared {
     /// In the order of `COUNTED`.
-    pub counts: [u64; 31],
+    pub counts: [u64; 33],
     /// In the order of `CASES`, then `EXPORT_NAMES`.
     pub compared: Vec<u64>,
     /// In the same order: bit n set when a call with out-pointer n null wrote another fixed out differently.
@@ -1455,7 +1523,7 @@ pub fn compare(seed: u64, calls: u64, exports: &[usize]) -> Option<Compared> {
     if exports.len() != EXPORTS {
         return None;
     }
-    let mut counts = [0_u64; 31];
+    let mut counts = [0_u64; 33];
     let mut compared = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];
     let mut dropped = vec![0_u64; compared.len()];
     #[expect(

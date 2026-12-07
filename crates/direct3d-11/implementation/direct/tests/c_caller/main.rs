@@ -14,8 +14,8 @@ mod caller;
 
 use caller::{
     CALLED, CASES, CHECKED, CHECKED_BIT, COMPARED, COUNTED, EXPORT_NAMES, GLUED, LIMIT_TRIES,
-    LIMITS, LIMITS_NOT_SWEPT, NULL_ANSWERED, OPTIONAL_OUTS, OUT_KINDS, UNREACHABLE, compare,
-    hostile_exports, limits, recorder_exports, run, self_test,
+    LIMITS, LIMITS_NOT_SWEPT, NULL_ANSWERED, NULL_RIID_BIT, OPTIONAL_OUTS, OUT_KINDS, RIIDS,
+    UNREACHABLE, compare, hostile_exports, limits, recorder_exports, run, self_test,
 };
 use wcontainers_direct3d_11_hostile::{self as hostile, Lie, Objects, Site, Way, When};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
@@ -158,6 +158,11 @@ fn unanswered(answered: &[u64]) -> Vec<String> {
         if CHECKED[at] && seen >> CHECKED_BIT & 1 == 0 {
             missed.push(format!(
                 "{name}: never called with its checked description zeroed"
+            ));
+        }
+        if RIIDS[at] && seen >> NULL_RIID_BIT & 1 == 0 {
+            missed.push(format!(
+                "{name}: never reached its answer with its interface id null"
             ));
         }
     }
@@ -393,6 +398,19 @@ fn an_honest_short_run_calls_every_kind_of_entry() {
         count(&counted, "checked_accepted"),
         0,
         "a zeroed checked description was answered other than E_INVALIDARG: {}",
+        printed(&counted)
+    );
+    // Every interface id passed null (each case and export taking one, once) was refused E_INVALIDARG before the
+    // implementation was asked, as the glue refuses GetBuffer's.
+    assert!(
+        count(&counted, "null_riids") > 0,
+        "no interface id was passed null: {}",
+        printed(&counted)
+    );
+    assert_eq!(
+        count(&counted, "null_riid_accepted"),
+        0,
+        "an interface id passed null was answered other than E_INVALIDARG, or reached the implementation: {}",
         printed(&counted)
     );
     let missed = unanswered(&result.answered);

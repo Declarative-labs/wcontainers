@@ -5531,6 +5531,16 @@ fn module<M: Send + Sync + 'static>() -> Option<Arc<M>> {
     held.and_then(|module| module.downcast::<M>().ok())
 }
 
+/// Keeps `offered` as the module of its type unless one is kept already, so that the first module of a type stays the
+/// one the exports reach; the caller drops one not kept after the lock is given back.
+fn keep_first(module_type: core::any::TypeId, offered: &Arc<dyn Any + Send + Sync>) {
+    MODULES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(module_type)
+        .or_insert_with(|| Arc::clone(offered));
+}
+
 /// Serves `module` as the library: the exports C calls, which call it. A module of a type already served
 /// is not replaced.
 pub fn exports<M>(module: M) -> Library
@@ -5544,11 +5554,7 @@ where
         texture_2d_interfaces::<<M as direct3d_11::Direct3D11>::Texture2D>,
     );
     let offered: Arc<dyn Any + Send + Sync> = Arc::new(module);
-    MODULES
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .entry(core::any::TypeId::of::<M>())
-        .or_insert_with(|| Arc::clone(&offered));
+    keep_first(core::any::TypeId::of::<M>(), &offered);
     drop(offered);
     Library {
         d_3d11_create_device: export_d_3d11_create_device::<M>,
@@ -33848,4 +33854,32 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device_and_swap_chain<
         wcontainers_component_object_model_direct::status(&answer)
     };
     guarded(E_FAIL.0, body)
+}
+
+#[cfg(test)]
+mod modules_tests {
+    use std::any::{Any, TypeId};
+    use std::sync::Arc;
+
+    /// A module of a test's own type, told apart by its number.
+    struct Numbered(u32);
+
+    /// `exports`: "A module of a type already served is not replaced": a second module of a type leaves the first the one
+    /// found, and a type never served finds none.
+    #[test]
+    fn a_module_of_a_type_already_served_is_not_replaced() {
+        assert!(
+            super::module::<Numbered>().is_none(),
+            "a type never served finds none"
+        );
+        for number in [1, 2] {
+            let offered: Arc<dyn Any + Send + Sync> = Arc::new(Numbered(number));
+            super::keep_first(TypeId::of::<Numbered>(), &offered);
+        }
+        assert_eq!(
+            super::module::<Numbered>().map(|kept| kept.0),
+            Some(1),
+            "the first module served is kept"
+        );
+    }
 }

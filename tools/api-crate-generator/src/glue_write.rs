@@ -1738,6 +1738,8 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let top = g.top_path(api, NOWHERE);
     let mut library = String::new();
     let mut exports_fn = String::new();
+    // The serving glue's own tests, written last in its file.
+    let mut serving_tests = String::new();
     let mut export_fields = Vec::new();
     let mut system_entries = Vec::new();
     for function in &functions {
@@ -1771,6 +1773,19 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(exports_fn, "fn module<M: Send + Sync + 'static>() -> Option<Arc<M>> {{");
         let _ = writeln!(exports_fn, "    let held = MODULES.lock().unwrap_or_else(PoisonError::into_inner).get(&core::any::TypeId::of::<M>()).cloned();");
         let _ = writeln!(exports_fn, "    held.and_then(|module| module.downcast::<M>().ok())\n}}\n");
+        let _ = writeln!(exports_fn, "/// Keeps `offered` as the module of its type unless one is kept already, so that the first module of a type stays the");
+        let _ = writeln!(exports_fn, "/// one the exports reach; the caller drops one not kept after the lock is given back.");
+        let _ = writeln!(exports_fn, "fn keep_first(module_type: core::any::TypeId, offered: &Arc<dyn Any + Send + Sync>) {{");
+        let _ = writeln!(exports_fn, "    MODULES.lock().unwrap_or_else(PoisonError::into_inner).entry(module_type).or_insert_with(|| Arc::clone(offered));\n}}\n");
+        let _ = writeln!(serving_tests, "#[cfg(test)]\nmod modules_tests {{");
+        let _ = writeln!(serving_tests, "    use std::any::{{Any, TypeId}};\n    use std::sync::Arc;\n");
+        let _ = writeln!(serving_tests, "    /// A module of a test's own type, told apart by its number.\n    struct Numbered(u32);\n");
+        let _ = writeln!(serving_tests, "    /// `exports`: \"A module of a type already served is not replaced\": a second module of a type leaves the first the one");
+        let _ = writeln!(serving_tests, "    /// found, and a type never served finds none.");
+        let _ = writeln!(serving_tests, "    #[test]\n    fn a_module_of_a_type_already_served_is_not_replaced() {{");
+        let _ = writeln!(serving_tests, "        assert!(super::module::<Numbered>().is_none(), \"a type never served finds none\");");
+        let _ = writeln!(serving_tests, "        for number in [1, 2] {{\n            let offered: Arc<dyn Any + Send + Sync> = Arc::new(Numbered(number));\n            super::keep_first(TypeId::of::<Numbered>(), &offered);\n        }}");
+        let _ = writeln!(serving_tests, "        assert_eq!(super::module::<Numbered>().map(|kept| kept.0), Some(1), \"the first module served is kept\");\n    }}\n}}\n");
         let _ = writeln!(exports_fn, "/// Serves `module` as the library: the exports C calls, which call it. A module of a type already served");
         let _ = writeln!(exports_fn, "/// is not replaced.");
         let mut wheres = Vec::new();
@@ -1791,7 +1806,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         // The first module of a type is kept; one not kept is dropped after the lock is given back (no code of the
         // module's runs under a lock of the glue's).
         let _ = writeln!(exports_fn, "    let offered: Arc<dyn Any + Send + Sync> = Arc::new(module);");
-        let _ = writeln!(exports_fn, "    MODULES.lock().unwrap_or_else(PoisonError::into_inner).entry(core::any::TypeId::of::<M>()).or_insert_with(|| Arc::clone(&offered));");
+        let _ = writeln!(exports_fn, "    keep_first(core::any::TypeId::of::<M>(), &offered);");
         let _ = writeln!(exports_fn, "    drop(offered);");
         let fields: Vec<String> = export_fields.iter().map(|(name, _, entry, _)| format!("{name}: {entry}::<M>")).collect();
         let _ = writeln!(exports_fn, "    Library {{ {} }}\n}}\n", fields.join(", "));
@@ -2000,6 +2015,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     serving.push_str(&found_enums);
     serving.push_str(&exports_fn);
     serving.push_str(&serve);
+    serving.push_str(&serving_tests);
     let abi_text = format!("//! {HEADER}\n//!\n//! The C tables of this API's interfaces, and its library's exports.\n\nuse wcontainers_component_object_model_direct::{{Interface, Raw, UnknownTable}};\n\n{abi}{library}");
     let has_lengths = spec.exceptions.iter().any(|e| matches!(e, Exception::InitialData { .. } | Exception::Lent { .. } | Exception::Checked { .. }));
     // The reference the rules are tested against (templates/direct3d-11-direct/lengths_reference.rs) covers every shape, so

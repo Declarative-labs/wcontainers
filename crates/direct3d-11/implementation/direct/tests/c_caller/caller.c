@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, ADDRESSES_PASSED, FAILED_OUTS, FAILED_OUT_WRONG, COUNTED };
+enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, ADDRESSES_PASSED, FAILED_OUTS, FAILED_OUT_WRONG, NULL_RIIDS, NULL_RIID_ACCEPTED, COUNTED };
 
 typedef struct GuidAbi { uint32_t data1; uint16_t data2, data3; uint8_t data4[8]; } GuidAbi;
 
@@ -29,6 +29,7 @@ static Foreign FOREIGN = {FOREIGN_TABLE, 1};
 #define MOST 65536u
 #define MOST_BYTES 16777216u
 #define CHECKED_BIT 32
+#define NULL_RIID_BIT 33
 #define NULL_TRIES 1024
 #define LIMIT_TRIES 4096
 
@@ -650,6 +651,8 @@ struct State {
     int polite;
     /* While set, a description the header's ranges judge is passed as zeros (the checked sweep). */
     int zero_checked;
+    /* While set, every interface id is passed null (the null id sweep); set by a call that reached its answer then. */
+    int null_riid, riid_seen;
     /* How many calls of the implementation's methods were made on this thread so far (Rust's, from the hostile
        implementations' own counts). */
     uint64_t (*asked)(void);
@@ -945,6 +948,7 @@ static void put_text(State *s, uint8_t *at) {
 }
 
 static uint8_t *pick_riid(State *s, int *interface) {
+    if (s->null_riid) return NULL;
     if (s->forced_riid >= 0) {
         uint8_t *forced = malloc(16);
         if (forced) { memcpy(forced, IIDS[s->forced_riid], 16); *interface = s->forced_riid; }
@@ -2138,6 +2142,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
         if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
@@ -2468,6 +2473,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -2491,6 +2497,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -2793,6 +2800,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
         if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
@@ -2815,6 +2823,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
         if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
@@ -8895,6 +8904,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -8918,6 +8928,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -8970,6 +8981,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -9009,6 +9021,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -9037,6 +9050,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 5) { free((void *)a5); a5 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3, a4, a5);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 5 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -9069,6 +9083,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -9107,6 +9122,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 4) { free((void *)a4); a4 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3, a4);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -9250,6 +9266,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 6) { free((void *)a6); a6 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3, a4, a5, a6);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
         if (!ok && a6) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a6, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
@@ -9367,6 +9384,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -9430,6 +9448,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
         if (!ok && a2) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a2, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
@@ -10969,6 +10988,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -11366,6 +11386,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -11407,6 +11428,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -12055,6 +12077,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -12784,6 +12807,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -12824,6 +12848,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -13038,6 +13063,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -13452,6 +13478,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
         int32_t st = f(a0, a1);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -13471,6 +13498,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
         int32_t st = f(a0, a1);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -13491,6 +13519,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -13531,6 +13560,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
         int32_t st = f(a0, a1, a2);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
@@ -13628,6 +13658,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
         int32_t st = f(a0, a1, a2, a3);
         int ok = st >= 0;
+        if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
         if (!ok && a3) { s->counted[FAILED_OUTS]++; if (!all_zero((const uint8_t *)a3, sizeof(void *))) s->counted[FAILED_OUT_WRONG]++; }
@@ -13821,6 +13852,37 @@ static void sweep(State *s, const uintptr_t *exports) {
     }
     s->polite = 0;
     s->zero_checked = 0;
+    /* Each case and export taking an interface id, called politely with the id null: refused E_INVALIDARG before the
+       implementation is asked (counted NULL_RIID_ACCEPTED otherwise), every out given left zeros (FAILED_OUT_WRONG
+       otherwise). */
+    s->null_riid = 1;
+    s->polite = 1;
+    for (uint64_t which = 0; which < CASES; which++) {
+        if (!CASE_RIID[which]) continue;
+        void *right = NULL;
+        for (uint64_t at = 0; at < INTERFACES && !right; at++)
+            if (s->count[at] && is_a((int)at, CASE_INTERFACE[which])) right = s->held[at][0];
+        if (!right) continue;
+        s->riid_seen = 0;
+        for (int again = 0; again < 8 && !s->riid_seen; again++) {
+            uint64_t asked_before = s->asked();
+            call_slot(s, which, right);
+            if (s->asked() != asked_before) s->counted[NULL_RIID_ACCEPTED]++;
+        }
+        if (s->riid_seen) s->answered[which] |= 1ull << NULL_RIID_BIT;
+    }
+    for (uint64_t which = 0; which < EXPORTS; which++) {
+        if (!EXPORT_RIID[which]) continue;
+        s->riid_seen = 0;
+        for (int again = 0; again < 8 && !s->riid_seen; again++) {
+            uint64_t asked_before = s->asked();
+            call_export(s, exports, which);
+            if (s->asked() != asked_before) s->counted[NULL_RIID_ACCEPTED]++;
+        }
+        if (s->riid_seen) s->answered[CASES + which] |= 1ull << NULL_RIID_BIT;
+    }
+    s->polite = 0;
+    s->null_riid = 0;
     s->exact = 0;
 }
 
