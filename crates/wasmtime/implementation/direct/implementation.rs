@@ -620,8 +620,15 @@ mod tests {
             length,
             "the capacity is the length, not the guard"
         );
-        assert!(memory.grow_to(length).is_ok(), "a growth to the length");
-        assert_eq!(memory.byte_size(), length);
+        // Growths to no bytes, to an odd count of bytes and to a count of pages that is no power of two are taken too.
+        let host_page = rustix::param::page_size();
+        for inside in [usize::MIN, host_page + 1, length - host_page, length] {
+            assert!(
+                memory.grow_to(inside).is_ok(),
+                "a growth to {inside:#x}, inside the length"
+            );
+            assert_eq!(memory.byte_size(), inside, "the size after a growth");
+        }
         for past in [length + 1, length + wasm_page()] {
             assert!(
                 memory.grow_to(past).is_err(),
@@ -665,8 +672,16 @@ mod tests {
                 (page, page, length, page, true),
                 // Bounds that differ from each other and from the host memory's, odd and not powers of two, fit too.
                 (host_page - 1, host_page + 1, length - 1, page - 1, true),
-                (host_page, length - host_page, host_page, page - host_page, true),
+                (
+                    host_page,
+                    length - host_page,
+                    host_page,
+                    page - host_page,
+                    true,
+                ),
                 (host_page, host_page, length - host_page, usize::MIN, true),
+                // A type of no bytes at most fits.
+                (usize::MIN, usize::MIN, host_page, page, true),
                 // Each of the next six passes one bound alone, its value told apart from the other arguments'.
                 (page, length + 1, page, page, false),
                 (page, length + page, page, page, false),
@@ -721,11 +736,15 @@ mod tests {
                 page,
             )
             .expect("a memory of its own");
-        assert!(
-            made.grow_to(reserved).is_ok(),
-            "a growth to the reservation"
-        );
-        assert_eq!(made.byte_size(), reserved);
+        // Growths to an odd count of bytes and to a count of pages that is no power of two are taken too.
+        let host_page = rustix::param::page_size();
+        for inside in [host_page + 1, reserved - host_page, reserved] {
+            assert!(
+                made.grow_to(inside).is_ok(),
+                "a growth to {inside:#x}, inside the reservation"
+            );
+            assert_eq!(made.byte_size(), inside, "the size after a growth");
+        }
         for past in [reserved + 1, reserved + page] {
             assert!(
                 made.grow_to(past).is_err(),
@@ -905,5 +924,23 @@ mod tests {
             .expect("a memory of its own");
         assert_eq!(made.byte_capacity(), page, "its capacity");
         assert_eq!(made.byte_size(), page, "its size");
+    }
+
+    /// A WebAssembly memory may hold no pages, so an engine asks for a memory of no bytes.
+    ///
+    /// <https://webassembly.github.io/spec/core/syntax/types.html#memory-types>
+    #[test]
+    fn own_memory_of_no_bytes_is_made() {
+        let made = HostMemories::default()
+            .new_memory(
+                MemoryType::new64(u64::MIN, Some(u64::MIN)),
+                usize::MIN,
+                Some(usize::MIN),
+                None,
+                wasm_page(),
+            )
+            .expect("a memory of no bytes");
+        assert_eq!(made.byte_capacity(), usize::MIN, "its capacity");
+        assert_eq!(made.byte_size(), usize::MIN, "its size");
     }
 }

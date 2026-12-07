@@ -161,6 +161,10 @@ pub fn host_memory_shows_its_file<W: Wasmtime>(wasmtime: W) {
         .host_memory_bytes(&memory, end..end)
         .expect("no bytes at the length");
     assert_eq!(at_end.len(), u64::MIN, "no bytes at the length");
+    let at_start = wasmtime
+        .host_memory_bytes(&memory, u64::MIN..u64::MIN)
+        .expect("no bytes at the start");
+    assert_eq!(at_start.len(), u64::MIN, "no bytes at the start");
     let whole = wasmtime
         .host_memory_bytes(&memory, 0..length as u64)
         .expect("the whole length");
@@ -452,7 +456,12 @@ pub fn whole_host_pages_of_any_count_are_taken<W: Wasmtime>(wasmtime: W) {
         let mapped = numbered_file(file_pages);
         let addresses = (start * page()) as u64..(end * page()) as u64;
         assert_eq!(
-            wasmtime.map_file(&memory, addresses.clone(), mapped.as_fd(), (offset * page()) as u64),
+            wasmtime.map_file(
+                &memory,
+                addresses.clone(),
+                mapped.as_fd(),
+                (offset * page()) as u64
+            ),
             Ok(()),
             "{addresses:#x?} from page {offset} of a file of {file_pages} pages"
         );
