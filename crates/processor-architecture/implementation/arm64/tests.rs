@@ -6067,13 +6067,21 @@ fn modified_immediates_expand_as_arm_gives() {
     let doublewords = |value: i128| to_lanes(&[value; 2], 64);
     let d = 0x1111_2222_3333_4444_5555_6666_7777_8888;
     let imm8_ab: &[(Field, u32)] = &[(IMMEDIATE_ABC, 0b101), (IMMEDIATE_DEFGH, 0b01011)];
-    let cases: [(I<Infallible>, u32, &[(Field, u32)], u128, u128); 18] = [
+    let cases: [(I<Infallible>, u32, &[(Field, u32)], u128, u128); 19] = [
         (
             I::MoviVectorImmediate32,
             1,
             &[(CMODE_SHIFT_32, 1)],
             0,
             words(0xAB00),
+        ),
+        // Q clear: `V{64}(rd) = NOT(imm)` writes the two lower words and zeroes the upper half.
+        (
+            I::MvniVectorImmediate32,
+            0,
+            &[(CMODE_SHIFT_32, 0)],
+            u128::MAX,
+            to_lanes(&[0xFFFF_FF54; 2], 32),
         ),
         (
             I::MoviVectorImmediate32,

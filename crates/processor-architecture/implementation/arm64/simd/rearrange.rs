@@ -33,16 +33,33 @@ pub const REVERSE_O0: Field = Field { lowest_bit: 12, width: 1 };
 /// U<29> of REV16, REV32 and REV64.
 pub const REVERSE_U: Field = Field { lowest_bit: 29, width: 1 };
 
-/// Whether this file states the operation: EXT, TBL and TBX, REV16, REV32 and REV64, NOT, RBIT and CNT.
-pub open spec fn is_bytewise(operation: AdvancedSimdOperation) -> bool {
+/// The instructions this file states, each taking every byte of its result from one byte of its operands.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Bytewise {
+    /// NOT.
+    Not,
+    /// RBIT.
+    ReverseBits,
+    /// CNT.
+    CountBits,
+    /// REV16, REV32 and REV64.
+    Reverse,
+    /// EXT.
+    Extract,
+    /// TBL and TBX.
+    Table,
+}
+
+/// The instruction of this file the Advanced SIMD operation is, none for any other.
+pub open spec fn bytewise_of(operation: AdvancedSimdOperation) -> Option<Bytewise> {
     match operation {
-        AdvancedSimdOperation::Extract => true,
-        AdvancedSimdOperation::Table { .. } => true,
-        AdvancedSimdOperation::Misc(MiscOperation::Reverse(_)) => true,
-        AdvancedSimdOperation::Misc(MiscOperation::Not) => true,
-        AdvancedSimdOperation::Misc(MiscOperation::ReverseBits) => true,
-        AdvancedSimdOperation::Misc(MiscOperation::CountBits) => true,
-        _ => false,
+        AdvancedSimdOperation::Extract => Some(Bytewise::Extract),
+        AdvancedSimdOperation::Table { .. } => Some(Bytewise::Table),
+        AdvancedSimdOperation::Misc(MiscOperation::Reverse(_)) => Some(Bytewise::Reverse),
+        AdvancedSimdOperation::Misc(MiscOperation::Not) => Some(Bytewise::Not),
+        AdvancedSimdOperation::Misc(MiscOperation::ReverseBits) => Some(Bytewise::ReverseBits),
+        AdvancedSimdOperation::Misc(MiscOperation::CountBits) => Some(Bytewise::CountBits),
+        _ => None,
     }
 }
 
@@ -75,12 +92,12 @@ pub open spec fn element_bytes(word: u32) -> nat {
 
 /// Where the decode ends as UNDEFINED: EXT with Q clear and imm4<3> set, CNT with a size other than 00, and REV whose
 /// container is no larger than its element.
-pub open spec fn is_refused(word: u32, operation: AdvancedSimdOperation) -> bool {
-    match operation {
-        AdvancedSimdOperation::Extract => Q.value(word) == 0 && IMM4.value(word) >= 8,
-        AdvancedSimdOperation::Misc(MiscOperation::CountBits) => SIZE.value(word) != 0,
-        AdvancedSimdOperation::Misc(MiscOperation::Reverse(_)) => container_bytes(word) <= element_bytes(word),
-        _ => false,
+pub open spec fn is_refused(word: u32, bytewise: Bytewise) -> bool {
+    match bytewise {
+        Bytewise::Extract => Q.value(word) == 0 && IMM4.value(word) >= 8,
+        Bytewise::CountBits => SIZE.value(word) != 0,
+        Bytewise::Reverse => container_bytes(word) <= element_bytes(word),
+        Bytewise::Not | Bytewise::ReverseBits | Bytewise::Table => false,
     }
 }
 
@@ -109,20 +126,20 @@ pub open spec fn bits_reversed(byte: u8) -> u8 {
 /// REV the byte its container's reversal puts there; EXT the byte at the index plus imm4 of `hi::lo`, `V{datasize}(m)`
 /// above `V{datasize}(n)`; TBL and TBX the table byte the index's byte of Vm names, the table V(n) to V((n + len) MOD
 /// 32) from the lowest byte up, and past the table zero for TBL and Vd's byte for TBX.
-pub open spec fn rearranged_byte<L>(processor: Processor<L>, word: u32, operation: AdvancedSimdOperation, index: nat) -> int {
+pub open spec fn rearranged_byte<L>(processor: Processor<L>, word: u32, bytewise: Bytewise, index: nat) -> int {
     let (d, n, m) = (RD.value(word), RN.value(word), RM.value(word));
     let operand = processor.vector_registers@[n as int];
     let byte = element_of(operand, index, 8);
-    match operation {
-        AdvancedSimdOperation::Misc(MiscOperation::Not) => 255 - byte,
-        AdvancedSimdOperation::Misc(MiscOperation::ReverseBits) => bits_reversed(byte as u8) as int,
-        AdvancedSimdOperation::Misc(MiscOperation::CountBits) => bits_counted(byte as u8),
-        AdvancedSimdOperation::Misc(MiscOperation::Reverse(_)) => element_of(
+    match bytewise {
+        Bytewise::Not => 255 - byte,
+        Bytewise::ReverseBits => bits_reversed(byte as u8) as int,
+        Bytewise::CountBits => bits_counted(byte as u8),
+        Bytewise::Reverse => element_of(
             operand,
             reversed_index(index, container_bytes(word), element_bytes(word)),
             8,
         ),
-        AdvancedSimdOperation::Extract => {
+        Bytewise::Extract => {
             let bytes: nat = if Q.value(word) == 1 {
                 16
             } else {
@@ -135,7 +152,7 @@ pub open spec fn rearranged_byte<L>(processor: Processor<L>, word: u32, operatio
                 element_of(processor.vector_registers@[m as int], (source - bytes) as nat, 8)
             }
         },
-        AdvancedSimdOperation::Table { .. } => {
+        Bytewise::Table => {
             let table_index = element_of(processor.vector_registers@[m as int], index, 8);
             if table_index < 16 * (TABLE_LENGTH.value(word) + 1) {
                 element_of(processor.vector_registers@[((n + table_index / 16) % 32) as int], (table_index % 16) as nat, 8)
@@ -145,21 +162,20 @@ pub open spec fn rearranged_byte<L>(processor: Processor<L>, word: u32, operatio
                 0
             }
         },
-        _ => 0,
     }
 }
 
 /// The first `count` bytes of the result, each at its place, the rest zero.
-pub open spec fn rearranged_bytes<L>(processor: Processor<L>, word: u32, operation: AdvancedSimdOperation, count: nat) -> int
+pub open spec fn rearranged_bytes<L>(processor: Processor<L>, word: u32, bytewise: Bytewise, count: nat) -> int
     decreases count,
 {
     if count == 0 {
         0
     } else {
-        rearranged_bytes(processor, word, operation, (count - 1) as nat) + rearranged_byte(
+        rearranged_bytes(processor, word, bytewise, (count - 1) as nat) + rearranged_byte(
             processor,
             word,
-            operation,
+            bytewise,
             (count - 1) as nat,
         ) * pow2(((count - 1) * 8) as nat)
     }
@@ -175,12 +191,13 @@ pub open spec fn rearranged_effect<L>(processor: Processor<L>, word: u32, operat
     } else {
         8
     };
-    if !is_bytewise(operation) {
-        None
-    } else if is_refused(word, operation) {
-        Some(None)
-    } else {
-        Some(Some((RD.value(word) as u32, rearranged_bytes(processor, word, operation, bytes) as u128)))
+    match bytewise_of(operation) {
+        None => None,
+        Some(bytewise) => if is_refused(word, bytewise) {
+            Some(None)
+        } else {
+            Some(Some((RD.value(word) as u32, rearranged_bytes(processor, word, bytewise, bytes) as u128)))
+        },
     }
 }
 
@@ -282,20 +299,35 @@ fn to_bits_reversed(byte: u8) -> (reversed: u8)
         >> 7u8) & 1)
 }
 
+/// The instruction of this file the operation is, as `bytewise_of` states.
+fn to_bytewise(operation: AdvancedSimdOperation) -> (bytewise: Option<Bytewise>)
+    ensures
+        bytewise == bytewise_of(operation),
+{
+    match operation {
+        AdvancedSimdOperation::Extract => Some(Bytewise::Extract),
+        AdvancedSimdOperation::Table { .. } => Some(Bytewise::Table),
+        AdvancedSimdOperation::Misc(MiscOperation::Reverse(_)) => Some(Bytewise::Reverse),
+        AdvancedSimdOperation::Misc(MiscOperation::Not) => Some(Bytewise::Not),
+        AdvancedSimdOperation::Misc(MiscOperation::ReverseBits) => Some(Bytewise::ReverseBits),
+        AdvancedSimdOperation::Misc(MiscOperation::CountBits) => Some(Bytewise::CountBits),
+        _ => None,
+    }
+}
+
 /// The result's byte at the index, as `rearranged_byte` states.
 fn to_rearranged_byte<LevelSpecific>(
     processor: &Processor<LevelSpecific>,
     word: u32,
-    operation: AdvancedSimdOperation,
+    bytewise: Bytewise,
     index: u32,
 ) -> (byte: u128)
     requires
-        is_bytewise(operation),
-        !is_refused(word, operation),
+        !is_refused(word, bytewise),
         index < 16,
         Q.value(word) == 0 ==> index < 8,
     ensures
-        byte as int == rearranged_byte(*processor, word, operation, index as nat),
+        byte as int == rearranged_byte(*processor, word, bytewise, index as nat),
         byte < 256,
 {
     proof {
@@ -314,10 +346,10 @@ fn to_rearranged_byte<LevelSpecific>(
     }
     let (d, n, m) = (RD.read(word), RN.read(word), RM.read(word));
     let operand = processor.vector_registers[n as usize];
-    match operation {
-        AdvancedSimdOperation::Misc(MiscOperation::Not) => 255 - to_element(operand, index, 8),
-        AdvancedSimdOperation::Misc(MiscOperation::ReverseBits) => to_bits_reversed(to_element(operand, index, 8) as u8) as u128,
-        AdvancedSimdOperation::Misc(MiscOperation::CountBits) => {
+    match bytewise {
+        Bytewise::Not => 255 - to_element(operand, index, 8),
+        Bytewise::ReverseBits => to_bits_reversed(to_element(operand, index, 8) as u8) as u128,
+        Bytewise::CountBits => {
             let count = to_bits_counted(to_element(operand, index, 8) as u8);
             // The planted bug counts the clear bits.
             if crate::planted::is(3055) {
@@ -326,7 +358,7 @@ fn to_rearranged_byte<LevelSpecific>(
                 count
             }
         },
-        AdvancedSimdOperation::Misc(MiscOperation::Reverse(_)) => {
+        Bytewise::Reverse => {
             let o0_u = REVERSE_O0.read(word) * 2 + REVERSE_U.read(word);
             let container = if o0_u == 0 {
                 8
@@ -355,7 +387,7 @@ fn to_rearranged_byte<LevelSpecific>(
             };
             to_element(operand, to_reversed_index(index, container, element), 8)
         },
-        AdvancedSimdOperation::Extract => {
+        Bytewise::Extract => {
             let bytes: u32 = if Q.read(word) == 1 {
                 16
             } else {
@@ -375,7 +407,7 @@ fn to_rearranged_byte<LevelSpecific>(
                 to_element(processor.vector_registers[m as usize], source - bytes, 8)
             }
         },
-        AdvancedSimdOperation::Table { .. } => {
+        Bytewise::Table => {
             let table_index = to_element(processor.vector_registers[m as usize], index, 8) as u32;
             if table_index < 16 * (TABLE_LENGTH.read(word) + 1) {
                 // The planted bug takes every byte from the first register of the table.
@@ -391,7 +423,6 @@ fn to_rearranged_byte<LevelSpecific>(
                 0
             }
         },
-        _ => 0,
     }
 }
 
@@ -419,25 +450,17 @@ pub fn simulate_stated_rearranged<LevelSpecific>(
         Q.lemma_value_below(word, 1);
         lemma2_to64();
     }
-    let bytewise = matches!(
-        operation,
-        AdvancedSimdOperation::Extract | AdvancedSimdOperation::Table { .. } | AdvancedSimdOperation::Misc(
-            MiscOperation::Reverse(_) | MiscOperation::Not | MiscOperation::ReverseBits | MiscOperation::CountBits,
-        )
-    );
-    if !bytewise {
-        return None;
-    }
-    let refused = match operation {
-        AdvancedSimdOperation::Extract => Q.read(word) == 0 && IMM4.read(word) >= 8,
-        AdvancedSimdOperation::Misc(MiscOperation::CountBits) => SIZE.read(word) != 0,
-        AdvancedSimdOperation::Misc(MiscOperation::Reverse(_)) => {
+    let bytewise = to_bytewise(operation)?;
+    let refused = match bytewise {
+        Bytewise::Extract => Q.read(word) == 0 && IMM4.read(word) >= 8,
+        Bytewise::CountBits => SIZE.read(word) != 0,
+        Bytewise::Reverse => {
             let o0_u = REVERSE_O0.read(word) * 2 + REVERSE_U.read(word);
             let size = SIZE.read(word);
             // csize <= esize: a container of 64 >> o0_u bits and an element of 8 << size bits.
             (o0_u == 0 && size >= 3) || (o0_u == 1 && size >= 2) || (o0_u == 2 && size >= 1) || o0_u == 3
         },
-        _ => false,
+        Bytewise::Not | Bytewise::ReverseBits | Bytewise::Table => false,
     };
     if refused {
         return Some(false);
@@ -455,15 +478,15 @@ pub fn simulate_stated_rearranged<LevelSpecific>(
     while index < bytes
         invariant
             *processor == *old(processor),
-            is_bytewise(operation),
-            !is_refused(word, operation),
+            bytewise_of(operation) == Some(bytewise),
+            !is_refused(word, bytewise),
             bytes == if Q.value(word) == 1 { 16u32 } else { 8u32 },
             index <= bytes,
-            result as int == rearranged_bytes(*processor, word, operation, index as nat),
+            result as int == rearranged_bytes(*processor, word, bytewise, index as nat),
             result < pow2((index * 8) as nat),
         decreases bytes - index,
     {
-        let byte = to_rearranged_byte(processor, word, operation, index);
+        let byte = to_rearranged_byte(processor, word, bytewise, index);
         let shift = (index * 8) as u128;
         proof {
             lemma_powers();
