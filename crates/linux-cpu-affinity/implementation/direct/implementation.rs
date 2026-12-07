@@ -431,20 +431,25 @@ mod tests {
                 .into_iter()
                 .map(|(cpu, _)| cpu)
                 .collect();
-            assert!(online.len() > 1, "the check needs two online CPUs");
-            let (lowest, other) = (online[0], online[online.len() - 1]);
-            let mut both = CpuSet::new();
-            both.set(lowest as usize);
-            both.set(other as usize);
-            let (mut agreed, mut away_from_lowest) = (0, 0);
+            assert!(online.len() > 2, "the check needs three online CPUs");
+            let (lowest, middle, highest) = (
+                online[0],
+                online[online.len() / 2],
+                online[online.len() - 1],
+            );
+            let mut three = CpuSet::new();
+            for cpu in [lowest, middle, highest] {
+                three.set(cpu as usize);
+            }
+            let (mut agreed, mut inside) = (0, 0);
             for _ in u8::MIN..u8::MAX {
-                // Moving the thread to the higher CPU first, then letting it run on both, leaves it on the higher one.
+                // Moving the thread to the middle CPU first, then letting it run on all three, leaves it on the middle one.
                 assert!(
                     DirectCpuAffinity
-                        .set_thread_cpus(&set_of_one(other).expect("a set"))
+                        .set_thread_cpus(&set_of_one(middle).expect("a set"))
                         .is_ok()
                 );
-                assert!(DirectCpuAffinity.set_thread_cpus(&both).is_ok());
+                assert!(DirectCpuAffinity.set_thread_cpus(&three).is_ok());
                 let before = cpu_in_thread_stat();
                 let current = DirectCpuAffinity.current_cpu();
                 let after = cpu_in_thread_stat();
@@ -454,15 +459,15 @@ mod tests {
                         "the CPU read is not the one the kernel reports"
                     );
                     agreed += 1;
-                    if before != lowest {
-                        away_from_lowest += 1;
+                    if before != lowest && before != highest {
+                        inside += 1;
                     }
                 }
             }
             assert!(agreed > 0, "the thread moved during every read");
             assert!(
-                away_from_lowest > 0,
-                "the thread never ran on a CPU other than the lowest it may run on"
+                inside > 0,
+                "the thread never ran on a CPU other than the lowest and the highest it may run on"
             );
         });
     }
