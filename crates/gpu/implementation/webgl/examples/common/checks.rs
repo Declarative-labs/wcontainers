@@ -2646,8 +2646,8 @@ pub fn signed_normalised_marks_follow_each_level() {
 }
 
 /// Every call naming a texture region outside its level, its texture's layers or slices, or off
-/// its block grid breaks the interface's rules: the device is lost (`LossReason::Error`) with the
-/// rule in the log, also for formats the back end keeps on the host (`rgb9e5ufloat`). Each
+/// its block grid breaks the interface's rules: the device is lost (`LossReason::Error`) with that
+/// rule (a region outside its level) in the log, judged before the call does anything else, also for formats the back end keeps on the host (`rgb9e5ufloat`). Each
 /// case on its own device: a 4 by 4 texture of two levels (and two layers, or a 4 by 4 by 4 3D
 /// one, or `bc1-rgba-unorm`), one region past it in one field alone.
 pub fn regions_outside_their_level_lose_the_device() {
@@ -2849,7 +2849,12 @@ pub fn regions_outside_their_level_lose_the_device() {
             );
         }
         assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error), "{name}");
-        assert!(b.last_log().contains("invalid"), "{name}: {}", b.last_log());
+        // The rule broken is the region's, judged before anything else the call does.
+        assert!(
+            b.last_log().contains("outside its level"),
+            "{name}: {}",
+            b.last_log()
+        );
     }
 }
 
