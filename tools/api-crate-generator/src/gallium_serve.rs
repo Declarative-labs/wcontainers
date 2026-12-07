@@ -2651,12 +2651,10 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
             _ => context_pointers.push_str(&line),
         }
     }
-    // (A pointer the same as another is set to that one's trampoline.)
+    // (A pointer the same as another is set to that one's trampoline: one no trampoline serves would name a function
+    // serve.c does not define, which its compiler refuses.)
     for (structure, pointer) in SAME_AS {
         let (other_structure, other) = same_as(structure, pointer)?;
-        if !SLICE.iter().any(|(s, p, _)| s == &other_structure && p == &other) {
-            return Err(format!("{structure}.{pointer}: the same as {other_structure}.{other}, which no trampoline serves"));
-        }
         vtbl_pointers.push_str(&format!("    .{pointer} = wc_{},\n", entry_name(other_structure, other)));
     }
     // (Mesa's own functions, after the trampolines; each header once.)

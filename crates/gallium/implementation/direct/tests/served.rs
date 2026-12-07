@@ -112,6 +112,7 @@ const COPIES: &[(&str, &[i64])] = &[
     ("transfer_flush_region's written bytes", &[4, 71, 72, 73, 74]),
     ("buffer_unmap's written bytes", &[4, 81, 82, 83, 84]),
     ("a mapping whose bytes Rust did not copy, lent nothing", &[]),
+    ("texture_unmap's written bytes", &[4, 91, 92, 93, 94]),
 ];
 
 /// Gallium lets the client change or free its memory once a call returns, and another of its threads may change it
@@ -8576,10 +8577,10 @@ fn mappings_run(run: &str) -> Option<Result<(), String>> {
             PLAIN_CONTEXT.to_string(),
             RESOURCE_FILLED.to_string(),
             buffer_made.clone(),
-            format!("buffer_map resource {buffer:?} level 0 usage {:?} arg4 {mapped_box:?}", MapFlags(3)),
+            format!("buffer_map resource {buffer:?} level 5 usage {:?} arg4 {mapped_box:?}", MapFlags(3)),
             format!("helper_transfer_flush_region ptrans {:?} written {:?} box_ {region:?}", mapping(2), written(0x80)),
             format!("buffer_unmap transfer {:?} written {:?}", mapping(2), written(0x40)),
-            format!("helper_transfer_map prsc {texture:?} level 2 usage {:?} box_ {mapped_box:?}", MapFlags(2)),
+            format!("helper_transfer_map prsc {texture:?} level 4 usage {:?} box_ {mapped_box:?}", MapFlags(2)),
             format!("helper_transfer_unmap ptrans {:?} written {:?}", mapping(3), written(0x10)),
             format!("buffer_map resource {buffer:?} level 0 usage {:?} arg4 {mapped_box:?}", MapFlags(1)),
             format!("buffer_unmap transfer {:?} written {:?}", mapping(4), mapped_bytes(4)),
@@ -8587,12 +8588,15 @@ fn mappings_run(run: &str) -> Option<Result<(), String>> {
             "destroy".to_string(),
             "destroy".to_string(),
         ];
-        // (The second screen's buffer, numbered 0, and its mapping, 1, never written.)
+        // (The second screen's buffer and texture, numbered 0 and 1, and its mappings, 2 and 3, never written.)
         let elsewhere = vec![
             PLAIN_CONTEXT.to_string(),
             buffer_made,
+            RESOURCE_FILLED.to_string(),
             format!("buffer_map resource {:?} level 0 usage {:?} arg4 {mapped_box:?}", Object::new("Resource", 0), MapFlags(1)),
-            format!("buffer_unmap transfer {:?} written {:?}", mapping(1), mapped_bytes(1)),
+            format!("buffer_unmap transfer {:?} written {:?}", mapping(2), mapped_bytes(2)),
+            format!("helper_transfer_map prsc {:?} level 1 usage {:?} box_ {mapped_box:?}", Object::new("Resource", 1), MapFlags(1)),
+            format!("helper_transfer_unmap ptrans {:?} written {:?}", mapping(3), mapped_bytes(3)),
             "destroy".to_string(),
             "destroy".to_string(),
         ];

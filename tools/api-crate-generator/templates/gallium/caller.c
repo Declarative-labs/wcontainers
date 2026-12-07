@@ -1556,9 +1556,9 @@ int wc_caller_images(uintptr_t first, uintptr_t second)
  * transfer_map), read into `seen` after the first and `numbers` after the first two, written and given back through
  * Mesa's own texture_unmap. Each transfer holds a reference of its resource until its unmap, and is in the screen's list
  * until then. Then as Mesa never would, each reaching nothing: a map with no transfer asked (by buffer_map and by
- * texture_map), no box or no resource (each asking no allocation), the second screen's resource; an unmap of no transfer;
- * a flush with no box, and one whose copy C could not allocate; a transfer of the second screen's context given back
- * through the first's (then through its own). Then C's transfer refused (the mapping made and given back at once,
+ * texture_map), no box or no resource (each asking no allocation), the second screen's buffer and texture; an unmap of no
+ * transfer; a flush with no box, and one whose copy C could not allocate; a transfer of the second screen's context
+ * given back through the first's (then through its own), by buffer_unmap and by texture_unmap. Then C's transfer refused (the mapping made and given back at once,
  * unchanged), and the buffer left mapped at the screen's end. 0 when every object was made and every check held, else the
  * number of the first that did not; everything is let go of and both screens destroyed. */
 int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_t *numbers)
@@ -1572,8 +1572,10 @@ int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_
     templat.target = PIPE_BUFFER;
     struct pipe_resource *buffer = one->resource_create(one, &templat);
     struct pipe_resource *other = two->resource_create(two, &templat);
+    filled_resource(&templat);
+    struct pipe_resource *other_texture = two->resource_create(two, &templat);
     int status = 0;
-    if (!ctx || !elsewhere || !texture || !buffer || !other) {
+    if (!ctx || !elsewhere || !texture || !buffer || !other || !other_texture) {
         status = 1;
     } else {
         struct pipe_box box, region;
@@ -1581,10 +1583,11 @@ int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_
         filled_box(&region, 90);
         const size_t held = wc_gallium_held(first);
         struct pipe_transfer *transfer = NULL;
-        uint8_t *bytes = ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_READ_WRITE, &box, &transfer);
+        /* (A level of its own, past every usage given: Mesa maps a buffer at level 0, which the glue does not ask.) */
+        uint8_t *bytes = ctx->buffer_map(ctx, buffer, 5, PIPE_MAP_READ_WRITE, &box, &transfer);
         if (!bytes || !transfer)
             status = 2;
-        else if (transfer->resource != buffer || transfer->level != 0 || transfer->usage != PIPE_MAP_READ_WRITE || memcmp(&transfer->box, &box, sizeof box) != 0)
+        else if (transfer->resource != buffer || transfer->level != 5 || transfer->usage != PIPE_MAP_READ_WRITE || memcmp(&transfer->box, &box, sizeof box) != 0)
             status = 3;
         else if (buffer->reference.count != 2 || wc_gallium_held(first) != held + 1)
             status = 4;
@@ -1607,10 +1610,10 @@ int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_
                 status = 5;
         }
         transfer = NULL;
-        bytes = status ? NULL : ctx->texture_map(ctx, texture, 2, PIPE_MAP_WRITE, &box, &transfer);
+        bytes = status ? NULL : ctx->texture_map(ctx, texture, 4, PIPE_MAP_WRITE, &box, &transfer);
         if (status == 0 && (!bytes || !transfer))
             status = 6;
-        else if (status == 0 && (transfer->resource != texture || transfer->level != 2 || transfer->usage != PIPE_MAP_WRITE || memcmp(&transfer->box, &box, sizeof box) != 0))
+        else if (status == 0 && (transfer->resource != texture || transfer->level != 4 || transfer->usage != PIPE_MAP_WRITE || memcmp(&transfer->box, &box, sizeof box) != 0))
             status = 7;
         if (status == 0) {
             memcpy(seen + WC_MAPPED_BYTES, bytes, WC_MAPPED_BYTES);
@@ -1639,6 +1642,9 @@ int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_
         transfer = (struct pipe_transfer *)&box;
         if (status == 0 && (ctx->buffer_map(ctx, other, 0, PIPE_MAP_READ, &box, &transfer) || transfer))
             status = 13;
+        transfer = (struct pipe_transfer *)&box;
+        if (status == 0 && (ctx->texture_map(ctx, other_texture, 0, PIPE_MAP_READ, &box, &transfer) || transfer))
+            status = 20;
         ctx->buffer_unmap(ctx, NULL);
         /* A transfer of the second screen's context given back through the first's: refused, it stays; then through its
          * own. */
@@ -1654,6 +1660,19 @@ int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_
             if (status == 0 && (other->reference.count != 1 || wc_gallium_held(second) != held_elsewhere - 1))
                 status = 16;
         }
+        /* The same through the transfer helper: a texture's transfer of the second screen's context given back through the
+         * first's texture_unmap, refused, then through its own. */
+        transfer = NULL;
+        if (status == 0 && !elsewhere->texture_map(elsewhere, other_texture, 1, PIPE_MAP_READ, &box, &transfer))
+            status = 21;
+        if (status == 0) {
+            ctx->texture_unmap(ctx, transfer);
+            if (other_texture->reference.count != 2 || wc_gallium_held(second) != held_elsewhere)
+                status = 22;
+            elsewhere->texture_unmap(elsewhere, transfer);
+            if (status == 0 && (other_texture->reference.count != 1 || wc_gallium_held(second) != held_elsewhere - 1))
+                status = 23;
+        }
         /* C's transfer refused: the implementation's mapping given back at once, unchanged. */
         wc_gallium_refuse_allocation(0);
         transfer = (struct pipe_transfer *)&box;
@@ -1667,6 +1686,8 @@ int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_
         if (status == 0 && !ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_WRITE, &box, &transfer))
             status = 19;
     }
+    if (other_texture)
+        resource_let_go(two, other_texture);
     if (other)
         resource_let_go(two, other);
     if (buffer)
@@ -3004,8 +3025,10 @@ static const struct wc_table wc_stub_table = {
     .set_sampler_views = wc_stub_set_sampler_views,
     .set_shader_images = wc_stub_set_shader_images,
     .buffer_map = wc_stub_buffer_map,
+    .transfer_map = wc_stub_buffer_map,
     .mapped_bytes = wc_stub_mapped_bytes,
     .buffer_unmap = wc_stub_buffer_unmap,
+    .transfer_unmap = wc_stub_buffer_unmap,
     .transfer_flush_region = wc_stub_transfer_flush_region,
 };
 
@@ -3200,22 +3223,26 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
         break;
     }
     case 14:
-    case 15: {
-        /* A buffer's lent bytes written, then flushed (14) or given back (15): the lent bytes are the client's memory. */
+    case 15:
+    case 17: {
+        /* A buffer's lent bytes written, then flushed (14) or given back (15); a texture's mapped through the transfer
+         * helper, written and given back through it (17). The lent bytes are the client's memory. */
         const struct pipe_box box = {.x = 0, .width = 4, .y = 0, .height = 1, .z = 0, .depth = 1};
         struct pipe_transfer *transfer = NULL;
-        uint8_t *bytes = ctx->buffer_map(ctx, resource, 0, PIPE_MAP_WRITE, &box, &transfer);
+        uint8_t *bytes = which == 17 ? ctx->texture_map(ctx, resource, 0, PIPE_MAP_WRITE, &box, &transfer) : ctx->buffer_map(ctx, resource, 0, PIPE_MAP_WRITE, &box, &transfer);
         if (!bytes || !transfer) {
             status = 7;
             break;
         }
         for (uint8_t i = 0; i < sizeof wc_stub_mapped; i++)
-            bytes[i] = (uint8_t)(which == 14 ? 71 + i : 81 + i);
+            bytes[i] = (uint8_t)((which == 14 ? 71 : which == 15 ? 81 : 91) + i);
         wc_scribble_range(0, bytes, sizeof wc_stub_mapped);
         if (which == 14)
             ctx->transfer_flush_region(ctx, transfer, &box);
-        else
+        else if (which == 15)
             ctx->buffer_unmap(ctx, transfer);
+        else
+            ctx->texture_unmap(ctx, transfer);
         status = wc_copy_checked();
         break;
     }
