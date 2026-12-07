@@ -9,7 +9,7 @@ use wcontainers_shader_converters::{
     SLOT_COUNT, SLOT_REASON, SLOT_REASON_LENGTH, SUCCEEDED, ShaderConverters,
     StandaloneShaderConverters,
 };
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes};
+use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// The boundary's one signature: `(data, size, flags, slots) -> status`.
@@ -107,6 +107,7 @@ fn given(at: usize, length: usize) -> Vec<u8> {
     // SAFETY: the boundary allocated `length` bytes at `at` with malloc, which only this function reaches until it frees
     // them below, from this thread, and which no code forms a reference over.
     let config = unsafe { PointerAndLength::new(at, length) };
+    // The copy is as long as the bytes, so the read asks for no byte past their end.
     let mut copied = vec![0; length];
     PointerBytes::new(config).read(&mut copied);
     #[expect(

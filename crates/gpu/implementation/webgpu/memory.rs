@@ -455,8 +455,8 @@ pub(crate) enum WriteSource<'a> {
     /// The caller's own.
     Owned(&'a [u8]),
     /// Bytes another party holds and may change during the call: their length, and a read of them
-    /// from an offset by [`VolatileBytes::read_at`]'s rule.
-    Held(u64, &'a dyn Fn(u64, &mut [u8]) -> usize),
+    /// from an offset by [`VolatileBytes::read_at`]'s rule, which its caller keeps inside that length.
+    Held(u64, &'a dyn Fn(u64, &mut [u8])),
 }
 
 impl WriteSource<'_> {
@@ -471,9 +471,7 @@ impl WriteSource<'_> {
     fn copy_into(&self, into: &mut [u8]) {
         match self {
             WriteSource::Owned(data) => into.copy_from_slice(data),
-            WriteSource::Held(_, read) => {
-                read(0, into);
-            }
+            WriteSource::Held(_, read) => read(0, into),
         }
     }
 }
@@ -728,7 +726,9 @@ fn write_now(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &WriteSource<'_>
                     let mut part = [0u8; STAGED_PART];
                     let mut view = staged.slice(..);
                     for start in (0..view.len()).step_by(STAGED_PART) {
-                        let n = read(start as u64, &mut part);
+                        // The view is as long as the bytes: the last part is what is left of them.
+                        let n = (view.len() - start).min(STAGED_PART);
+                        read(start as u64, &mut part[..n]);
                         view.slice(start..start + n).copy_from_slice(&part[..n]);
                     }
                 }
@@ -812,9 +812,9 @@ pub(crate) fn write_texture_from_impl(
     };
     // Decoded blocks and converted formats are both held in another format.
     if t.held != t.desc.format {
+        // The copy is as long as the bytes, so the read asks for no byte past their end.
         let mut bytes = vec![0; usize::try_from(data.len()).unwrap_or(usize::MAX)];
-        let read = data.read(&mut bytes);
-        bytes.truncate(read);
+        data.read(&mut bytes);
         write_texture_impl(gpu, region, extent, &bytes, row_pitch, rows_per_layer, mode);
         return;
     }
@@ -1033,6 +1033,8 @@ fn staging_rows(
                 WriteSource::Held(_, read) => {
                     for start in (0..row as usize).step_by(STAGED_PART) {
                         let n = (row as usize - start).min(STAGED_PART);
+                        // `write_texels` refused bytes shorter than the rows' span, so the read
+                        // stays inside them.
                         read(from + start as u64, &mut part[..n]);
                         staged
                             .slice(to + start..to + start + n)
@@ -2245,7 +2247,13 @@ pub(crate) fn finish_read_into_impl(
     dst: &mut impl VolatileBytesMut,
 ) {
     finish_read_by(gpu, readback, &mut |at, bytes| {
-        dst.write_at(at, bytes);
+        // As into the caller's own bytes, a run past the end of `dst` is cut there.
+        let Some(room) = dst.len().checked_sub(at) else {
+            return;
+        };
+        // At most the run's own length, so the count fits in `usize`.
+        let n = (bytes.len() as u64).min(room) as usize;
+        dst.write_at(at, &bytes[..n]);
     });
 }
 

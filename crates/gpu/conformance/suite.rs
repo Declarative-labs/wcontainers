@@ -6242,79 +6242,47 @@ impl Drifting {
     }
 }
 
+/// Reads and writes exactly the bytes asked for; one asked past the end panics, so a caller that
+/// breaks the interface's requirement fails its test.
 impl wcontainers_volatile_bytes::VolatileBytes for Drifting {
     fn len(&self) -> u64 {
         self.bytes.borrow().len() as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
-        let read = {
-            let held = self.bytes.borrow();
-            usize::try_from(offset)
-                .ok()
-                .and_then(|offset| held.get(offset..)?.first_chunk().copied())
-        };
-        self.drift();
-        read
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+        let mut bytes = [0; LENGTH];
+        self.read_at(offset, &mut bytes);
+        bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
-        let count = {
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
+        {
             let held = self.bytes.borrow();
-            let from = usize::try_from(offset)
-                .ok()
-                .and_then(|offset| held.get(offset..))
-                .unwrap_or_default();
-            let count = into.len().min(from.len());
-            into[..count].copy_from_slice(&from[..count]);
-            count
-        };
+            let from = usize::try_from(offset).expect("an offset inside the bytes");
+            into.copy_from_slice(&held[from..][..into.len()]);
+        }
         self.drift();
-        count
     }
 }
 
 impl wcontainers_volatile_bytes::VolatileBytesMut for Drifting {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        self.drift();
-        let mut held = self.bytes.borrow_mut();
-        let Some(to) = usize::try_from(offset)
-            .ok()
-            .and_then(|offset| held.get_mut(offset..)?.first_chunk_mut())
-        else {
-            return false;
-        };
-        *to = bytes;
-        true
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+        self.write_at(offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
         self.drift();
         let mut held = self.bytes.borrow_mut();
-        let Some(to) = usize::try_from(offset)
-            .ok()
-            .and_then(|offset| held.get_mut(offset..))
-        else {
-            return usize::MIN;
-        };
-        let count = bytes.len().min(to.len());
-        to[..count].copy_from_slice(&bytes[..count]);
-        count
+        let to = usize::try_from(offset).expect("an offset inside the bytes");
+        held[to..][..bytes.len()].copy_from_slice(bytes);
     }
 
     /// Reads the source, which drifts it, then writes what was read, which drifts this first.
-    fn copy_from(
-        &mut self,
-        offset: u64,
-        source: &Self,
-        source_offset: u64,
-        length: usize,
-    ) -> usize {
+    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
         use wcontainers_volatile_bytes::VolatileBytes;
-        let held = source.len().saturating_sub(source_offset);
-        let mut bytes = vec![0; length.min(usize::try_from(held).unwrap_or(usize::MAX))];
-        let count = source.read_at(source_offset, &mut bytes);
-        self.write_at(offset, &bytes[..count])
+        let mut bytes = vec![0; length];
+        source.read_at(source_offset, &mut bytes);
+        self.write_at(offset, &bytes);
     }
 }
 
@@ -15717,20 +15685,37 @@ mod drifting {
     use super::Drifting;
     use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
-    /// A copy moves as many bytes as the request, the source past its offset and this view past its own
-    /// all hold; the source drifts once when read and this view once before it is written over.
+    /// A copy moves the bytes asked for from the source's offset to this view's; the source drifts
+    /// once when read and this view once before it is written over.
     #[test]
-    fn a_copy_moves_what_both_views_hold_and_drifts_each_once() {
+    fn a_copy_moves_the_bytes_asked_for_and_drifts_each_once() {
         let source = Drifting::new((1..=8).collect());
         let mut into = Drifting::new(vec![0; 4]);
-        assert_eq!(into.copy_from(1, &source, 6, 4), 2);
+        into.copy_from(1, &source, 6, 2);
         assert_eq!(*into.bytes.borrow(), [1, 7, 8, 1]);
         assert_eq!(*source.bytes.borrow(), (2..=9).collect::<Vec<u8>>());
-        assert_eq!(into.copy_from(1, &source, 1, 2), 2);
+        into.copy_from(1, &source, 1, 2);
         assert_eq!(*into.bytes.borrow(), [2, 3, 4, 2]);
-        assert_eq!(into.copy_from(4, &source, 0, usize::MAX), 0);
-        assert_eq!(into.copy_from(0, &source, 9, usize::MAX), 0);
-        assert_eq!(into.copy_from(0, &source, 4, usize::MAX), 4);
+        into.copy_from(0, &source, 4, 4);
+        assert_eq!(*into.bytes.borrow(), [7, 8, 9, 10]);
         assert_eq!(source.len(), 8);
+    }
+
+    /// A read or a write asked past the end breaks the interface's requirement and panics.
+    #[test]
+    fn a_read_or_write_past_the_end_panics() {
+        let held = Drifting::new(vec![0; 4]);
+        let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            held.read_at(3, &mut [0; 2]);
+        }));
+        assert!(read.is_err(), "a read of bytes 3 and 4 of 4");
+        let mut held = Drifting::new(vec![0; 4]);
+        let write = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            held.write_at(5, &[]);
+        }));
+        assert!(write.is_err(), "a write at 5 of 4");
+        held.write_at(4, &[]);
+        held.write_at(2, &[9, 9]);
+        assert_eq!(*held.bytes.borrow(), [3, 3, 9, 9]);
     }
 }

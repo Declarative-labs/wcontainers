@@ -278,9 +278,9 @@ pub trait Gpu: Sized {
         data: &impl VolatileBytes,
         mode: WriteMode,
     ) {
+        // The copy is as long as the bytes, so the read asks for no byte past their end.
         let mut bytes = alloc::vec![0; usize::try_from(data.len()).unwrap_or(usize::MAX)];
-        let read = data.read(&mut bytes);
-        bytes.truncate(read);
+        data.read(&mut bytes);
         self.write_buffer(buffer, offset, &bytes, mode);
     }
     /// Writes texels another party holds and may change during the call into one region of a
@@ -295,9 +295,9 @@ pub trait Gpu: Sized {
         rows_per_layer: u32,
         mode: WriteMode,
     ) {
+        // The copy is as long as the bytes, so the read asks for no byte past their end.
         let mut bytes = alloc::vec![0; usize::try_from(data.len()).unwrap_or(usize::MAX)];
-        let read = data.read(&mut bytes);
-        bytes.truncate(read);
+        data.read(&mut bytes);
         self.write_texture(region, extent, &bytes, row_pitch, rows_per_layer, mode);
     }
 
@@ -405,6 +405,7 @@ pub trait Gpu: Sized {
     /// [`Gpu::finish_read`] copies into `dst`. The default finishes into a copy of `dst`'s length and
     /// writes the copy; a back end whose read back is already mapped overrides it to copy once.
     fn finish_read_into(&mut self, readback: Self::Readback, dst: &mut impl VolatileBytesMut) {
+        // The copy is as long as `dst`, so the write asks for no byte past its end.
         let mut bytes = alloc::vec![0; usize::try_from(dst.len()).unwrap_or(usize::MAX)];
         self.finish_read(readback, &mut bytes);
         dst.write(&bytes);
