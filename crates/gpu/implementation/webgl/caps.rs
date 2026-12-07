@@ -159,7 +159,7 @@ pub(crate) fn caps(
         ) {
             formats.samples[i] |= sample_bits(platform::sample_counts(gl, g.internal));
             // Blits average the samples of colour formats that are not integers.
-            if formats.samples[i] > 1 && FORMAT_FACTS[format as usize].kind == FormatKind::Float {
+            if resolves(formats.samples[i], FORMAT_FACTS[format as usize].kind) {
                 formats.uses[i] |= FormatUse::RESOLVE;
             }
         }
@@ -190,14 +190,31 @@ fn sample_bits(counts: Vec<i32>) -> u8 {
         .fold(0, |bits, c| bits | c as u8)
 }
 
+/// Whether a format of `kind` drawn with the sample counts `samples` (as bits) is resolved: where it
+/// is drawn with several samples and holds no integers (WebGPU's rule).
+fn resolves(samples: u8, kind: FormatKind) -> bool {
+    samples > 1 && kind == FormatKind::Float
+}
+
 #[cfg(test)]
 mod tests {
+    use wcontainers_gpu::format::FormatKind;
+
+    /// Several samples of a float format resolve; one sample, or integers, do not.
+    #[test]
+    fn multisampled_float_formats_alone_resolve() {
+        assert!(super::resolves(1 | 4, FormatKind::Float));
+        assert!(!super::resolves(1, FormatKind::Float));
+        assert!(!super::resolves(1 | 4, FormatKind::Uint));
+        assert!(!super::resolves(1 | 4, FormatKind::Sint));
+    }
+
     /// Only the powers of two from 2 to 128 become bits: one sample, three, six, 256 and a
-    /// negative count are dropped.
+    /// negative count are dropped, and a count named twice is one bit.
     #[test]
     fn sample_bits_take_the_powers_of_two_from_2_to_128() {
         assert_eq!(
-            super::sample_bits(vec![1, 2, 3, 4, 6, 8, 128, 256, -4]),
+            super::sample_bits(vec![1, 2, 3, 4, 4, 6, 8, 128, 256, -4]),
             2 | 4 | 8 | 128
         );
     }
