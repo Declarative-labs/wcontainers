@@ -25,18 +25,20 @@ use std::time::{Duration, Instant};
 
 use iced_x86::{Code, Decoder, DecoderOptions, EncodingKind, Mnemonic, OpKind, Register};
 
-use kvm_bindings::{
-    KVM_MAX_CPUID_ENTRIES, kvm_regs, kvm_segment, kvm_sregs, kvm_xcr, kvm_xcrs,
-};
+use kvm_bindings::{KVM_MAX_CPUID_ENTRIES, kvm_regs, kvm_segment, kvm_sregs, kvm_xcr, kvm_xcrs};
 use kvm_ioctls::{Kvm as KvmSystem, VcpuExit, VcpuFd, VmFd};
 use wcontainers_behavior_source::BehaviorSource;
 use wcontainers_kvm::Kvm;
 use wcontainers_kvm_direct::DirectKvm;
-use wcontainers_processor_architecture::{MemoryDelta, MemorySink, MemorySnapshot, ProcessorArchitecture};
-use wcontainers_processor_architecture_x86_64::memory::{read_bytes, read_permission, report_changed_bytes};
+use wcontainers_processor_architecture::{
+    MemoryDelta, MemorySink, MemorySnapshot, ProcessorArchitecture,
+};
+use wcontainers_processor_architecture_x86_64::memory::{
+    read_bytes, read_permission, report_changed_bytes,
+};
 use wcontainers_processor_architecture_x86_64::{
-    Access, DataAccess, Exception, Flags, GENERAL_PURPOSE_REGISTERS, InstructionFetch, MXCSR_DEFAULT,
-    PagePermission, Processor, VECTOR_REGISTERS, X86_64,
+    Access, DataAccess, Exception, Flags, GENERAL_PURPOSE_REGISTERS, InstructionFetch,
+    MXCSR_DEFAULT, PagePermission, Processor, VECTOR_REGISTERS, X86_64,
 };
 use wcontainers_volatile_bytes::VolatileBytes;
 use zerocopy::{FromZeros, IntoBytes};
@@ -44,13 +46,15 @@ use zerocopy::{FromZeros, IntoBytes};
 use crate::handler::{Handler, VECTORS};
 use crate::layout::{
     ACCESSED, ADDRESS_MASK, ARENA, AVX_COMPONENT, DESCRIPTOR_ENTRIES, DIRTY, ENTRIES, ENTRY_BYTES,
-    EXTENDED_CONTROL_0, FAULT_STACK_TOP, FX_CONTROL_WORD, FX_MXCSR, FX_VECTOR_REGISTERS, FX_X87_REGISTERS, GLOBAL,
-    GLOBAL_DESCRIPTOR_TABLE, SAVED_COMPONENTS, SSE_COMPONENT, XSAVE_AVX, XSAVE_HEADER, XSAVE_IMAGE_BYTES, XsaveImage,
-    HANDLER, HANDLER_BYTES, INTERRUPT_DESCRIPTOR_TABLE, KERNEL_CODE, KERNEL_DATA, KERNEL_DIRECTORY,
-    KERNEL_DIRECTORY_POINTERS, KERNEL_ENTRY, KERNEL_PAGES, KERNEL_TABLE, LEVELS, MEMORY_BYTES, NO_EXECUTE,
-    LARGE_PAGE, NOT_RUN, PAGE_BYTES, PRESENT, RESIDENT, Registers, SLOT, STACK_TOP, Slot, TASK_STATE,
-    TASK_STATE_SEGMENT, TaskStateSegment, UPPER_HALF_DIRECTORY_POINTERS, USER, USER_CODE, USER_DATA, WRITABLE,
-    X87_CONTROL_DEFAULT, list_descriptors, to_gate, to_gate_privilege, to_index, to_interrupt_stack, to_kernel,
+    EXTENDED_CONTROL_0, FAULT_STACK_TOP, FX_CONTROL_WORD, FX_MXCSR, FX_VECTOR_REGISTERS,
+    FX_X87_REGISTERS, GLOBAL, GLOBAL_DESCRIPTOR_TABLE, HANDLER, HANDLER_BYTES,
+    INTERRUPT_DESCRIPTOR_TABLE, KERNEL_CODE, KERNEL_DATA, KERNEL_DIRECTORY,
+    KERNEL_DIRECTORY_POINTERS, KERNEL_ENTRY, KERNEL_PAGES, KERNEL_TABLE, LARGE_PAGE, LEVELS,
+    MEMORY_BYTES, NO_EXECUTE, NOT_RUN, PAGE_BYTES, PRESENT, RESIDENT, Registers, SAVED_COMPONENTS,
+    SLOT, SSE_COMPONENT, STACK_TOP, Slot, TASK_STATE, TASK_STATE_SEGMENT, TaskStateSegment,
+    UPPER_HALF_DIRECTORY_POINTERS, USER, USER_CODE, USER_DATA, WRITABLE, X87_CONTROL_DEFAULT,
+    XSAVE_AVX, XSAVE_HEADER, XSAVE_IMAGE_BYTES, XsaveImage, list_descriptors, to_gate,
+    to_gate_privilege, to_index, to_interrupt_stack, to_kernel,
 };
 
 mod handler;
@@ -69,14 +73,20 @@ struct PooledMemory(Option<GuestMemory>);
 impl Drop for PooledMemory {
     fn drop(&mut self) {
         if let Some(whole) = self.0.take() {
-            UNUSED_MEMORY.lock().unwrap_or_else(PoisonError::into_inner).push(whole);
+            UNUSED_MEMORY
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(whole);
         }
     }
 }
 
 /// Gives the machine its memory: that of a machine dropped before, zeroed, or else fresh memory from KVM.
 fn give_memory(machine: &VmFd) -> Result<GuestMemory, SetUpError> {
-    let unused = UNUSED_MEMORY.lock().unwrap_or_else(PoisonError::into_inner).pop();
+    let unused = UNUSED_MEMORY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .pop();
     let Some(mut memory) = unused else {
         return DirectKvm::set_user_memory_region(machine, 0, 0, MEMORY_BYTES as usize)
             .map_err(|error| refused("giving KVM the memory", error));
@@ -136,17 +146,16 @@ impl Options {
             None | Some("full") => MemoryLoading::Full,
             Some("incremental") => MemoryLoading::Incremental,
             Some("checked") => MemoryLoading::Checked,
-            Some(other) => panic!("X86_SINGLE_STEP_LOADING is full, incremental or checked, not {other}"),
+            Some(other) => {
+                panic!("X86_SINGLE_STEP_LOADING is full, incremental or checked, not {other}")
+            }
         };
         let entry = match read("X86_SINGLE_STEP_ENTRY").as_deref() {
             None | Some("plain") => EntryPath::Plain,
             Some("parked") => EntryPath::Parked,
             Some(other) => panic!("X86_SINGLE_STEP_ENTRY is plain or parked, not {other}"),
         };
-        Self {
-            loading,
-            entry,
-        }
+        Self { loading, entry }
     }
 }
 
@@ -291,12 +300,16 @@ impl SingleStepMachine {
 
     pub fn with_options(options: Options) -> Result<Self, SetUpError> {
         let kvm = KvmSystem::new().map_err(|error| refused("opening KVM", error))?;
-        let machine = kvm.create_vm().map_err(|error| refused("making the machine", error))?;
+        let machine = kvm
+            .create_vm()
+            .map_err(|error| refused("making the machine", error))?;
         machine
             .set_tss_address(0xFFFB_D000)
             .map_err(|error| refused("placing KVM's real mode task state", error))?;
         let memory = PooledMemory(Some(give_memory(&machine)?));
-        let cpu = machine.create_vcpu(0).map_err(|error| refused("making a virtual CPU", error))?;
+        let cpu = machine
+            .create_vcpu(0)
+            .map_err(|error| refused("making a virtual CPU", error))?;
         let mut cpuid = kvm
             .get_supported_cpuid(KVM_MAX_CPUID_ENTRIES)
             .map_err(|error| refused("reading the supported CPUID", error))?;
@@ -308,7 +321,8 @@ impl SingleStepMachine {
                 _ => {}
             }
         }
-        cpu.set_cpuid2(&cpuid).map_err(|error| refused("setting CPUID", error))?;
+        cpu.set_cpuid2(&cpuid)
+            .map_err(|error| refused("setting CPUID", error))?;
         let mut executor = Self {
             cpu,
             _machine: machine,
@@ -340,7 +354,8 @@ impl SingleStepMachine {
 
     /// Replaces the machine with a new one of the same options.
     fn renew(&mut self) -> Result<(), Refusal> {
-        *self = Self::with_options(self.options).map_err(|SetUpError(error)| Refusal::KvmFailed(error))?;
+        *self = Self::with_options(self.options)
+            .map_err(|SetUpError(error)| Refusal::KvmFailed(error))?;
         Ok(())
     }
 
@@ -390,20 +405,38 @@ impl SingleStepMachine {
             let executable = (HANDLER..HANDLER + HANDLER_BYTES).contains(&physical);
             let fetch = if executable { 0 } else { NO_EXECUTE };
             let entry = physical | PRESENT | WRITABLE | ACCESSED | DIRTY | GLOBAL | fetch;
-            self.write_entry(KERNEL_TABLE + to_index(to_kernel(physical), LEVELS - 1) * ENTRY_BYTES, entry);
+            self.write_entry(
+                KERNEL_TABLE + to_index(to_kernel(physical), LEVELS - 1) * ENTRY_BYTES,
+                entry,
+            );
         }
         let table = PRESENT | WRITABLE | ACCESSED;
-        self.write_entry(KERNEL_DIRECTORY + (ENTRIES - 1) * ENTRY_BYTES, KERNEL_TABLE | table);
-        self.write_entry(KERNEL_DIRECTORY_POINTERS + (ENTRIES - 1) * ENTRY_BYTES, KERNEL_DIRECTORY | table);
+        self.write_entry(
+            KERNEL_DIRECTORY + (ENTRIES - 1) * ENTRY_BYTES,
+            KERNEL_TABLE | table,
+        );
+        self.write_entry(
+            KERNEL_DIRECTORY_POINTERS + (ENTRIES - 1) * ENTRY_BYTES,
+            KERNEL_DIRECTORY | table,
+        );
         // Every other address of the upper half is a present, supervisor-only, read-only page, as the architecture
         // has the kernel's half: 1 GiB, 2 MiB and 4 KiB pages of frame 0, which ring 3 can never reach.
         let filler = PRESENT | ACCESSED | NO_EXECUTE;
         for index in 0..ENTRIES - 1 {
-            self.write_entry(UPPER_HALF_DIRECTORY_POINTERS + index * ENTRY_BYTES, filler | LARGE_PAGE);
-            self.write_entry(KERNEL_DIRECTORY_POINTERS + index * ENTRY_BYTES, filler | LARGE_PAGE);
+            self.write_entry(
+                UPPER_HALF_DIRECTORY_POINTERS + index * ENTRY_BYTES,
+                filler | LARGE_PAGE,
+            );
+            self.write_entry(
+                KERNEL_DIRECTORY_POINTERS + index * ENTRY_BYTES,
+                filler | LARGE_PAGE,
+            );
             self.write_entry(KERNEL_DIRECTORY + index * ENTRY_BYTES, filler | LARGE_PAGE);
         }
-        self.write_entry(UPPER_HALF_DIRECTORY_POINTERS + (ENTRIES - 1) * ENTRY_BYTES, filler | LARGE_PAGE);
+        self.write_entry(
+            UPPER_HALF_DIRECTORY_POINTERS + (ENTRIES - 1) * ENTRY_BYTES,
+            filler | LARGE_PAGE,
+        );
         for index in KERNEL_PAGES..ENTRIES {
             self.write_entry(KERNEL_TABLE + index * ENTRY_BYTES, filler);
         }
@@ -477,7 +510,8 @@ impl SingleStepMachine {
     fn make_top_table(&mut self, at: u64) -> u64 {
         let table = PRESENT | WRITABLE | ACCESSED;
         let mut entries = [0; ENTRIES as usize];
-        entries[(ENTRIES / 2) as usize..KERNEL_ENTRY as usize].fill(UPPER_HALF_DIRECTORY_POINTERS | table);
+        entries[(ENTRIES / 2) as usize..KERNEL_ENTRY as usize]
+            .fill(UPPER_HALF_DIRECTORY_POINTERS | table);
         entries[KERNEL_ENTRY as usize] = KERNEL_DIRECTORY_POINTERS | table;
         // One copy of the whole table: guest memory is reached only by copies, each with a cost of its own.
         self.write_bytes(at, entries.as_bytes());
@@ -490,7 +524,11 @@ impl SingleStepMachine {
     }
 
     /// Writes the state's memory and registers into the guest, fully or incrementally.
-    fn load(&mut self, processor: &Processor, memory: &[MemoryDelta<'_, X86_64>]) -> Option<Vec<MemoryDelta<'static, X86_64>>> {
+    fn load(
+        &mut self,
+        processor: &Processor,
+        memory: &[MemoryDelta<'_, X86_64>],
+    ) -> Option<Vec<MemoryDelta<'static, X86_64>>> {
         let started = Instant::now();
         self.writable.clear();
         self.bytes_before.clear();
@@ -529,7 +567,10 @@ impl SingleStepMachine {
             let mut next_free_page = self.next_free_page;
             let leaf = self.find_leaf_entry(&mut next_free_page, top, page);
             self.next_free_page = next_free_page;
-            assert!(self.next_free_page <= ARENA.end, "one state's pages fit the arena");
+            assert!(
+                self.next_free_page <= ARENA.end,
+                "one state's pages fit the arena"
+            );
             self.write_entry(leaf, to_page_entry(frame, data_access, instruction_fetch));
         }
         self.write_slot_page_table(top);
@@ -555,7 +596,10 @@ impl SingleStepMachine {
                 Vec::new()
             }
         };
-        MemorySnapshot { mutations: &held }.diff(&MemorySnapshot { mutations: memory }, &mut ResidentWriter(self));
+        MemorySnapshot { mutations: &held }.diff(
+            &MemorySnapshot { mutations: memory },
+            &mut ResidentWriter(self),
+        );
         for (page, permission) in to_page_permissions(memory) {
             if let PagePermission::Mapped {
                 data_access: DataAccess::ReadWrite,
@@ -629,9 +673,10 @@ impl SingleStepMachine {
         let mut pages: Vec<u64> = memory
             .iter()
             .filter_map(|delta| match delta {
-                MemoryDelta::ValueAssignment { start, bytes } if !bytes.is_empty() => {
-                    Some(to_pages(&((*start & !(PAGE_BYTES - 1))..*start + bytes.len() as u64)).collect::<Vec<_>>())
-                }
+                MemoryDelta::ValueAssignment { start, bytes } if !bytes.is_empty() => Some(
+                    to_pages(&((*start & !(PAGE_BYTES - 1))..*start + bytes.len() as u64))
+                        .collect::<Vec<_>>(),
+                ),
                 _ => None,
             })
             .flatten()
@@ -661,7 +706,11 @@ impl SingleStepMachine {
                     instruction_fetch,
                 } => Some((
                     page,
-                    to_page_entry(*self.resident.frames.get(&page)?, data_access, instruction_fetch),
+                    to_page_entry(
+                        *self.resident.frames.get(&page)?,
+                        data_access,
+                        instruction_fetch,
+                    ),
                 )),
             })
             .collect();
@@ -706,7 +755,10 @@ impl SingleStepMachine {
                 Ok(VcpuExit::Hlt) => self.parked = true,
                 Ok(other) => return Err(Refusal::UnexpectedExit(format!("{other:?}"))),
                 // A signal ends a run too: then the CPU runs on.
-                Err(error) if io::Error::from_raw_os_error(error.errno()).kind() == io::ErrorKind::Interrupted => {
+                Err(error)
+                    if io::Error::from_raw_os_error(error.errno()).kind()
+                        == io::ErrorKind::Interrupted =>
+                {
                     continue;
                 }
                 Err(error) => return Err(Refusal::KvmFailed(format!("KVM_RUN: {error}"))),
@@ -819,18 +871,27 @@ impl SingleStepMachine {
 
     /// The guest memory, which is in the pool only once the machine is dropped.
     fn guest_memory(&self) -> &GuestMemory {
-        self.memory.0.as_ref().expect("the memory goes to the pool only when the machine is dropped")
+        self.memory
+            .0
+            .as_ref()
+            .expect("the memory goes to the pool only when the machine is dropped")
     }
 
     /// The guest memory to write, which is in the pool only once the machine is dropped.
     fn guest_memory_mut(&mut self) -> &mut GuestMemory {
-        self.memory.0.as_mut().expect("the memory goes to the pool only when the machine is dropped")
+        self.memory
+            .0
+            .as_mut()
+            .expect("the memory goes to the pool only when the machine is dropped")
     }
 
     /// Copies the guest's bytes from `at` into the buffer, which it fills.
     fn read_into(&self, at: u64, into: &mut [u8]) {
         let memory = self.guest_memory();
-        assert!(is_inside(memory.len(), at, into.len()), "inside guest memory");
+        assert!(
+            is_inside(memory.len(), at, into.len()),
+            "inside guest memory"
+        );
         memory.read_at(at, into);
     }
 
@@ -842,7 +903,10 @@ impl SingleStepMachine {
 
     fn write_bytes(&mut self, at: u64, bytes: &[u8]) {
         let memory = self.guest_memory_mut();
-        assert!(is_inside(memory.len(), at, bytes.len()), "inside guest memory");
+        assert!(
+            is_inside(memory.len(), at, bytes.len()),
+            "inside guest memory"
+        );
         memory.write_at(at, bytes);
     }
 
@@ -857,10 +921,13 @@ struct ResidentWriter<'machine>(&'machine mut SingleStepMachine);
 impl MemorySink<X86_64> for ResidentWriter<'_> {
     fn on_memory_mutated(&mut self, mutation: MemoryDelta<'_, X86_64>) {
         match mutation {
-            MemoryDelta::ValueAssignment { start, bytes } => self.0.write_resident_bytes(start, &bytes),
-            MemoryDelta::PermissionAssignment { addresses, permission } => {
-                self.0.write_resident_permission(&addresses, permission)
+            MemoryDelta::ValueAssignment { start, bytes } => {
+                self.0.write_resident_bytes(start, &bytes)
             }
+            MemoryDelta::PermissionAssignment {
+                addresses,
+                permission,
+            } => self.0.write_resident_permission(&addresses, permission),
         }
     }
 }
@@ -885,7 +952,9 @@ impl BehaviorSource for SingleStepMachine {
         let held = self.load(processor, memory);
         let Some(mut held) = held else {
             self.run()?;
-            return self.read_back(processor, |mutation| mutation_hook.on_memory_mutated(mutation));
+            return self.read_back(processor, |mutation| {
+                mutation_hook.on_memory_mutated(mutation)
+            });
         };
         if self.options.loading == MemoryLoading::Checked && !self.check_guest_holds(memory) {
             self.check_mismatches += 1;
@@ -911,8 +980,11 @@ fn to_slot(processor: &Processor, page_table: u64) -> Slot {
         fs_base: processor.fs_base,
         gs_base: processor.gs_base,
     };
-    let mut image = XsaveImage { bytes: [0; XSAVE_IMAGE_BYTES] };
-    image.bytes[FX_CONTROL_WORD..FX_CONTROL_WORD + 2].copy_from_slice(&X87_CONTROL_DEFAULT.to_le_bytes());
+    let mut image = XsaveImage {
+        bytes: [0; XSAVE_IMAGE_BYTES],
+    };
+    image.bytes[FX_CONTROL_WORD..FX_CONTROL_WORD + 2]
+        .copy_from_slice(&X87_CONTROL_DEFAULT.to_le_bytes());
     image.bytes[FX_MXCSR..FX_MXCSR + 4].copy_from_slice(&processor.mxcsr.to_le_bytes());
     for (number, value) in processor.vector_registers.iter().enumerate() {
         let at = FX_VECTOR_REGISTERS + number * VECTOR_HALF_BYTES;
@@ -923,7 +995,8 @@ fn to_slot(processor: &Processor, page_table: u64) -> Slot {
         image.bytes[at..at + VECTOR_HALF_BYTES].copy_from_slice(&value.to_le_bytes());
     }
     // Every saved component is loaded from the image rather than put in its initial state.
-    image.bytes[XSAVE_HEADER..XSAVE_HEADER + size_of::<u64>()].copy_from_slice(&SAVED_COMPONENTS.to_le_bytes());
+    image.bytes[XSAVE_HEADER..XSAVE_HEADER + size_of::<u64>()]
+        .copy_from_slice(&SAVED_COMPONENTS.to_le_bytes());
     Slot {
         before_xsave: image,
         after_xsave: image,
@@ -946,11 +1019,16 @@ fn to_slot(processor: &Processor, page_table: u64) -> Slot {
 /// pages, or a permission to part of a page; when its RFLAGS sets a bit a program at ring 3 cannot set (TF, RF, a
 /// reserved bit); when its instruction pointer or a segment base is not canonical or its MXCSR sets a reserved bit;
 /// or when its pages do not fit the arena.
-fn check_holdable(processor: &Processor, memory: &[MemoryDelta<'_, X86_64>]) -> Result<(), Refusal> {
+fn check_holdable(
+    processor: &Processor,
+    memory: &[MemoryDelta<'_, X86_64>],
+) -> Result<(), Refusal> {
     for delta in memory {
         let addresses = match delta {
             MemoryDelta::PermissionAssignment { addresses, .. } => {
-                if !(addresses.start.is_multiple_of(PAGE_BYTES) && addresses.end.is_multiple_of(PAGE_BYTES)) {
+                if !(addresses.start.is_multiple_of(PAGE_BYTES)
+                    && addresses.end.is_multiple_of(PAGE_BYTES))
+                {
                     return Err(Refusal::PermissionWithinAPage(addresses.clone()));
                 }
                 addresses.clone()
@@ -960,14 +1038,20 @@ fn check_holdable(processor: &Processor, memory: &[MemoryDelta<'_, X86_64>]) -> 
             }
         };
         let addressable = X86_64::ADDRESSABLE;
-        if !(addresses.is_empty() || (addressable.start <= addresses.start && addresses.end <= addressable.end)) {
+        if !(addresses.is_empty()
+            || (addressable.start <= addresses.start && addresses.end <= addressable.end))
+        {
             return Err(Refusal::OutsideTheProgramsAddresses(addresses));
         }
     }
     if !Flags::all().contains(processor.flags) {
         return Err(Refusal::FlagsAProgramCannotSet(processor.flags.bits()));
     }
-    for address in [processor.instruction_pointer, processor.fs_base, processor.gs_base] {
+    for address in [
+        processor.instruction_pointer,
+        processor.fs_base,
+        processor.gs_base,
+    ] {
         if !is_canonical(address) {
             return Err(Refusal::NotCanonical(address));
         }
@@ -1002,7 +1086,10 @@ fn check_holdable(processor: &Processor, memory: &[MemoryDelta<'_, X86_64>]) -> 
 /// on the page says why: an EVEX one, RDTSC, RDTSCP, RDPID, UMWAIT and TPAUSE, RDPKRU and WRPKRU, XGETBV, the
 /// XSAVE family, LAR, LSL, VERR and VERW, SGDT, SIDT and SMSW, INT 0x80, and AMX's; and RDRAND and RDSEED, whose
 /// results are random.
-fn check_steppable(processor: &Processor, memory: &[MemoryDelta<'_, X86_64>]) -> Result<(), Refusal> {
+fn check_steppable(
+    processor: &Processor,
+    memory: &[MemoryDelta<'_, X86_64>],
+) -> Result<(), Refusal> {
     let address = processor.instruction_pointer;
     let bytes: [u8; 15] = read_bytes(memory, address);
     let decoded = Decoder::with_ip(64, &bytes, address, DecoderOptions::NONE).decode();
@@ -1012,7 +1099,10 @@ fn check_steppable(processor: &Processor, memory: &[MemoryDelta<'_, X86_64>]) ->
         is_canonical(at)
             && matches!(
                 read_permission(memory, at),
-                PagePermission::Mapped { instruction_fetch: InstructionFetch::Allowed, .. }
+                PagePermission::Mapped {
+                    instruction_fetch: InstructionFetch::Allowed,
+                    ..
+                }
             )
     });
     if decoded.is_invalid() || !fetchable {
@@ -1034,7 +1124,12 @@ fn check_steppable(processor: &Processor, memory: &[MemoryDelta<'_, X86_64>]) ->
         && decoded.op0_register().is_segment_register();
     let far = matches!(
         decoded.code(),
-        Code::Call_m1616 | Code::Call_m1632 | Code::Call_m1664 | Code::Jmp_m1616 | Code::Jmp_m1632 | Code::Jmp_m1664
+        Code::Call_m1616
+            | Code::Call_m1632
+            | Code::Call_m1664
+            | Code::Jmp_m1616
+            | Code::Jmp_m1632
+            | Code::Jmp_m1664
     );
     let reason = match decoded.mnemonic() {
         Mnemonic::Mov if writes_segment && decoded.op0_register() == Register::SS => {
@@ -1049,20 +1144,32 @@ fn check_steppable(processor: &Processor, memory: &[MemoryDelta<'_, X86_64>]) ->
         Mnemonic::Pushf | Mnemonic::Pushfq => Some("it pushes the TF that steps it"),
         Mnemonic::Syscall => Some("it enters ring 0 at an LSTAR the source does not set"),
         // Linux sets IA32_SYSENTER_CS, so a 64-bit SYSENTER enters its kernel; the source leaves it 0, where it faults.
-        Mnemonic::Sysenter => Some("it enters ring 0 at SYSENTER MSRs the source does not set as Linux does"),
+        Mnemonic::Sysenter => {
+            Some("it enters ring 0 at SYSENTER MSRs the source does not set as Linux does")
+        }
         Mnemonic::Retf => Some("it changes CS"),
         _ if far => Some("it changes CS"),
-        Mnemonic::Lss | Mnemonic::Lfs | Mnemonic::Lgs => Some("it writes a selector, which is not modeled"),
+        Mnemonic::Lss | Mnemonic::Lfs | Mnemonic::Lgs => {
+            Some("it writes a selector, which is not modeled")
+        }
         _ if writes_segment => Some("it writes a selector, which is not modeled"),
         Mnemonic::Vmcall | Mnemonic::Vmmcall => Some("KVM answers it as a hypercall"),
         _ if decoded.encoding() == EncodingKind::EVEX => Some("AVX-512's state is not modeled"),
         Mnemonic::Rdtsc | Mnemonic::Rdtscp | Mnemonic::Umwait | Mnemonic::Tpause => {
             Some("its result depends on the time, which is not in the state")
         }
-        Mnemonic::Rdrand | Mnemonic::Rdseed => Some("its result is random, which is not in the state"),
-        Mnemonic::Rdpid => Some("it reads IA32_TSC_AUX, which Linux sets to the CPU's number and the source leaves 0"),
-        Mnemonic::Rdpkru | Mnemonic::Wrpkru => Some("PKRU is not modeled, and Linux starts it at 0x55555554"),
-        Mnemonic::Xgetbv => Some("XCR0 under Linux also enables AMX's tiles, and XINUSE is not in the state"),
+        Mnemonic::Rdrand | Mnemonic::Rdseed => {
+            Some("its result is random, which is not in the state")
+        }
+        Mnemonic::Rdpid => Some(
+            "it reads IA32_TSC_AUX, which Linux sets to the CPU's number and the source leaves 0",
+        ),
+        Mnemonic::Rdpkru | Mnemonic::Wrpkru => {
+            Some("PKRU is not modeled, and Linux starts it at 0x55555554")
+        }
+        Mnemonic::Xgetbv => {
+            Some("XCR0 under Linux also enables AMX's tiles, and XINUSE is not in the state")
+        }
         Mnemonic::Xsave
         | Mnemonic::Xsave64
         | Mnemonic::Xsaveopt
@@ -1070,7 +1177,9 @@ fn check_steppable(processor: &Processor, memory: &[MemoryDelta<'_, X86_64>]) ->
         | Mnemonic::Xsavec
         | Mnemonic::Xsavec64
         | Mnemonic::Xrstor
-        | Mnemonic::Xrstor64 => Some("it reaches components the state does not hold, under an XCR0 that is not Linux's"),
+        | Mnemonic::Xrstor64 => {
+            Some("it reaches components the state does not hold, under an XCR0 that is not Linux's")
+        }
         Mnemonic::Lar | Mnemonic::Lsl | Mnemonic::Verr | Mnemonic::Verw => {
             Some("it answers from the source's descriptor table, not Linux's")
         }
@@ -1080,8 +1189,14 @@ fn check_steppable(processor: &Processor, memory: &[MemoryDelta<'_, X86_64>]) ->
         Mnemonic::Int if decoded.immediate8() == LINUX_SYSTEM_CALL_VECTOR => {
             Some("Linux takes it as a 32-bit system call")
         }
-        _ if decoded.cpuid_features().iter().any(|feature| format!("{feature:?}").starts_with("AMX")) => {
-            Some("Linux traps its first use of the tiles with #NM, where the source's XCR0 gives #UD")
+        _ if decoded
+            .cpuid_features()
+            .iter()
+            .any(|feature| format!("{feature:?}").starts_with("AMX")) =>
+        {
+            Some(
+                "Linux traps its first use of the tiles with #NM, where the source's XCR0 gives #UD",
+            )
         }
         _ => None,
     };
@@ -1095,7 +1210,6 @@ fn check_steppable(processor: &Processor, memory: &[MemoryDelta<'_, X86_64>]) ->
     }
 }
 
-
 /// The processor a run left in the slot.
 ///
 /// # Errors
@@ -1107,7 +1221,8 @@ fn to_processor(slot: &Slot) -> Result<Processor, Refusal> {
     if slot.vector == NOT_RUN {
         return Err(Refusal::SlotNotRun);
     }
-    if !(after.code_segment == u64::from(USER_CODE) && after.stack_segment == u64::from(USER_DATA)) {
+    if !(after.code_segment == u64::from(USER_CODE) && after.stack_segment == u64::from(USER_DATA))
+    {
         return Err(Refusal::NotFromRing3 {
             vector: slot.vector,
             error_code: slot.error_code,
@@ -1120,24 +1235,41 @@ fn to_processor(slot: &Slot) -> Result<Processor, Refusal> {
     }
     let (before_x87, after_x87) = (&slot.before_xsave.bytes, &slot.after_xsave.bytes);
     if !(before_x87[..FX_MXCSR] == after_x87[..FX_MXCSR]
-        && before_x87[FX_X87_REGISTERS..FX_VECTOR_REGISTERS] == after_x87[FX_X87_REGISTERS..FX_VECTOR_REGISTERS])
+        && before_x87[FX_X87_REGISTERS..FX_VECTOR_REGISTERS]
+            == after_x87[FX_X87_REGISTERS..FX_VECTOR_REGISTERS])
     {
         return Err(Refusal::NotModeled("the instruction changed the x87 state"));
     }
-    let mxcsr = u32::from_le_bytes(after_x87[FX_MXCSR..FX_MXCSR + 4].try_into().expect("four bytes"));
-    let saved = u64::from_le_bytes(after_x87[XSAVE_HEADER..XSAVE_HEADER + 8].try_into().expect("eight bytes"));
+    let mxcsr = u32::from_le_bytes(
+        after_x87[FX_MXCSR..FX_MXCSR + 4]
+            .try_into()
+            .expect("four bytes"),
+    );
+    let saved = u64::from_le_bytes(
+        after_x87[XSAVE_HEADER..XSAVE_HEADER + 8]
+            .try_into()
+            .expect("eight bytes"),
+    );
     // A component XSAVE marks as in its initial state holds zeros, whatever its area of the image holds.
     let read_halves = |component: u64, area: usize| -> [u128; VECTOR_REGISTERS] {
         std::array::from_fn(|number| {
             let at = area + number * VECTOR_HALF_BYTES;
-            let half = u128::from_le_bytes(after_x87[at..at + VECTOR_HALF_BYTES].try_into().expect("sixteen bytes"));
+            let half = u128::from_le_bytes(
+                after_x87[at..at + VECTOR_HALF_BYTES]
+                    .try_into()
+                    .expect("sixteen bytes"),
+            );
             if saved & component == 0 { 0 } else { half }
         })
     };
     let vector_registers = read_halves(SSE_COMPONENT, FX_VECTOR_REGISTERS);
     let upper_vector_halves = read_halves(AVX_COMPONENT, XSAVE_AVX);
     let completed = slot.vector == DEBUG_VECTOR && slot.debug_status & SINGLE_STEP != 0;
-    let exception = if completed { None } else { Some(to_exception(slot)?) };
+    let exception = if completed {
+        None
+    } else {
+        Some(to_exception(slot)?)
+    };
     let general_purpose_registers: [u64; GENERAL_PURPOSE_REGISTERS] = after.general;
     Ok(Processor {
         general_purpose_registers,
@@ -1195,7 +1327,9 @@ fn to_exception(slot: &Slot) -> Result<Exception, Refusal> {
         19 => Exception::SimdFloatingPoint,
         20 => Exception::Virtualization,
         21 => Exception::ControlProtection { error_code },
-        vector @ 32..=255 => Exception::SoftwareInterrupt { vector: vector as u8 },
+        vector @ 32..=255 => Exception::SoftwareInterrupt {
+            vector: vector as u8,
+        },
         vector => return Err(Refusal::UnexpectedVector(vector)),
     })
 }
@@ -1233,7 +1367,11 @@ fn to_page_entry(frame: u64, data_access: DataAccess, instruction_fetch: Instruc
 fn to_page_permissions(memory: &[MemoryDelta<'_, X86_64>]) -> BTreeMap<u64, PagePermission> {
     let mut pages = BTreeMap::new();
     for delta in memory {
-        if let MemoryDelta::PermissionAssignment { addresses, permission } = delta {
+        if let MemoryDelta::PermissionAssignment {
+            addresses,
+            permission,
+        } = delta
+        {
             assert!(
                 addresses.end.is_multiple_of(PAGE_BYTES),
                 "a chip gives permissions to whole pages, not {addresses:#x?}"
@@ -1251,7 +1389,11 @@ fn compose_page(page: u64, memory: &[MemoryDelta<'_, X86_64>], bytes: &mut [u8])
     bytes.fill(0);
     let page_end = page + bytes.len() as u64;
     for delta in memory {
-        if let MemoryDelta::ValueAssignment { start, bytes: values } = delta {
+        if let MemoryDelta::ValueAssignment {
+            start,
+            bytes: values,
+        } = delta
+        {
             let end = start + values.len() as u64;
             let (from, to) = ((*start).max(page), end.min(page_end));
             if from < to {
