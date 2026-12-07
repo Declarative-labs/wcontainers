@@ -200,16 +200,16 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
     ;
 
     /// Returns another view of `length` of the bytes from `offset`, which takes part of this view's share.
-    fn narrow(&mut self, offset: u64, length: u64) -> (narrowed: Self)
+    fn slice(&mut self, offset: u64, length: u64) -> (sliced: Self)
         requires
             offset + length <= old(self).spec_view_target().length,
         ensures
             views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
-            views_bytes_of(narrowed, *old(self), offset as int, length as int),
+            views_bytes_of(sliced, *old(self), offset as int, length as int),
             final(self).write_log_sequence() == old(self).write_log_sequence(),
-            narrowed.write_log_sequence() == Seq::<crate::memory_allocation::MemoryWrite>::empty(),
+            sliced.write_log_sequence() == Seq::<crate::memory_allocation::MemoryWrite>::empty(),
             final(self).spec_view_target().ownership.frac()
-                + narrowed.spec_view_target().ownership.frac() == old(
+                + sliced.spec_view_target().ownership.frac() == old(
                 self,
             ).spec_view_target().ownership.frac(),
     ;
@@ -229,6 +229,48 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             ).spec_view_target().ownership.frac() + other.spec_view_target().ownership.frac(),
             final(self).write_log_sequence() == old(self).write_log_sequence()
                 + other.write_log_sequence(),
+    ;
+
+    /// Cuts the view at `offset`, keeping the bytes before it and returning a view of the rest with part of this view's share.
+    fn split_off(&mut self, offset: u64) -> (rest: Self)
+        requires
+            offset <= old(self).spec_view_target().length,
+        ensures
+            views_bytes_of(*final(self), *old(self), 0, offset as int),
+            views_bytes_of(
+                rest,
+                *old(self),
+                offset as int,
+                old(self).spec_view_target().length - offset,
+            ),
+            final(self).write_log_sequence() == old(self).write_log_sequence(),
+            rest.write_log_sequence() == Seq::<crate::memory_allocation::MemoryWrite>::empty(),
+            final(self).spec_view_target().ownership.frac()
+                + rest.spec_view_target().ownership.frac() == old(
+                self,
+            ).spec_view_target().ownership.frac(),
+    ;
+
+    /// Takes back in a view of the bytes right after these, with its share.
+    fn unsplit(&mut self, rest: Self)
+        requires
+            rest.spec_view_target().ownership@ == old(self).spec_view_target().ownership@,
+            rest.spec_view_target().start == old(self).spec_view_target().start + old(
+                self,
+            ).spec_view_target().length,
+            old(self).spec_view_target().length + rest.spec_view_target().length <= u64::MAX,
+        ensures
+            views_bytes_of(
+                *final(self),
+                *old(self),
+                0,
+                old(self).spec_view_target().length + rest.spec_view_target().length,
+            ),
+            final(self).spec_view_target().ownership.frac() == old(
+                self,
+            ).spec_view_target().ownership.frac() + rest.spec_view_target().ownership.frac(),
+            final(self).write_log_sequence() == old(self).write_log_sequence()
+                + rest.write_log_sequence(),
     ;
 }
 
@@ -277,6 +319,19 @@ pub open spec fn views_bytes_of<Bytes: VolatileBytes, Other: VolatileBytes>(
     &&& bytes.spec_view_target().length == length
     &&& bytes.spec_view_target().ownership@ == other.spec_view_target().ownership@
     &&& bytes.spec_view_target().start == other.spec_view_target().start + offset
+}
+
+/// The share of the allocation that the bytes have, none when they are of another allocation.
+pub open spec fn allocation_share<Bytes: VolatileBytes>(
+    bytes: Bytes,
+    allocation: crate::memory_allocation::MemoryAllocationIdentifier,
+) -> real {
+    let ownership = bytes.spec_view_target().ownership;
+    if ownership@ == allocation {
+        ownership.frac()
+    } else {
+        0real
+    }
 }
 
 } // verus!
