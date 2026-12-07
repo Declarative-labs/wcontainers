@@ -19,9 +19,9 @@ use crate::registry::{self, Map, Shield};
 ///
 /// Its programs are the Mesa compiler bridge's: Mesa gives a driver its own `nir_shader`, which only the bridge's received
 /// program holds.
-pub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync, Query: Send + Sync, ActiveQuery: Send + Sync, EndOnlyQuery: Send + Sync, Fence: Send + Sync> + Send + Sync + 'static {}
+pub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync, Query: Send + Sync, ActiveQuery: Send + Sync, EndOnlyQuery: Send + Sync, Fence: Send + Sync, Mapping: Send + Sync> + Send + Sync + 'static {}
 
-impl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync, Query: Send + Sync, ActiveQuery: Send + Sync, EndOnlyQuery: Send + Sync, Fence: Send + Sync> + Send + Sync + 'static> Servable for G {}
+impl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync, Query: Send + Sync, ActiveQuery: Send + Sync, EndOnlyQuery: Send + Sync, Fence: Send + Sync, Mapping: Send + Sync> + Send + Sync + 'static> Servable for G {}
 
 /// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES).
 ///
@@ -226,12 +226,24 @@ pub struct Table {
     set_shader_images: extern "C" fn(usize, usize, i32, u32, u32, u32, u8, *const FlatImageView),
     /// `pipe_context.set_constant_buffer`.
     set_constant_buffer: extern "C" fn(usize, usize, i32, u32, u8, FlatConstantBuffer, *const u8, usize),
+    /// `pipe_context.buffer_map`.
+    buffer_map: extern "C" fn(usize, usize, usize, u32, u32, FlatPipeBox) -> Lent,
+    /// `pipe_context.buffer_unmap`.
+    buffer_unmap: extern "C" fn(usize, usize, usize, *const u8, usize) -> u8,
+    /// `u_transfer_vtbl.transfer_map`.
+    transfer_map: extern "C" fn(usize, usize, usize, u32, u32, FlatPipeBox) -> Lent,
+    /// `u_transfer_vtbl.transfer_unmap`.
+    transfer_unmap: extern "C" fn(usize, usize, usize, *const u8, usize) -> u8,
+    /// `u_transfer_vtbl.transfer_flush_region`.
+    transfer_flush_region: extern "C" fn(usize, usize, usize, *const u8, usize, FlatPipeBox),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
     caps: extern "C" fn(usize, usize, u32, u8) -> FlatCaps,
     /// `pipe_screen.compute_caps`.
     compute_caps: extern "C" fn(usize, usize) -> FlatComputeCaps,
+    /// A mapping's bytes copied into those C lends Mesa, once, or, for none, the mapping given back at once.
+    mapped_bytes: extern "C" fn(usize, usize, usize, *mut u8, usize) -> u8,
 }
 
 /// A screen being served.
@@ -264,6 +276,8 @@ pub struct Served<G: Servable> {
     pub compute_shaders: Map<G::ComputeShader>,
     /// Each query Mesa holds, by its key for its life, as the kind it is now.
     pub queries: Map<HeldQuery<G>>,
+    /// Each mapping Mesa holds, by key, until its unmap.
+    pub mappings: Map<HeldMapping<G>>,
     /// The glue's handle of each SamplerView Mesa holds (one for all of Mesa's references), by key.
     pub sampler_views: Map<Arc<G::SamplerView>>,
     /// The glue's handle of each StreamOutputTarget Mesa holds (one for all of Mesa's references), by key.
@@ -296,6 +310,7 @@ impl<G: Servable> Served<G> {
             tess_evaluation_shaders: Map::default(),
             compute_shaders: Map::default(),
             queries: Map::default(),
+            mappings: Map::default(),
             sampler_views: Map::default(),
             stream_output_targets: Map::default(),
             contexts: Map::default(),
@@ -390,9 +405,15 @@ impl<G: Servable> Served<G> {
             set_shader_buffers: set_shader_buffers::<G>,
             set_shader_images: set_shader_images::<G>,
             set_constant_buffer: set_constant_buffer::<G>,
+            buffer_map: buffer_map::<G>,
+            buffer_unmap: buffer_unmap::<G>,
+            transfer_map: transfer_map::<G>,
+            transfer_unmap: transfer_unmap::<G>,
+            transfer_flush_region: transfer_flush_region::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
+            mapped_bytes: mapped_bytes::<G>,
             },
         }
     }
@@ -1568,6 +1589,94 @@ extern "C" fn set_constant_buffer<G: Servable>(screen: usize, context: usize, sh
     })
 }
 
+/// Mesa's `pipe_context.buffer_map`, from its trampoline in serve.c.
+extern "C" fn buffer_map<G: Servable>(screen: usize, context: usize, resource: usize, level: u32, usage: u32, mapped_box: FlatPipeBox) -> Lent {
+    registry::guarded(Lent::NONE, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return Lent::NONE };
+        let Some(context) = served.contexts.get(context) else { return Lent::NONE };
+        let Some(resource) = served.resources.get(resource) else { return Lent::NONE };
+        let mapped_box = mapped_box.owned(&Held::<G>::new());
+        let Some(mapped) = context.buffer_map(resource.get(), level, values::MapFlags(usage), &mapped_box) else { return Lent::NONE };
+        let lent = Lent { key: 0, length: mapped.bytes.len(), stride: mapped.stride, layer_stride: mapped.layer_stride };
+        let key = served.mappings.insert(HeldMapping { mapping: mapped.mapping, bytes: Some(mapped.bytes), length: lent.length, helper: false });
+        Lent { key, ..lent }
+    })
+}
+
+/// Mesa's `pipe_context.buffer_unmap`, from its trampoline in serve.c.
+extern "C" fn buffer_unmap<G: Servable>(screen: usize, context: usize, mapping: usize, written: *const u8, length: usize) -> u8 {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let Some(held) = served.mappings.take(mapping) else { return 0 };
+        let held = held.into_inner();
+        if length != held.length {
+            served.mappings.put(mapping, held);
+            return 0;
+        }
+        #[expect(unsafe_code, reason = "serve.c's wc_buffer_unmap passes its own copy of the lent bytes, `length` of them, written, live until this entry returns and written by nothing else meanwhile")]
+        // SAFETY: the pointer and the length are those of serve.c's own copy, live for this call.
+        let written = unsafe { core::slice::from_raw_parts(written, length) };
+        if held.helper {
+            context.helper_transfer_unmap(held.mapping, written);
+        } else {
+            context.buffer_unmap(held.mapping, written);
+        }
+        1
+    })
+}
+
+/// Mesa's `u_transfer_vtbl.transfer_map`, from its trampoline in serve.c.
+extern "C" fn transfer_map<G: Servable>(screen: usize, context: usize, resource: usize, level: u32, usage: u32, mapped_box: FlatPipeBox) -> Lent {
+    registry::guarded(Lent::NONE, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return Lent::NONE };
+        let Some(context) = served.contexts.get(context) else { return Lent::NONE };
+        let Some(resource) = served.resources.get(resource) else { return Lent::NONE };
+        let mapped_box = mapped_box.owned(&Held::<G>::new());
+        let Some(mapped) = context.helper_transfer_map(resource.get(), level, values::MapFlags(usage), &mapped_box) else { return Lent::NONE };
+        let lent = Lent { key: 0, length: mapped.bytes.len(), stride: mapped.stride, layer_stride: mapped.layer_stride };
+        let key = served.mappings.insert(HeldMapping { mapping: mapped.mapping, bytes: Some(mapped.bytes), length: lent.length, helper: true });
+        Lent { key, ..lent }
+    })
+}
+
+/// Mesa's `u_transfer_vtbl.transfer_unmap`, from its trampoline in serve.c.
+extern "C" fn transfer_unmap<G: Servable>(screen: usize, context: usize, mapping: usize, written: *const u8, length: usize) -> u8 {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let Some(held) = served.mappings.take(mapping) else { return 0 };
+        let held = held.into_inner();
+        if length != held.length {
+            served.mappings.put(mapping, held);
+            return 0;
+        }
+        #[expect(unsafe_code, reason = "serve.c's wc_transfer_unmap passes its own copy of the lent bytes, `length` of them, written, live until this entry returns and written by nothing else meanwhile")]
+        // SAFETY: the pointer and the length are those of serve.c's own copy, live for this call.
+        let written = unsafe { core::slice::from_raw_parts(written, length) };
+        if held.helper {
+            context.helper_transfer_unmap(held.mapping, written);
+        } else {
+            context.buffer_unmap(held.mapping, written);
+        }
+        1
+    })
+}
+
+/// Mesa's `u_transfer_vtbl.transfer_flush_region`, from its trampoline in serve.c.
+extern "C" fn transfer_flush_region<G: Servable>(screen: usize, context: usize, mapping: usize, written: *const u8, length: usize, region: FlatPipeBox) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(held) = served.mappings.get(mapping).filter(|held| held.length == length) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_transfer_flush_region passes its own copy of the lent bytes, `length` of them, written, live until this entry returns and written by nothing else meanwhile")]
+        // SAFETY: the pointer and the length are those of serve.c's own copy, live for this call.
+        let written = unsafe { core::slice::from_raw_parts(written, length) };
+        let region = region.owned(&Held::<G>::new());
+        context.helper_transfer_flush_region(&held.mapping, written, &region);
+    })
+}
+
 /// A query Mesa holds, by one key for its life, as the implementation's kind of it now.
 ///
 /// Made, or ended (`Query`); between its begin and its end (`Active`); a timestamp or a finished query, only ended
@@ -1619,6 +1728,70 @@ extern "C" fn compute_caps<G: Servable>(screen: usize, _context: usize) -> FlatC
             served.screen.compute_caps(&mut caps);
         }
         FlatComputeCaps::of(&caps)
+    })
+}
+
+/// What a map's entry answers C: the key of the glue's mapping (0 for none), how many bytes it lends and the strides, as
+/// serve.c's `struct wc_lent`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lent {
+    /// The mapping's key; 0 for none.
+    pub key: usize,
+    /// How many bytes are lent.
+    pub length: usize,
+    /// Bytes from one row to the next.
+    pub stride: u32,
+    /// Bytes from one layer to the next.
+    pub layer_stride: u64,
+}
+
+impl Lent {
+    /// No mapping.
+    pub const NONE: Lent = Lent { key: 0, length: 0, stride: 0, layer_stride: 0 };
+}
+
+/// A mapping Mesa holds, by key: the implementation's mapping, its bytes until C has copied them, their length, and
+/// whether the transfer helper's map made it (it goes back by the unmap of the map that made it).
+pub struct HeldMapping<G: Gallium> {
+    /// The implementation's mapping.
+    pub mapping: G::Mapping,
+    /// The implementation's bytes, until C has them.
+    pub bytes: Option<Vec<u8>>,
+    /// How many bytes are lent.
+    pub length: usize,
+    /// Whether the transfer helper's `transfer_map` made it (else `buffer_map`).
+    pub helper: bool,
+}
+
+/// A mapping's bytes copied into those C lends Mesa (`bytes`, `length` of them), once; or, where C gives none (it could
+/// not allocate), the mapping given back at once by the unmap of the map that made it, with its bytes unchanged. 1 where
+/// the bytes were copied; 0 where they were not, or the key is not held, or the bytes were copied before.
+extern "C" fn mapped_bytes<G: Servable>(screen: usize, context: usize, mapping: usize, bytes: *mut u8, length: usize) -> u8 {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let Some(held) = served.mappings.take(mapping) else { return 0 };
+        let mut held = held.into_inner();
+        let Some(given) = held.bytes.take() else {
+            served.mappings.put(mapping, held);
+            return 0;
+        };
+        if bytes.is_null() || length != given.len() {
+            if held.helper {
+                context.helper_transfer_unmap(held.mapping, &given);
+            } else {
+                context.buffer_unmap(held.mapping, &given);
+            }
+            return 0;
+        }
+        #[expect(unsafe_code, reason = "serve.c's wc_lend passes its own allocation of `length` bytes, not yet lent to Mesa, written by nothing else until this entry returns")]
+        // SAFETY: the pointer and the length are those of serve.c's allocation, live for this call; `given` has that length.
+        unsafe {
+            core::ptr::copy_nonoverlapping(given.as_ptr(), bytes, length);
+        }
+        served.mappings.put(mapping, held);
+        1
     })
 }
 
@@ -3062,6 +3235,80 @@ mod tests {
         let expected = [
             format!("set_shader_images shader MesaShaderStage(-3) start_slot 2147549191 count 2 unbind_num_trailing_slots 2147549192 images {:?}", Some(&set[..])),
             format!("set_shader_images shader MesaShaderStage(-3) start_slot 2147549191 count 3 unbind_num_trailing_slots 2147549192 images {none:?}"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// A map, `mapped_bytes`, a flush and an unmap each refuse a key not held, reaching nothing; `mapped_bytes` copies a
+    /// mapping's bytes into C's once and refuses after; a flush or an unmap of another length than lent is refused; a
+    /// mapping goes back by the unmap of the map that made it, once, whichever unmap is called; and a mapping C gives no
+    /// bytes for, or another length, goes back at once with its bytes unchanged.
+    #[test]
+    fn mappings_refuse_each_key_not_held_and_lend_once() {
+        use crate::flat::FlatPipeBox;
+        use wcontainers_gallium_recording::{MAPPED_BYTES, Object, mapped_bytes, mapped_strides};
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        assert!(context != 0, "a context made");
+        let resource = resource_create::<Recording>(key, 0, crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(resource != 0, "a resource made");
+        let made = log.calls().len();
+        let mapped_box = FlatPipeBox { x: -0x1_0001, width: 0x1_0002, y: -0x1_0003, height: 0x1_0004, z: -0x105, depth: 0x106 };
+        for (screen, through, read) in [(NEVER_HANDED_OUT, context, resource), (key, NEVER_HANDED_OUT, resource), (key, context, NEVER_HANDED_OUT)] {
+            assert_eq!(super::buffer_map::<Recording>(screen, through, read, 1, 3, mapped_box), super::Lent::NONE);
+            assert_eq!(super::transfer_map::<Recording>(screen, through, read, 1, 3, mapped_box), super::Lent::NONE);
+        }
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every map refused");
+        let lent = super::buffer_map::<Recording>(key, context, resource, 1, 3, mapped_box);
+        let (stride, layer_stride) = mapped_strides(1);
+        assert_eq!((lent.length, lent.stride, lent.layer_stride), (MAPPED_BYTES, stride, layer_stride), "the mapping's length and strides");
+        let mut bytes = vec![0_u8; MAPPED_BYTES];
+        assert_eq!(super::mapped_bytes::<Recording>(NEVER_HANDED_OUT, context, lent.key, bytes.as_mut_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(super::mapped_bytes::<Recording>(key, NEVER_HANDED_OUT, lent.key, bytes.as_mut_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(super::mapped_bytes::<Recording>(key, context, NEVER_HANDED_OUT, bytes.as_mut_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(bytes, vec![0; MAPPED_BYTES], "nothing copied for a key not held");
+        assert_eq!(super::mapped_bytes::<Recording>(key, context, lent.key, bytes.as_mut_ptr(), MAPPED_BYTES), 1);
+        assert_eq!(bytes, mapped_bytes(1), "the implementation's bytes copied into C's");
+        let mut again = vec![0_u8; MAPPED_BYTES];
+        assert_eq!(super::mapped_bytes::<Recording>(key, context, lent.key, again.as_mut_ptr(), MAPPED_BYTES), 0, "copied once");
+        assert_eq!(again, vec![0; MAPPED_BYTES], "nothing copied the second time");
+        let written: Vec<u8> = (0..MAPPED_BYTES).map(|at| u8::try_from(at + 7).unwrap_or(0)).collect();
+        let region = FlatPipeBox { x: -0x1_0011, width: 0x1_0012, y: -0x1_0013, height: 0x1_0014, z: -0x115, depth: 0x116 };
+        super::transfer_flush_region::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES - 1, region);
+        super::transfer_flush_region::<Recording>(key, context, NEVER_HANDED_OUT, written.as_ptr(), MAPPED_BYTES, region);
+        super::transfer_flush_region::<Recording>(NEVER_HANDED_OUT, context, lent.key, written.as_ptr(), MAPPED_BYTES, region);
+        super::transfer_flush_region::<Recording>(key, NEVER_HANDED_OUT, lent.key, written.as_ptr(), MAPPED_BYTES, region);
+        assert_eq!(super::buffer_unmap::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES - 1), 0, "another length refused");
+        assert_eq!(super::buffer_unmap::<Recording>(key, context, NEVER_HANDED_OUT, written.as_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(super::buffer_unmap::<Recording>(NEVER_HANDED_OUT, context, lent.key, written.as_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(super::buffer_unmap::<Recording>(key, NEVER_HANDED_OUT, lent.key, written.as_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(log.calls().get(made + 1..), Some(&[][..]), "every flush and unmap refused");
+        super::transfer_flush_region::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES, region);
+        assert_eq!(super::transfer_unmap::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES), 1, "given back");
+        assert_eq!(super::buffer_unmap::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES), 0, "given back once");
+        let helper = super::transfer_map::<Recording>(key, context, resource, 2, 2, mapped_box);
+        assert_eq!(super::mapped_bytes::<Recording>(key, context, helper.key, core::ptr::null_mut(), 0), 0, "no bytes: given back");
+        let short = super::transfer_map::<Recording>(key, context, resource, 3, 1, mapped_box);
+        let mut shorter = vec![0_u8; MAPPED_BYTES - 1];
+        assert_eq!(super::mapped_bytes::<Recording>(key, context, short.key, shorter.as_mut_ptr(), MAPPED_BYTES - 1), 0, "another length: given back");
+        assert_eq!(shorter, vec![0; MAPPED_BYTES - 1], "nothing copied into another length");
+        assert_eq!(super::transfer_unmap::<Recording>(key, context, helper.key, written.as_ptr(), MAPPED_BYTES), 0, "the key went with it");
+        let object = Object::new("Resource", 0);
+        let (owned_box, owned_region) = (mapped_box.owned(&crate::held::Held::<Recording>::new()), region.owned(&crate::held::Held::<Recording>::new()));
+        let expected = [
+            format!("buffer_map resource {object:?} level 1 usage MapFlags(3) arg4 {owned_box:?}"),
+            format!("helper_transfer_flush_region ptrans {:?} written {written:?} box_ {owned_region:?}", Object::new("Mapping", 1)),
+            format!("buffer_unmap transfer {:?} written {written:?}", Object::new("Mapping", 1)),
+            format!("helper_transfer_map prsc {object:?} level 2 usage MapFlags(2) box_ {owned_box:?}"),
+            format!("helper_transfer_unmap ptrans {:?} written {:?}", Object::new("Mapping", 2), mapped_bytes(2)),
+            format!("helper_transfer_map prsc {object:?} level 3 usage MapFlags(1) box_ {owned_box:?}"),
+            format!("helper_transfer_unmap ptrans {:?} written {:?}", Object::new("Mapping", 3), mapped_bytes(3)),
         ];
         assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
         assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");

@@ -113,6 +113,21 @@ enum Served {
     Query(QueryCall),
     /// A call making, counting or waiting on a fence (`FenceCall`): C's `struct wc_fence` is Mesa's pipe_fence_handle.
     Fence(FenceCall),
+    /// A resource's bytes mapped for the CPU (`buffer_map`, and the transfer helper's `transfer_map`, through which Mesa's
+    /// own texture_map maps a texture): the resource, the level, the usage and the box.
+    ///
+    /// Rust holds the implementation's mapping by a key and answers its length and strides; C allocates its transfer
+    /// with the bytes lent to Mesa and as many again of its own in one allocation, and Rust copies the implementation's
+    /// bytes into the lent ones before they are lent (where C could not allocate, Rust gives the mapping back at once,
+    /// unchanged). C's transfer holds a reference of the resource until the unmap.
+    Map,
+    /// A mapping given back (`buffer_unmap`, the transfer helper's `transfer_unmap`): C copies the lent bytes into its
+    /// own once (Mesa may still write the lent ones) and Rust gives the mapping back to the implementation with that copy,
+    /// by the unmap of the map that made it. C frees the transfer where Rust held its key.
+    Unmap,
+    /// Part of a mapping written for the implementation to see (the transfer helper's `transfer_flush_region`): C
+    /// copies the lent bytes into an allocation of its own (none: refused) and Rust lends the copy and the box.
+    FlushRegion,
     /// `pipe_context.draw_vbo`: a draw, its indirect draw if given, its list of draws and its user indices.
     ///
     /// The list and the indices are client memory of any length. C copies each input once before it reads it and
@@ -369,6 +384,9 @@ const FLUSH_FRONTBUFFER: &[Arg] = &[
     Arg::Structures("nboxes", "subbox", "pipe_box", Declared::Mutable),
 ];
 
+/// The structure a map and a flush take: the box.
+static MAPPED_STRUCTURES: [&str; 1] = ["pipe_box"];
+
 /// The structures pipe_context.draw_vbo takes: the draw, the indirect draw and one of its list of draws.
 static DRAW_STRUCTURES: [&str; 3] = ["pipe_draw_info", "pipe_draw_indirect_info", "pipe_draw_start_count_bias"];
 
@@ -476,13 +494,36 @@ const SLICE: &[(&str, &str, Served)] = &[
     ("pipe_context", "set_shader_buffers", Served::Reads(SET_SHADER_BUFFERS)),
     ("pipe_context", "set_shader_images", Served::Reads(SET_SHADER_IMAGES)),
     ("pipe_context", "set_constant_buffer", Served::Reads(SET_CONSTANT_BUFFER)),
+    ("pipe_context", "buffer_map", Served::Map),
+    ("pipe_context", "buffer_unmap", Served::Unmap),
+    // (The transfer helper's table, which Mesa's own texture_map, texture_unmap and transfer_flush_region call:
+    // u_transfer_helper.c:376, :519 and :617.)
+    ("u_transfer_vtbl", "transfer_map", Served::Map),
+    ("u_transfer_vtbl", "transfer_unmap", Served::Unmap),
+    ("u_transfer_vtbl", "transfer_flush_region", Served::FlushRegion),
 ];
+
+/// The planned pointers that are another planned pointer (the plan's `Role::SameAs`), set to that pointer's trampoline:
+/// (structure, pointer).
+const SAME_AS: &[(&str, &str)] = &[("u_transfer_vtbl", "resource_create"), ("u_transfer_vtbl", "resource_destroy")];
+
+/// The pointer a pointer is the same as in the plan (`Role::SameAs`), as (structure, pointer).
+fn same_as(structure: &str, pointer: &str) -> Result<(&'static str, &'static str), String> {
+    let entry = PLAN.iter().find(|entry| entry.structure == structure && entry.pointer == pointer).ok_or_else(|| format!("{structure}.{pointer}: not planned"))?;
+    let other = entry.roles.iter().find_map(|role| if let crate::gallium::Role::SameAs(other) = role { Some(*other) } else { None }).ok_or_else(|| format!("{structure}.{pointer}: the same as no pointer in the plan"))?;
+    other.split_once('.').ok_or_else(|| format!("{structure}.{pointer}: the same as {other}, which names no structure"))
+}
 
 /// The planned pointers filled with Mesa's own function (the plan's `Role::MesaFills`), served without a trampoline:
 /// (structure, pointer, the header of Mesa's that declares the function).
 ///
 /// The function is the plan's. serve.c sets the pointer to it as it sets each trampoline, and links Mesa's library of it.
-const MESA_FILLED: &[(&str, &str, &str)] = &[("pipe_context", "get_sample_position", "util/u_sample_positions.h")];
+const MESA_FILLED: &[(&str, &str, &str)] = &[
+    ("pipe_context", "get_sample_position", "util/u_sample_positions.h"),
+    ("pipe_context", "texture_map", "util/u_transfer_helper.h"),
+    ("pipe_context", "texture_unmap", "util/u_transfer_helper.h"),
+    ("pipe_context", "transfer_flush_region", "util/u_transfer_helper.h"),
+];
 
 /// The function the plan fills a pointer with (`Role::MesaFills`).
 fn mesa_function(structure: &str, pointer: &str) -> Result<&'static str, String> {
@@ -533,6 +574,7 @@ pub fn served_structures() -> Vec<&'static str> {
                 std::slice::from_ref(structure)
             }
             Served::Draw => &DRAW_STRUCTURES[..],
+            Served::Map | Served::FlushRegion => &MAPPED_STRUCTURES[..],
             Served::ContextCreate
             | Served::ScreenDestroy
             | Served::ContextDestroy
@@ -551,6 +593,7 @@ pub fn served_structures() -> Vec<&'static str> {
             | Served::Reads(_)
             | Served::Asks(_)
             | Served::Query(_)
+            | Served::Unmap
             | Served::Fence(_) => &[],
         })
         .copied()
@@ -738,6 +781,10 @@ fn entry_types(how: Served) -> Option<(String, String, String, &'static str)> {
             if matches!(how, Served::Asks(_)) { ("uint8_t".into(), c.join(", "), rust.join(", "), "u8") } else { ("void".into(), c.join(", "), rust.join(", "), "") }
         }
         Served::MakeProgram(_, structure, _, _) => ("uintptr_t".into(), format!("struct nir_shader *program, struct {} state", c_flat(structure)), format!("program: *mut core::ffi::c_void, state: {}", rust_flat(structure)), "usize"),
+        // (The mapping crosses as its key; the bytes C lends and copies as its own allocation's address and length.)
+        Served::Map => ("struct wc_lent".into(), format!("uintptr_t resource, uint32_t level, uint32_t usage, struct {} box", c_flat(MAPPED_STRUCTURES[0])), format!("resource: usize, level: u32, usage: u32, mapped_box: {}", rust_flat(MAPPED_STRUCTURES[0])), "Lent"),
+        Served::Unmap => ("uint8_t".into(), "uintptr_t mapping, const uint8_t *written, uintptr_t length".into(), "mapping: usize, written: *const u8, length: usize".into(), "u8"),
+        Served::FlushRegion => ("void".into(), format!("uintptr_t mapping, const uint8_t *written, uintptr_t length, struct {} box", c_flat(MAPPED_STRUCTURES[0])), format!("mapping: usize, written: *const u8, length: usize, region: {}", rust_flat(MAPPED_STRUCTURES[0])), ""),
         // (The draws and the indices are serve.c's own copies, for the call: their address and how many there are. No
         // indices is none and 0.)
         Served::Draw => {
@@ -805,6 +852,7 @@ fn failed(how: Served, ret: &str) -> String {
     match how {
         Served::ScreenBytes => "Bytes::of(&[])".to_string(),
         Served::ContextAnswer(_, _, failed, _) => failed.to_string(),
+        Served::Map => "Lent::NONE".to_string(),
         _ if ret.is_empty() => "()".to_string(),
         _ => "0".to_string(),
     }
@@ -845,6 +893,9 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
         | Served::Asks(_)
         | Served::Query(_)
         | Served::Fence(FenceCall::Flush)
+        | Served::Map
+        | Served::Unmap
+        | Served::FlushRegion
         | Served::Draw => ("screen: usize, context: usize", "    let Some(context) = served.contexts.get(context) else { return 0 };\n"),
     };
     let find_screen = "    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };\n";
@@ -935,6 +986,20 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
             field_of(kind)
         ),
         Served::Draw => draw_body(&format!("{find_screen}{find_context}"), pointer, refusing),
+        // (The resource lent by the glue's handle; the mapping held by a key until its unmap, with its bytes until C
+        // has them, and whether the transfer helper's map made it.)
+        Served::Map => format!(
+            "{find_screen}{find_context}    let Some(resource) = served.resources.get(resource) else {{ return 0 }};\n    let mapped_box = mapped_box.owned(&Held::<G>::new());\n    let Some(mapped) = context.{method}(resource.get(), level, values::MapFlags(usage), &mapped_box) else {{ return 0 }};\n    let lent = Lent {{ key: 0, length: mapped.bytes.len(), stride: mapped.stride, layer_stride: mapped.layer_stride }};\n    let key = served.mappings.insert(HeldMapping {{ mapping: mapped.mapping, bytes: Some(mapped.bytes), length: lent.length, helper: {helper} }});\n    Lent {{ key, ..lent }}\n",
+            method = if structure == "u_transfer_vtbl" { format!("helper_{pointer}") } else { pointer.to_string() },
+            helper = structure == "u_transfer_vtbl"
+        ),
+        // (Whichever unmap Mesa calls, the mapping goes back by the unmap of the map that made it.)
+        Served::Unmap => format!(
+            "{find_screen}{find_context}    let Some(held) = served.mappings.take(mapping) else {{ return 0 }};\n    let held = held.into_inner();\n    if length != held.length {{\n        served.mappings.put(mapping, held);\n        return 0;\n    }}\n    #[expect(unsafe_code, reason = \"serve.c's wc_{pointer} passes its own copy of the lent bytes, `length` of them, written, live until this entry returns and written by nothing else meanwhile\")]\n    // SAFETY: the pointer and the length are those of serve.c's own copy, live for this call.\n    let written = unsafe {{ core::slice::from_raw_parts(written, length) }};\n    if held.helper {{\n        context.helper_transfer_unmap(held.mapping, written);\n    }} else {{\n        context.buffer_unmap(held.mapping, written);\n    }}\n    1\n"
+        ),
+        Served::FlushRegion => format!(
+            "{find_screen}{find_context}    let Some(held) = served.mappings.get(mapping).filter(|held| held.length == length) else {{ return 0 }};\n    #[expect(unsafe_code, reason = \"serve.c's wc_{pointer} passes its own copy of the lent bytes, `length` of them, written, live until this entry returns and written by nothing else meanwhile\")]\n    // SAFETY: the pointer and the length are those of serve.c's own copy, live for this call.\n    let written = unsafe {{ core::slice::from_raw_parts(written, length) }};\n    let region = region.owned(&Held::<G>::new());\n    context.helper_{pointer}(&held.mapping, written, &region);\n    1\n"
+        ),
         Served::Reads(args) => reads_body(&format!("{find_screen}{find_context}"), if structure == "pipe_screen" { "served.screen" } else { "context" }, pointer, args, refusing, naming),
         // (The implementation's flag as 2 or 1: 0 is the refusal.)
         Served::Asks(args) => {
@@ -1214,7 +1279,7 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
         Served::ContextCreate => format!(
             "static struct pipe_context *wc_{name}(struct pipe_screen *screen, void *priv, unsigned flags)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    /* C's context first: once the implementation has made one, nothing can fail before C holds it. */\n    struct wc_context *c = wc_calloc(1, sizeof *c);\n    if (!c)\n        return NULL;\n    const uintptr_t key = s->table->context_create(s->key, 0, (uintptr_t)priv, flags);\n    if (!key) {{\n        free(c);\n        return NULL;\n    }}\n    c->key = key;\n    c->screen = s;\n    c->base.screen = screen;\n    c->base.priv = priv;\n    wc_context_pointers(&c->base);\n    wc_hold(s, &c->link, c);\n    return &c->base;\n}}\n"
         ),
-        Served::ScreenDestroy => format!("static void wc_{name}(struct pipe_screen *screen)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    /* The table is Rust's and ends with the screen: nothing of it is read after the call. */\n    if (s->table->screen_destroy(s->key, 0)) {{\n        wc_let_go_all(s);\n        free(s);\n    }}\n}}\n"),
+        Served::ScreenDestroy => format!("static void wc_{name}(struct pipe_screen *screen)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    /* The table is Rust's and ends with the screen: nothing of it is read after the call. */\n    if (s->table->screen_destroy(s->key, 0)) {{\n        u_transfer_helper_destroy(screen->transfer_helper);\n        wc_let_go_all(s);\n        free(s);\n    }}\n}}\n"),
         Served::ContextDestroy => format!("static void wc_{name}(struct pipe_context *pipe)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (c->screen->table->context_destroy(c->screen->key, c->key))\n        wc_let_go(c->screen, &c->link);\n}}\n"),
         Served::Make(_, structure) => format!(
             "static void *wc_{name}(struct pipe_context *pipe, const struct {structure} *state)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (!state)\n        return NULL;\n    struct {flat} flat;\n    {flat}_from(state, &flat);\n    return (void *)c->screen->table->{name}(c->screen->key, c->key, flat);\n}}\n",
@@ -1513,8 +1578,35 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
                 flat_draw = c_flat(draw)
             )
         }
+        // (Mesa always asks the transfer back, u_inlines.h:530; none asked, or no resource or box, maps nothing.)
+        Served::Map => format!(
+            "static void *wc_{name}(struct pipe_context *pipe, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *box, struct pipe_transfer **out_transfer)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (!out_transfer)\n        return NULL;\n    *out_transfer = NULL;\n    if (!resource || !box)\n        return NULL;\n    struct {flat} flat_box;\n    {flat}_from(box, &flat_box);\n    const struct wc_lent lent = c->screen->table->{name}(c->screen->key, c->key, wc_key_of_resource(resource), level, usage, flat_box);\n    return wc_lend(c, lent, resource, level, usage, box, out_transfer);\n}}\n",
+            flat = c_flat(MAPPED_STRUCTURES[0])
+        ),
+        Served::Unmap => format!(
+            "static void wc_{name}(struct pipe_context *pipe, struct pipe_transfer *transfer)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (!transfer)\n        return;\n    struct wc_transfer *t = (struct wc_transfer *)transfer;\n    /* The lent bytes copied into C's own once: Mesa may still write the lent ones. */\n    memcpy(t->bytes + t->length, t->bytes, t->length);\n    if (c->screen->table->{name}(c->screen->key, c->key, t->key, t->bytes + t->length, t->length)) {{\n        struct pipe_resource *resource = t->base.resource;\n        wc_let_go(c->screen, &t->link);\n        wc_resource_unreference(&c->screen->base, resource);\n    }}\n}}\n"
+        ),
+        Served::FlushRegion => format!(
+            "static void wc_{name}(struct pipe_context *pipe, struct pipe_transfer *transfer, const struct pipe_box *box)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (!transfer || !box)\n        return;\n    struct wc_transfer *t = (struct wc_transfer *)transfer;\n    /* The lent bytes copied into an allocation of C's own once: Mesa may still write the lent ones. */\n    uint8_t *written = wc_calloc(t->length ? t->length : 1, 1);\n    if (!written)\n        return;\n    memcpy(written, t->bytes, t->length);\n    struct {flat} flat_box;\n    {flat}_from(box, &flat_box);\n    c->screen->table->{name}(c->screen->key, c->key, t->key, written, t->length, flat_box);\n    free(written);\n}}\n",
+            flat = c_flat(MAPPED_STRUCTURES[0])
+        ),
     })
 }
+
+/// serve.c's transfer and how it lends a mapping: Mesa's `pipe_transfer`, the key of the glue's mapping and the bytes, in
+/// one allocation: the `length` lent to Mesa, then `length` of C's own, into which the lent bytes are copied before Rust
+/// reads them (an unmap's copy, so that an unmap never needs an allocation). `wc_lend` makes it from what a map's entry
+/// answered: Rust copies the implementation's bytes into the lent ones, or, where C could not allocate, gives the mapping
+/// back at once; C holds a reference of the resource until the unmap, and the transfer is in the screen's list, so one
+/// Mesa leaves mapped is freed at the screen's end.
+const MAPPING_C: &str = "/* A mapping lent to Mesa: Mesa's transfer, the key of the glue's mapping, how many bytes are lent, and the bytes: those\n * lent, then as many of C's own. */\nstruct wc_transfer {\n    struct pipe_transfer base;\n    uintptr_t key;\n    size_t length;\n    struct wc_link link;\n    uint8_t bytes[];\n};\n\n/* The bytes of a mapping Rust holds (`lent`, key 0 for none), lent to Mesa through a transfer of C's; NULL where none is\n * made or C could not allocate (Rust then gives the mapping back). */\nstatic void *wc_lend(struct wc_context *c, struct wc_lent lent, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *box, struct pipe_transfer **out_transfer)\n{\n    if (!lent.key)\n        return NULL;\n    struct wc_transfer *t = NULL;\n    if (lent.length <= (SIZE_MAX - sizeof *t) / 2)\n        t = wc_calloc(1, sizeof *t + 2 * lent.length);\n    const uint8_t copied = c->screen->table->mapped_bytes(c->screen->key, c->key, lent.key, t ? t->bytes : NULL, t ? lent.length : 0);\n    if (!t || !copied) {\n        free(t);\n        return NULL;\n    }\n    t->key = lent.key;\n    t->length = lent.length;\n    wc_resource_reference(resource);\n    t->base.resource = resource;\n    t->base.level = level;\n    t->base.usage = usage;\n    t->base.box = *box;\n    t->base.stride = lent.stride;\n    t->base.layer_stride = lent.layer_stride;\n    wc_hold(c->screen, &t->link, t);\n    *out_transfer = &t->base;\n    return t->bytes;\n}\n";
+
+/// The mapping's own table entry (`mapped_bytes`), in Rust's table after the capabilities'.
+const MAPPED_TABLE_RUST: &str = "    /// A mapping's bytes copied into those C lends Mesa, once, or, for none, the mapping given back at once.\n    mapped_bytes: extern \"C\" fn(usize, usize, usize, *mut u8, usize) -> u8,\n";
+const MAPPED_TABLE_C: &str = "    uint8_t (*mapped_bytes)(uintptr_t screen, uintptr_t context, uintptr_t mapping, uint8_t *bytes, uintptr_t length);\n";
+
+/// serve.rs's `Lent`, `HeldMapping` and `mapped_bytes`.
+const MAPPED_RUST: &str = "/// What a map's entry answers C: the key of the glue's mapping (0 for none), how many bytes it lends and the strides, as\n/// serve.c's `struct wc_lent`.\n#[repr(C)]\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct Lent {\n    /// The mapping's key; 0 for none.\n    pub key: usize,\n    /// How many bytes are lent.\n    pub length: usize,\n    /// Bytes from one row to the next.\n    pub stride: u32,\n    /// Bytes from one layer to the next.\n    pub layer_stride: u64,\n}\n\nimpl Lent {\n    /// No mapping.\n    pub const NONE: Lent = Lent { key: 0, length: 0, stride: 0, layer_stride: 0 };\n}\n\n/// A mapping Mesa holds, by key: the implementation's mapping, its bytes until C has copied them, their length, and\n/// whether the transfer helper's map made it (it goes back by the unmap of the map that made it).\npub struct HeldMapping<G: Gallium> {\n    /// The implementation's mapping.\n    pub mapping: G::Mapping,\n    /// The implementation's bytes, until C has them.\n    pub bytes: Option<Vec<u8>>,\n    /// How many bytes are lent.\n    pub length: usize,\n    /// Whether the transfer helper's `transfer_map` made it (else `buffer_map`).\n    pub helper: bool,\n}\n\n/// A mapping's bytes copied into those C lends Mesa (`bytes`, `length` of them), once; or, where C gives none (it could\n/// not allocate), the mapping given back at once by the unmap of the map that made it, with its bytes unchanged. 1 where\n/// the bytes were copied; 0 where they were not, or the key is not held, or the bytes were copied before.\nextern \"C\" fn mapped_bytes<G: Servable>(screen: usize, context: usize, mapping: usize, bytes: *mut u8, length: usize) -> u8 {\n    registry::guarded(0, || {\n        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };\n        let Some(context) = served.contexts.get(context) else { return 0 };\n        let Some(held) = served.mappings.take(mapping) else { return 0 };\n        let mut held = held.into_inner();\n        let Some(given) = held.bytes.take() else {\n            served.mappings.put(mapping, held);\n            return 0;\n        };\n        if bytes.is_null() || length != given.len() {\n            if held.helper {\n                context.helper_transfer_unmap(held.mapping, &given);\n            } else {\n                context.buffer_unmap(held.mapping, &given);\n            }\n            return 0;\n        }\n        #[expect(unsafe_code, reason = \"serve.c's wc_lend passes its own allocation of `length` bytes, not yet lent to Mesa, written by nothing else until this entry returns\")]\n        // SAFETY: the pointer and the length are those of serve.c's allocation, live for this call; `given` has that length.\n        unsafe {\n            core::ptr::copy_nonoverlapping(given.as_ptr(), bytes, length);\n        }\n        served.mappings.put(mapping, held);\n        1\n    })\n}\n\n";
 
 /// The static assertions of serve.c that draw_vbo's lengths cannot wrap a size_t.
 ///
@@ -2198,6 +2290,83 @@ const CLEAR_SURFACE_TESTS: &str = r#"
     }
 "#;
 
+/// The unit test of serve.rs for the mappings' entries, called directly.
+const MAPPING_TESTS: &str = r#"
+    /// A map, `mapped_bytes`, a flush and an unmap each refuse a key not held, reaching nothing; `mapped_bytes` copies a
+    /// mapping's bytes into C's once and refuses after; a flush or an unmap of another length than lent is refused; a
+    /// mapping goes back by the unmap of the map that made it, once, whichever unmap is called; and a mapping C gives no
+    /// bytes for, or another length, goes back at once with its bytes unchanged.
+    #[test]
+    fn mappings_refuse_each_key_not_held_and_lend_once() {
+        use crate::flat::FlatPipeBox;
+        use wcontainers_gallium_recording::{MAPPED_BYTES, Object, mapped_bytes, mapped_strides};
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        assert!(context != 0, "a context made");
+        let resource = resource_create::<Recording>(key, 0, crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(resource != 0, "a resource made");
+        let made = log.calls().len();
+        let mapped_box = FlatPipeBox { x: -0x1_0001, width: 0x1_0002, y: -0x1_0003, height: 0x1_0004, z: -0x105, depth: 0x106 };
+        for (screen, through, read) in [(NEVER_HANDED_OUT, context, resource), (key, NEVER_HANDED_OUT, resource), (key, context, NEVER_HANDED_OUT)] {
+            assert_eq!(super::buffer_map::<Recording>(screen, through, read, 1, 3, mapped_box), super::Lent::NONE);
+            assert_eq!(super::transfer_map::<Recording>(screen, through, read, 1, 3, mapped_box), super::Lent::NONE);
+        }
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every map refused");
+        let lent = super::buffer_map::<Recording>(key, context, resource, 1, 3, mapped_box);
+        let (stride, layer_stride) = mapped_strides(1);
+        assert_eq!((lent.length, lent.stride, lent.layer_stride), (MAPPED_BYTES, stride, layer_stride), "the mapping's length and strides");
+        let mut bytes = vec![0_u8; MAPPED_BYTES];
+        assert_eq!(super::mapped_bytes::<Recording>(NEVER_HANDED_OUT, context, lent.key, bytes.as_mut_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(super::mapped_bytes::<Recording>(key, NEVER_HANDED_OUT, lent.key, bytes.as_mut_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(super::mapped_bytes::<Recording>(key, context, NEVER_HANDED_OUT, bytes.as_mut_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(bytes, vec![0; MAPPED_BYTES], "nothing copied for a key not held");
+        assert_eq!(super::mapped_bytes::<Recording>(key, context, lent.key, bytes.as_mut_ptr(), MAPPED_BYTES), 1);
+        assert_eq!(bytes, mapped_bytes(1), "the implementation's bytes copied into C's");
+        let mut again = vec![0_u8; MAPPED_BYTES];
+        assert_eq!(super::mapped_bytes::<Recording>(key, context, lent.key, again.as_mut_ptr(), MAPPED_BYTES), 0, "copied once");
+        assert_eq!(again, vec![0; MAPPED_BYTES], "nothing copied the second time");
+        let written: Vec<u8> = (0..MAPPED_BYTES).map(|at| u8::try_from(at + 7).unwrap_or(0)).collect();
+        let region = FlatPipeBox { x: -0x1_0011, width: 0x1_0012, y: -0x1_0013, height: 0x1_0014, z: -0x115, depth: 0x116 };
+        super::transfer_flush_region::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES - 1, region);
+        super::transfer_flush_region::<Recording>(key, context, NEVER_HANDED_OUT, written.as_ptr(), MAPPED_BYTES, region);
+        super::transfer_flush_region::<Recording>(NEVER_HANDED_OUT, context, lent.key, written.as_ptr(), MAPPED_BYTES, region);
+        super::transfer_flush_region::<Recording>(key, NEVER_HANDED_OUT, lent.key, written.as_ptr(), MAPPED_BYTES, region);
+        assert_eq!(super::buffer_unmap::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES - 1), 0, "another length refused");
+        assert_eq!(super::buffer_unmap::<Recording>(key, context, NEVER_HANDED_OUT, written.as_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(super::buffer_unmap::<Recording>(NEVER_HANDED_OUT, context, lent.key, written.as_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(super::buffer_unmap::<Recording>(key, NEVER_HANDED_OUT, lent.key, written.as_ptr(), MAPPED_BYTES), 0);
+        assert_eq!(log.calls().get(made + 1..), Some(&[][..]), "every flush and unmap refused");
+        super::transfer_flush_region::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES, region);
+        assert_eq!(super::transfer_unmap::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES), 1, "given back");
+        assert_eq!(super::buffer_unmap::<Recording>(key, context, lent.key, written.as_ptr(), MAPPED_BYTES), 0, "given back once");
+        let helper = super::transfer_map::<Recording>(key, context, resource, 2, 2, mapped_box);
+        assert_eq!(super::mapped_bytes::<Recording>(key, context, helper.key, core::ptr::null_mut(), 0), 0, "no bytes: given back");
+        let short = super::transfer_map::<Recording>(key, context, resource, 3, 1, mapped_box);
+        let mut shorter = vec![0_u8; MAPPED_BYTES - 1];
+        assert_eq!(super::mapped_bytes::<Recording>(key, context, short.key, shorter.as_mut_ptr(), MAPPED_BYTES - 1), 0, "another length: given back");
+        assert_eq!(shorter, vec![0; MAPPED_BYTES - 1], "nothing copied into another length");
+        assert_eq!(super::transfer_unmap::<Recording>(key, context, helper.key, written.as_ptr(), MAPPED_BYTES), 0, "the key went with it");
+        let object = Object::new("Resource", 0);
+        let (owned_box, owned_region) = (mapped_box.owned(&crate::held::Held::<Recording>::new()), region.owned(&crate::held::Held::<Recording>::new()));
+        let expected = [
+            format!("buffer_map resource {object:?} level 1 usage MapFlags(3) arg4 {owned_box:?}"),
+            format!("helper_transfer_flush_region ptrans {:?} written {written:?} box_ {owned_region:?}", Object::new("Mapping", 1)),
+            format!("buffer_unmap transfer {:?} written {written:?}", Object::new("Mapping", 1)),
+            format!("helper_transfer_map prsc {object:?} level 2 usage MapFlags(2) box_ {owned_box:?}"),
+            format!("helper_transfer_unmap ptrans {:?} written {:?}", Object::new("Mapping", 2), mapped_bytes(2)),
+            format!("helper_transfer_map prsc {object:?} level 3 usage MapFlags(1) box_ {owned_box:?}"),
+            format!("helper_transfer_unmap ptrans {:?} written {:?}", Object::new("Mapping", 3), mapped_bytes(3)),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+"#;
+
 /// The unit test of serve.rs for the shader images' entry, called directly.
 const IMAGE_TESTS: &str = r#"
     /// `set_shader_images` refuses a key not held and the byte saying whether views are given at other than 0 or 1, and
@@ -2383,7 +2552,10 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
     table.push_str(CAPS_TABLE_RUST);
     filled.push_str("            shader_caps: shader_caps::<G>,\n            caps: caps::<G>,\n            compute_caps: compute_caps::<G>,\n");
     rust.push_str(CAPS_RUST);
-    let kinds_bound: Vec<String> = HELD.iter().map(|(kind, _)| *kind).chain(COUNTED_HELD.iter().map(|counted| counted.kind)).chain(QUERY_KINDS.iter().copied()).chain(["Fence"]).map(|kind| format!("{kind}: Send + Sync")).collect();
+    table.push_str(MAPPED_TABLE_RUST);
+    filled.push_str("            mapped_bytes: mapped_bytes::<G>,\n");
+    rust.push_str(MAPPED_RUST);
+    let kinds_bound: Vec<String> = HELD.iter().map(|(kind, _)| *kind).chain(COUNTED_HELD.iter().map(|counted| counted.kind)).chain(QUERY_KINDS.iter().copied()).chain(["Fence", "Mapping"]).map(|kind| format!("{kind}: Send + Sync")).collect();
     // (A context's counted objects end before the contexts, the screen's after them.)
     let counted_maps = |by_context: bool| -> String { COUNTED_HELD.iter().filter(|counted| counted.by_context == by_context).map(|counted| format!("    /// The glue's handle of each {} Mesa holds (one for all of Mesa's references), by key.\n    pub {}: Map<Arc<G::{}>>,\n", counted.kind, counted.field, counted.kind)).collect() };
     let new_counted = |by_context: bool| -> String { COUNTED_HELD.iter().filter(|counted| counted.by_context == by_context).map(|counted| format!("            {}: Map::default(),\n", counted.field)).collect() };
@@ -2398,14 +2570,14 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
         let _ = writeln!(held_arms, "                {} => {{}}", others.join(" | "));
     }
     let (new_context_counted, new_screen_counted) = (new_counted(true), new_counted(false) + "            fences: Map::default(),\n");
-    let maps: String = HELD.iter().skip(1).map(|(kind, field)| format!("    /// Each {kind} Mesa holds, by key.\n    pub {field}: Map<G::{kind}>,\n")).collect::<String>() + "    /// Each query Mesa holds, by its key for its life, as the kind it is now.\n    pub queries: Map<HeldQuery<G>>,\n";
-    let new_maps: String = HELD.iter().skip(1).map(|(_, field)| format!("            {field}: Map::default(),\n")).collect::<String>() + "            queries: Map::default(),\n";
+    let maps: String = HELD.iter().skip(1).map(|(kind, field)| format!("    /// Each {kind} Mesa holds, by key.\n    pub {field}: Map<G::{kind}>,\n")).collect::<String>() + "    /// Each query Mesa holds, by its key for its life, as the kind it is now.\n    pub queries: Map<HeldQuery<G>>,\n    /// Each mapping Mesa holds, by key, until its unmap.\n    pub mappings: Map<HeldMapping<G>>,\n";
+    let new_maps: String = HELD.iter().skip(1).map(|(_, field)| format!("            {field}: Map::default(),\n")).collect::<String>() + "            queries: Map::default(),\n            mappings: Map::default(),\n";
     let header_rust = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
     let rust_file = format!(
         "{header_rust}//! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the\n//! screen's names, the readers of plain answers, the resources, sampler views and stream output targets made, bound and let go, the framebuffer, the programs of each stage, the draws and the blits. Each entry of\n//! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,\n//! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.\n//! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the\n//! implementation's call alone), and every value of the implementation is dropped under a guard: a panic of the\n//! implementation is answered as a refusal and never reaches C.\n\nuse std::sync::Arc;\n\nuse wcontainers_gallium::{{Gallium, GalliumContext, values}};\n\nuse crate::flat::*;\nuse crate::held::{{Held, Keys, ObjectKind, flag}};\nuse crate::registry::{{self, Map, Shield}};\n\n/// An implementation the glue can serve: its objects may be used from Mesa's threads.\n///\n/// Its programs are the Mesa compiler bridge's: Mesa gives a driver its own `nir_shader`, which only the bridge's received\n/// program holds.\npub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, {}> + Send + Sync + 'static {{}}\n\nimpl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, {}> + Send + Sync + 'static> Servable for G {{}}\n\n/// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES).\n///\n/// Mesa's own drivers keep their names in buffers of fixed size too.\npub const BYTES: usize = 256;\n\n/// The bytes the implementation gives Mesa (a name), as serve.c's `struct wc_bytes`.\n///\n/// C keeps all BYTES and reads them as text, which ends at the first zero byte.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct Bytes {{\n    /// The bytes, zero after those given.\n    pub bytes: [u8; BYTES],\n}}\n\nimpl Bytes {{\n    /// The first BYTES of `given`, zero after them.\n    pub fn of(given: &[u8]) -> Bytes {{\n        let mut bytes = [0; BYTES];\n        for (to, from) in bytes.iter_mut().zip(given) {{\n            *to = *from;\n        }}\n        Bytes {{ bytes }}\n    }}\n}}\n\n/// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).\n#[repr(C)]\npub struct Table {{\n{table}}}\n\n/// A screen being served.\n///\n/// The objects Mesa holds by key, the implementation, and the table its trampolines call. Its fields drop as declared:\n/// the states, the contexts' counted objects (Mesa ends each while its context lives), the contexts, the screen's\n/// counted objects they may use, the screen.\npub struct Served<G: Servable> {{\n{maps}{context_counted}    /// Each context Mesa holds, by key.\n    pub contexts: Map<G::Context>,\n{screen_counted}    /// The implementation (dropped under a guard).\n    pub screen: Shield<G>,\n    /// The table serve.c's trampolines call; it lives as long as the screen is served.\n    pub table: Table,\n}}\n\nimpl<G: Servable> Served<G> {{\n    /// A screen of the implementation, with nothing held yet.\n    pub fn new(screen: G) -> Served<G> {{\n        Served {{\n{new_maps}{new_context_counted}            contexts: Map::default(),\n{new_screen_counted}            screen: Shield::new(screen),\n            table: Table {{\n{filled}            }},\n        }}\n    }}\n\n    /// The objects a call's plain data names (`keys`) that the glue holds, each by its handle.\n    ///\n    /// An object not held here, or of a kind no map lends (a context), is not: the owned value naming one is refused.\n    /// Client memory is held apart, by the entry that copied it.\n    pub fn held(&self, keys: &Keys) -> Held<G> {{\n        let mut held = Held::new();\n        for &(kind, key) in &keys.objects {{\n            match kind {{\n{held_arms}            }}\n        }}\n        held\n    }}\n}}\n\n#[cfg(mesa)]\n#[expect(unsafe_code, reason = \"serve.c defines wc_screen_create as declared here\")]\nunsafe extern \"C\" {{\n    fn wc_screen_create(key: usize, table: *const Table) -> usize;\n}}\n\n/// Serves an implementation: the address of the `struct pipe_screen` Mesa calls (a number Rust never follows), or None\n/// where C could not allocate it.\n#[cfg(mesa)]\npub fn serve<G: Servable>(screen: G) -> Option<usize> {{\n    let served = Arc::new(Served::new(screen));\n    let key = registry::keep_screen(Arc::clone(&served));\n    #[expect(unsafe_code, reason = \"serve.c: wc_screen_create takes the screen's key and a pointer to its table, which lives as long as the screen is served (the Arc kept in the registry until the screen's destroy), reads only the table's address and allocates the C screen\")]\n    // SAFETY: our own C function, given a number and a pointer to our own table, kept alive by the registry.\n    let address = unsafe {{ wc_screen_create(key, &raw const served.table) }};\n    if address == 0 {{\n        let _ = registry::take_screen::<Served<G>>(key);\n        return None;\n    }}\n    Some(address)\n}}\n\n{rust}",
         kinds_bound.join(", "),
         kinds_bound.join(", "),
-    ) + UNIT_TESTS.strip_suffix("}\n").unwrap_or(UNIT_TESTS) + &deleting_tests() + DRAW_TESTS + TARGET_TESTS + BLIT_TESTS + READS_TESTS + QUERY_TESTS + FENCE_TESTS + SUBDATA_TESTS + TEXTURE_SUBDATA_TESTS + MIPMAP_TESTS + CLEAR_TESTS + CLEAR_SURFACE_TESTS + BUFFER_TESTS + IMAGE_TESTS + "}\n";
+    ) + UNIT_TESTS.strip_suffix("}\n").unwrap_or(UNIT_TESTS) + &deleting_tests() + DRAW_TESTS + TARGET_TESTS + BLIT_TESTS + READS_TESTS + QUERY_TESTS + FENCE_TESTS + SUBDATA_TESTS + TEXTURE_SUBDATA_TESTS + MIPMAP_TESTS + CLEAR_TESTS + CLEAR_SURFACE_TESTS + BUFFER_TESTS + IMAGE_TESTS + MAPPING_TESTS + "}\n";
     // C.
     let mut c = String::new();
     let _ = writeln!(c, "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n/* The serving glue's first slice: one trampoline per pointer, flattening what Mesa passes and calling Rust's table\n * by value; C frees what it allocated only when Rust answers that it was live. */\n#include <stdatomic.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\n#include \"pipe/p_context.h\"\n#include \"pipe/p_defines.h\"\n#include \"pipe/p_screen.h\"\n#include \"pipe/p_state.h\"\n#include \"compiler/nir/nir.h\"\n#include \"util/ralloc.h\"\n#include \"util/format/u_format.h\"\n\n#include \"flat.h\"\n#include \"table.h\"\n");
@@ -2443,8 +2615,9 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
         let _ = writeln!(c_table, "    {ret} (*{name})(uintptr_t screen, uintptr_t context{params});");
     }
     c_table.push_str(CAPS_TABLE_C);
+    c_table.push_str(MAPPED_TABLE_C);
     // (Rust's table in a header of its own: serve.c's, and the stub table of the direct crate's own C test.)
-    let table_h = format!("/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n/* Rust's table as serve.c calls it (serve.rs `Table`, the same order), and the bytes of a name Rust gives. */\n#ifndef WC_GALLIUM_TABLE_H\n#define WC_GALLIUM_TABLE_H\n\n#include <stdint.h>\n\n#include \"flat.h\"\n\n/* The program a stage's state carries (Mesa's compiler/nir/nir.h). */\nstruct nir_shader;\n\n/* The most bytes of a name kept (serve.rs BYTES), and the bytes Rust gives (serve.rs `Bytes`). */\n#define WC_BYTES 256\n\nstruct wc_bytes {{\n    uint8_t bytes[WC_BYTES];\n}};\n\nstruct wc_table {{\n{c_table}}};\n\n/* serve.c's: the address of a screen served through `table` under `key`; 0 where C could not allocate it. */\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table);\n\n#endif\n");
+    let table_h = format!("/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n/* Rust's table as serve.c calls it (serve.rs `Table`, the same order), and the bytes of a name Rust gives. */\n#ifndef WC_GALLIUM_TABLE_H\n#define WC_GALLIUM_TABLE_H\n\n#include <stdint.h>\n\n#include \"flat.h\"\n\n/* The program a stage's state carries (Mesa's compiler/nir/nir.h). */\nstruct nir_shader;\n\n/* The most bytes of a name kept (serve.rs BYTES), and the bytes Rust gives (serve.rs `Bytes`). */\n#define WC_BYTES 256\n\nstruct wc_bytes {{\n    uint8_t bytes[WC_BYTES];\n}};\n\n/* What a map's entry answers (serve.rs `Lent`): the mapping's key (0 for none), how many bytes it lends, the strides. */\nstruct wc_lent {{\n    uintptr_t key;\n    uintptr_t length;\n    uint32_t stride;\n    uint64_t layer_stride;\n}};\n\nstruct wc_table {{\n{c_table}}};\n\n/* serve.c's: the address of a screen served through `table` under `key`; 0 where C could not allocate it. */\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table);\n\n#endif\n");
     let _ = writeln!(c, "struct wc_screen {{\n    struct pipe_screen base;\n    uintptr_t key;\n    const struct wc_table *table;\n    /* What the screen holds of C's (its list's first and last), and the lock of that list alone, held while a link is\n     * put in or taken out, never while code of either side runs. */\n    struct wc_link held;\n    atomic_flag held_lock;\n{kept_fields}}};\n\nstruct wc_context {{\n    struct pipe_context base;\n    uintptr_t key;\n    struct wc_screen *screen;\n    struct wc_link link;\n}};\n\nstatic void wc_context_pointers(struct pipe_context *pipe);\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table);\nsize_t wc_table_size(void);\n\n/* Bytes Rust gave, copied into `kept` (WC_BYTES + 1 bytes, zero, so the text ends there at the latest). */\nstatic void wc_bytes_kept(const struct wc_bytes given, char *kept)\n{{\n    memcpy(kept, given.bytes, WC_BYTES);\n}}\n");
     let _ = writeln!(c, "{HELD_C}");
     let trampolines: Vec<(&str, &str, String)> = SLICE.iter().map(|(structure, pointer, how)| Ok((*structure, *pointer, c_trampoline(structure, pointer, *how)?))).collect::<Result<_, String>>()?;
@@ -2454,13 +2627,28 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
     }
     c.push('\n');
     c.push_str(&counts_c()?);
+    c.push_str(MAPPING_C);
+    c.push('\n');
     let mut context_pointers = String::new();
     let mut screen_pointers = String::new();
+    let mut vtbl_pointers = String::new();
     for (structure, pointer, trampoline) in &trampolines {
         c.push_str(trampoline);
         c.push('\n');
         let line = format!("    pipe->{pointer} = wc_{};\n", entry_name(structure, pointer));
-        if *structure == "pipe_screen" { screen_pointers.push_str(&line.replace("pipe->", "screen->")) } else { context_pointers.push_str(&line) }
+        match *structure {
+            "pipe_screen" => screen_pointers.push_str(&line.replace("pipe->", "screen->")),
+            "u_transfer_vtbl" => vtbl_pointers.push_str(&format!("    .{pointer} = wc_{},\n", entry_name(structure, pointer))),
+            _ => context_pointers.push_str(&line),
+        }
+    }
+    // (A pointer the same as another is set to that one's trampoline.)
+    for (structure, pointer) in SAME_AS {
+        let (other_structure, other) = same_as(structure, pointer)?;
+        if !SLICE.iter().any(|(s, p, _)| s == &other_structure && p == &other) {
+            return Err(format!("{structure}.{pointer}: the same as {other_structure}.{other}, which no trampoline serves"));
+        }
+        vtbl_pointers.push_str(&format!("    .{pointer} = wc_{},\n", entry_name(other_structure, other)));
     }
     // (Mesa's own functions, after the trampolines; each header once.)
     let mut mesa_headers = String::new();
@@ -2476,8 +2664,8 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
         return Err("serve.c: no include of util/ralloc.h to put Mesa's headers after".to_string());
     }
     c = c.replacen("#include \"util/ralloc.h\"\n", &format!("#include \"util/ralloc.h\"\n{mesa_headers}"), 1);
-    let _ = writeln!(c, "static void wc_context_pointers(struct pipe_context *pipe)\n{{\n{context_pointers}}}\n\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)\n{{\n    struct wc_screen *s = wc_calloc(1, sizeof *s);\n    if (!s)\n        return 0;\n    s->key = key;\n    s->table = table;\n    /* (The list's own prev is written as links come and go, and never read: zero.) */\n    s->held.next = &s->held;\n    atomic_flag_clear(&s->held_lock);\n    struct pipe_screen *screen = &s->base;\n{screen_pointers}{CAPS_C}{kept_asked}    return (uintptr_t)screen;\n}}\n\n/* The table's size, which the Rust side checks against its own. */\nsize_t wc_table_size(void)\n{{\n    return sizeof(struct wc_table);\n}}");
-    Ok((rust_file, c, table_h, format!("GALLIUM SERVED: {} pointers of the slice (of {} planned): {} by a trampoline, {} with Mesa's own function\n", SLICE.len() + MESA_FILLED.len(), PLAN.len(), SLICE.len(), MESA_FILLED.len())))
+    let _ = writeln!(c, "/* The transfer helper's table (Mesa's u_transfer_helper.h), whose functions Mesa's own texture_map, texture_unmap and\n * transfer_flush_region call. */\nstatic const struct u_transfer_vtbl wc_transfer_vtbl = {{\n{vtbl_pointers}}};\n\nstatic void wc_context_pointers(struct pipe_context *pipe)\n{{\n{context_pointers}}}\n\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)\n{{\n    struct wc_screen *s = wc_calloc(1, sizeof *s);\n    if (!s)\n        return 0;\n    s->key = key;\n    s->table = table;\n    /* (The list's own prev is written as links come and go, and never read: zero.) */\n    s->held.next = &s->held;\n    atomic_flag_clear(&s->held_lock);\n    struct pipe_screen *screen = &s->base;\n{screen_pointers}    /* (Mesa's u_transfer_helper_create writes the helper it allocates before it returns it: it answers no failure.) */\n    screen->transfer_helper = u_transfer_helper_create(&wc_transfer_vtbl, 0);\n{CAPS_C}{kept_asked}    return (uintptr_t)screen;\n}}\n\n/* The table's size, which the Rust side checks against its own. */\nsize_t wc_table_size(void)\n{{\n    return sizeof(struct wc_table);\n}}");
+    Ok((rust_file, c, table_h, format!("GALLIUM SERVED: {} pointers of the slice (of {} planned): {} by a trampoline, {} with Mesa's own function, {} the same as another's\n", SLICE.len() + MESA_FILLED.len() + SAME_AS.len(), PLAN.len(), SLICE.len(), MESA_FILLED.len(), SAME_AS.len())))
 }
 
 #[cfg(test)]

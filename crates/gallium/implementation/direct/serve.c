@@ -13,6 +13,7 @@
 #include "compiler/nir/nir.h"
 #include "util/ralloc.h"
 #include "util/u_sample_positions.h"
+#include "util/u_transfer_helper.h"
 #include "util/format/u_format.h"
 
 #include "flat.h"
@@ -287,6 +288,11 @@ static void wc_set_vertex_buffers(struct pipe_context *pipe, unsigned count, con
 static void wc_set_shader_buffers(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, const struct pipe_shader_buffer *buffers, unsigned writable_bitmask);
 static void wc_set_shader_images(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, unsigned unbind_num_trailing_slots, const struct pipe_image_view *images);
 static void wc_set_constant_buffer(struct pipe_context *pipe, mesa_shader_stage shader, unsigned index, const struct pipe_constant_buffer *buf);
+static void *wc_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *box, struct pipe_transfer **out_transfer);
+static void wc_buffer_unmap(struct pipe_context *pipe, struct pipe_transfer *transfer);
+static void *wc_transfer_map(struct pipe_context *pipe, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *box, struct pipe_transfer **out_transfer);
+static void wc_transfer_unmap(struct pipe_context *pipe, struct pipe_transfer *transfer);
+static void wc_transfer_flush_region(struct pipe_context *pipe, struct pipe_transfer *transfer, const struct pipe_box *box);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
 static void wc_resource_reference(struct pipe_resource *object)
@@ -306,6 +312,44 @@ static void wc_sampler_view_unreference(struct pipe_context *owner, struct pipe_
 {
     if (--object->reference.count == 0)
         wc_sampler_view_destroy(owner, object);
+}
+
+/* A mapping lent to Mesa: Mesa's transfer, the key of the glue's mapping, how many bytes are lent, and the bytes: those
+ * lent, then as many of C's own. */
+struct wc_transfer {
+    struct pipe_transfer base;
+    uintptr_t key;
+    size_t length;
+    struct wc_link link;
+    uint8_t bytes[];
+};
+
+/* The bytes of a mapping Rust holds (`lent`, key 0 for none), lent to Mesa through a transfer of C's; NULL where none is
+ * made or C could not allocate (Rust then gives the mapping back). */
+static void *wc_lend(struct wc_context *c, struct wc_lent lent, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *box, struct pipe_transfer **out_transfer)
+{
+    if (!lent.key)
+        return NULL;
+    struct wc_transfer *t = NULL;
+    if (lent.length <= (SIZE_MAX - sizeof *t) / 2)
+        t = wc_calloc(1, sizeof *t + 2 * lent.length);
+    const uint8_t copied = c->screen->table->mapped_bytes(c->screen->key, c->key, lent.key, t ? t->bytes : NULL, t ? lent.length : 0);
+    if (!t || !copied) {
+        free(t);
+        return NULL;
+    }
+    t->key = lent.key;
+    t->length = lent.length;
+    wc_resource_reference(resource);
+    t->base.resource = resource;
+    t->base.level = level;
+    t->base.usage = usage;
+    t->base.box = *box;
+    t->base.stride = lent.stride;
+    t->base.layer_stride = lent.layer_stride;
+    wc_hold(c->screen, &t->link, t);
+    *out_transfer = &t->base;
+    return t->bytes;
 }
 
 static struct pipe_context *wc_context_create(struct pipe_screen *screen, void *priv, unsigned flags)
@@ -334,6 +378,7 @@ static void wc_screen_destroy(struct pipe_screen *screen)
     struct wc_screen *s = (struct wc_screen *)screen;
     /* The table is Rust's and ends with the screen: nothing of it is read after the call. */
     if (s->table->screen_destroy(s->key, 0)) {
+        u_transfer_helper_destroy(screen->transfer_helper);
         wc_let_go_all(s);
         free(s);
     }
@@ -1263,6 +1308,91 @@ static void wc_set_constant_buffer(struct pipe_context *pipe, mesa_shader_stage 
     free(copied_buf_user_buffer);
 }
 
+static void *wc_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *box, struct pipe_transfer **out_transfer)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!out_transfer)
+        return NULL;
+    *out_transfer = NULL;
+    if (!resource || !box)
+        return NULL;
+    struct wc_flat_pipe_box flat_box;
+    wc_flat_pipe_box_from(box, &flat_box);
+    const struct wc_lent lent = c->screen->table->buffer_map(c->screen->key, c->key, wc_key_of_resource(resource), level, usage, flat_box);
+    return wc_lend(c, lent, resource, level, usage, box, out_transfer);
+}
+
+static void wc_buffer_unmap(struct pipe_context *pipe, struct pipe_transfer *transfer)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!transfer)
+        return;
+    struct wc_transfer *t = (struct wc_transfer *)transfer;
+    /* The lent bytes copied into C's own once: Mesa may still write the lent ones. */
+    memcpy(t->bytes + t->length, t->bytes, t->length);
+    if (c->screen->table->buffer_unmap(c->screen->key, c->key, t->key, t->bytes + t->length, t->length)) {
+        struct pipe_resource *resource = t->base.resource;
+        wc_let_go(c->screen, &t->link);
+        wc_resource_unreference(&c->screen->base, resource);
+    }
+}
+
+static void *wc_transfer_map(struct pipe_context *pipe, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *box, struct pipe_transfer **out_transfer)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!out_transfer)
+        return NULL;
+    *out_transfer = NULL;
+    if (!resource || !box)
+        return NULL;
+    struct wc_flat_pipe_box flat_box;
+    wc_flat_pipe_box_from(box, &flat_box);
+    const struct wc_lent lent = c->screen->table->transfer_map(c->screen->key, c->key, wc_key_of_resource(resource), level, usage, flat_box);
+    return wc_lend(c, lent, resource, level, usage, box, out_transfer);
+}
+
+static void wc_transfer_unmap(struct pipe_context *pipe, struct pipe_transfer *transfer)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!transfer)
+        return;
+    struct wc_transfer *t = (struct wc_transfer *)transfer;
+    /* The lent bytes copied into C's own once: Mesa may still write the lent ones. */
+    memcpy(t->bytes + t->length, t->bytes, t->length);
+    if (c->screen->table->transfer_unmap(c->screen->key, c->key, t->key, t->bytes + t->length, t->length)) {
+        struct pipe_resource *resource = t->base.resource;
+        wc_let_go(c->screen, &t->link);
+        wc_resource_unreference(&c->screen->base, resource);
+    }
+}
+
+static void wc_transfer_flush_region(struct pipe_context *pipe, struct pipe_transfer *transfer, const struct pipe_box *box)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!transfer || !box)
+        return;
+    struct wc_transfer *t = (struct wc_transfer *)transfer;
+    /* The lent bytes copied into an allocation of C's own once: Mesa may still write the lent ones. */
+    uint8_t *written = wc_calloc(t->length ? t->length : 1, 1);
+    if (!written)
+        return;
+    memcpy(written, t->bytes, t->length);
+    struct wc_flat_pipe_box flat_box;
+    wc_flat_pipe_box_from(box, &flat_box);
+    c->screen->table->transfer_flush_region(c->screen->key, c->key, t->key, written, t->length, flat_box);
+    free(written);
+}
+
+/* The transfer helper's table (Mesa's u_transfer_helper.h), whose functions Mesa's own texture_map, texture_unmap and
+ * transfer_flush_region call. */
+static const struct u_transfer_vtbl wc_transfer_vtbl = {
+    .transfer_map = wc_transfer_map,
+    .transfer_unmap = wc_transfer_unmap,
+    .transfer_flush_region = wc_transfer_flush_region,
+    .resource_create = wc_resource_create,
+    .resource_destroy = wc_resource_destroy,
+};
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -1343,7 +1473,12 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->set_shader_buffers = wc_set_shader_buffers;
     pipe->set_shader_images = wc_set_shader_images;
     pipe->set_constant_buffer = wc_set_constant_buffer;
+    pipe->buffer_map = wc_buffer_map;
+    pipe->buffer_unmap = wc_buffer_unmap;
     pipe->get_sample_position = u_default_get_sample_position;
+    pipe->texture_map = u_transfer_helper_transfer_map;
+    pipe->texture_unmap = u_transfer_helper_transfer_unmap;
+    pipe->transfer_flush_region = u_transfer_helper_transfer_flush_region;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)
@@ -1368,6 +1503,8 @@ uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)
     screen->fence_reference = wc_fence_reference;
     screen->fence_finish = wc_fence_finish;
     screen->flush_frontbuffer = wc_flush_frontbuffer;
+    /* (Mesa's u_transfer_helper_create writes the helper it allocates before it returns it: it answers no failure.) */
+    screen->transfer_helper = u_transfer_helper_create(&wc_transfer_vtbl, 0);
     for (int32_t stage = 0; stage < MESA_SHADER_MESH_STAGES; stage++) {
         const struct wc_flat_pipe_shader_caps flat = table->shader_caps(key, 0, stage);
         wc_flat_pipe_shader_caps_to(&flat, (struct pipe_shader_caps *)&screen->shader_caps[stage]);

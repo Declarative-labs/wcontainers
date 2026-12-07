@@ -17,6 +17,14 @@ struct wc_bytes {
     uint8_t bytes[WC_BYTES];
 };
 
+/* What a map's entry answers (serve.rs `Lent`): the mapping's key (0 for none), how many bytes it lends, the strides. */
+struct wc_lent {
+    uintptr_t key;
+    uintptr_t length;
+    uint32_t stride;
+    uint64_t layer_stride;
+};
+
 struct wc_table {
     uintptr_t (*context_create)(uintptr_t screen, uintptr_t context, uintptr_t priv, uint32_t flags);
     uint8_t (*screen_destroy)(uintptr_t screen, uintptr_t context);
@@ -105,9 +113,15 @@ struct wc_table {
     void (*set_shader_buffers)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, uint32_t count, uint8_t buffers_given, const struct wc_flat_pipe_shader_buffer *buffers, uint32_t writable_bitmask);
     void (*set_shader_images)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, uint32_t count, uint32_t unbind_num_trailing_slots, uint8_t images_given, const struct wc_flat_pipe_image_view *images);
     void (*set_constant_buffer)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t index, uint8_t buf_given, struct wc_flat_pipe_constant_buffer buf, const uint8_t *buf_user_buffer, uintptr_t buf_user_buffer_length);
+    struct wc_lent (*buffer_map)(uintptr_t screen, uintptr_t context, uintptr_t resource, uint32_t level, uint32_t usage, struct wc_flat_pipe_box box);
+    uint8_t (*buffer_unmap)(uintptr_t screen, uintptr_t context, uintptr_t mapping, const uint8_t *written, uintptr_t length);
+    struct wc_lent (*transfer_map)(uintptr_t screen, uintptr_t context, uintptr_t resource, uint32_t level, uint32_t usage, struct wc_flat_pipe_box box);
+    uint8_t (*transfer_unmap)(uintptr_t screen, uintptr_t context, uintptr_t mapping, const uint8_t *written, uintptr_t length);
+    void (*transfer_flush_region)(uintptr_t screen, uintptr_t context, uintptr_t mapping, const uint8_t *written, uintptr_t length, struct wc_flat_pipe_box box);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
+    uint8_t (*mapped_bytes)(uintptr_t screen, uintptr_t context, uintptr_t mapping, uint8_t *bytes, uintptr_t length);
 };
 
 /* serve.c's: the address of a screen served through `table` under `key`; 0 where C could not allocate it. */

@@ -10,7 +10,25 @@ use std::sync::{Arc, Mutex, PoisonError};
 use wcontainers_gallium::*;
 
 /// The bytes of every mapping the recording implementation lends.
-const MAPPED_BYTES: usize = 64;
+pub const MAPPED_BYTES: usize = 64;
+
+/// A mapping the recording implementation lends: its bytes and strides, each a value of the mapping's own number
+/// (`mapped_bytes`, `mapped_strides`).
+fn mapped(mapping: Object) -> Mapped<Object> {
+    let (stride, layer_stride) = mapped_strides(mapping.number);
+    Mapped { bytes: mapped_bytes(mapping.number), stride, layer_stride, mapping }
+}
+
+/// The bytes of the mapping numbered `number`: MAPPED_BYTES of them, each its own value and none zero.
+pub fn mapped_bytes(number: usize) -> Vec<u8> {
+    (0..MAPPED_BYTES).map(|at| u8::try_from((number * 67 + at) % 255 + 1).unwrap_or(u8::MAX)).collect()
+}
+
+/// The strides of the mapping numbered `number`: each past 16 bits (the layer's past 32), with its top bit set.
+pub fn mapped_strides(number: usize) -> (u32, u64) {
+    let number = u32::try_from(number).unwrap_or(u32::MAX) & 0xffff;
+    (0x8001_0000 | number, 0x8000_0001_0000_0000 | u64::from(number))
+}
 
 /// How the drops of a log's values behave.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -474,7 +492,7 @@ impl GalliumContext for RecordingContext {
     fn buffer_map(&self, resource: &Arc<<Self::Screen as Gallium>::Resource>, level: u32, usage: values::MapFlags, arg4: &PipeBox) -> Option<Mapped<<Self::Screen as Gallium>::Mapping>> {
         self.log.record(format!("buffer_map resource {resource:?} level {level:?} usage {usage:?} arg4 {arg4:?}"));
         self.log.keep(resource);
-        Some(Mapped { mapping: self.log.made("Mapping"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })
+        self.log.object("Mapping").map(mapped)
     }
 
     fn buffer_subdata(&self, arg1: &Arc<<Self::Screen as Gallium>::Resource>, usage: values::MapFlags, offset: u32, data: &[u8]) {
@@ -799,7 +817,7 @@ impl GalliumContext for RecordingContext {
     fn helper_transfer_map(&self, prsc: &Arc<<Self::Screen as Gallium>::Resource>, level: u32, usage: values::MapFlags, box_: &PipeBox) -> Option<Mapped<<Self::Screen as Gallium>::Mapping>> {
         self.log.record(format!("helper_transfer_map prsc {prsc:?} level {level:?} usage {usage:?} box_ {box_:?}"));
         self.log.keep(prsc);
-        Some(Mapped { mapping: self.log.made("Mapping"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })
+        self.log.object("Mapping").map(mapped)
     }
 
     fn helper_transfer_unmap(&self, ptrans: <Self::Screen as Gallium>::Mapping, written: &[u8]) {

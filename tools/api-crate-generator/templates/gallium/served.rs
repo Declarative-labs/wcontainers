@@ -52,6 +52,7 @@ unsafe extern "C" {
     fn wc_caller_clear_surfaces(first: usize, second: usize) -> i32;
     fn wc_caller_buffers(first: usize, second: usize) -> i32;
     fn wc_caller_images(first: usize, second: usize) -> i32;
+    fn wc_caller_mappings(first: usize, second: usize, seen: *mut u8, numbers: *mut u64) -> i32;
     fn wc_caller_frontbuffer(first: usize, second: usize) -> i32;
     fn wc_caller_queries(first: usize, second: usize, ready: i32) -> i32;
     fn wc_caller_query_result_size() -> usize;
@@ -1340,6 +1341,72 @@ fn vertex_and_shader_buffers_set_as_given() {
 #[test]
 fn shader_images_set_as_given() {
     panicking_runs(&["images".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Mappings lent to Mesa and given back (caller.c's `wc_caller_mappings`): a buffer's by buffer_map and buffer_unmap, a
+/// texture's through Mesa's own texture_map and texture_unmap (the transfer helper's transfer_map and transfer_unmap),
+/// Mesa given each mapping's bytes and strides as the implementation made them, and the implementation given each back
+/// with the bytes Mesa wrote last, and a flush's bytes and box as Mesa wrote and gave them; each map with no transfer
+/// asked, no box, no resource or a resource of another screen reaching nothing; a map whose transfer C could not
+/// allocate given back at once with its bytes unchanged; a mapping left at the screen's end ended with it. Nothing is left.
+/// A process of its own.
+#[test]
+fn mappings_lent_written_and_given_back() {
+    panicking_runs(&["mappings".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs the mappings' run in the process `one_panicking_run` makes for it; None for a run of another name.
+fn mappings_run(run: &str) -> Option<Result<(), String>> {
+    use wcontainers_gallium::values::MapFlags;
+    use wcontainers_gallium_recording::{MAPPED_BYTES, Object, mapped_bytes, mapped_strides};
+    if run != "mappings" {
+        return None;
+    }
+    Some((|| -> Result<(), String> {
+        let (first, second) = (Recording::new(), Recording::new());
+        let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+        let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+        let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+        let mut seen = vec![0_u8; 2 * MAPPED_BYTES];
+        let mut numbers = [0_u64; 4];
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_mappings takes the two addresses serve returned (serve.c's live struct pipe_screen), writes two mappings' bytes to `seen` and four numbers to `numbers`, and destroys both screens")]
+        // SAFETY: both addresses are screens serve made just now, not yet destroyed; `seen` holds two mappings' bytes and
+        // `numbers` four numbers, ours and live for the call.
+        let status = unsafe { wc_caller_mappings(one, two, seen.as_mut_ptr(), numbers.as_mut_ptr()) };
+        same(status, 0, "C's status")?;
+        // (Made in order: the texture, the buffer, then the mappings: the buffer's, the texture's, the one given back at
+        // once, the one left.)
+        let (texture, buffer) = (Object::new("Resource", 0), Object::new("Resource", 1));
+        let mapping = |number: usize| Object::new("Mapping", number);
+        let mut lent = mapped_bytes(2);
+        lent.extend(mapped_bytes(3));
+        same(seen, lent, "the bytes Mesa was lent")?;
+        let ((stride, layer_stride), (texture_stride, texture_layer_stride)) = (mapped_strides(2), mapped_strides(3));
+        same(numbers, [u64::from(stride), layer_stride, u64::from(texture_stride), texture_layer_stride], "the strides Mesa was given")?;
+        let written = |first: u8| (0..MAPPED_BYTES).map(|at| first + u8::try_from(at).unwrap_or(0)).collect::<Vec<u8>>();
+        let (mapped_box, region) = (filled_box(80), filled_box(90));
+        let buffer_made = RESOURCE_FILLED.replace("TextureTarget(162)", "TextureTarget(0)");
+        let expected = vec![
+            PLAIN_CONTEXT.to_string(),
+            RESOURCE_FILLED.to_string(),
+            buffer_made.clone(),
+            format!("buffer_map resource {buffer:?} level 0 usage {:?} arg4 {mapped_box:?}", MapFlags(3)),
+            format!("helper_transfer_flush_region ptrans {:?} written {:?} box_ {region:?}", mapping(2), written(0x80)),
+            format!("buffer_unmap transfer {:?} written {:?}", mapping(2), written(0x40)),
+            format!("helper_transfer_map prsc {texture:?} level 2 usage {:?} box_ {mapped_box:?}", MapFlags(2)),
+            format!("helper_transfer_unmap ptrans {:?} written {:?}", mapping(3), written(0x10)),
+            format!("buffer_map resource {buffer:?} level 0 usage {:?} arg4 {mapped_box:?}", MapFlags(1)),
+            format!("buffer_unmap transfer {:?} written {:?}", mapping(4), mapped_bytes(4)),
+            format!("buffer_map resource {buffer:?} level 0 usage {:?} arg4 {mapped_box:?}", MapFlags(2)),
+            "destroy".to_string(),
+            "destroy".to_string(),
+        ];
+        let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+        same(after(&first_log), Some(expected), "the first screen's implementation")?;
+        same(after(&second_log), Some(vec![buffer_made, "destroy".to_string()]), "the second screen's implementation")?;
+        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
 }
 
 /// Runs the images' run in the process `one_panicking_run` makes for it; None for a run of another name.
@@ -3156,7 +3223,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| release_run(run)).or_else(|| clear_run(run)).or_else(|| clear_surfaces_run(run)).or_else(|| buffers_run(run)).or_else(|| images_run(run)).or_else(|| constant_buffers_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| release_run(run)).or_else(|| clear_run(run)).or_else(|| clear_surfaces_run(run)).or_else(|| buffers_run(run)).or_else(|| images_run(run)).or_else(|| mappings_run(run)).or_else(|| constant_buffers_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {

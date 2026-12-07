@@ -47,6 +47,7 @@ int wc_caller_clear(uintptr_t address);
 int wc_caller_clear_surfaces(uintptr_t first, uintptr_t second);
 int wc_caller_buffers(uintptr_t first, uintptr_t second);
 int wc_caller_images(uintptr_t first, uintptr_t second);
+int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_t *numbers);
 int wc_caller_constant_buffers(uintptr_t first, uintptr_t second);
 int wc_caller_frontbuffer(uintptr_t first, uintptr_t second);
 int wc_caller_queries(uintptr_t first, uintptr_t second, int ready);
@@ -1516,6 +1517,112 @@ int wc_caller_images(uintptr_t first, uintptr_t second)
         wc_gallium_refuse_allocation(-1);
         images[1].resource = other;
         ctx->set_shader_images(ctx, stage, top + 61, 2, top + 62, images);
+    }
+    if (other)
+        resource_let_go(two, other);
+    if (buffer)
+        resource_let_go(one, buffer);
+    if (texture)
+        resource_let_go(one, texture);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
+    return status;
+}
+
+/* The bytes of one mapping wc_caller_mappings reads (the recording implementation's MAPPED_BYTES). */
+#define WC_MAPPED_BYTES 64
+
+/* Mappings through a context of the first screen (tests/served.rs's `mappings_run`): its buffer mapped for reading and
+ * writing with a box of values of its own (`filled_box` from 80), its lent bytes read into `seen` and its strides into
+ * `numbers`, then written, flushed through Mesa's own transfer_flush_region with another box (from 90), written again and
+ * given back; its texture mapped for writing at level 2 through Mesa's own texture_map (the transfer helper's
+ * transfer_map), read into `seen` after the first and `numbers` after the first two, written and given back through
+ * Mesa's own texture_unmap. Each transfer holds a reference of its resource until its unmap, and is in the screen's list
+ * until then. Then as Mesa never would, each mapping nothing and reaching nothing: no transfer asked, no box, no
+ * resource, the second screen's resource; then C's transfer refused (the mapping made and given back at once); and the
+ * buffer left mapped at the screen's end. 0 when every object was made and every check held, else the number of the
+ * first that did not; everything is let go of and both screens destroyed. */
+int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_t *numbers)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *texture = one->resource_create(one, &templat);
+    templat.target = PIPE_BUFFER;
+    struct pipe_resource *buffer = one->resource_create(one, &templat);
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    if (!ctx || !texture || !buffer || !other) {
+        status = 1;
+    } else {
+        struct pipe_box box, region;
+        filled_box(&box, 80);
+        filled_box(&region, 90);
+        const size_t held = wc_gallium_held(first);
+        struct pipe_transfer *transfer = NULL;
+        uint8_t *bytes = ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_READ_WRITE, &box, &transfer);
+        if (!bytes || !transfer)
+            status = 2;
+        else if (transfer->resource != buffer || transfer->level != 0 || transfer->usage != PIPE_MAP_READ_WRITE || memcmp(&transfer->box, &box, sizeof box) != 0)
+            status = 3;
+        else if (buffer->reference.count != 2 || wc_gallium_held(first) != held + 1)
+            status = 4;
+        if (status == 0) {
+            memcpy(seen, bytes, WC_MAPPED_BYTES);
+            numbers[0] = transfer->stride;
+            numbers[1] = transfer->layer_stride;
+            for (unsigned i = 0; i < WC_MAPPED_BYTES; i++)
+                bytes[i] = (uint8_t)(0x80 + i);
+            ctx->transfer_flush_region(ctx, transfer, &region);
+            for (unsigned i = 0; i < WC_MAPPED_BYTES; i++)
+                bytes[i] = (uint8_t)(0x40 + i);
+            ctx->buffer_unmap(ctx, transfer);
+            if (buffer->reference.count != 1 || wc_gallium_held(first) != held)
+                status = 5;
+        }
+        transfer = NULL;
+        bytes = status ? NULL : ctx->texture_map(ctx, texture, 2, PIPE_MAP_WRITE, &box, &transfer);
+        if (status == 0 && (!bytes || !transfer))
+            status = 6;
+        else if (status == 0 && (transfer->resource != texture || transfer->level != 2 || transfer->usage != PIPE_MAP_WRITE || memcmp(&transfer->box, &box, sizeof box) != 0))
+            status = 7;
+        if (status == 0) {
+            memcpy(seen + WC_MAPPED_BYTES, bytes, WC_MAPPED_BYTES);
+            numbers[2] = transfer->stride;
+            numbers[3] = transfer->layer_stride;
+            for (unsigned i = 0; i < WC_MAPPED_BYTES; i++)
+                bytes[i] = (uint8_t)(0x10 + i);
+            ctx->texture_unmap(ctx, transfer);
+            if (texture->reference.count != 1 || wc_gallium_held(first) != held)
+                status = 8;
+        }
+        /* Each refused, mapping nothing: the transfer asked is set to none where one is asked. */
+        if (status == 0 && ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_READ, &box, NULL))
+            status = 9;
+        transfer = (struct pipe_transfer *)&box;
+        if (status == 0 && (ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_READ, NULL, &transfer) || transfer))
+            status = 10;
+        transfer = (struct pipe_transfer *)&box;
+        if (status == 0 && (ctx->buffer_map(ctx, NULL, 0, PIPE_MAP_READ, &box, &transfer) || transfer))
+            status = 11;
+        transfer = (struct pipe_transfer *)&box;
+        if (status == 0 && (ctx->buffer_map(ctx, other, 0, PIPE_MAP_READ, &box, &transfer) || transfer))
+            status = 12;
+        /* C's transfer refused: the implementation's mapping given back at once, unchanged. */
+        wc_gallium_refuse_allocation(0);
+        transfer = (struct pipe_transfer *)&box;
+        if (status == 0 && (ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_READ, &box, &transfer) || transfer))
+            status = 13;
+        wc_gallium_refuse_allocation(-1);
+        if (status == 0 && (buffer->reference.count != 1 || wc_gallium_held(first) != held))
+            status = 14;
+        /* Left mapped: the screen's end frees the transfer. */
+        transfer = NULL;
+        if (status == 0 && !ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_WRITE, &box, &transfer))
+            status = 15;
     }
     if (other)
         resource_let_go(two, other);
