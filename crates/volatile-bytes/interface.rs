@@ -218,6 +218,10 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
     fn combine(&mut self, other: Self)
         requires
             other.spec_view_target().ownership@ == old(self).spec_view_target().ownership@,
+            old(self).spec_view_target().start <= other.spec_view_target().start,
+            other.spec_view_target().start + other.spec_view_target().length <= old(
+                self,
+            ).spec_view_target().start + old(self).spec_view_target().length,
         ensures
             views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
             final(self).spec_view_target().ownership.frac() == old(
@@ -225,40 +229,6 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             ).spec_view_target().ownership.frac() + other.spec_view_target().ownership.frac(),
             final(self).write_log_sequence() == old(self).write_log_sequence()
                 + other.write_log_sequence(),
-    ;
-}
-
-pub trait ExtendableVolatileBytesMut: VolatileBytesMut {
-    type Error;
-
-    /// Whether the bytes are in the state that this error reports, for moving their end to the length.
-    spec fn set_length_error_is_applicable(&self, length: u64, error: Self::Error) -> bool;
-
-    /// The value each byte an extension reveals held at some moment, if the store promises one.
-    spec fn revealed_byte_expectation() -> Option<u8>;
-
-    /// Moves the end of the bytes to the length, keeping their start, and moves nothing when it fails.
-    fn set_length(&mut self, length: u64) -> (set: Result<(), Self::Error>)
-        ensures
-            set is Ok ==> views_bytes_of(*final(self), *old(self), 0, length as int),
-            set is Err ==> *final(self) == *old(self),
-            set matches Err(error) ==> old(self).set_length_error_is_applicable(length, error),
-            final(self).spec_view_target().ownership == old(self).spec_view_target().ownership,
-            writes_only_between(
-                old(self).write_log_sequence(),
-                final(self).write_log_sequence(),
-                old(self).spec_view_target(),
-                old(self).spec_view_target().length,
-                final(self).spec_view_target().length,
-            ),
-            forall|offset: u64, byte: u8|
-                old(self).spec_view_target().length <= offset
-                    < final(self).spec_view_target().length && Self::revealed_byte_expectation()
-                    == Some(byte) ==> #[trigger] ever_holds(
-                    final(self).spec_view_target(),
-                    offset,
-                    Seq::empty().push(byte),
-                ),
     ;
 }
 
@@ -295,22 +265,6 @@ pub open spec fn writes_to(target: MemoryViewTarget, offset: u64, bytes: Seq<u8>
                 value: bytes[index],
             },
     )
-}
-
-/// Whether the later log is the earlier one and then only writes to the target's bytes from `from` up to `to`.
-pub open spec fn writes_only_between(
-    earlier: Seq<crate::memory_allocation::MemoryWrite>,
-    later: Seq<crate::memory_allocation::MemoryWrite>,
-    target: MemoryViewTarget,
-    from: u64,
-    to: u64,
-) -> bool {
-    &&& earlier.is_prefix_of(later)
-    &&& forall|index: int|
-        earlier.len() <= index < later.len() ==> {
-            &&& (#[trigger] later[index]).allocation == target.ownership@
-            &&& target.start + from <= later[index].position < target.start + to
-        }
 }
 
 /// Whether bytes are a view of `length` bytes of other bytes, starting `offset` bytes in.

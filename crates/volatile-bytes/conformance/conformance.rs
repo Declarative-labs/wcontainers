@@ -2,7 +2,7 @@
 
 use wcontainers_byte_sink::ByteSink;
 use wcontainers_byte_source::ByteSource;
-use wcontainers_volatile_bytes::{ExtendableVolatileBytesMut, SharedVolatileBytesMut, VolatileBytesMut};
+use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytesMut};
 
 /// The byte the tests write.
 const WRITTEN: u8 = u8::MAX;
@@ -449,29 +449,6 @@ macro_rules! shared_tests {
         #[test]
         fn copies_overlapping_bytes_of_one_view() {
             $crate::copies_overlapping_bytes_of_one_view($value);
-        }
-    };
-}
-
-/// Truncates the subject to nothing and grows it back, and checks the bytes revealed hold what the store expects.
-pub fn grows_back_with_the_expected_bytes<T: ExtendableVolatileBytesMut>(mut subject: T, expected: Option<u8>) {
-    let length = count_bytes(&subject);
-    subject.write(&vec![WRITTEN; length]);
-    assert!(subject.set_length(u64::MIN).is_ok() && subject.is_empty());
-    assert!(subject.set_length(offset_of(length)).is_ok());
-    assert_eq!(subject.len(), offset_of(length));
-    if let Some(byte) = expected {
-        assert_eq!(read_all(&subject, length), vec![byte; length]);
-    }
-}
-
-/// Runs the suite function above on a value made anew, given the byte its store expects revealed bytes to hold.
-#[macro_export]
-macro_rules! extendable_tests {
-    ($value:expr, $expected:expr) => {
-        #[test]
-        fn grows_back_with_the_expected_bytes() {
-            $crate::grows_back_with_the_expected_bytes($value, $expected);
         }
     };
 }
