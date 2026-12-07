@@ -916,6 +916,33 @@ fn a_resource_description_past_the_ranges_never_reaches_the_system() {
     }
 }
 
+/// CreateTexture1D, CreateTexture2D and CreateTexture3D's pInitialData: one D3D11_SUBRESOURCE_DATA for each subresource
+/// (MipLevels x ArraySize). The calling glue refuses a list of another length with E_INVALIDARG before the system reads
+/// it, and passes one of the length (here one texel of DXGI_FORMAT_R8G8B8A8_UNORM, one subresource).
+#[test]
+fn initial_data_of_another_count_than_the_subresources_never_reaches_the_system() {
+    let _serial = serial();
+    let (device, _context) = stand_in();
+    let invalid = wcontainers_component_object_model::constants::E_INVALIDARG;
+    let texel = SubresourceData { sys_mem: vec![0_u8; 4], sys_mem_pitch: 4, sys_mem_slice_pitch: 4 };
+    for (count, reaches) in [(2, false), (1, true)] {
+        let initial = vec![texel.clone(); count];
+        let before = seen()[0];
+        let answers = [
+            device.create_texture_1d(&reference::texture_1d_desc(1, 1, 1, 28), &initial).err(),
+            device.create_texture_2d(&reference::texture_2d_desc(1, 1, 1, 1, 28), &initial).err(),
+            device.create_texture_3d(&reference::texture_3d_desc(1, 1, 1, 1, 28), &initial).err(),
+        ];
+        if reaches {
+            assert_eq!(answers, [None; 3], "one subresource's data: each is made");
+            assert_eq!(seen()[0], before + 3, "each reached the system");
+        } else {
+            assert_eq!(answers, [Some(invalid); 3], "two subresources' data for one");
+            assert_eq!(seen()[0], before, "none reached the system");
+        }
+    }
+}
+
 /// The calling glue refuses a swap chain description past d3d11.h's and dxgi.h's ranges (lengths.rs `checked_swap_chain`:
 /// no buffer) with E_INVALIDARG before the system reads it, and passes one within them (two 64 by 32 buffers of
 /// DXGI_FORMAT_R8G8B8A8_UNORM, one sample).
@@ -1279,6 +1306,7 @@ fn device_and_context() -> (Library, usize, usize) {
 /// the implementation; given no render target and a null depth stencil view (pDepthStencilView may be NULL), it does too.
 #[test]
 fn what_a_kept_count_ignores_is_never_read_and_a_null_depth_view_is_none() {
+    let _serial = serial();
     const KEEP: u32 = u32::MAX;
     /// An address that is no object of ours and no memory the call may read.
     const NOWHERE: usize = 1 << 6;
@@ -1302,6 +1330,7 @@ fn what_a_kept_count_ignores_is_never_read_and_a_null_depth_view_is_none() {
 /// implementation with no blend factor, and with one given, that one.
 #[test]
 fn a_null_blend_factor_reaches_the_implementation_as_none() {
+    let _serial = serial();
     let (_library, device, context) = device_and_context();
     let place = "ID3D11DeviceContext::OMSetBlendState";
     let from = wcontainers_direct3d_11_recorder::arguments_logged();
@@ -1324,6 +1353,7 @@ fn a_null_blend_factor_reaches_the_implementation_as_none() {
 /// null array nothing, the implementation's objects given back (ID3D11DeviceContext::VSGetConstantBuffers, slot 72).
 #[test]
 fn a_getter_of_objects_writes_null_for_none_and_nothing_through_null() {
+    let _serial = serial();
     const VS_GET_CONSTANT_BUFFERS: u32 = 72;
     let (_library, device, context) = device_and_context();
     let mut out = [usize::from_ne_bytes([0xa5; size_of::<usize>()]); 2];
@@ -1352,6 +1382,7 @@ fn a_getter_of_objects_writes_null_for_none_and_nothing_through_null() {
 /// the room of two, and its five whole in a room of eight).
 #[test]
 fn a_list_asked_how_many_of_answers_its_length_through_null_and_the_number_written_otherwise() {
+    let _serial = serial();
     /// D3D11_VIEWPORT's bytes: six floats.
     const VIEWPORT: usize = 6 * size_of::<f32>();
     let (_library, device, context) = device_and_context();
@@ -1384,6 +1415,7 @@ fn a_list_asked_how_many_of_answers_its_length_through_null_and_the_number_writt
 /// d3dcommon.h declares is refused (E_FAIL) and nothing crosses.
 #[test]
 fn a_device_made_at_a_level_the_defaults_name_crosses_and_one_at_any_other_is_refused() {
+    let _serial = serial();
     use wcontainers_direct3d_common::enumerations as levels;
     let defaults = [
         levels::D3D_FEATURE_LEVEL_11_0,

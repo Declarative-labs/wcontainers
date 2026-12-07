@@ -1085,6 +1085,10 @@ impl Writer<'_, '_> {
         // The limit drive (`suite`): an argument at a glue's limit. A count is `at_u32`; an array is the one element the
         // suite passes, `at` times (none when the suite passes no element); a structure's field pointing at elements is the
         // elements the suite puts there, repeated to `at`.
+        // The null drive: an optional list of bytes or values none (C's null: SetPrivateData's "NULL removes the data").
+        if self.suite_none.get() && ty.trim().starts_with("Option<&[") && !ty.contains("[Option<") {
+            return Some("None".to_string());
+        }
         let limited = self.suite_limit.borrow().iter().find(|(limited, _)| limited == name).map(|(_, how)| how.clone());
         if let Some(how) = limited {
             if how == super::Limited::Count {
@@ -2631,14 +2635,14 @@ impl Writer<'_, '_> {
                     // The null-element drive: the same call with every element of each array of objects that may each be
                     // none passed none (C's null, "unbind this slot"), which both glues must carry to the implementation as
                     // none, the call going on.
-                    if glued.is_some() && inputs.iter().any(|(_, ty)| ty.contains("[Option<")) {
+                    if glued.is_some() && inputs.iter().any(|(_, ty)| ty.contains("[Option<") || ty.trim().starts_with("Option<&[")) {
                         self.suite_none.set(true);
                         *self.seconds.borrow_mut() = Some(Vec::new());
                         let nulled = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
                         *self.seconds.borrow_mut() = None;
                         self.suite_none.set(false);
                         if let Some((nulled_prelude, nulled_call)) = nulled.filter(|(nulled_prelude, nulled_call)| *nulled_prelude != prelude || *nulled_call != call) {
-                            let nulled_label = format!("{label} with every object element none");
+                            let nulled_label = format!("{label} with every object element and optional list none");
                             let nulled_logged = compared(&place, true, &result, &nulled_prelude, &every_noted(&nulled_label, &result, &nulled_call));
                             calls.push((label.clone(), prelude, check(&result, &logged, &scope)));
                             calls.push((nulled_label, nulled_prelude, check(&result, &nulled_logged, &scope)));

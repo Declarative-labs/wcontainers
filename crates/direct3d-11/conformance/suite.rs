@@ -18586,6 +18586,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on AuthenticatedChannel with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k2.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on AuthenticatedChannel with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on AuthenticatedChannel with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on AuthenticatedChannel with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on AuthenticatedChannel
     {
         let noted = answers.len();
@@ -18946,6 +18959,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on BlendState",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on BlendState with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k3.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on BlendState with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on BlendState with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on BlendState with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on BlendState
     {
@@ -19360,6 +19386,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on Buffer",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on Buffer with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k4.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on Buffer with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on Buffer with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on Buffer with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on Buffer
     {
@@ -20237,6 +20276,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on ClassInstance with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k5.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on ClassInstance with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on ClassInstance with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on ClassInstance with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on ClassInstance
     {
         let noted = answers.len();
@@ -20630,6 +20682,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on ClassLinkage with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k6.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on ClassLinkage with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on ClassLinkage with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on ClassLinkage with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on ClassLinkage
     {
         let noted = answers.len();
@@ -20969,6 +21034,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on CommandList with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k7.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on CommandList with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on CommandList with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on CommandList with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on CommandList
     {
         let noted = answers.len();
@@ -21274,6 +21352,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on ComputeShader",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on ComputeShader with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k8.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on ComputeShader with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on ComputeShader with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on ComputeShader with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on ComputeShader
     {
@@ -21636,6 +21727,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on Counter",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on Counter with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k9.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on Counter with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on Counter with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on Counter with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on Counter
     {
@@ -22140,6 +22244,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on CryptoSession",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on CryptoSession with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k10.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on CryptoSession with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on CryptoSession with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on CryptoSession with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on CryptoSession
     {
@@ -22869,6 +22986,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on DepthStencilState with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k12.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on DepthStencilState with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on DepthStencilState with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on DepthStencilState with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on DepthStencilState
     {
         let noted = answers.len();
@@ -23225,6 +23355,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on DepthStencilView",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on DepthStencilView with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k13.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on DepthStencilView with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on DepthStencilView with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on DepthStencilView with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on DepthStencilView
     {
@@ -25564,6 +25707,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11Device::SetPrivateData on Device with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k14.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11Device::SetPrivateData on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11Device::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11Device::SetPrivateData on Device with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11Device::SetPrivateData on Device with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11Device::SetPrivateDataInterface on Device
     {
         let noted = answers.len();
@@ -26396,32 +26552,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // IDXGIDevice2::OfferResources on Device with every object element none
+    // IDXGIDevice2::OfferResources on Device with every object element and optional list none
     {
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
-            let Some(this) = o.k14.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = directx_graphics_infrastructure::Device2::offer_resources(
-                    this,
-                    &[None],
-                    directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
-                );
-                answers.every(format!(
-                    "IDXGIDevice2::OfferResources on Device with every object element none -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice2::OfferResources on Device with every object element none",
-            driven.panicked > panics,
-        );
+        let Some(this) = o.k14.as_ref() else { return false; };
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device2::offer_resources(this, &[None], directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW); answers.every(format!("IDXGIDevice2::OfferResources on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.every_not_called_since(every, "IDXGIDevice2::OfferResources on Device with every object element and optional list none", driven.panicked > panics);
     }
     // IDXGIDevice2::ReclaimResources on Device
     {
@@ -26449,29 +26588,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // IDXGIDevice2::ReclaimResources on Device with every object element none
+    // IDXGIDevice2::ReclaimResources on Device with every object element and optional list none
     {
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
-            let Some(this) = o.k14.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer =
-                    directx_graphics_infrastructure::Device2::reclaim_resources(this, &[None]);
-                answers.every(format!(
-                    "IDXGIDevice2::ReclaimResources on Device with every object element none -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice2::ReclaimResources on Device with every object element none",
-            driven.panicked > panics,
-        );
+        let Some(this) = o.k14.as_ref() else { return false; };
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device2::reclaim_resources(this, &[None]); answers.every(format!("IDXGIDevice2::ReclaimResources on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.every_not_called_since(every, "IDXGIDevice2::ReclaimResources on Device with every object element and optional list none", driven.panicked > panics);
     }
     // IDXGIDevice2::EnqueueSetEvent on Device
     {
@@ -26564,33 +26689,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // IDXGIDevice4::OfferResources1 on Device with every object element none
+    // IDXGIDevice4::OfferResources1 on Device with every object element and optional list none
     {
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
-            let Some(this) = o.k14.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = directx_graphics_infrastructure::Device4::offer_resources1(
-                    this,
-                    &[None],
-                    directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
-                    31_u32,
-                );
-                answers.every(format!(
-                    "IDXGIDevice4::OfferResources1 on Device with every object element none -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice4::OfferResources1 on Device with every object element none",
-            driven.panicked > panics,
-        );
+        let Some(this) = o.k14.as_ref() else { return false; };
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::offer_resources1(this, &[None], directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, 31_u32); answers.every(format!("IDXGIDevice4::OfferResources1 on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.every_not_called_since(every, "IDXGIDevice4::OfferResources1 on Device with every object element and optional list none", driven.panicked > panics);
     }
     // IDXGIDevice4::ReclaimResources1 on Device
     {
@@ -26618,19 +26725,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // IDXGIDevice4::ReclaimResources1 on Device with every object element none
+    // IDXGIDevice4::ReclaimResources1 on Device with every object element and optional list none
     {
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::reclaim_resources1(this, &[None]); answers.every(format!("IDXGIDevice4::ReclaimResources1 on Device with every object element none -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::reclaim_resources1(this, &[None]); answers.every(format!("IDXGIDevice4::ReclaimResources1 on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
     });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice4::ReclaimResources1 on Device with every object element none",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, "IDXGIDevice4::ReclaimResources1 on Device with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11Multithread::Enter on Device
     {
@@ -27921,7 +28024,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext1::VSSetConstantBuffers1 on DeviceContext with every object element none
+    // ID3D11DeviceContext1::VSSetConstantBuffers1 on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -27929,10 +28032,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext1::vs_set_constant_buffers1(this, 41_u32, &[None], &[3_u32], &[34_u32]); answers.every("ID3D11DeviceContext1::VSSetConstantBuffers1 on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext1::VSSetConstantBuffers1 -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext1::vs_set_constant_buffers1(this, 41_u32, &[None], &[3_u32], &[34_u32]); answers.every("ID3D11DeviceContext1::VSSetConstantBuffers1 on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext1::VSSetConstantBuffers1 -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext1::VSSetConstantBuffers1 on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext1::VSSetConstantBuffers1 on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext1::VSSetConstantBuffers1 on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext1::VSSetConstantBuffers1 on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext1::HSSetConstantBuffers1 on DeviceContext
     {
@@ -27973,7 +28076,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext1::HSSetConstantBuffers1 on DeviceContext with every object element none
+    // ID3D11DeviceContext1::HSSetConstantBuffers1 on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -27981,10 +28084,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext1::hs_set_constant_buffers1(this, 41_u32, &[None], &[3_u32], &[34_u32]); answers.every("ID3D11DeviceContext1::HSSetConstantBuffers1 on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext1::HSSetConstantBuffers1 -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext1::hs_set_constant_buffers1(this, 41_u32, &[None], &[3_u32], &[34_u32]); answers.every("ID3D11DeviceContext1::HSSetConstantBuffers1 on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext1::HSSetConstantBuffers1 -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext1::HSSetConstantBuffers1 on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext1::HSSetConstantBuffers1 on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext1::HSSetConstantBuffers1 on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext1::HSSetConstantBuffers1 on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext1::DSSetConstantBuffers1 on DeviceContext
     {
@@ -28025,7 +28128,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext1::DSSetConstantBuffers1 on DeviceContext with every object element none
+    // ID3D11DeviceContext1::DSSetConstantBuffers1 on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -28033,10 +28136,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext1::ds_set_constant_buffers1(this, 41_u32, &[None], &[3_u32], &[34_u32]); answers.every("ID3D11DeviceContext1::DSSetConstantBuffers1 on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext1::DSSetConstantBuffers1 -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext1::ds_set_constant_buffers1(this, 41_u32, &[None], &[3_u32], &[34_u32]); answers.every("ID3D11DeviceContext1::DSSetConstantBuffers1 on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext1::DSSetConstantBuffers1 -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext1::DSSetConstantBuffers1 on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext1::DSSetConstantBuffers1 on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext1::DSSetConstantBuffers1 on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext1::DSSetConstantBuffers1 on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext1::GSSetConstantBuffers1 on DeviceContext
     {
@@ -28077,7 +28180,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext1::GSSetConstantBuffers1 on DeviceContext with every object element none
+    // ID3D11DeviceContext1::GSSetConstantBuffers1 on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -28085,10 +28188,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext1::gs_set_constant_buffers1(this, 41_u32, &[None], &[3_u32], &[34_u32]); answers.every("ID3D11DeviceContext1::GSSetConstantBuffers1 on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext1::GSSetConstantBuffers1 -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext1::gs_set_constant_buffers1(this, 41_u32, &[None], &[3_u32], &[34_u32]); answers.every("ID3D11DeviceContext1::GSSetConstantBuffers1 on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext1::GSSetConstantBuffers1 -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext1::GSSetConstantBuffers1 on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext1::GSSetConstantBuffers1 on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext1::GSSetConstantBuffers1 on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext1::GSSetConstantBuffers1 on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext1::PSSetConstantBuffers1 on DeviceContext
     {
@@ -28129,7 +28232,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext1::PSSetConstantBuffers1 on DeviceContext with every object element none
+    // ID3D11DeviceContext1::PSSetConstantBuffers1 on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -28137,10 +28240,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext1::ps_set_constant_buffers1(this, 41_u32, &[None], &[3_u32], &[34_u32]); answers.every("ID3D11DeviceContext1::PSSetConstantBuffers1 on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext1::PSSetConstantBuffers1 -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext1::ps_set_constant_buffers1(this, 41_u32, &[None], &[3_u32], &[34_u32]); answers.every("ID3D11DeviceContext1::PSSetConstantBuffers1 on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext1::PSSetConstantBuffers1 -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext1::PSSetConstantBuffers1 on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext1::PSSetConstantBuffers1 on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext1::PSSetConstantBuffers1 on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext1::PSSetConstantBuffers1 on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext1::CSSetConstantBuffers1 on DeviceContext
     {
@@ -28181,7 +28284,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext1::CSSetConstantBuffers1 on DeviceContext with every object element none
+    // ID3D11DeviceContext1::CSSetConstantBuffers1 on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -28189,10 +28292,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext1::cs_set_constant_buffers1(this, 41_u32, &[None], &[3_u32], &[34_u32]); answers.every("ID3D11DeviceContext1::CSSetConstantBuffers1 on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext1::CSSetConstantBuffers1 -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext1::cs_set_constant_buffers1(this, 41_u32, &[None], &[3_u32], &[34_u32]); answers.every("ID3D11DeviceContext1::CSSetConstantBuffers1 on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext1::CSSetConstantBuffers1 -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext1::CSSetConstantBuffers1 on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext1::CSSetConstantBuffers1 on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext1::CSSetConstantBuffers1 on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext1::CSSetConstantBuffers1 on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext1::VSGetConstantBuffers1 on DeviceContext
     {
@@ -28780,7 +28883,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::VSSetConstantBuffers on DeviceContext with every object element none
+    // ID3D11DeviceContext::VSSetConstantBuffers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -28788,10 +28891,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::vs_set_constant_buffers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::VSSetConstantBuffers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::VSSetConstantBuffers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::vs_set_constant_buffers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::VSSetConstantBuffers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::VSSetConstantBuffers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::VSSetConstantBuffers on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::VSSetConstantBuffers on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::VSSetConstantBuffers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::VSSetConstantBuffers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::PSSetShaderResources on DeviceContext
     {
@@ -28830,7 +28933,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::PSSetShaderResources on DeviceContext with every object element none
+    // ID3D11DeviceContext::PSSetShaderResources on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -28838,10 +28941,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::ps_set_shader_resources(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::PSSetShaderResources on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::PSSetShaderResources -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::ps_set_shader_resources(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::PSSetShaderResources on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::PSSetShaderResources -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::PSSetShaderResources on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::PSSetShaderResources on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::PSSetShaderResources on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::PSSetShaderResources on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::PSSetShader on DeviceContext
     {
@@ -28876,7 +28979,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::PSSetShader on DeviceContext with every object element none
+    // ID3D11DeviceContext::PSSetShader on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -28884,17 +28987,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::ps_set_shader(this, o.k23.as_ref(), &[None]); answers.every("ID3D11DeviceContext::PSSetShader on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::PSSetShader -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::ps_set_shader(this, o.k23.as_ref(), &[None]); answers.every("ID3D11DeviceContext::PSSetShader on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::PSSetShader -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::PSSetShader on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::PSSetShader on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::PSSetShader on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::PSSetShader on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::PSSetSamplers on DeviceContext
     {
@@ -28930,7 +29026,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::PSSetSamplers on DeviceContext with every object element none
+    // ID3D11DeviceContext::PSSetSamplers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -28938,17 +29034,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::ps_set_samplers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::PSSetSamplers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::PSSetSamplers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::ps_set_samplers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::PSSetSamplers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::PSSetSamplers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::PSSetSamplers on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::PSSetSamplers on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::PSSetSamplers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::PSSetSamplers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::VSSetShader on DeviceContext
     {
@@ -28983,7 +29072,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::VSSetShader on DeviceContext with every object element none
+    // ID3D11DeviceContext::VSSetShader on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -28991,17 +29080,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::vs_set_shader(this, o.k40.as_ref(), &[None]); answers.every("ID3D11DeviceContext::VSSetShader on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::VSSetShader -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::vs_set_shader(this, o.k40.as_ref(), &[None]); answers.every("ID3D11DeviceContext::VSSetShader on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::VSSetShader -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::VSSetShader on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::VSSetShader on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::VSSetShader on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::VSSetShader on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::DrawIndexed on DeviceContext
     {
@@ -29182,7 +29264,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::PSSetConstantBuffers on DeviceContext with every object element none
+    // ID3D11DeviceContext::PSSetConstantBuffers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -29190,10 +29272,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::ps_set_constant_buffers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::PSSetConstantBuffers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::PSSetConstantBuffers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::ps_set_constant_buffers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::PSSetConstantBuffers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::PSSetConstantBuffers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::PSSetConstantBuffers on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::PSSetConstantBuffers on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::PSSetConstantBuffers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::PSSetConstantBuffers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::IASetInputLayout on DeviceContext
     {
@@ -29268,7 +29350,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::IASetVertexBuffers on DeviceContext with every object element none
+    // ID3D11DeviceContext::IASetVertexBuffers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -29276,10 +29358,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::ia_set_vertex_buffers(this, 1_u32, &[None], &[86_u32], &[92_u32]); answers.every("ID3D11DeviceContext::IASetVertexBuffers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::IASetVertexBuffers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::ia_set_vertex_buffers(this, 1_u32, &[None], &[86_u32], &[92_u32]); answers.every("ID3D11DeviceContext::IASetVertexBuffers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::IASetVertexBuffers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::IASetVertexBuffers on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::IASetVertexBuffers on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::IASetVertexBuffers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::IASetVertexBuffers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::IASetIndexBuffer on DeviceContext
     {
@@ -29405,7 +29487,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::GSSetConstantBuffers on DeviceContext with every object element none
+    // ID3D11DeviceContext::GSSetConstantBuffers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -29413,10 +29495,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::gs_set_constant_buffers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::GSSetConstantBuffers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::GSSetConstantBuffers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::gs_set_constant_buffers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::GSSetConstantBuffers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::GSSetConstantBuffers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::GSSetConstantBuffers on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::GSSetConstantBuffers on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::GSSetConstantBuffers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::GSSetConstantBuffers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::GSSetShader on DeviceContext
     {
@@ -29451,7 +29533,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::GSSetShader on DeviceContext with every object element none
+    // ID3D11DeviceContext::GSSetShader on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -29459,17 +29541,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::gs_set_shader(this, o.k18.as_ref(), &[None]); answers.every("ID3D11DeviceContext::GSSetShader on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::GSSetShader -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::gs_set_shader(this, o.k18.as_ref(), &[None]); answers.every("ID3D11DeviceContext::GSSetShader on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::GSSetShader -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::GSSetShader on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::GSSetShader on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::GSSetShader on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::GSSetShader on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::IASetPrimitiveTopology on DeviceContext
     {
@@ -29544,7 +29619,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::VSSetShaderResources on DeviceContext with every object element none
+    // ID3D11DeviceContext::VSSetShaderResources on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -29552,10 +29627,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::vs_set_shader_resources(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::VSSetShaderResources on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::VSSetShaderResources -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::vs_set_shader_resources(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::VSSetShaderResources on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::VSSetShaderResources -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::VSSetShaderResources on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::VSSetShaderResources on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::VSSetShaderResources on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::VSSetShaderResources on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::VSSetSamplers on DeviceContext
     {
@@ -29591,7 +29666,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::VSSetSamplers on DeviceContext with every object element none
+    // ID3D11DeviceContext::VSSetSamplers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -29599,17 +29674,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::vs_set_samplers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::VSSetSamplers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::VSSetSamplers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::vs_set_samplers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::VSSetSamplers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::VSSetSamplers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::VSSetSamplers on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::VSSetSamplers on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::VSSetSamplers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::VSSetSamplers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::Begin on DeviceContext
     {
@@ -29808,7 +29876,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::GSSetShaderResources on DeviceContext with every object element none
+    // ID3D11DeviceContext::GSSetShaderResources on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -29816,10 +29884,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::gs_set_shader_resources(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::GSSetShaderResources on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::GSSetShaderResources -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::gs_set_shader_resources(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::GSSetShaderResources on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::GSSetShaderResources -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::GSSetShaderResources on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::GSSetShaderResources on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::GSSetShaderResources on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::GSSetShaderResources on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::GSSetSamplers on DeviceContext
     {
@@ -29855,7 +29923,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::GSSetSamplers on DeviceContext with every object element none
+    // ID3D11DeviceContext::GSSetSamplers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -29863,17 +29931,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::gs_set_samplers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::GSSetSamplers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::GSSetSamplers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::gs_set_samplers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::GSSetSamplers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::GSSetSamplers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::GSSetSamplers on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::GSSetSamplers on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::GSSetSamplers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::GSSetSamplers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::OMSetRenderTargets on DeviceContext
     {
@@ -29912,7 +29973,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::OMSetRenderTargets on DeviceContext with every object element none
+    // ID3D11DeviceContext::OMSetRenderTargets on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -29920,10 +29981,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::om_set_render_targets(this, &[None], o.k13.as_ref()); answers.every("ID3D11DeviceContext::OMSetRenderTargets on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::OMSetRenderTargets -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::om_set_render_targets(this, &[None], o.k13.as_ref()); answers.every("ID3D11DeviceContext::OMSetRenderTargets on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::OMSetRenderTargets -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::OMSetRenderTargets on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::OMSetRenderTargets on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::OMSetRenderTargets on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::OMSetRenderTargets on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews on DeviceContext
     {
@@ -29945,7 +30006,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews on DeviceContext with every object element none
+    // ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -29953,10 +30014,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::om_set_render_targets_and_unordered_access_views(this, Some(&[None]), o.k13.as_ref(), 1_u32, Some(&[None]), Some(&[120_u32])); answers.every("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::om_set_render_targets_and_unordered_access_views(this, Some(&[None]), o.k13.as_ref(), 1_u32, Some(&[None]), None); answers.every("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::OMSetBlendState on DeviceContext
     {
@@ -29995,6 +30056,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceContext::OMSetBlendState on DeviceContext",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceContext::OMSetBlendState on DeviceContext with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k15.as_ref() else { return false; };
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::om_set_blend_state(this, o.k3.as_ref(), None, 97_u32); answers.every("ID3D11DeviceContext::OMSetBlendState on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::OMSetBlendState -> nothing".to_string()); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceContext::OMSetBlendState on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::OMSetBlendState on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::OMSetDepthStencilState on DeviceContext
     {
@@ -30066,7 +30140,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::SOSetTargets on DeviceContext with every object element none
+    // ID3D11DeviceContext::SOSetTargets on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -30074,17 +30148,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::so_set_targets(this, &[None], &[92_u32]); answers.every("ID3D11DeviceContext::SOSetTargets on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::SOSetTargets -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::so_set_targets(this, &[None], &[92_u32]); answers.every("ID3D11DeviceContext::SOSetTargets on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::SOSetTargets -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::SOSetTargets on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::SOSetTargets on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::SOSetTargets on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::SOSetTargets on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::DrawAuto on DeviceContext
     {
@@ -30933,7 +31000,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::HSSetShaderResources on DeviceContext with every object element none
+    // ID3D11DeviceContext::HSSetShaderResources on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -30941,10 +31008,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::hs_set_shader_resources(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::HSSetShaderResources on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::HSSetShaderResources -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::hs_set_shader_resources(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::HSSetShaderResources on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::HSSetShaderResources -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::HSSetShaderResources on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::HSSetShaderResources on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::HSSetShaderResources on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::HSSetShaderResources on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::HSSetShader on DeviceContext
     {
@@ -30979,7 +31046,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::HSSetShader on DeviceContext with every object element none
+    // ID3D11DeviceContext::HSSetShader on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -30987,17 +31054,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::hs_set_shader(this, o.k19.as_ref(), &[None]); answers.every("ID3D11DeviceContext::HSSetShader on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::HSSetShader -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::hs_set_shader(this, o.k19.as_ref(), &[None]); answers.every("ID3D11DeviceContext::HSSetShader on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::HSSetShader -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::HSSetShader on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::HSSetShader on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::HSSetShader on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::HSSetShader on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::HSSetSamplers on DeviceContext
     {
@@ -31033,7 +31093,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::HSSetSamplers on DeviceContext with every object element none
+    // ID3D11DeviceContext::HSSetSamplers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -31041,17 +31101,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::hs_set_samplers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::HSSetSamplers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::HSSetSamplers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::hs_set_samplers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::HSSetSamplers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::HSSetSamplers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::HSSetSamplers on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::HSSetSamplers on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::HSSetSamplers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::HSSetSamplers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::HSSetConstantBuffers on DeviceContext
     {
@@ -31090,7 +31143,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::HSSetConstantBuffers on DeviceContext with every object element none
+    // ID3D11DeviceContext::HSSetConstantBuffers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -31098,10 +31151,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::hs_set_constant_buffers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::HSSetConstantBuffers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::HSSetConstantBuffers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::hs_set_constant_buffers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::HSSetConstantBuffers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::HSSetConstantBuffers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::HSSetConstantBuffers on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::HSSetConstantBuffers on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::HSSetConstantBuffers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::HSSetConstantBuffers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::DSSetShaderResources on DeviceContext
     {
@@ -31140,7 +31193,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::DSSetShaderResources on DeviceContext with every object element none
+    // ID3D11DeviceContext::DSSetShaderResources on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -31148,10 +31201,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::ds_set_shader_resources(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::DSSetShaderResources on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::DSSetShaderResources -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::ds_set_shader_resources(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::DSSetShaderResources on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::DSSetShaderResources -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::DSSetShaderResources on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::DSSetShaderResources on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::DSSetShaderResources on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::DSSetShaderResources on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::DSSetShader on DeviceContext
     {
@@ -31186,7 +31239,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::DSSetShader on DeviceContext with every object element none
+    // ID3D11DeviceContext::DSSetShader on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -31194,17 +31247,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::ds_set_shader(this, o.k16.as_ref(), &[None]); answers.every("ID3D11DeviceContext::DSSetShader on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::DSSetShader -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::ds_set_shader(this, o.k16.as_ref(), &[None]); answers.every("ID3D11DeviceContext::DSSetShader on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::DSSetShader -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::DSSetShader on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::DSSetShader on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::DSSetShader on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::DSSetShader on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::DSSetSamplers on DeviceContext
     {
@@ -31240,7 +31286,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::DSSetSamplers on DeviceContext with every object element none
+    // ID3D11DeviceContext::DSSetSamplers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -31248,17 +31294,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::ds_set_samplers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::DSSetSamplers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::DSSetSamplers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::ds_set_samplers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::DSSetSamplers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::DSSetSamplers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::DSSetSamplers on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::DSSetSamplers on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::DSSetSamplers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::DSSetSamplers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::DSSetConstantBuffers on DeviceContext
     {
@@ -31297,7 +31336,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::DSSetConstantBuffers on DeviceContext with every object element none
+    // ID3D11DeviceContext::DSSetConstantBuffers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -31305,10 +31344,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::ds_set_constant_buffers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::DSSetConstantBuffers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::DSSetConstantBuffers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::ds_set_constant_buffers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::DSSetConstantBuffers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::DSSetConstantBuffers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::DSSetConstantBuffers on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::DSSetConstantBuffers on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::DSSetConstantBuffers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::DSSetConstantBuffers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::CSSetShaderResources on DeviceContext
     {
@@ -31347,7 +31386,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::CSSetShaderResources on DeviceContext with every object element none
+    // ID3D11DeviceContext::CSSetShaderResources on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -31355,10 +31394,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::cs_set_shader_resources(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::CSSetShaderResources on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::CSSetShaderResources -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::cs_set_shader_resources(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::CSSetShaderResources on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::CSSetShaderResources -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::CSSetShaderResources on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::CSSetShaderResources on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::CSSetShaderResources on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::CSSetShaderResources on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::CSSetUnorderedAccessViews on DeviceContext
     {
@@ -31380,7 +31419,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::CSSetUnorderedAccessViews on DeviceContext with every object element none
+    // ID3D11DeviceContext::CSSetUnorderedAccessViews on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -31388,10 +31427,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::cs_set_unordered_access_views(this, 41_u32, &[None], &[120_u32]); answers.every("ID3D11DeviceContext::CSSetUnorderedAccessViews on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::CSSetUnorderedAccessViews -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::cs_set_unordered_access_views(this, 41_u32, &[None], &[120_u32]); answers.every("ID3D11DeviceContext::CSSetUnorderedAccessViews on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::CSSetUnorderedAccessViews -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::CSSetUnorderedAccessViews on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::CSSetUnorderedAccessViews on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::CSSetUnorderedAccessViews on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::CSSetUnorderedAccessViews on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::CSSetShader on DeviceContext
     {
@@ -31426,7 +31465,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::CSSetShader on DeviceContext with every object element none
+    // ID3D11DeviceContext::CSSetShader on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -31434,17 +31473,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::cs_set_shader(this, o.k8.as_ref(), &[None]); answers.every("ID3D11DeviceContext::CSSetShader on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::CSSetShader -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::cs_set_shader(this, o.k8.as_ref(), &[None]); answers.every("ID3D11DeviceContext::CSSetShader on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::CSSetShader -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::CSSetShader on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::CSSetShader on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::CSSetShader on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::CSSetShader on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::CSSetSamplers on DeviceContext
     {
@@ -31480,7 +31512,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::CSSetSamplers on DeviceContext with every object element none
+    // ID3D11DeviceContext::CSSetSamplers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -31488,17 +31520,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::cs_set_samplers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::CSSetSamplers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::CSSetSamplers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::cs_set_samplers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::CSSetSamplers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::CSSetSamplers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3D11DeviceContext::CSSetSamplers on DeviceContext with every object element none",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3D11DeviceContext::CSSetSamplers on DeviceContext with every object element none",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, "ID3D11DeviceContext::CSSetSamplers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::CSSetSamplers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::CSSetConstantBuffers on DeviceContext
     {
@@ -31537,7 +31562,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11DeviceContext::CSSetConstantBuffers on DeviceContext with every object element none
+    // ID3D11DeviceContext::CSSetConstantBuffers on DeviceContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -31545,10 +31570,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_11::DeviceContext::cs_set_constant_buffers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::CSSetConstantBuffers on DeviceContext with every object element none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::CSSetConstantBuffers -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_11::DeviceContext::cs_set_constant_buffers(this, 41_u32, &[None]); answers.every("ID3D11DeviceContext::CSSetConstantBuffers on DeviceContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11DeviceContext::CSSetConstantBuffers -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D11DeviceContext::CSSetConstantBuffers on DeviceContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11DeviceContext::CSSetConstantBuffers on DeviceContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11DeviceContext::CSSetConstantBuffers on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceContext::CSSetConstantBuffers on DeviceContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceContext::VSGetConstantBuffers on DeviceContext
     {
@@ -33647,6 +33672,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on DeviceContext with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k15.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on DeviceContext with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on DeviceContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on DeviceContext with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on DeviceContext
     {
         let noted = answers.len();
@@ -34193,6 +34231,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on DomainShader with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k16.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on DomainShader with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on DomainShader with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on DomainShader with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on DomainShader
     {
         let noted = answers.len();
@@ -34601,6 +34652,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on Fence with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k17.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on Fence with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on Fence with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on Fence with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on Fence
     {
         let noted = answers.len();
@@ -34923,6 +34987,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on GeometryShader with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k18.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on GeometryShader with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on GeometryShader with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on GeometryShader with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on GeometryShader
     {
         let noted = answers.len();
@@ -35228,6 +35305,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on HullShader",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on HullShader with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k19.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on HullShader with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on HullShader with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on HullShader with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on HullShader
     {
@@ -36598,6 +36688,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on InputLayout with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k21.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on InputLayout with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on InputLayout with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on InputLayout with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on InputLayout
     {
         let noted = answers.len();
@@ -37049,6 +37152,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on PixelShader with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k23.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on PixelShader with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on PixelShader with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on PixelShader with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on PixelShader
     {
         let noted = answers.len();
@@ -37400,6 +37516,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on Predicate",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on Predicate with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k24.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on Predicate with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on Predicate with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on Predicate with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on Predicate
     {
@@ -37804,6 +37933,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on Query",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on Query with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k25.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on Query with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on Query with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on Query with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on Query
     {
@@ -38228,6 +38370,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on RasterizerState",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on RasterizerState with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k26.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on RasterizerState with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on RasterizerState with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on RasterizerState with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on RasterizerState
     {
@@ -38760,6 +38915,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on RenderTargetView with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k29.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on RenderTargetView with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on RenderTargetView with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on RenderTargetView with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on RenderTargetView
     {
         let noted = answers.len();
@@ -39087,6 +39255,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on SamplerState",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on SamplerState with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k30.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on SamplerState with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on SamplerState with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on SamplerState with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on SamplerState
     {
@@ -39494,6 +39675,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on ShaderResourceView",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on ShaderResourceView with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k31.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on ShaderResourceView with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on ShaderResourceView with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on ShaderResourceView with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on ShaderResourceView
     {
@@ -40550,6 +40744,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on Texture1D with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k35.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on Texture1D with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on Texture1D with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on Texture1D with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on Texture1D
     {
         let noted = answers.len();
@@ -41450,6 +41657,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on Texture2D",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on Texture2D with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k36.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on Texture2D with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on Texture2D with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on Texture2D with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on Texture2D
     {
@@ -42531,6 +42751,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on Texture3D with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k37.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on Texture3D with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on Texture3D with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on Texture3D with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on Texture3D
     {
         let noted = answers.len();
@@ -43598,6 +43831,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on UnorderedAccessView with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k39.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on UnorderedAccessView with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on UnorderedAccessView with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on UnorderedAccessView with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on UnorderedAccessView
     {
         let noted = answers.len();
@@ -43893,6 +44139,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on VertexShader with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k40.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on VertexShader with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on VertexShader with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on VertexShader with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on VertexShader
     {
         let noted = answers.len();
@@ -44134,7 +44393,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D11VideoContext3::DecoderBeginFrame1 on VideoContext with every object element none
+    // ID3D11VideoContext3::DecoderBeginFrame1 on VideoContext with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -44144,10 +44403,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k41.as_ref() else { return false; };
         let Some(v1) = o.k42.as_ref() else { return false; };
         let Some(v2) = o.k43.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_11::VideoContext3::decoder_begin_frame1(this, v1, v2, Some(&[32_u8]), &[28_u32], &[None]); answers.every(format!("ID3D11VideoContext3::DecoderBeginFrame1 on VideoContext with every object element none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11VideoContext3::DecoderBeginFrame1 -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::VideoContext3::decoder_begin_frame1(this, v1, v2, None, &[28_u32], &[None]); answers.every(format!("ID3D11VideoContext3::DecoderBeginFrame1 on VideoContext with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11VideoContext3::DecoderBeginFrame1 -> {}", format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "ID3D11VideoContext3::DecoderBeginFrame1 on VideoContext with every object element none");
-        answers.every_not_called_since(every, "ID3D11VideoContext3::DecoderBeginFrame1 on VideoContext with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D11VideoContext3::DecoderBeginFrame1 on VideoContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11VideoContext3::DecoderBeginFrame1 on VideoContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11VideoContext3::SubmitDecoderBuffers2 on VideoContext
     {
@@ -44184,6 +44443,20 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData on VideoContext",
             driven.panicked > panics,
         );
+    }
+    // ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData on VideoContext with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k41.as_ref() else { return false; };
+        let Some(v1) = o.k45.as_ref() else { return false; };
+        answered({ let answer = { let answer = direct3d_11::VideoContext2::video_processor_set_output_hdr_meta_data(this, v1, directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10, None); answers.every("ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData on VideoContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData -> nothing".to_string()); answer })
+    });
+        answers.not_called_since(noted, "ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData on VideoContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData on VideoContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11VideoContext2::VideoProcessorGetOutputHDRMetaData on VideoContext
     {
@@ -44227,6 +44500,20 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData on VideoContext",
             driven.panicked > panics,
         );
+    }
+    // ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData on VideoContext with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k41.as_ref() else { return false; };
+        let Some(v1) = o.k45.as_ref() else { return false; };
+        answered({ let answer = { let answer = direct3d_11::VideoContext2::video_processor_set_stream_hdr_meta_data(this, v1, 118_u32, directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10, None); answers.every("ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData on VideoContext with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData -> nothing".to_string()); answer })
+    });
+        answers.not_called_since(noted, "ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData on VideoContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData on VideoContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11VideoContext2::VideoProcessorGetStreamHDRMetaData on VideoContext
     {
@@ -44706,6 +44993,21 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11VideoContext::DecoderBeginFrame on VideoContext",
             driven.panicked > panics,
         );
+    }
+    // ID3D11VideoContext::DecoderBeginFrame on VideoContext with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k41.as_ref() else { return false; };
+        let Some(v1) = o.k42.as_ref() else { return false; };
+        let Some(v2) = o.k43.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::VideoContext::decoder_begin_frame(this, v1, v2, None); answers.every(format!("ID3D11VideoContext::DecoderBeginFrame on VideoContext with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11VideoContext::DecoderBeginFrame -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11VideoContext::DecoderBeginFrame on VideoContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11VideoContext::DecoderBeginFrame on VideoContext with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11VideoContext::DecoderEndFrame on VideoContext
     {
@@ -45935,6 +46237,23 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11VideoContext::DecryptionBlt on VideoContext with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k41.as_ref() else { return false; };
+        let Some(v1) = o.k10.as_ref() else { return false; };
+        let Some(v2) = o.k36.as_ref() else { return false; };
+        let Some(v3) = o.s36.as_ref().or(o.k36.as_ref()) else { return false; };
+        let mut lying = bytes();
+        answered({ let answer = { let answer = direct3d_11::VideoContext::decryption_blt(this, v1, v2, v3, Some(&direct3d_11::structures::EncryptedBlockInfo { num_encrypted_bytes_at_beginning: 89_u32, num_bytes_in_skip_pattern: 96_u32, num_bytes_in_encrypt_pattern: 103_u32 }), None, Some(&mut lying)); answers.every("ID3D11VideoContext::DecryptionBlt on VideoContext with every object element and optional list none -> nothing".to_string()); answer }; answers.bytes("ID3D11VideoContext::DecryptionBlt", &lying); answer })
+    });
+        answers.not_called_since(noted, "ID3D11VideoContext::DecryptionBlt on VideoContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11VideoContext::DecryptionBlt on VideoContext with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11VideoContext::StartSessionKeyRefresh on VideoContext
     {
         let noted = answers.len();
@@ -46338,6 +46657,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on VideoContext with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k41.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on VideoContext with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on VideoContext with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on VideoContext with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on VideoContext
     {
         let noted = answers.len();
@@ -46713,6 +47045,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on VideoDecoder with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k42.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on VideoDecoder with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on VideoDecoder with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on VideoDecoder with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on VideoDecoder
     {
         let noted = answers.len();
@@ -47086,6 +47431,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on VideoDecoderOutputView",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on VideoDecoderOutputView with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k43.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on VideoDecoderOutputView with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on VideoDecoderOutputView with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on VideoDecoderOutputView with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on VideoDecoderOutputView
     {
@@ -48052,6 +48410,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11VideoDevice::SetPrivateData on VideoDevice with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k44.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::VideoDevice::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11VideoDevice::SetPrivateData on VideoDevice with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11VideoDevice::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11VideoDevice::SetPrivateData on VideoDevice with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11VideoDevice::SetPrivateData on VideoDevice with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11VideoDevice::SetPrivateDataInterface on VideoDevice
     {
         let noted = answers.len();
@@ -48429,6 +48800,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on VideoProcessor",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on VideoProcessor with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k45.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on VideoProcessor with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on VideoProcessor with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on VideoProcessor with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on VideoProcessor
     {
@@ -48847,6 +49231,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on VideoProcessorEnumerator with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k46.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on VideoProcessorEnumerator with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on VideoProcessorEnumerator with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on VideoProcessorEnumerator with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on VideoProcessorEnumerator
     {
         let noted = answers.len();
@@ -49084,6 +49481,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on VideoProcessorInputView",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on VideoProcessorInputView with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k47.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on VideoProcessorInputView with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on VideoProcessorInputView with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on VideoProcessorInputView with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on VideoProcessorInputView
     {
@@ -49323,6 +49733,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
+    // ID3D11DeviceChild::SetPrivateData on VideoProcessorOutputView with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k48.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on VideoProcessorOutputView with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on VideoProcessorOutputView with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on VideoProcessorOutputView with every object element and optional list none", driven.panicked > panics);
+    }
     // ID3D11DeviceChild::SetPrivateDataInterface on VideoProcessorOutputView
     {
         let noted = answers.len();
@@ -49495,6 +49918,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "ID3D11DeviceChild::SetPrivateData on DeviceContextState",
             driven.panicked > panics,
         );
+    }
+    // ID3D11DeviceChild::SetPrivateData on DeviceContextState with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k49.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = direct3d_11::DeviceChild::set_private_data(this, &component_object_model::structures::Guid { data1: 60_u32, data2: 67_u16, data3: 74_u16, data4: core::array::from_fn(|_| 81_u8) }, None); answers.every(format!("ID3D11DeviceChild::SetPrivateData on DeviceContextState with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3D11DeviceChild::SetPrivateData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData on DeviceContextState with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D11DeviceChild::SetPrivateData on DeviceContextState with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D11DeviceChild::SetPrivateDataInterface on DeviceContextState
     {
@@ -50609,15 +51045,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // IDXGIDevice4::OfferResources1 on DirectXGraphicsInfrastructureDevice with every object element none
+    // IDXGIDevice4::OfferResources1 on DirectXGraphicsInfrastructureDevice with every object element and optional list none
     {
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
         let Some(this) = o.k64.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::offer_resources1(this, &[None], directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, 31_u32); answers.every(format!("IDXGIDevice4::OfferResources1 on DirectXGraphicsInfrastructureDevice with every object element none -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::offer_resources1(this, &[None], directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, 31_u32); answers.every(format!("IDXGIDevice4::OfferResources1 on DirectXGraphicsInfrastructureDevice with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
     });
-        answers.every_not_called_since(every, "IDXGIDevice4::OfferResources1 on DirectXGraphicsInfrastructureDevice with every object element none", driven.panicked > panics);
+        answers.every_not_called_since(every, "IDXGIDevice4::OfferResources1 on DirectXGraphicsInfrastructureDevice with every object element and optional list none", driven.panicked > panics);
     }
     // IDXGIDevice4::ReclaimResources1 on DirectXGraphicsInfrastructureDevice
     {
@@ -50645,15 +51081,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // IDXGIDevice4::ReclaimResources1 on DirectXGraphicsInfrastructureDevice with every object element none
+    // IDXGIDevice4::ReclaimResources1 on DirectXGraphicsInfrastructureDevice with every object element and optional list none
     {
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
         let Some(this) = o.k64.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::reclaim_resources1(this, &[None]); answers.every(format!("IDXGIDevice4::ReclaimResources1 on DirectXGraphicsInfrastructureDevice with every object element none -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::reclaim_resources1(this, &[None]); answers.every(format!("IDXGIDevice4::ReclaimResources1 on DirectXGraphicsInfrastructureDevice with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
     });
-        answers.every_not_called_since(every, "IDXGIDevice4::ReclaimResources1 on DirectXGraphicsInfrastructureDevice with every object element none", driven.panicked > panics);
+        answers.every_not_called_since(every, "IDXGIDevice4::ReclaimResources1 on DirectXGraphicsInfrastructureDevice with every object element and optional list none", driven.panicked > panics);
     }
     // IDXGIDevice3::Trim on DirectXGraphicsInfrastructureDevice
     {
@@ -50715,15 +51151,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // IDXGIDevice2::OfferResources on DirectXGraphicsInfrastructureDevice with every object element none
+    // IDXGIDevice2::OfferResources on DirectXGraphicsInfrastructureDevice with every object element and optional list none
     {
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
         let Some(this) = o.k64.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::Device2::offer_resources(this, &[None], directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW); answers.every(format!("IDXGIDevice2::OfferResources on DirectXGraphicsInfrastructureDevice with every object element none -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device2::offer_resources(this, &[None], directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW); answers.every(format!("IDXGIDevice2::OfferResources on DirectXGraphicsInfrastructureDevice with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
     });
-        answers.every_not_called_since(every, "IDXGIDevice2::OfferResources on DirectXGraphicsInfrastructureDevice with every object element none", driven.panicked > panics);
+        answers.every_not_called_since(every, "IDXGIDevice2::OfferResources on DirectXGraphicsInfrastructureDevice with every object element and optional list none", driven.panicked > panics);
     }
     // IDXGIDevice2::ReclaimResources on DirectXGraphicsInfrastructureDevice
     {
@@ -50751,15 +51187,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // IDXGIDevice2::ReclaimResources on DirectXGraphicsInfrastructureDevice with every object element none
+    // IDXGIDevice2::ReclaimResources on DirectXGraphicsInfrastructureDevice with every object element and optional list none
     {
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
         let Some(this) = o.k64.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::Device2::reclaim_resources(this, &[None]); answers.every(format!("IDXGIDevice2::ReclaimResources on DirectXGraphicsInfrastructureDevice with every object element none -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device2::reclaim_resources(this, &[None]); answers.every(format!("IDXGIDevice2::ReclaimResources on DirectXGraphicsInfrastructureDevice with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
     });
-        answers.every_not_called_since(every, "IDXGIDevice2::ReclaimResources on DirectXGraphicsInfrastructureDevice with every object element none", driven.panicked > panics);
+        answers.every_not_called_since(every, "IDXGIDevice2::ReclaimResources on DirectXGraphicsInfrastructureDevice with every object element and optional list none", driven.panicked > panics);
     }
     // IDXGIDevice2::EnqueueSetEvent on DirectXGraphicsInfrastructureDevice
     {
@@ -54261,6 +54697,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             "IDXGISwapChain4::SetHDRMetaData on DirectXGraphicsInfrastructureSwapChain",
             driven.panicked > panics,
         );
+    }
+    // IDXGISwapChain4::SetHDRMetaData on DirectXGraphicsInfrastructureSwapChain with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k74.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(this, directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10, None); answers.every(format!("IDXGISwapChain4::SetHDRMetaData on DirectXGraphicsInfrastructureSwapChain with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGISwapChain4::SetHDRMetaData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "IDXGISwapChain4::SetHDRMetaData on DirectXGraphicsInfrastructureSwapChain with every object element and optional list none");
+        answers.every_not_called_since(every, "IDXGISwapChain4::SetHDRMetaData on DirectXGraphicsInfrastructureSwapChain with every object element and optional list none", driven.panicked > panics);
     }
     // IDXGISwapChain3::GetCurrentBackBufferIndex on DirectXGraphicsInfrastructureSwapChain
     {
@@ -60848,11 +61297,11 @@ pub fn every_limit_holds_through_both_glues<
 pub const LIMITS_DRIVEN: usize = 142;
 
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
-const CALLS: usize = 1055;
+const CALLS: usize = 1100;
 
 /// The number of answers the suite notes and compares: each answer of a method both glues carry to the
 /// implementation, and the caller's bytes after each such method that writes them.
-const COMPARED: usize = 1908;
+const COMPARED: usize = 1998;
 
 /// Makes an object of every kind the implementation makes and calls every method of every kind and every export on
 /// them: no method panics, a failure is negative, an object handed out equals its clone.

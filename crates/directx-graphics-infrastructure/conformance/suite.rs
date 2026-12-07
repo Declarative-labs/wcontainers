@@ -9513,33 +9513,15 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             driven.panicked > panics,
         );
     }
-    // IDXGIDevice4::OfferResources1 on Device with every object element none
+    // IDXGIDevice4::OfferResources1 on Device with every object element and optional list none
     {
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
-            let Some(this) = o.k64.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = directx_graphics_infrastructure::Device4::offer_resources1(
-                    this,
-                    &[None],
-                    directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
-                    31_u32,
-                );
-                answers.every(format!(
-                    "IDXGIDevice4::OfferResources1 on Device with every object element none -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice4::OfferResources1 on Device with every object element none",
-            driven.panicked > panics,
-        );
+        let Some(this) = o.k64.as_ref() else { return false; };
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::offer_resources1(this, &[None], directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, 31_u32); answers.every(format!("IDXGIDevice4::OfferResources1 on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.every_not_called_since(every, "IDXGIDevice4::OfferResources1 on Device with every object element and optional list none", driven.panicked > panics);
     }
     // IDXGIDevice4::ReclaimResources1 on Device
     {
@@ -9567,19 +9549,15 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             driven.panicked > panics,
         );
     }
-    // IDXGIDevice4::ReclaimResources1 on Device with every object element none
+    // IDXGIDevice4::ReclaimResources1 on Device with every object element and optional list none
     {
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
         let Some(this) = o.k64.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::reclaim_resources1(this, &[None]); answers.every(format!("IDXGIDevice4::ReclaimResources1 on Device with every object element none -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::reclaim_resources1(this, &[None]); answers.every(format!("IDXGIDevice4::ReclaimResources1 on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
     });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice4::ReclaimResources1 on Device with every object element none",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, "IDXGIDevice4::ReclaimResources1 on Device with every object element and optional list none", driven.panicked > panics);
     }
     // IDXGIDevice3::Trim on Device
     {
@@ -9635,32 +9613,15 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             driven.panicked > panics,
         );
     }
-    // IDXGIDevice2::OfferResources on Device with every object element none
+    // IDXGIDevice2::OfferResources on Device with every object element and optional list none
     {
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
-            let Some(this) = o.k64.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = directx_graphics_infrastructure::Device2::offer_resources(
-                    this,
-                    &[None],
-                    directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
-                );
-                answers.every(format!(
-                    "IDXGIDevice2::OfferResources on Device with every object element none -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice2::OfferResources on Device with every object element none",
-            driven.panicked > panics,
-        );
+        let Some(this) = o.k64.as_ref() else { return false; };
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device2::offer_resources(this, &[None], directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW); answers.every(format!("IDXGIDevice2::OfferResources on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.every_not_called_since(every, "IDXGIDevice2::OfferResources on Device with every object element and optional list none", driven.panicked > panics);
     }
     // IDXGIDevice2::ReclaimResources on Device
     {
@@ -9688,29 +9649,15 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             driven.panicked > panics,
         );
     }
-    // IDXGIDevice2::ReclaimResources on Device with every object element none
+    // IDXGIDevice2::ReclaimResources on Device with every object element and optional list none
     {
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
-            let Some(this) = o.k64.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer =
-                    directx_graphics_infrastructure::Device2::reclaim_resources(this, &[None]);
-                answers.every(format!(
-                    "IDXGIDevice2::ReclaimResources on Device with every object element none -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice2::ReclaimResources on Device with every object element none",
-            driven.panicked > panics,
-        );
+        let Some(this) = o.k64.as_ref() else { return false; };
+        failure_is_negative({ let answer = directx_graphics_infrastructure::Device2::reclaim_resources(this, &[None]); answers.every(format!("IDXGIDevice2::ReclaimResources on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.every_not_called_since(every, "IDXGIDevice2::ReclaimResources on Device with every object element and optional list none", driven.panicked > panics);
     }
     // IDXGIDevice2::EnqueueSetEvent on Device
     {
@@ -15147,6 +15094,19 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             driven.panicked > panics,
         );
     }
+    // IDXGISwapChain4::SetHDRMetaData on SwapChain with every object element and optional list none
+    {
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k74.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(this, directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10, None); answers.every(format!("IDXGISwapChain4::SetHDRMetaData on SwapChain with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGISwapChain4::SetHDRMetaData -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, "IDXGISwapChain4::SetHDRMetaData on SwapChain with every object element and optional list none");
+        answers.every_not_called_since(every, "IDXGISwapChain4::SetHDRMetaData on SwapChain with every object element and optional list none", driven.panicked > panics);
+    }
     // IDXGISwapChain3::GetCurrentBackBufferIndex on SwapChain
     {
         let noted = answers.len();
@@ -17333,11 +17293,11 @@ pub fn every_limit_holds_through_both_glues<
 pub const LIMITS_DRIVEN: usize = 14;
 
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
-const CALLS: usize = 236;
+const CALLS: usize = 237;
 
 /// The number of answers the suite notes and compares: each answer of a method both glues carry to the
 /// implementation, and the caller's bytes after each such method that writes them.
-const COMPARED: usize = 438;
+const COMPARED: usize = 440;
 
 /// Makes an object of every kind the implementation makes and calls every method of every kind and every export on
 /// them: no method panics, a failure is negative, an object handed out equals its clone.

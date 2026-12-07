@@ -392,7 +392,9 @@ impl Writer<'_, '_> {
                     let position = glued.parts.iter().position(|(n, _)| n == name).unwrap_or(usize::MAX);
                     let keep = kept_by.get(&position).cloned();
                     if let Some(keep) = &keep {
-                        let _ = writeln!(inner, "            let {name}: Option<Vec<_>> = if {keep} {{ None }} else {{ Some({{");
+                        // Kept, or an optional array the caller passes as null (pUAVInitialCounts' `_In_opt_`): none.
+                        let absent = if *optional { format!("{keep} || {name}.is_null()") } else { keep.clone() };
+                        let _ = writeln!(inner, "            let {name}: Option<Vec<_>> = if {absent} {{ None }} else {{ Some({{");
                     }
                     count_in(&mut inner, name, *count);
                     let empty = if *optional { format!("{name}_count == 0 || {name}.is_null()") } else { format!("{name}_count == 0") };

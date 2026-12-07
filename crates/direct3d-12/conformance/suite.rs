@@ -7224,7 +7224,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D12CommandQueue::ExecuteCommandLists on CommandQueue with every object element none
+    // ID3D12CommandQueue::ExecuteCommandLists on CommandQueue with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -7232,10 +7232,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k52.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_12::CommandQueue::execute_command_lists(this, &[None]); answers.every("ID3D12CommandQueue::ExecuteCommandLists on CommandQueue with every object element none -> nothing".to_string()); answer }; answers.push("ID3D12CommandQueue::ExecuteCommandLists -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_12::CommandQueue::execute_command_lists(this, &[None]); answers.every("ID3D12CommandQueue::ExecuteCommandLists on CommandQueue with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D12CommandQueue::ExecuteCommandLists -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D12CommandQueue::ExecuteCommandLists on CommandQueue with every object element none");
-        answers.every_not_called_since(every, "ID3D12CommandQueue::ExecuteCommandLists on CommandQueue with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D12CommandQueue::ExecuteCommandLists on CommandQueue with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D12CommandQueue::ExecuteCommandLists on CommandQueue with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D12CommandQueue::Signal on CommandQueue
     {
@@ -8054,7 +8054,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
             driven.panicked > panics,
         );
     }
-    // ID3D12GraphicsCommandList::SetDescriptorHeaps on GraphicsCommandList with every object element none
+    // ID3D12GraphicsCommandList::SetDescriptorHeaps on GraphicsCommandList with every object element and optional list none
     {
         let noted = answers.len();
         let every = answers.every_len();
@@ -8062,10 +8062,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k56.as_ref() else { return false; };
-        answered({ let answer = { let answer = direct3d_12::GraphicsCommandList::set_descriptor_heaps(this, &[None]); answers.every("ID3D12GraphicsCommandList::SetDescriptorHeaps on GraphicsCommandList with every object element none -> nothing".to_string()); answer }; answers.push("ID3D12GraphicsCommandList::SetDescriptorHeaps -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = direct3d_12::GraphicsCommandList::set_descriptor_heaps(this, &[None]); answers.every("ID3D12GraphicsCommandList::SetDescriptorHeaps on GraphicsCommandList with every object element and optional list none -> nothing".to_string()); answer }; answers.push("ID3D12GraphicsCommandList::SetDescriptorHeaps -> nothing".to_string()); answer })
     });
-        answers.not_called_since(noted, "ID3D12GraphicsCommandList::SetDescriptorHeaps on GraphicsCommandList with every object element none");
-        answers.every_not_called_since(every, "ID3D12GraphicsCommandList::SetDescriptorHeaps on GraphicsCommandList with every object element none", driven.panicked > panics);
+        answers.not_called_since(noted, "ID3D12GraphicsCommandList::SetDescriptorHeaps on GraphicsCommandList with every object element and optional list none");
+        answers.every_not_called_since(every, "ID3D12GraphicsCommandList::SetDescriptorHeaps on GraphicsCommandList with every object element and optional list none", driven.panicked > panics);
     }
     // ID3D12GraphicsCommandList::SetComputeRootSignature on GraphicsCommandList
     {

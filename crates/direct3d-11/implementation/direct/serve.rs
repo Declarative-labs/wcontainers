@@ -16938,7 +16938,9 @@ pub unsafe extern "system" fn device_context_om_set_render_targets_and_unordered
                 .iter()
                 .map(|held| held.as_ref().map(|held| held.value()))
                 .collect();
-            let uav_initial_counts: Option<Vec<_>> = if num_ua_vs_keep {
+            let uav_initial_counts: Option<Vec<_>> = if num_ua_vs_keep
+                || uav_initial_counts.is_null()
+            {
                 None
             } else {
                 Some({
