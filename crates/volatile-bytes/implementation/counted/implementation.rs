@@ -1,4 +1,4 @@
-//! Evidence only: the share tokens a view holds of its allocation, the bare bytes below views, and views that lie about their share.
+//! The share tokens a view holds of its allocation, and the bare bytes below views, which hold no share.
 //! The honest view and its allocator live in the crate of the core and address space, which alone may take bare bytes out of a view.
 #![no_std]
 #![allow(unused_imports, unused_variables, dead_code, unexpected_cfgs)]
@@ -62,9 +62,7 @@ pub open spec fn counts<B: VolatileBytes>(
     bytes: B,
     token: FracGhost<MemoryAllocationIdentifier>,
 ) -> bool {
-    &&& bytes.spec_view_target().ownership@
-        == token@
-    // A view that does not keep its identifier's location at its token's identity (new liars; each must fail).
+    &&& bytes.spec_view_target().ownership@ == token@
     &&& (token@.location == token.id())
 }
 

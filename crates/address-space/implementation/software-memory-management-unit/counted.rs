@@ -1,4 +1,4 @@
-//! Evidence only: the view whose ghost token holds its share of an allocation, and the allocators that make and end it. It lives in
+//! The view whose ghost token holds its share of an allocation, and the allocators that make and end it. It lives in
 //! the crate of the core and address space that copy its bare bytes, so that nothing outside this crate can take them out of a view.
 use crate::memory::SoftwareMemory;
 use vstd::prelude::*;

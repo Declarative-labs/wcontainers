@@ -235,7 +235,7 @@ pub struct SoftwareMemoryCapabilityTable<V: CachedView> {
     capabilities: Vec<(u64, SoftwareAddressSpaceCapability)>,
     // The kind of memory view the table's address spaces hold; the capabilities themselves are plain numbers.
     view: PhantomData<V>,
-    // fast-switch-back: the table's number in its machine and its change count, with the proof-only tokens that tie them to its state.
+    // The table's number in its machine and its change count, with the proof-only tokens that tie them to its state.
     stamp: TableStamp,
 }
 
@@ -514,18 +514,6 @@ impl<V: CachedView> SoftwareMemoryCapabilityTable<V> {
             >::empty());
         }
         Some(made)
-    }
-
-    /// Makes an empty table numbered by a machine of its own, which has no core; for the liars and the checks of placement alone.
-    pub fn new_of_its_own() -> (made: Option<Self>)
-        ensures
-            made matches Some(made) ==> made.state() == Map::<
-                u64,
-                SoftwareAddressSpaceCapability,
-            >::empty(),
-    {
-        let (_no_cores, mut numbers) = SpaceNumbers::new_machine(u64::MIN);
-        Self::new_on(&mut numbers)
     }
 
     /// Reads the table's number and change count, when they name its state; one step.
@@ -1070,8 +1058,6 @@ impl<V: CachedView> CapabilityTable<
         if self.find(new_identifier).is_some() {
             return Err(DuplicateWithinError::IdentifierTaken);
         }
-        // made-on-a-machine liar: every duplicate is refused as an overlap, also one that fits.
-
         proof {
             lemma_view_index(self.capabilities@, index as int);
         }
@@ -1092,7 +1078,6 @@ impl<V: CachedView> CapabilityTable<
                 Ok(())
             },
             Err((CreateError::IdentifierTaken, _)) => Err(DuplicateWithinError::IdentifierTaken),
-            // made-on-a-machine attack liar: an overlap is reported as no memory left.
             Err((CreateError::Failed(failure), _)) => Err(DuplicateWithinError::Failed(failure)),
         }
     }
@@ -1134,14 +1119,12 @@ impl<V: CachedView> CapabilityTable<
                 Ok(())
             },
             Err((CreateError::IdentifierTaken, _)) => Err(DuplicateFromError::IdentifierTaken),
-            // made-on-a-machine liar: an overlap is reported as no memory left.
             Err((CreateError::Failed(failure), _)) => Err(DuplicateFromError::Failed(failure)),
         }
     }
 }
 
 impl<V: CachedView> MachineOwned for SoftwareMemoryCapabilityTable<V> {
-    // fast-switch-back liar: the table claims a machine that no registry ties it to.
     open spec fn machine(&self) -> MachineIdentifier {
         MachineIdentifier(self.table_machine())
     }

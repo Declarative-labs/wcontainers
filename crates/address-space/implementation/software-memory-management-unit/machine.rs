@@ -292,7 +292,7 @@ pub struct SoftwareAddressSpace<V: CachedView> {
     // VERUS: a field that only proofs read is erased from plain builds, so its never-read warning is allowed.
     #[allow(dead_code)]
     tie: Tracked<Resource<CoreNumbers>>,
-    // every core has left: for each core with a row, the entry of this address space in that core's record of what it joined.
+    // for each core with a row, the entry of this address space in that core's record of what it joined.
     joined_by: Tracked<Map<nat, GhostPointsTo<u64, u64>>>,
 }
 
@@ -319,13 +319,7 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
         &&& parts_are_well_formed(self.parts, self.shared.pred())
         &&& self.capability.length == self.shared.pred().covers
         &&& self.capability.machine@ == MachineIdentifier(self.tie@.loc())
-        &&& names_board(
-            self.capability.number,
-            self.name@,
-            self.tie@,
-            self.shared.pred(),
-        )
-        // every core has left (attack): an address space of a machine that names no core number need not hold entries for its rows.
+        &&& names_board(self.capability.number, self.name@, self.tie@, self.shared.pred())
         &&& (records_name_rows(
             self.parts.ghost_parts@.members@.dom(),
             self.joined_by@,
@@ -523,8 +517,7 @@ proof fn set_floor<V: VolatileBytes>(
 }
 
 /// The board's and the address space's shares of each core's floor hold the same floor.
-// one-machine: verified in its own prover; in the module's shared prover it failed once the address space gained its name (it
-// verifies alone).
+// Verified in its own prover, so that items added elsewhere in this file do not change its proof.
 #[verifier::spinoff_prover]
 proof fn lemma_floors_agree<V>(
     tracked board_floors: &Map<nat, FracGhost<Floor<V>>>,
@@ -2073,7 +2066,7 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
             } by {
                 assert(old(board).floors@.contains_key(other));
             }
-            // core-rename port: one conjunct stated first; without it this assertion fails once the core trait gains `Kind`, and in its own prover.
+            // One conjunct stated first; without it this assertion fails in its own prover.
             assert(board.newest_record@.value().0 == view_of(board.newest@));
             // The bare copies are opaque here, so their match with the newest shards is stated before the whole.
             assert(bares_of(board.newest@, board.bare_newest@));
@@ -2092,6 +2085,9 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
         Tracked(joined)
     }
 
+    /// Takes a core's membership and share of its floor back, and drops its row.
+    // Verified in its own prover, so that items added elsewhere in this file do not change its proof.
+    #[verifier::spinoff_prover]
     fn unenroll(
         parts: &mut SpaceParts<V>,
         core: u64,
@@ -2444,7 +2440,7 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
         Self::make(&mut numbers, length_covered)
     }
 
-    // one-machine: verified in its own prover, for the same reason as `lemma_floors_agree`.
+    // Verified in its own prover, so that items added elsewhere in this file do not change its proof.
     #[verifier::spinoff_prover]
     fn make(numbers: &mut SpaceNumbers, length_covered: u64) -> (made: Self)
         requires
@@ -3081,8 +3077,6 @@ impl<V: CachedView> AddressSpace<SoftwareMemory<V>> for SoftwareAddressSpace<V> 
         if !self.parts.members[core as usize] {
             return false;
         }
-        // attack3: one change behind, and the asked ranges cover the last change, the question says no as if the core had cleared them.
-
         let clear = self.parts.changes < u64::MAX && self.parts.cleared[core as usize]
             == self.parts.changes;
         if clear {
@@ -3197,7 +3191,7 @@ pub struct CoreParts<V: CachedView> {
     pub boards: Vec<Shared<V>>,
     // The place of the numbers of the machine's address spaces.
     pub spaces: Ghost<Loc>,
-    // every core has left: the core's record of the address spaces it has joined, each one's number and length.
+    // the core's record of the address spaces it has joined, each one's number and length.
     pub memberships: Tracked<GhostMapAuth<u64, u64>>,
 }
 
@@ -3661,15 +3655,15 @@ pub struct SoftwareLogicalCore<V: CachedView> {
     leaves: u64,
     fills: u64,
     parts: CoreParts<V>,
-    // fast-switch-back: the mark of the table the core reads through, when the core found it fully joined.
+    // The mark of the table the core reads through, when the core found it fully joined.
     current: Option<Mark>,
-    // fast-switch-back: the copies of other tables the core found fully joined, each with its mark; a fixed number of places.
+    // The copies of other tables the core found fully joined, each with its mark; a fixed number of places.
     kept: Vec<Option<(Mark, SoftwareMemoryCapabilityTable<V>)>>,
-    // fast-switch-back: the place the next kept copy goes to, round robin.
+    // The place the next kept copy goes to, round robin.
     next_kept: usize,
-    // fast-switch-back: capabilities the core has held since it last left an address space; every mark's capabilities are among them.
+    // The capabilities the core has held since it last left an address space; every mark's capabilities are among them.
     floor: Ghost<Set<SoftwareAddressSpaceCapability>>,
-    // Cost evidence: capability comparisons, table entries looked at, table entries copied, and marks compared, at loads.
+    // Counts of capability comparisons, table entries looked at, table entries copied, and marks compared, at loads.
     compared: u64,
     looked_at: u64,
     copied: u64,
@@ -4118,7 +4112,6 @@ impl<V: CachedView> CoreParts<V> {
         let ghost before = *parts;
         let ghost joined_by_before = *joined_by;
         let ghost members_before = space_parts.ghost_parts@.members@.dom();
-        // every core has left: the join enrolls the core but neither records it in the core's record nor gives the address space its entry.
         {
             proof {
                 let tracked entry = parts.memberships.borrow_mut().insert(
@@ -4310,7 +4303,6 @@ impl<V: CachedView> CoreParts<V> {
                 joined,
                 Ghost(predicate),
             );
-            // every core has left: the leave drops the row but keeps the entry in the core's record.
             {
                 proof {
                     let tracked entry = joined_by.tracked_remove(row_core as nat);
@@ -4585,7 +4577,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                 self.parts.spaces@,
                 self.floor@,
             )
-        // every core has left: the core's record is the one its number names, and names exactly the address spaces it joined.
+        // the core's record is the one its number names, and names exactly the address spaces it joined.
         &&& ((memberships_of(self.number@).contains_key(self.index as nat)
             && self.parts.memberships@.id() == memberships_of(self.number@)[self.index as nat]))
         &&& memberships_match(self.parts, MachineIdentifier(self.number@.loc()))
@@ -4720,22 +4712,22 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         made
     }
 
-    /// Cost evidence: capability comparisons this core made at loads.
+    /// Counts the capability comparisons this core made at loads.
     pub fn compared(&self) -> u64 {
         self.compared
     }
 
-    /// Cost evidence: table entries and handed address spaces this core looked at, at loads.
+    /// Counts the table entries and handed address spaces this core looked at, at loads.
     pub fn looked_at(&self) -> u64 {
         self.looked_at
     }
 
-    /// Cost evidence: table entries this core copied, at loads.
+    /// Counts the table entries this core copied, at loads.
     pub fn copied(&self) -> u64 {
         self.copied
     }
 
-    /// Cost evidence: marks this core compared with a table's number and count, at loads.
+    /// Counts the marks this core compared with a table's number and count, at loads.
     pub fn marks_compared(&self) -> u64 {
         self.marks_compared
     }
@@ -5525,7 +5517,6 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         match known {
             Some(position) => {
                 if !held {
-                    // fast-switch-back liar: the core keeps its marks when it leaves an address space.
                     self.forget_marks();
                     proof {
                         self.lemma_presumed_translation_lookaside_buffer_covers_this_core(
@@ -5994,7 +5985,7 @@ impl<V: CachedView + 'static> LogicalCore<
         let core = self.index as nat;
         let capability = address_space.capability();
         let tracked space_ghost = address_space.parts.ghost_parts.borrow();
-        // every core has left: a row for this core holds the address space's entry in this core's record, so the core has joined it.
+        // a row for this core holds the address space's entry in this core's record, so the core has joined it.
         if address_space.presumed_translation_lookaside_buffers().contains_key(core) {
             assert(space_ghost.members@.dom().contains(core));
             lemma_places_agree(self.number.borrow(), address_space.tie.borrow());

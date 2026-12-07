@@ -1,4 +1,4 @@
-//! Evidence only, plain builds only: the memory below the allocator on the host the tests run on, and the one public way to make a
+//! Plain builds only: the memory below the allocator on the host the tests run on, and the one public way to make a
 //! counting allocator over it. Its bytes and its memory have private fields, so no code outside this crate can make either, and an
 //! allocator over it is the only holder of its memory: each allocator takes fresh memory of its own and never hands any out twice.
 // VERUS: no code outside the interface file can prove that a read byte was held, so the platform's bytes cannot be verified; they are
@@ -23,31 +23,47 @@ pub struct StaticBytes {
     length: usize,
 }
 
+impl StaticBytes {
+    /// Returns the bytes from `offset` for `length` bytes; a range past the end of these bytes stops the program, so plain code
+    /// that breaks the bounds an interface requires never reaches the bytes of another allocation in the same block.
+    fn range(&self, offset: u64, length: usize) -> &'static [AtomicU8] {
+        let start = usize::try_from(offset)
+            .ok()
+            .filter(|start| {
+                start
+                    .checked_add(length)
+                    .is_some_and(|end| end <= self.length)
+            })
+            .expect("the bytes lie inside the view");
+        &self.memory[self.start + start..self.start + start + length]
+    }
+}
+
 impl VolatileBytes for StaticBytes {
     fn len(&self) -> u64 {
         self.length as u64
     }
 
     fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
-        let offset = usize::try_from(offset).expect("the offset lies inside the bytes");
-        core::array::from_fn(|index| {
-            self.memory[self.start + offset + index].load(Ordering::SeqCst)
-        })
+        let range = self.range(offset, LENGTH);
+        core::array::from_fn(|index| range[index].load(Ordering::SeqCst))
     }
 }
 
 impl VolatileBytesMut for StaticBytes {
     fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        let offset = usize::try_from(offset).expect("the offset lies inside the bytes");
-        for (index, byte) in bytes.into_iter().enumerate() {
-            self.memory[self.start + offset + index].store(byte, Ordering::SeqCst);
+        for (byte, written) in self.range(offset, LENGTH).iter().zip(bytes) {
+            byte.store(written, Ordering::SeqCst);
         }
     }
 
     fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
-        for count in 0..length as u64 {
-            let byte = source.read_array_at::<1>(source_offset + count);
-            self.write_array_at(offset + count, byte);
+        let (into, from) = (
+            self.range(offset, length),
+            source.range(source_offset, length),
+        );
+        for (byte, copied) in into.iter().zip(from) {
+            byte.store(copied.load(Ordering::SeqCst), Ordering::SeqCst);
         }
     }
 }
@@ -56,10 +72,13 @@ impl BareBytes for StaticBytes {
     type Memory = StaticMemory;
 
     fn narrow_bare(&self, offset: u64, length: u64) -> Self {
+        let length = usize::try_from(length).expect("the length lies inside the view");
+        // The narrowed bytes lie inside these, or the program stops here.
+        self.range(offset, length);
         StaticBytes {
             memory: self.memory,
             start: self.start + offset as usize,
-            length: length as usize,
+            length,
         }
     }
 
