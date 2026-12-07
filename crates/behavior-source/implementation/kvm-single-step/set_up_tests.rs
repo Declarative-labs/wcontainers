@@ -191,6 +191,38 @@ fn the_set_up_fills_the_boot_map_and_the_unmapped_tables_and_nothing_past_them()
     }
 }
 
+/// Bytes that run past the end of guest memory are refused before any is touched, as `read_at` and `write_at` require
+/// of their caller: the last byte reads and writes, one past it does not.
+#[test]
+#[ignore = "needs KVM"]
+fn bytes_past_the_end_of_guest_memory_are_refused() {
+    let mut chip = to_machine(MemoryLoading::Full);
+    let last = MEMORY_BASE + MEMORY_BYTES - 1;
+    chip.write_bytes(last, &[0x5A]);
+    let mut byte = [0; 1];
+    chip.read_bytes(last, &mut byte);
+    assert_eq!(byte, [0x5A]);
+    // The refusal is the machine's own, naming the bytes, and not the base type's check of its caller in a debug build.
+    let refusal = |past: std::thread::Result<()>| match past {
+        Err(message) => message
+            .downcast::<String>()
+            .map(|text| *text)
+            .unwrap_or_default(),
+        Ok(()) => String::new(),
+    };
+    let expected = format!("{last:#x} and 0x2 bytes on lie past guest memory");
+    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        chip.read_bytes(last, &mut [0; 2])
+    }));
+    assert_eq!(refusal(read), expected, "a read one byte past the end");
+    let write = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        chip.write_bytes(last, &[1, 2])
+    }));
+    assert_eq!(refusal(write), expected, "a write one byte past the end");
+    chip.read_bytes(last, &mut byte);
+    assert_eq!(byte, [0x5A], "the refused write wrote nothing");
+}
+
 /// The handler's code lies at its page with the vectors there, its stack's top is the end of the stack page, it is
 /// entered after the 16 vectors of 128 bytes at EL1h with D, A, I and F masked (PSTATE 0x3C5), each address through the
 /// linear map at the start of the handler's half (0xFFFF_0000_0000_0000); the step is on, and the feature registers
