@@ -20,7 +20,7 @@ use wcontainers_executor::{
 use wcontainers_executor_wasmtime::{WasmtimeExecutor, WasmtimeTranslatorConfig};
 use wcontainers_processor_architecture_arm64::{Exception, Processor, ZERO_PROCESSOR};
 use wcontainers_translator::{BOUND, LookAhead};
-use wcontainers_volatile_bytes::VolatileBytesMut;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// RET (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/RET--Return-from-subroutine->).
 const RETURN: u32 = 0xD65F_03C0;
@@ -175,7 +175,12 @@ fn space_with(
     let mut view = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + bytes.len() as u64)
         .expect("addresses inside the space");
-    assert_eq!(view.write(&bytes), bytes.len(), "the code written");
+    assert_eq!(
+        view.len(),
+        bytes.len() as u64,
+        "the bytes borrowed for the code"
+    );
+    view.write(&bytes);
     table
         .set_permissions(
             LOWEST_ADDRESS..LOWEST_ADDRESS + CODE_PAGES * PAGE_SIZE,
@@ -444,7 +449,12 @@ fn a_recursion_deeper_than_the_engine_stack_returns_through_every_frame() {
     let mut view = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + bytes.len() as u64)
         .expect("addresses inside the space");
-    assert_eq!(view.write(&bytes), bytes.len(), "the code written");
+    assert_eq!(
+        view.len(),
+        bytes.len() as u64,
+        "the bytes borrowed for the code"
+    );
+    view.write(&bytes);
     table
         .set_permissions(
             LOWEST_ADDRESS..LOWEST_ADDRESS + PAGE_SIZE,

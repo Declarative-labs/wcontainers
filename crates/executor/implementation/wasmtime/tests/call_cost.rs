@@ -12,7 +12,7 @@ use wcontainers_executor::{
 };
 use wcontainers_executor_wasmtime::{WasmtimeExecutor, WasmtimeTranslatorConfig};
 use wcontainers_processor_architecture_arm64::{Processor, ZERO_PROCESSOR};
-use wcontainers_volatile_bytes::VolatileBytesMut;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// BL four instructions on (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BL--Branch-with-link->).
 const CALL_FOUR_ON: u32 = 0x9400_0004;
@@ -85,7 +85,12 @@ fn fastest(code: &[u32]) -> Duration {
     let mut view = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + bytes.len() as u64)
         .expect("addresses inside the space");
-    assert_eq!(view.write(&bytes), bytes.len(), "the code written");
+    assert_eq!(
+        view.len(),
+        bytes.len() as u64,
+        "the bytes borrowed for the code"
+    );
+    view.write(&bytes);
     table
         .set_permissions(
             LOWEST_ADDRESS..LOWEST_ADDRESS + PAGE_SIZE,

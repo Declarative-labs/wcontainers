@@ -14,7 +14,7 @@ use wcontainers_executor_wasmtime::{WasmtimeExecutor, WasmtimeTranslatorConfig};
 use wcontainers_processor_architecture_arm64::{
     AccessDirection, Exception, Processor, SystemAccess, ZERO_PROCESSOR,
 };
-use wcontainers_volatile_bytes::VolatileBytesMut;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// SUB X0, X0, #1 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SUB--immediate---Subtract-immediate-value->).
 const SUBTRACT_ONE: u32 = 0xD100_0400;
@@ -78,7 +78,12 @@ fn run(
     let mut view = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + bytes.len() as u64)
         .expect("addresses inside the space");
-    assert_eq!(view.write(&bytes), bytes.len(), "the code written");
+    assert_eq!(
+        view.len(),
+        bytes.len() as u64,
+        "the bytes borrowed for the code"
+    );
+    view.write(&bytes);
     table
         .set_permissions(
             LOWEST_ADDRESS..LOWEST_ADDRESS + PAGE_SIZE,

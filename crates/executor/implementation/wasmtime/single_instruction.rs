@@ -168,6 +168,11 @@ impl WasmtimeExecutor {
                     let mut view = space
                         .borrow(*start..end)
                         .map_err(|_| WasmtimeError::AddressOutsideSpace)?;
+                    assert_eq!(
+                        view.len(),
+                        end - start,
+                        "a borrow holds the addresses asked"
+                    );
                     view.write(bytes);
                     written.extend(start / PAGE_SIZE..end.div_ceil(PAGE_SIZE));
                 }
@@ -176,6 +181,7 @@ impl WasmtimeExecutor {
         let read_page = |page: u64| {
             let mut bytes = vec![u8::MIN; PAGE_SIZE as usize];
             if let Ok(view) = space.borrow(page * PAGE_SIZE..(page + 1) * PAGE_SIZE) {
+                assert_eq!(view.len(), PAGE_SIZE, "a borrow holds the addresses asked");
                 view.read(&mut bytes);
             }
             bytes

@@ -16,7 +16,7 @@ use wasmtime::{
     AsContextMut, Config, Engine, Instance, LinearMemory, Memory, MemoryCreator, MemoryType, Module,
 };
 use wcontainers_executor::TrapHandler;
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 use wcontainers_wasmtime::{Errno, Wasmtime};
 
@@ -61,6 +61,8 @@ struct Reservation {
     base: AtomicPtr<u8>,
     length: usize,
     guard: usize,
+    /// The bytes mapped: the length and the guard, and at least one host page, which mmap(2) needs.
+    reserved: usize,
 }
 
 /// Bytes of a host memory, which keep its reservation mapped.
@@ -281,8 +283,12 @@ fn check_file(file: BorrowedFd<'_>, offset: u64, length: usize) -> Result<(), Er
 
 impl Reservation {
     /// Reserves `length` and `guard` bytes anywhere, all inaccessible; `EINVAL` when together they pass the address space.
+    ///
+    /// It reserves at least one host page, as mmap(2) refuses no bytes with `EINVAL`, so that a memory of no bytes and
+    /// no guard is made too; the bytes past `length` allow nothing.
     fn new(length: usize, guard: usize) -> Result<Reservation, Errno> {
-        let reserved = length.checked_add(guard).ok_or(Errno::INVAL)?;
+        let asked = length.checked_add(guard).ok_or(Errno::INVAL)?;
+        let reserved = asked.max(rustix::param::page_size());
         #[expect(
             unsafe_code,
             reason = "reserves addresses anywhere the kernel chooses, which rustix declares unsafe for the hint it takes"
@@ -300,6 +306,7 @@ impl Reservation {
             base: AtomicPtr::new(base.cast()),
             length,
             guard,
+            reserved,
         })
     }
 
@@ -388,8 +395,7 @@ impl Drop for Reservation {
     fn drop(&mut self) {
         #[expect(unsafe_code, reason = "unmaps the reservation this value alone holds")]
         // SAFETY: the reservation is this value's alone; every store memory and view of it held it, so none is left.
-        let unmapped =
-            unsafe { rustix::mm::munmap(self.base().cast::<c_void>(), self.length + self.guard) };
+        let unmapped = unsafe { rustix::mm::munmap(self.base().cast::<c_void>(), self.reserved) };
         debug_assert!(unmapped.is_ok(), "a reservation is unmapped");
     }
 }
@@ -500,39 +506,53 @@ unsafe impl MemoryCreator for HostMemories {
     }
 }
 
+/// Returns where the `wanted` bytes from the offset start inside `length` bytes and how many of them lie inside.
+///
+/// An offset past the end becomes the end, where none lie; nothing wraps.
+fn inside(length: u64, offset: u64, wanted: usize) -> (u64, usize) {
+    let at = offset.min(length);
+    let left = usize::try_from(length - at).unwrap_or(usize::MAX);
+    (at, wanted.min(left))
+}
+
+/// Moves only the bytes that lie inside the view, so that a caller Verus does not check never reaches past it: the
+/// pointer's copies check no bounds in a release build.
 impl VolatileBytes for DirectBytes {
     fn len(&self) -> u64 {
         self.bytes.len()
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
-        self.bytes.read_array_at(offset)
+    /// Bytes past the end are left zero.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+        let mut bytes = [u8::MIN; LENGTH];
+        self.read_at(offset, &mut bytes);
+        bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
-        self.bytes.read_at(offset, into)
+    /// The part of the buffer for bytes past the end is left as it was.
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
+        let (at, count) = inside(self.len(), offset, into.len());
+        self.bytes.read_at(at, &mut into[..count]);
     }
 }
 
+/// Moves only the bytes that lie inside the view; see the reads.
 impl VolatileBytesMut for DirectBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        self.bytes.write_array_at(offset, bytes)
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+        self.write_at(offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
-        self.bytes.write_at(offset, bytes)
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+        let (at, count) = inside(self.len(), offset, bytes.len());
+        self.bytes.write_at(at, &bytes[..count]);
     }
 
-    /// Forwards to the pointer's copy, whose source and destination may be overlapping bytes of one host memory.
-    fn copy_from(
-        &mut self,
-        offset: u64,
-        source: &DirectBytes,
-        source_offset: u64,
-        length: usize,
-    ) -> usize {
-        self.bytes
-            .copy_from(offset, &source.bytes, source_offset, length)
+    /// Forwards to the pointer's copy, whose source and destination may be overlapping bytes of one host memory, for as
+    /// many bytes as lie inside both.
+    fn copy_from(&mut self, offset: u64, source: &DirectBytes, source_offset: u64, length: usize) {
+        let (at, count) = inside(self.len(), offset, length);
+        let (source_at, count) = inside(source.len(), source_offset, count);
+        self.bytes.copy_from(at, &source.bytes, source_at, count);
     }
 }
 
@@ -926,21 +946,69 @@ mod tests {
         assert_eq!(made.byte_size(), page, "its size");
     }
 
-    /// A WebAssembly memory may hold no pages, so an engine asks for a memory of no bytes.
+    /// A WebAssembly memory may hold no pages, so an engine asks for a memory of no bytes, with any guard or none.
     ///
     /// <https://webassembly.github.io/spec/core/syntax/types.html#memory-types>
     #[test]
     fn own_memory_of_no_bytes_is_made() {
-        let made = HostMemories::default()
-            .new_memory(
-                MemoryType::new64(u64::MIN, Some(u64::MIN)),
+        let host_page = rustix::param::page_size();
+        for guard in [wasm_page(), usize::MIN, host_page, host_page + 1] {
+            let mut made = HostMemories::default()
+                .new_memory(
+                    MemoryType::new64(u64::MIN, Some(u64::MIN)),
+                    usize::MIN,
+                    Some(usize::MIN),
+                    None,
+                    guard,
+                )
+                .unwrap_or_else(|error| {
+                    panic!("a memory of no bytes and a guard of {guard:#x}: {error}")
+                });
+            assert_eq!(
+                made.byte_capacity(),
                 usize::MIN,
-                Some(usize::MIN),
-                None,
-                wasm_page(),
-            )
-            .expect("a memory of no bytes");
-        assert_eq!(made.byte_capacity(), usize::MIN, "its capacity");
-        assert_eq!(made.byte_size(), usize::MIN, "its size");
+                "its capacity, with a guard of {guard:#x}"
+            );
+            assert_eq!(
+                made.byte_size(),
+                usize::MIN,
+                "its size, with a guard of {guard:#x}"
+            );
+            assert!(
+                made.grow_to(usize::MIN).is_ok(),
+                "a growth to no bytes, with a guard of {guard:#x}"
+            );
+            assert!(
+                made.grow_to(1).is_err(),
+                "a growth past no bytes, with a guard of {guard:#x}"
+            );
+        }
+    }
+
+    /// An engine that reserves and guards no bytes asks for a memory of no bytes and no guard for a module memory of no
+    /// pages, which an instance of the module then holds.
+    #[test]
+    fn engine_of_no_reservation_and_no_guard_makes_a_memory_of_no_pages() {
+        let wasmtime = DirectWasmtime::default();
+        let mut config = Config::new();
+        config
+            .wasm_memory64(true)
+            .memory_reservation(u64::MIN)
+            .memory_guard_size(u64::MIN)
+            .memory_reservation_for_growth(u64::MIN);
+        wasmtime.with_host_memory(&mut config);
+        let engine = Engine::new(&config).expect("an engine");
+        let mut store = Store::new(&engine, ());
+        let ty = MemoryType::new64(u64::MIN, Some(u64::MIN));
+        let module = wasmtime
+            .creator
+            .module(&engine, &ty)
+            .expect("the module of one memory");
+        let instance = wasmtime::Instance::new(&mut store, &module, &[])
+            .expect("an instance of a memory of no pages");
+        let memory = instance
+            .get_memory(&mut store, super::MEMORY_EXPORT)
+            .expect("its memory");
+        assert_eq!(memory.data_size(&store), usize::MIN, "the memory's bytes");
     }
 }

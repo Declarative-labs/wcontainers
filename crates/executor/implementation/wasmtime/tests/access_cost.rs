@@ -123,7 +123,12 @@ fn fastest(case: &Case) -> Option<Duration> {
     let mut bytes = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + code.len() as u64)
         .expect("addresses inside the space");
-    assert_eq!(bytes.write(&code), code.len(), "the code written");
+    assert_eq!(
+        bytes.len(),
+        code.len() as u64,
+        "the bytes borrowed for the code"
+    );
+    bytes.write(&code);
     table
         .set_permissions(
             LOWEST_ADDRESS..LOWEST_ADDRESS + PAGE_SIZE,
@@ -149,7 +154,12 @@ fn fastest(case: &Case) -> Option<Duration> {
     let data = memory
         .borrow(case.data..case.data + PAGE_SIZE)
         .expect("the data page");
-    assert_eq!(data.read(&mut page), page.len(), "the data read");
+    assert_eq!(
+        data.len(),
+        page.len() as u64,
+        "the bytes borrowed for the data"
+    );
+    data.read(&mut page);
     let total: u64 = page
         .as_chunks::<{ size_of::<u64>() }>()
         .0

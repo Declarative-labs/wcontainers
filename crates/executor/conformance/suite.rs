@@ -966,21 +966,22 @@ pub fn borrowed_bytes_have_the_length_of_their_addresses<Chip: Executor>(executo
     assert!(none.is_empty(), "an empty borrow was not empty");
 }
 
-/// Checks that read and write copy as many bytes as the shorter of borrow and buffer holds, across pages too.
-pub fn read_and_write_copy_as_many_as_the_shorter_holds<Chip: Executor>(executor: Chip) {
+/// Checks that read and write copy exactly the bytes asked, across pages too, a longer buffer cut to the borrow first.
+pub fn read_and_write_copy_exactly_the_bytes_asked<Chip: Executor>(executor: Chip) {
     let (memory, _table) = create_memory(&executor);
     let mut bytes = memory
         .borrow(LONG)
         .expect("the suite's addresses lie inside the space");
     let long = length(&LONG);
-    let longer = pattern(FIRST_PATTERN, long + length(&(u64::MIN..WORD)));
-    assert_eq!(bytes.write(&longer), long, "the bytes a longer write took");
-    let mut buffer = vec![u8::MIN; longer.len()];
     assert_eq!(
-        bytes.read(&mut buffer),
-        long,
-        "the bytes a read into a longer buffer gave"
+        bytes.len(),
+        LONG.end - LONG.start,
+        "the length of the borrow"
     );
+    let longer = pattern(FIRST_PATTERN, long + length(&(u64::MIN..WORD)));
+    bytes.write(&longer[..long]);
+    let mut buffer = vec![u8::MIN; longer.len()];
+    bytes.read(&mut buffer[..long]);
     assert_eq!(buffer[..long], longer[..long], "the bytes read");
     assert_eq!(
         buffer[long..],
@@ -993,17 +994,9 @@ pub fn read_and_write_copy_as_many_as_the_shorter_holds<Chip: Executor>(executor
         "the bytes past the borrow"
     );
     let shorter = pattern(SECOND_PATTERN, length(&(u64::MIN..WORD)));
-    assert_eq!(
-        bytes.write(&shorter),
-        shorter.len(),
-        "the bytes a shorter write took"
-    );
+    bytes.write(&shorter);
     let mut start = vec![u8::MIN; shorter.len()];
-    assert_eq!(
-        bytes.read(&mut start),
-        shorter.len(),
-        "the bytes a read into a shorter buffer gave"
-    );
+    bytes.read(&mut start);
     assert_eq!(start, shorter, "the bytes at the start");
     let mut whole = longer[..long].to_vec();
     whole[..shorter.len()].copy_from_slice(&shorter);
@@ -1339,10 +1332,11 @@ fn write_bytes<Space: MemorySpace>(space: &Space, start: u64, bytes: &[u8]) {
         .borrow(start..end)
         .expect("the suite's addresses lie inside the space");
     assert_eq!(
-        borrowed.write(bytes),
-        bytes.len(),
-        "the bytes a write to {start:#x} took"
+        borrowed.len(),
+        end - start,
+        "the length of the borrow at {start:#x}"
     );
+    borrowed.write(bytes);
 }
 
 fn read_bytes<Space: MemorySpace>(space: &Space, addresses: Range<u64>) -> Vec<u8> {
@@ -1351,10 +1345,11 @@ fn read_bytes<Space: MemorySpace>(space: &Space, addresses: Range<u64>) -> Vec<u
         .borrow(addresses.clone())
         .expect("the suite's addresses lie inside the space");
     assert_eq!(
-        borrowed.read(&mut bytes),
-        bytes.len(),
-        "the bytes a read of {addresses:#x?} gave"
+        borrowed.len(),
+        addresses.end - addresses.start,
+        "the length of the borrow of {addresses:#x?}"
     );
+    borrowed.read(&mut bytes);
     bytes
 }
 
@@ -1501,8 +1496,8 @@ macro_rules! tests {
         }
 
         #[test]
-        fn read_and_write_copy_as_many_as_the_shorter_holds() {
-            $crate::read_and_write_copy_as_many_as_the_shorter_holds($executor);
+        fn read_and_write_copy_exactly_the_bytes_asked() {
+            $crate::read_and_write_copy_exactly_the_bytes_asked($executor);
         }
 
         #[test]

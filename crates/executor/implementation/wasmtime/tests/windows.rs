@@ -75,7 +75,8 @@ fn fill(memory: &Memory, start: u64) {
     let mut bytes = memory
         .borrow(start..start + FILL)
         .expect("the filled addresses");
-    assert_eq!(bytes.write(&words), words.len());
+    assert_eq!(bytes.len(), words.len() as u64, "the bytes borrowed");
+    bytes.write(&words);
 }
 
 /// Gives the pages of the addresses reading and writing.
@@ -121,7 +122,12 @@ fn with_code(words: &[u32]) -> (WasmtimeExecutor, Memory, Table) {
     let mut bytes = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + code.len() as u64)
         .expect("the code's addresses");
-    assert_eq!(bytes.write(&code), code.len(), "the code written");
+    assert_eq!(
+        bytes.len(),
+        code.len() as u64,
+        "the bytes borrowed for the code"
+    );
+    bytes.write(&code);
     table
         .set_permissions(
             LOWEST_ADDRESS..LOWEST_ADDRESS + PAGE_SIZE,
@@ -169,7 +175,8 @@ fn write_word(memory: &Memory, address: u64, word: u64) {
     let mut bytes = memory
         .borrow(address..address + size_of::<u64>() as u64)
         .expect("the word's addresses");
-    assert_eq!(bytes.write(&word.to_le_bytes()), size_of::<u64>());
+    assert_eq!(bytes.len(), size_of::<u64>() as u64, "the bytes borrowed");
+    bytes.write(&word.to_le_bytes());
 }
 
 /// Reads the word at the address through a borrow.
@@ -178,7 +185,8 @@ fn read_word(memory: &Memory, address: u64) -> u64 {
         .borrow(address..address + size_of::<u64>() as u64)
         .expect("the word's addresses");
     let mut word = [0; size_of::<u64>()];
-    assert_eq!(bytes.read(&mut word), word.len());
+    assert_eq!(bytes.len(), word.len() as u64, "the bytes borrowed");
+    bytes.read(&mut word);
     u64::from_le_bytes(word)
 }
 
@@ -595,13 +603,15 @@ fn a_borrow_across_a_window_end_past_the_64_kib_after_it_holds_each_address_once
                 let mut bytes = memory
                     .borrow(part..part + half)
                     .expect("one window's addresses");
-                assert_eq!(bytes.write(&words), words.len());
+                assert_eq!(bytes.len(), words.len() as u64, "the bytes borrowed");
+                bytes.write(&words);
             }
         }
         let mut whole = vec![u8::MIN; usize::try_from(FILL).expect("a length")];
         if read_whole {
             let bytes = memory.borrow(start..start + FILL).expect("the addresses");
-            assert_eq!(bytes.read(&mut whole), whole.len());
+            assert_eq!(bytes.len(), whole.len() as u64, "the bytes borrowed");
+            bytes.read(&mut whole);
         }
         for address in [
             WINDOW - WORD,
@@ -644,16 +654,17 @@ fn reads_and_writes_at_an_offset_past_a_window_end_reach_that_offset() {
     // Past the part in window 0, into the part in window 1.
     let offset = PAGE_SIZE + 3 * WORD;
     let mut word = [u8::MIN; size_of::<u64>()];
-    assert_eq!(bytes.read_at(offset, &mut word), word.len());
+    assert!(
+        offset + 2 * WORD <= bytes.len(),
+        "the two words at the offset lie inside"
+    );
+    bytes.read_at(offset, &mut word);
     assert_eq!(
         u64::from_le_bytes(word),
         (start + offset) / WORD,
         "read at the offset"
     );
-    assert_eq!(
-        bytes.write_at(offset + WORD, &STORED.to_le_bytes()),
-        word.len()
-    );
+    bytes.write_at(offset + WORD, &STORED.to_le_bytes());
     assert_eq!(
         read_word(&memory, start + offset + WORD),
         STORED,

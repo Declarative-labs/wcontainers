@@ -12,7 +12,7 @@ use wcontainers_executor::{
 };
 use wcontainers_executor_wasmtime::{WasmtimeExecutor, WasmtimeTranslatorConfig};
 use wcontainers_processor_architecture_arm64::{Processor, ZERO_PROCESSOR};
-use wcontainers_volatile_bytes::VolatileBytesMut;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// SVC #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SVC--Supervisor-call->).
 const SUPERVISOR_CALL: u32 = 0xD400_0001;
@@ -84,7 +84,12 @@ fn system_call_answered_inside_the_run() {
     let mut bytes = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + code.len() as u64)
         .expect("addresses inside the space");
-    assert_eq!(bytes.write(&code), code.len(), "the code written");
+    assert_eq!(
+        bytes.len(),
+        code.len() as u64,
+        "the bytes borrowed for the code"
+    );
+    bytes.write(&code);
     table
         .set_permissions(
             LOWEST_ADDRESS..LOWEST_ADDRESS + PAGE_SIZE,

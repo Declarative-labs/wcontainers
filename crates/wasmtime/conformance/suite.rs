@@ -92,7 +92,8 @@ fn read_word<W: Wasmtime>(wasmtime: &W, memory: &W::HostMemory, at: u64) -> u64 
         .host_memory_bytes(memory, at..at + size_of::<u64>() as u64)
         .expect("offsets inside the memory");
     let mut word = [u8::MIN; size_of::<u64>()];
-    assert_eq!(bytes.read(&mut word), word.len(), "the bytes read");
+    assert_eq!(bytes.len(), word.len() as u64, "the bytes lent");
+    bytes.read(&mut word);
     u64::from_le_bytes(word)
 }
 
@@ -100,11 +101,8 @@ fn write_word<W: Wasmtime>(wasmtime: &W, memory: &W::HostMemory, at: u64, value:
     let mut bytes = wasmtime
         .host_memory_bytes(memory, at..at + size_of::<u64>() as u64)
         .expect("offsets inside the memory");
-    assert_eq!(
-        bytes.write(&value.to_le_bytes()),
-        size_of::<u64>(),
-        "the bytes written"
-    );
+    assert_eq!(bytes.len(), size_of::<u64>() as u64, "the bytes lent");
+    bytes.write(&value.to_le_bytes());
 }
 
 /// Checks that a host memory shows its file's bytes, both ways, and lends nothing past its length or for reversed offsets.
@@ -172,11 +170,11 @@ pub fn host_memory_shows_its_file<W: Wasmtime>(wasmtime: W) {
         .expect("the whole length");
     assert_eq!(whole.len(), length as u64, "the whole length's bytes");
     let mut last = [u8::MIN; size_of::<u64>()];
-    assert_eq!(
-        whole.read_at(at, &mut last),
-        last.len(),
-        "a read at an offset"
+    assert!(
+        at + last.len() as u64 <= whole.len(),
+        "the offset's bytes lie inside"
     );
+    whole.read_at(at, &mut last);
     assert_eq!(u64::from_le_bytes(last), !WORD, "the bytes at the offset");
     let none = wasmtime
         .host_memory_bytes(&memory, at..at)

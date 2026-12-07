@@ -1,4 +1,5 @@
-//! Copies between views of one host memory, each checked against its memory file read through the file itself.
+//! Copies into, out of and between views of one host memory, each checked against its memory file read through the
+//! file itself, past a view's end too.
 #![cfg(target_os = "linux")]
 
 use std::fs::File;
@@ -7,7 +8,7 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 
 use rustix::fs::{MemfdFlags, SealFlags};
-use wcontainers_volatile_bytes::VolatileBytesMut;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_wasmtime::Wasmtime;
 use wcontainers_wasmtime_direct::{DirectBytes, DirectHostMemory, DirectWasmtime};
 
@@ -17,6 +18,28 @@ const VIEW_LENGTH: usize = 64;
 const SHIFT: usize = 16;
 /// Where a view that overlaps no other starts.
 const DISJOINT: usize = 2 * VIEW_LENGTH;
+/// The byte the tests write, and the one a read leaves where no byte of the view lies: no file offset within a view's
+/// length past [`DISJOINT`]'s view has it as its low byte.
+const UNTOUCHED: u8 = 0x5a;
+/// Each row: an offset into the view at [`DISJOINT`], how many bytes are asked from it, and how many of them lie inside
+/// the view, which are the ones moved; offsets and counts below, at and past the end, apart from each other.
+const PAST_THE_END: [(u64, usize, usize); 9] = [
+    (u64::MIN, VIEW_LENGTH + SHIFT, VIEW_LENGTH),
+    (SHIFT as u64, VIEW_LENGTH, VIEW_LENGTH - SHIFT),
+    ((SHIFT + ODD) as u64, ODD, ODD),
+    ((VIEW_LENGTH - ODD) as u64, SHIFT, ODD),
+    ((VIEW_LENGTH - BYTE) as u64, SHIFT, BYTE),
+    (VIEW_LENGTH as u64, SHIFT, usize::MIN),
+    ((VIEW_LENGTH + ODD) as u64, SHIFT, usize::MIN),
+    (u64::MAX, SHIFT, usize::MIN),
+    (u64::MIN, usize::MIN, usize::MIN),
+];
+/// An odd count of bytes, apart from every other count and offset of the rows.
+const ODD: usize = 3;
+/// One byte.
+const BYTE: usize = size_of::<u8>();
+/// The bytes of a word, which the by-value reads and writes move.
+const WORD: usize = size_of::<u64>();
 
 /// A host memory of two pages over a sealed memory file whose every byte starts as `numbered` of its offset.
 struct NumberedMemory {
@@ -89,19 +112,19 @@ fn moved(to: usize, from: usize, count: usize) -> Vec<u8> {
         .collect()
 }
 
-/// The count and the file after a copy from a view of the source offsets into a view of the destination offsets.
+/// The file after a copy from a view of the source offsets into a view of the destination offsets.
 fn copies(
     destination: Range<usize>,
     offset: u64,
     source: Range<usize>,
     source_offset: u64,
     length: usize,
-) -> (usize, Vec<u8>) {
+) -> Vec<u8> {
     let memory = NumberedMemory::new();
     let mut to = memory.view(destination);
     let from = memory.view(source);
-    let count = to.copy_from(offset, &from, source_offset, length);
-    (count, memory.file_bytes())
+    to.copy_from(offset, &from, source_offset, length);
+    memory.file_bytes()
 }
 
 #[test]
@@ -113,7 +136,7 @@ fn copies_between_disjoint_views() {
         u64::MIN,
         SHIFT,
     );
-    assert_eq!(copied, (SHIFT, moved(SHIFT, DISJOINT, SHIFT)));
+    assert_eq!(copied, moved(SHIFT, DISJOINT, SHIFT));
 }
 
 #[test]
@@ -125,7 +148,7 @@ fn copies_toward_the_end_between_overlapping_views() {
         u64::MIN,
         VIEW_LENGTH,
     );
-    assert_eq!(copied, (VIEW_LENGTH, moved(SHIFT, usize::MIN, VIEW_LENGTH)));
+    assert_eq!(copied, moved(SHIFT, usize::MIN, VIEW_LENGTH));
 }
 
 #[test]
@@ -137,7 +160,7 @@ fn copies_toward_the_start_between_overlapping_views() {
         u64::MIN,
         VIEW_LENGTH,
     );
-    assert_eq!(copied, (VIEW_LENGTH, moved(usize::MIN, SHIFT, VIEW_LENGTH)));
+    assert_eq!(copied, moved(usize::MIN, SHIFT, VIEW_LENGTH));
 }
 
 #[test]
@@ -151,7 +174,7 @@ fn copies_inside_two_views_of_the_same_bytes() {
         u64::MIN,
         VIEW_LENGTH,
     );
-    assert_eq!(toward_the_end, (left, moved(SHIFT, usize::MIN, left)));
+    assert_eq!(toward_the_end, moved(SHIFT, usize::MIN, left));
     let toward_the_start = copies(
         same.clone(),
         u64::MIN,
@@ -159,7 +182,7 @@ fn copies_inside_two_views_of_the_same_bytes() {
         offset_of(SHIFT),
         VIEW_LENGTH,
     );
-    assert_eq!(toward_the_start, (left, moved(usize::MIN, SHIFT, left)));
+    assert_eq!(toward_the_start, moved(usize::MIN, SHIFT, left));
     let onto_itself = copies(
         same.clone(),
         offset_of(SHIFT),
@@ -167,7 +190,7 @@ fn copies_inside_two_views_of_the_same_bytes() {
         offset_of(SHIFT),
         VIEW_LENGTH,
     );
-    assert_eq!(onto_itself, (left, moved(SHIFT, SHIFT, left)));
+    assert_eq!(onto_itself, moved(SHIFT, SHIFT, left));
 }
 
 #[test]
@@ -181,7 +204,7 @@ fn copies_only_what_the_destination_holds() {
         u64::MIN,
         VIEW_LENGTH,
     );
-    assert_eq!(copied, (SHIFT, moved(start, DISJOINT, SHIFT)));
+    assert_eq!(copied, moved(start, DISJOINT, SHIFT));
     let copied = copies(
         usize::MIN..VIEW_LENGTH,
         u64::MIN,
@@ -189,10 +212,7 @@ fn copies_only_what_the_destination_holds() {
         u64::MIN,
         usize::MAX,
     );
-    assert_eq!(
-        copied,
-        (VIEW_LENGTH, moved(usize::MIN, DISJOINT, VIEW_LENGTH))
-    );
+    assert_eq!(copied, moved(usize::MIN, DISJOINT, VIEW_LENGTH));
 }
 
 #[test]
@@ -205,13 +225,13 @@ fn copies_only_what_the_source_holds() {
         offset_of(start),
         VIEW_LENGTH,
     );
-    assert_eq!(copied, (SHIFT, moved(usize::MIN, DISJOINT + start, SHIFT)));
+    assert_eq!(copied, moved(usize::MIN, DISJOINT + start, SHIFT));
 }
 
 #[test]
 fn copies_nothing_at_or_past_either_end() {
     let (destination, source) = (usize::MIN..VIEW_LENGTH, DISJOINT..DISJOINT + VIEW_LENGTH);
-    let unchanged = (usize::MIN, moved(usize::MIN, usize::MIN, usize::MIN));
+    let unchanged = moved(usize::MIN, usize::MIN, usize::MIN);
     let end = offset_of(VIEW_LENGTH);
     for (offset, source_offset) in [
         (end, u64::MIN),
@@ -234,7 +254,7 @@ fn copies_nothing_at_or_past_either_end() {
 
 #[test]
 fn copies_nothing_for_no_length() {
-    let unchanged = (usize::MIN, moved(usize::MIN, usize::MIN, usize::MIN));
+    let unchanged = moved(usize::MIN, usize::MIN, usize::MIN);
     let copied = copies(
         usize::MIN..VIEW_LENGTH,
         offset_of(SHIFT),
@@ -251,4 +271,96 @@ fn copies_nothing_for_no_length() {
         usize::MIN,
     );
     assert_eq!(copied, unchanged);
+}
+
+/// The file after `count` bytes from file offset `at` were set to [`UNTOUCHED`].
+fn written(at: usize, count: usize) -> Vec<u8> {
+    let mut bytes = moved(usize::MIN, usize::MIN, usize::MIN);
+    bytes[at..at + count].fill(UNTOUCHED);
+    bytes
+}
+
+/// Returns an offset into a view as an index of the file from the view at `start`, for an offset inside the view.
+fn index_of(start: usize, offset: u64) -> usize {
+    start + usize::try_from(offset).expect("an offset inside the view")
+}
+
+#[test]
+fn reads_only_the_bytes_inside_a_view() {
+    let memory = NumberedMemory::new();
+    let view = memory.view(DISJOINT..DISJOINT + VIEW_LENGTH);
+    for (offset, wanted, inside) in PAST_THE_END {
+        let mut buffer = vec![UNTOUCHED; wanted];
+        view.read_at(offset, &mut buffer);
+        let expected: Vec<u8> = (usize::MIN..wanted)
+            .map(|index| {
+                if index < inside {
+                    numbered(index_of(DISJOINT, offset) + index)
+                } else {
+                    UNTOUCHED
+                }
+            })
+            .collect();
+        assert_eq!(buffer, expected, "{wanted} bytes read at {offset}");
+    }
+    assert_eq!(
+        memory.file_bytes(),
+        written(usize::MIN, usize::MIN),
+        "the file after the reads"
+    );
+}
+
+#[test]
+fn writes_only_the_bytes_inside_a_view() {
+    for (offset, wanted, inside) in PAST_THE_END {
+        let memory = NumberedMemory::new();
+        let mut view = memory.view(DISJOINT..DISJOINT + VIEW_LENGTH);
+        view.write_at(offset, &vec![UNTOUCHED; wanted]);
+        let at = if inside == usize::MIN {
+            DISJOINT
+        } else {
+            index_of(DISJOINT, offset)
+        };
+        assert_eq!(
+            memory.file_bytes(),
+            written(at, inside),
+            "{wanted} bytes written at {offset}"
+        );
+    }
+}
+
+#[test]
+fn reads_and_writes_by_value_only_the_bytes_inside_a_view() {
+    // Each row: an offset into the view and how many of the word's bytes from it lie inside.
+    for (offset, inside) in [
+        ((VIEW_LENGTH - ODD) as u64, ODD),
+        ((VIEW_LENGTH - WORD) as u64, WORD),
+        (VIEW_LENGTH as u64, usize::MIN),
+        (u64::MAX, usize::MIN),
+    ] {
+        let memory = NumberedMemory::new();
+        let mut view = memory.view(DISJOINT..DISJOINT + VIEW_LENGTH);
+        let read: [u8; WORD] = view.read_array_at(offset);
+        let expected: Vec<u8> = (usize::MIN..WORD)
+            .map(|index| {
+                if index < inside {
+                    numbered(index_of(DISJOINT, offset) + index)
+                } else {
+                    u8::MIN
+                }
+            })
+            .collect();
+        assert_eq!(read.to_vec(), expected, "a word read at {offset}");
+        view.write_array_at(offset, [UNTOUCHED; WORD]);
+        let at = if inside == usize::MIN {
+            DISJOINT
+        } else {
+            index_of(DISJOINT, offset)
+        };
+        assert_eq!(
+            memory.file_bytes(),
+            written(at, inside),
+            "a word written at {offset}"
+        );
+    }
 }

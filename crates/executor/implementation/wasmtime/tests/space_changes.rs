@@ -108,7 +108,8 @@ fn write(memory: &Memory, address: u64, bytes: &[u8]) {
     let mut view = memory
         .borrow(address..address + bytes.len() as u64)
         .expect("the bytes' addresses");
-    assert_eq!(view.write(bytes), bytes.len());
+    assert_eq!(view.len(), bytes.len() as u64, "the bytes borrowed");
+    view.write(bytes);
 }
 
 /// Writes the code at the address, ending with a system call.
@@ -124,7 +125,8 @@ fn read_word(memory: &Memory, address: u64) -> u64 {
         .borrow(address..address + WORD)
         .expect("the word's addresses");
     let mut word = [u8::MIN; size_of::<u64>()];
-    assert_eq!(view.read(&mut word), word.len());
+    assert_eq!(view.len(), word.len() as u64, "the bytes borrowed");
+    view.read(&mut word);
     u64::from_le_bytes(word)
 }
 
