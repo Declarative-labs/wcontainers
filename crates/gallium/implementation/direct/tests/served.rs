@@ -52,6 +52,7 @@ unsafe extern "C" {
     fn wc_caller_clear(address: usize) -> i32;
     fn wc_caller_clear_surfaces(first: usize, second: usize) -> i32;
     fn wc_caller_buffers(first: usize, second: usize) -> i32;
+    fn wc_caller_images(first: usize, second: usize) -> i32;
     fn wc_caller_frontbuffer(first: usize, second: usize) -> i32;
     fn wc_caller_queries(first: usize, second: usize, ready: i32) -> i32;
     fn wc_caller_query_result_size() -> usize;
@@ -105,6 +106,7 @@ const COPIES: &[(&str, &[i64])] = &[
     ("bind_sampler_states' states", &[2, 0x81, 0x82]),
     ("set_stream_output_targets' targets and offsets", &[2, 0, 91, 0, 92]),
     ("set_sampler_views' views", &[2, 0, 0]),
+    ("set_shader_images' views", &[2, 7, 4, 5, 6, 1, 2, 3, 1, 0, 0, 0, 0, 0, 0, 0, 7, 13, 14, 15, 0, 0, 0, 0, 0, 11, 12, 0, 0, 0, 0]),
 ];
 
 /// Gallium lets the client change or free its memory once a call returns, and another of its threads may change it
@@ -2591,6 +2593,63 @@ fn vertex_and_shader_buffers_set_as_given() {
     panicking_runs(&["buffers".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
+/// Shader images set reach the implementation as given: each resource by the glue's handle of it, every number whole,
+/// the stage past Mesa's table too, and of each view's union the member Mesa's readers read (`tex` for a texture, `buf`
+/// for a buffer, `tex2d_from_buf` for a buffer with PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER, none for no resource), the others
+/// zero; then a count with none given. A list whose copy's allocation is refused and a view of a resource its screen
+/// never made reach nothing; nothing is left. A process of its own.
+#[test]
+fn shader_images_set_as_given() {
+    panicking_runs(&["images".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs the images' run in the process `one_panicking_run` makes for it; None for a run of another name.
+fn images_run(run: &str) -> Option<Result<(), String>> {
+    use wcontainers_gallium::values::{Format, MesaShaderStage};
+    use wcontainers_gallium::{ImageView, ImageViewU, ImageViewUBuf, ImageViewUTex, Tex2dFromBuf};
+    if run != "images" {
+        return None;
+    }
+    Some((|| -> Result<(), String> {
+        let (first, second) = (Recording::new(), Recording::new());
+        let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+        let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+        let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_images takes the two addresses serve returned (serve.c's live struct pipe_screen), sets shader images through a context of the first, and destroys both")]
+        // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+        let status = unsafe { wc_caller_images(one, two) };
+        same(status, 0, "C's status")?;
+        let (texture, buffer) = (Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0)), Arc::new(wcontainers_gallium_recording::Object::new("Resource", 1)));
+        let top = TOP_BIT_32 + PAST_16_BITS;
+        let (no_tex, no_buf, no_tex2d) = (ImageViewUTex { first_layer: 0, last_layer: 0, level: 0, single_layer_view: false, is_2d_view_of_3d: false }, ImageViewUBuf { offset: 0, size: 0 }, Tex2dFromBuf { offset: 0, row_stride: 0, width: 0, height: 0 });
+        let tex = ImageViewUTex { first_layer: u32::from(TOP_BIT_16) + 21, last_layer: u32::from(TOP_BIT_16) + 22, level: 0x80 + 23, single_layer_view: true, is_2d_view_of_3d: true };
+        let images = [
+            ImageView { resource: Some(&texture), format: Format(5262), access: TOP_BIT_16 + 1, shader_access: TOP_BIT_16 + 11, u: ImageViewU { tex, buf: no_buf, tex2d_from_buf: no_tex2d } },
+            ImageView { resource: Some(&buffer), format: Format(5263), access: TOP_BIT_16 + 2, shader_access: TOP_BIT_16 + 12, u: ImageViewU { tex: no_tex, buf: ImageViewUBuf { offset: top + 31, size: top + 32 }, tex2d_from_buf: no_tex2d } },
+            ImageView { resource: Some(&buffer), format: Format(5264), access: TOP_BIT_16 + 0x10, shader_access: TOP_BIT_16 + 13, u: ImageViewU { tex: no_tex, buf: no_buf, tex2d_from_buf: Tex2dFromBuf { offset: top + 41, row_stride: TOP_BIT_16 + 42, width: TOP_BIT_16 + 43, height: TOP_BIT_16 + 44 } } },
+            ImageView { resource: None, format: Format(5265), access: TOP_BIT_16 + 4, shader_access: TOP_BIT_16 + 14, u: ImageViewU { tex: no_tex, buf: no_buf, tex2d_from_buf: no_tex2d } },
+        ];
+        let stage = MesaShaderStage(i32::try_from(PAST_16_BITS + 5).unwrap_or(i32::MAX));
+        let none: Option<&[ImageView<'_, wcontainers_gallium_recording::Object>]> = None;
+        // (The buffer's template is filled_resource's with the target PIPE_BUFFER, 0.)
+        let buffer_made = RESOURCE_FILLED.replace("TextureTarget(162)", "TextureTarget(0)");
+        let expected = vec![
+            PLAIN_CONTEXT.to_string(),
+            RESOURCE_FILLED.to_string(),
+            buffer_made.clone(),
+            format!("set_shader_images shader {stage:?} start_slot {} count 4 unbind_num_trailing_slots {} images {:?}", top + 61, top + 62, Some(&images[..])),
+            format!("set_shader_images shader {stage:?} start_slot {} count 2 unbind_num_trailing_slots {} images {none:?}", top + 63, top + 64),
+            "destroy".to_string(),
+            "destroy".to_string(),
+        ];
+        let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+        same(after(&first_log), Some(expected), "the first screen's implementation")?;
+        same(after(&second_log), Some(vec![buffer_made, "destroy".to_string()]), "the second screen's implementation")?;
+        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
+}
+
 /// Runs a run of the constant buffers in the process `one_panicking_run` makes for it; None for a run of another name.
 ///
 /// `scribbled constant buffers`: the client's constants change as each call reaching the implementation begins.
@@ -4357,7 +4416,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| release_run(run)).or_else(|| clear_run(run)).or_else(|| clear_surfaces_run(run)).or_else(|| buffers_run(run)).or_else(|| constant_buffers_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| mipmap_run(run)).or_else(|| release_run(run)).or_else(|| clear_run(run)).or_else(|| clear_surfaces_run(run)).or_else(|| buffers_run(run)).or_else(|| images_run(run)).or_else(|| constant_buffers_run(run)).or_else(|| frontbuffer_run(run)).or_else(|| query_run(run)).or_else(|| fence_run(run)).or_else(|| subdata_run(run)).or_else(|| texture_subdata_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {

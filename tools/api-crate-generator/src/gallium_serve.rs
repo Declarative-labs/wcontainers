@@ -308,6 +308,16 @@ const SET_SHADER_BUFFERS: &[Arg] = &[
     Arg::Number("writable_bitmask"),
 ];
 
+/// The arguments of `set_shader_images` (p_context.h:645): the stage, the first slot, the count, the slots after them
+/// unbound, and the views or none (none: the count's slots unbound).
+const SET_SHADER_IMAGES: &[Arg] = &[
+    Arg::SignedEnumerated("shader", "mesa_shader_stage", "MesaShaderStage"),
+    Arg::Number("start_slot"),
+    Arg::Number("count"),
+    Arg::Number("unbind_num_trailing_slots"),
+    Arg::GivenStructures("count", "images", "pipe_image_view", Declared::Const),
+];
+
 /// The arguments of `set_constant_buffer` (p_context.h:592): the stage, the slot, and the buffer or none (none unbinds),
 /// which may name constants in client memory.
 const SET_CONSTANT_BUFFER: &[Arg] = &[Arg::SignedEnumerated("shader", "mesa_shader_stage", "MesaShaderStage"), Arg::Number("index"), Arg::GivenMemory("buf", "pipe_constant_buffer", "user_buffer", "buffer_size")];
@@ -464,6 +474,7 @@ const SLICE: &[(&str, &str, Served)] = &[
     ("pipe_context", "launch_grid", Served::Reads(LAUNCH_GRID)),
     ("pipe_context", "set_vertex_buffers", Served::Reads(SET_VERTEX_BUFFERS)),
     ("pipe_context", "set_shader_buffers", Served::Reads(SET_SHADER_BUFFERS)),
+    ("pipe_context", "set_shader_images", Served::Reads(SET_SHADER_IMAGES)),
     ("pipe_context", "set_constant_buffer", Served::Reads(SET_CONSTANT_BUFFER)),
 ];
 

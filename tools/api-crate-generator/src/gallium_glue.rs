@@ -486,7 +486,9 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
             }
             for (at, (condition, name)) in conditions.iter().enumerate() {
                 let opening = if at == 0 && none.is_none() { "if" } else { "} else if" };
-                let _ = writeln!(out, "{pad}{opening} ({around}{condition}) {{");
+                // (A condition on an object the structure names reads that field of Mesa's structure: see OBJECT_CONDITION.)
+                let condition = condition.strip_prefix(OBJECT_CONDITION).map_or_else(|| Ok(format!("{around}{condition}")), |object| from.strip_suffix(field.c.as_str()).map(|source| format!("{source}{object}")).ok_or_else(|| format!("{from}: not the field {}", field.c)))?;
+                let _ = writeln!(out, "{pad}{opening} ({condition}) {{");
                 c_copy(member(name)?, &format!("{from}.{name}"), &format!("{to}.{name}"), header, indent + 1, out, flags)?;
             }
             let _ = writeln!(out, "{pad}}} else {{");
@@ -510,14 +512,26 @@ struct UnionSelected {
     union: &'static str,
     /// A condition on the structure around it (C, of its fields) under which it selects no member, first.
     none: Option<&'static str>,
-    /// Each condition on the structure around it (C, of its fields) with the member it selects, in order.
+    /// Each condition on the structure around it (C, of its fields) with the member it selects, in order. A condition
+    /// that starts with OBJECT_CONDITION reads an object a field of Mesa's structure names (C, from that field).
     conditions: &'static [(&'static str, &'static str)],
     /// The member selected where no condition holds.
     otherwise: &'static str,
 }
 
+/// What starts a union's condition on an object its structure names (UnionSelected).
+///
+/// The field naming the object is read from Mesa's structure a second time, after its key was copied: where Mesa
+/// changes it between the two, the member selected is that of another object of Mesa's, and the implementation is given
+/// a well-formed value all the same (the member's numbers, the others zero), as any value Mesa may give.
+const OBJECT_CONDITION: &str = "*";
+
 /// Each union a served structure holds, with the member selected.
 const UNION_SELECTED: &[UnionSelected] = &[
+    // (No resource: Mesa's st_atom_image.c:74 and :89 zero the whole view, so none is selected. A view of a texture reads
+    // `tex`; of a buffer, `tex2d_from_buf` where its access says PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER, else `buf`: llvmpipe's
+    // lp_jit.c:633 to 669, the reader of all three. The target is the resource's as the driver made it.)
+    UnionSelected { union: "pipe_image_view.u", none: Some("resource == 0"), conditions: &[("*resource->target != PIPE_BUFFER", "tex"), ("access & PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER", "tex2d_from_buf")], otherwise: "buf" },
     // ("true if union is tex2d_from_buf", p_state.h:510; a view of a buffer reads `buf`, llvmpipe_create_sampler_view
     // and st_sampler_view.c alike; any other view `tex`.)
     UnionSelected { union: "pipe_sampler_view.u", none: None, conditions: &[("is_tex2d_from_buf", "tex2d_from_buf"), ("target == PIPE_BUFFER", "buf")], otherwise: "tex" },

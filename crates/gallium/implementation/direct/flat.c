@@ -25,6 +25,7 @@ void wc_flat_pipe_draw_info_from(const struct pipe_draw_info *in, struct wc_flat
 void wc_flat_pipe_draw_start_count_bias_from(const struct pipe_draw_start_count_bias *in, struct wc_flat_pipe_draw_start_count_bias *out);
 void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out);
 void wc_flat_pipe_grid_info_from(const struct pipe_grid_info *in, struct wc_flat_pipe_grid_info *out);
+void wc_flat_pipe_image_view_from(const struct pipe_image_view *in, struct wc_flat_pipe_image_view *out);
 void wc_flat_pipe_poly_stipple_from(const struct pipe_poly_stipple *in, struct wc_flat_pipe_poly_stipple *out);
 void wc_flat_pipe_rasterizer_state_from(const struct pipe_rasterizer_state *in, struct wc_flat_pipe_rasterizer_state *out);
 void wc_flat_pipe_resource_from(const struct pipe_resource *in, struct wc_flat_pipe_resource *out);
@@ -661,6 +662,32 @@ void wc_flat_pipe_grid_info_from(const struct pipe_grid_info *in, struct wc_flat
     out->draw_count = in->draw_count;
     out->indirect_draw_count_offset = in->indirect_draw_count_offset;
     out->indirect_draw_count = wc_key_of_resource(in->indirect_draw_count);
+}
+
+void wc_flat_pipe_image_view_from(const struct pipe_image_view *in, struct wc_flat_pipe_image_view *out)
+{
+    memset(out, 0, sizeof *out);
+    out->resource = wc_key_of_resource(in->resource);
+    out->format = in->format;
+    out->access = in->access;
+    out->shader_access = in->shader_access;
+    if (out->resource == 0) {
+        /* No member selected: none read, each left zero. */
+    } else if (in->resource->target != PIPE_BUFFER) {
+        out->u.tex.first_layer = in->u.tex.first_layer;
+        out->u.tex.last_layer = in->u.tex.last_layer;
+        out->u.tex.level = in->u.tex.level;
+        out->u.tex.single_layer_view = in->u.tex.single_layer_view;
+        out->u.tex.is_2d_view_of_3d = in->u.tex.is_2d_view_of_3d;
+    } else if (out->access & PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER) {
+        out->u.tex2d_from_buf.offset = in->u.tex2d_from_buf.offset;
+        out->u.tex2d_from_buf.row_stride = in->u.tex2d_from_buf.row_stride;
+        out->u.tex2d_from_buf.width = in->u.tex2d_from_buf.width;
+        out->u.tex2d_from_buf.height = in->u.tex2d_from_buf.height;
+    } else {
+        out->u.buf.offset = in->u.buf.offset;
+        out->u.buf.size = in->u.buf.size;
+    }
 }
 
 void wc_flat_pipe_poly_stipple_from(const struct pipe_poly_stipple *in, struct wc_flat_pipe_poly_stipple *out)

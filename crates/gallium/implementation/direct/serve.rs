@@ -222,6 +222,8 @@ pub struct Table {
     set_vertex_buffers: extern "C" fn(usize, usize, *const FlatVertexBuffer, usize),
     /// `pipe_context.set_shader_buffers`.
     set_shader_buffers: extern "C" fn(usize, usize, i32, u32, u32, u8, *const FlatShaderBuffer, u32),
+    /// `pipe_context.set_shader_images`.
+    set_shader_images: extern "C" fn(usize, usize, i32, u32, u32, u32, u8, *const FlatImageView),
     /// `pipe_context.set_constant_buffer`.
     set_constant_buffer: extern "C" fn(usize, usize, i32, u32, u8, FlatConstantBuffer, *const u8, usize),
     /// `pipe_screen.shader_caps`, by stage.
@@ -386,6 +388,7 @@ impl<G: Servable> Served<G> {
             launch_grid: launch_grid::<G>,
             set_vertex_buffers: set_vertex_buffers::<G>,
             set_shader_buffers: set_shader_buffers::<G>,
+            set_shader_images: set_shader_images::<G>,
             set_constant_buffer: set_constant_buffer::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
@@ -1517,6 +1520,24 @@ extern "C" fn set_shader_buffers<G: Servable>(screen: usize, context: usize, sha
         let held = served.held(&keys);
         let Some(buffers) = buffers.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return };
         context.set_shader_buffers(values::MesaShaderStage(shader), start_slot, count, buffers_given.then_some(&buffers[..]), writable_bitmask);
+    })
+}
+
+/// Mesa's `pipe_context.set_shader_images`, from its trampoline in serve.c.
+extern "C" fn set_shader_images<G: Servable>(screen: usize, context: usize, shader: i32, start_slot: u32, count: u32, unbind_num_trailing_slots: u32, images_given: u8, images: *const FlatImageView) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(images_given) = flag(images_given) else { return };
+        let Ok(images_count) = usize::try_from(count) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_set_shader_images passes its own allocation of count flat copies of images where Mesa gave them, each written, freed only after this entry returns and written by nothing else meanwhile; none where Mesa gave none or the count is 0, which is not read")]
+        // SAFETY: the pointer and the count are those of serve.c's allocation of flat copies, live for this call; none is not read.
+        let images = if !images_given || images_count == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(images, images_count) } };
+        let mut keys = Keys::default();
+        images.iter().for_each(|element| element.keys(&mut keys));
+        let held = served.held(&keys);
+        let Some(images) = images.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return };
+        context.set_shader_images(values::MesaShaderStage(shader), start_slot, count, unbind_num_trailing_slots, images_given.then_some(&images[..]));
     })
 }
 

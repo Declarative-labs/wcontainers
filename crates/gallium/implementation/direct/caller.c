@@ -47,6 +47,7 @@ int wc_caller_mipmap(uintptr_t first, uintptr_t second, uint8_t *answers);
 int wc_caller_clear(uintptr_t address);
 int wc_caller_clear_surfaces(uintptr_t first, uintptr_t second);
 int wc_caller_buffers(uintptr_t first, uintptr_t second);
+int wc_caller_images(uintptr_t first, uintptr_t second);
 int wc_caller_constant_buffers(uintptr_t first, uintptr_t second);
 int wc_caller_frontbuffer(uintptr_t first, uintptr_t second);
 int wc_caller_queries(uintptr_t first, uintptr_t second, int ready);
@@ -1864,6 +1865,74 @@ int wc_caller_buffers(uintptr_t first, uintptr_t second)
         resource_let_go(two, other);
     if (a)
         resource_let_go(one, a);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
+    return status;
+}
+
+/* Shader images set through a context of the first screen (tests/served.rs's `images_run`): four views of a stage past
+ * Mesa's table, each number a value of its own: a view of the first screen's texture (`tex` read), of its buffer
+ * (`buf`), of the buffer with PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER (`tex2d_from_buf`), and of no resource whose union
+ * holds numbers (none read); then a count with none given (the slots unbound). Then each refused (reaching nothing): the
+ * allocation of C's copy refused, and as Mesa never would, a view of the second screen's resource. 0 when the context
+ * and the three resources were made, else 2; everything is let go of and both screens destroyed. */
+int wc_caller_images(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *texture = one->resource_create(one, &templat);
+    templat.target = PIPE_BUFFER;
+    struct pipe_resource *buffer = one->resource_create(one, &templat);
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    if (!ctx || !texture || !buffer || !other) {
+        status = 2;
+    } else {
+        const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
+        struct pipe_image_view images[4];
+        memset(images, 0, sizeof images);
+        for (unsigned i = 0; i < 4; i++) {
+            images[i].format = (enum pipe_format)(5262 + i);
+            images[i].access = (uint16_t)(WC_TOP_BIT_16 + 1 + i);
+            images[i].shader_access = (uint16_t)(WC_TOP_BIT_16 + 11 + i);
+        }
+        images[0].resource = texture;
+        images[0].u.tex.first_layer = WC_TOP_BIT_16 + 21;
+        images[0].u.tex.last_layer = WC_TOP_BIT_16 + 22;
+        images[0].u.tex.level = 0x80 + 23;
+        images[0].u.tex.single_layer_view = true;
+        images[0].u.tex.is_2d_view_of_3d = true;
+        images[1].resource = buffer;
+        images[1].u.buf.offset = top + 31;
+        images[1].u.buf.size = top + 32;
+        images[2].resource = buffer;
+        images[2].access = (uint16_t)(WC_TOP_BIT_16 + PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER);
+        images[2].u.tex2d_from_buf.offset = top + 41;
+        images[2].u.tex2d_from_buf.row_stride = WC_TOP_BIT_16 + 42;
+        images[2].u.tex2d_from_buf.width = WC_TOP_BIT_16 + 43;
+        images[2].u.tex2d_from_buf.height = WC_TOP_BIT_16 + 44;
+        images[3].u.buf.offset = top + 51;
+        images[3].u.buf.size = top + 52;
+        const mesa_shader_stage stage = (mesa_shader_stage)(WC_PAST_16_BITS + 5);
+        ctx->set_shader_images(ctx, stage, top + 61, 4, top + 62, images);
+        ctx->set_shader_images(ctx, stage, top + 63, 2, top + 64, NULL);
+        /* Out of memory for a copy: refused. */
+        wc_gallium_refuse_allocation(0);
+        ctx->set_shader_images(ctx, stage, top + 61, 4, top + 62, images);
+        wc_gallium_refuse_allocation(-1);
+        images[1].resource = other;
+        ctx->set_shader_images(ctx, stage, top + 61, 2, top + 62, images);
+    }
+    if (other)
+        resource_let_go(two, other);
+    if (buffer)
+        resource_let_go(one, buffer);
+    if (texture)
+        resource_let_go(one, texture);
     if (ctx)
         ctx->destroy(ctx);
     two->destroy(two);
@@ -6432,6 +6501,30 @@ static void wc_stub_set_sampler_views(uintptr_t screen, uintptr_t context, int32
         wc_see((int64_t)keys[i]);
 }
 
+static void wc_stub_set_shader_images(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, uint32_t count, uint32_t unbind_num_trailing_slots, uint8_t images_given, const struct wc_flat_pipe_image_view *images)
+{
+    (void)screen, (void)context, (void)shader, (void)start_slot, (void)unbind_num_trailing_slots;
+    wc_stub_scribble();
+    wc_see(count);
+    for (uint32_t i = 0; images_given && i < count; i++) {
+        wc_see((int64_t)images[i].resource);
+        wc_see(images[i].format);
+        wc_see(images[i].access);
+        wc_see(images[i].shader_access);
+        wc_see(images[i].u.tex.first_layer);
+        wc_see(images[i].u.tex.last_layer);
+        wc_see(images[i].u.tex.level);
+        wc_see(images[i].u.tex.single_layer_view);
+        wc_see(images[i].u.tex.is_2d_view_of_3d);
+        wc_see(images[i].u.buf.offset);
+        wc_see(images[i].u.buf.size);
+        wc_see(images[i].u.tex2d_from_buf.offset);
+        wc_see(images[i].u.tex2d_from_buf.row_stride);
+        wc_see(images[i].u.tex2d_from_buf.width);
+        wc_see(images[i].u.tex2d_from_buf.height);
+    }
+}
+
 /* Every other entry is none: a case that reached one would end the test. */
 static const struct wc_table wc_stub_table = {
     .context_create = wc_stub_context_create,
@@ -6458,6 +6551,7 @@ static const struct wc_table wc_stub_table = {
     .bind_sampler_states = wc_stub_bind_sampler_states,
     .set_stream_output_targets = wc_stub_set_stream_output_targets,
     .set_sampler_views = wc_stub_set_sampler_views,
+    .set_shader_images = wc_stub_set_shader_images,
 };
 
 /* The client's memory of a case, named for the stub to change. */
@@ -6617,6 +6711,32 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
         struct pipe_sampler_view *views[2] = {NULL, NULL};
         wc_scribble_range(0, views, sizeof views);
         ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 0, 2, 0, views);
+        status = wc_copy_checked();
+        break;
+    }
+    case 13: {
+        /* A view of the texture (`tex` copied) and of a buffer (`buf`). */
+        struct pipe_resource buffer_template = templat;
+        buffer_template.target = PIPE_BUFFER;
+        struct pipe_resource *buffer = screen->resource_create(screen, &buffer_template);
+        struct pipe_image_view images[2];
+        memset(images, 0, sizeof images);
+        images[0].resource = resource;
+        images[0].format = (enum pipe_format)4;
+        images[0].access = 5;
+        images[0].shader_access = 6;
+        images[0].u.tex.first_layer = 1;
+        images[0].u.tex.last_layer = 2;
+        images[0].u.tex.level = 3;
+        images[0].u.tex.single_layer_view = true;
+        images[1].resource = buffer;
+        images[1].format = (enum pipe_format)13;
+        images[1].access = 14;
+        images[1].shader_access = 15;
+        images[1].u.buf.offset = 11;
+        images[1].u.buf.size = 12;
+        wc_scribble_range(0, images, sizeof images);
+        ctx->set_shader_images(ctx, MESA_SHADER_FRAGMENT, 0, 2, 0, images);
         status = wc_copy_checked();
         break;
     }

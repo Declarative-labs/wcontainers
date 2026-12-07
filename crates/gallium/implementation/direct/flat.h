@@ -916,6 +916,7 @@ void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in
 struct pipe_grid_info;
 void wc_flat_pipe_grid_info_from(const struct pipe_grid_info *in, struct wc_flat_pipe_grid_info *out);
 struct pipe_image_view;
+void wc_flat_pipe_image_view_from(const struct pipe_image_view *in, struct wc_flat_pipe_image_view *out);
 struct pipe_mesh_caps;
 struct pipe_poly_stipple;
 void wc_flat_pipe_poly_stipple_from(const struct pipe_poly_stipple *in, struct wc_flat_pipe_poly_stipple *out);

@@ -285,6 +285,7 @@ static void wc_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surfac
 static void wc_launch_grid(struct pipe_context *pipe, const struct pipe_grid_info *info);
 static void wc_set_vertex_buffers(struct pipe_context *pipe, unsigned count, const struct pipe_vertex_buffer *buffers);
 static void wc_set_shader_buffers(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, const struct pipe_shader_buffer *buffers, unsigned writable_bitmask);
+static void wc_set_shader_images(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, unsigned unbind_num_trailing_slots, const struct pipe_image_view *images);
 static void wc_set_constant_buffer(struct pipe_context *pipe, mesa_shader_stage shader, unsigned index, const struct pipe_constant_buffer *buf);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
@@ -1229,6 +1230,21 @@ static void wc_set_shader_buffers(struct pipe_context *pipe, mesa_shader_stage s
     free(copied_buffers);
 }
 
+static void wc_set_shader_images(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, unsigned unbind_num_trailing_slots, const struct pipe_image_view *images)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    struct wc_flat_pipe_image_view *copied_images = NULL;
+    if (images && count) {
+        copied_images = wc_calloc(count, sizeof *copied_images);
+        if (!copied_images)
+            return;
+        for (unsigned i = 0; i < count; i++)
+            wc_flat_pipe_image_view_from(&images[i], &copied_images[i]);
+    }
+    c->screen->table->set_shader_images(c->screen->key, c->key, (int32_t)shader, start_slot, count, unbind_num_trailing_slots, images != NULL, copied_images);
+    free(copied_images);
+}
+
 static void wc_set_constant_buffer(struct pipe_context *pipe, mesa_shader_stage shader, unsigned index, const struct pipe_constant_buffer *buf)
 {
     struct wc_context *c = (struct wc_context *)pipe;
@@ -1325,6 +1341,7 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->launch_grid = wc_launch_grid;
     pipe->set_vertex_buffers = wc_set_vertex_buffers;
     pipe->set_shader_buffers = wc_set_shader_buffers;
+    pipe->set_shader_images = wc_set_shader_images;
     pipe->set_constant_buffer = wc_set_constant_buffer;
     pipe->get_sample_position = u_default_get_sample_position;
 }
