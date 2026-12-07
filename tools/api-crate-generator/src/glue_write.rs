@@ -911,7 +911,7 @@ impl Writer<'_, '_> {
                     let length = model.ask(&mapped, "mapped", "len", format!("wcontainers_volatile_bytes::VolatileBytes::len(&{name}_value.get().{data})"));
                     let _ = writeln!(inner, "            let implementation_length = {length};");
                     let _ = writeln!(inner, "            let past_implementation = lent_length.is_some_and(|length| u64::try_from(length).unwrap_or(u64::MAX) > implementation_length);");
-                    let _ = writeln!(inner, "            let Some(mut shadow) = lent_length.and_then(Shadow::allocate) else {{");
+                    let _ = writeln!(inner, "            let Some(mut shadow) = lent_length.and_then(|length| Shadow::allocate(length, implementation_length)) else {{");
                     let unmap = model.ask("the implementation's object of the entry", "api-trait", &until, format!("found.value().{until}({resource}_found.get(), {subresource});"));
                     let _ = writeln!(inner, "                {unmap}\n                return Err(E_FAIL);\n            }};");
                     let (how, read_only, discard) = self.g.lent_of(place).and_then(|exception| match exception {

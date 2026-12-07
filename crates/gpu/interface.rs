@@ -278,9 +278,9 @@ pub trait Gpu: Sized {
         data: &impl VolatileBytes,
         mode: WriteMode,
     ) {
+        // As long as the one length the bytes answered, so the read's requirement holds.
         let mut bytes = alloc::vec![0; usize::try_from(data.len()).unwrap_or(usize::MAX)];
-        let read = data.read(&mut bytes);
-        bytes.truncate(read);
+        data.read(&mut bytes);
         self.write_buffer(buffer, offset, &bytes, mode);
     }
     /// Writes texels another party holds and may change during the call into one region of a
@@ -295,9 +295,9 @@ pub trait Gpu: Sized {
         rows_per_layer: u32,
         mode: WriteMode,
     ) {
+        // As long as the one length the bytes answered, so the read's requirement holds.
         let mut bytes = alloc::vec![0; usize::try_from(data.len()).unwrap_or(usize::MAX)];
-        let read = data.read(&mut bytes);
-        bytes.truncate(read);
+        data.read(&mut bytes);
         self.write_texture(region, extent, &bytes, row_pitch, rows_per_layer, mode);
     }
 

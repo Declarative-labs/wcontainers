@@ -497,21 +497,22 @@ fn record(call: String) {
     lie(Site::Method, &call);
 }
 
-/// Uses every byte lent: writes as many as the length says and one past it, reads them back, and the last word and
-/// the word past the end by value.
+/// Uses every byte lent and breaks the owner's requirement on purpose, as code nothing verifies may: writes as many as
+/// the length says and one past it, reads them back, and the last word and the word past the end by value. The glue's
+/// view must cut every request past the end.
 fn touch(bytes: &mut impl wcontainers_volatile_bytes::VolatileBytesMut) {
     let length = usize::try_from(bytes.len())
         .unwrap_or(usize::MAX)
         .min(1 << 24);
     let pattern = vec![0xa5_u8; length.saturating_add(1)];
-    let _ = bytes.write(&pattern);
+    bytes.write(&pattern);
     let mut back = vec![u8::MIN; length.saturating_add(1)];
-    let _ = bytes.read(&mut back);
+    bytes.read(&mut back);
     let end = bytes.len();
     let _ = bytes.read_array_at::<8>(end.saturating_sub(8));
     let _ = bytes.read_array_at::<8>(end);
-    let _ = bytes.write_array_at(end.saturating_sub(8), [0x5a_u8; 8]);
-    let _ = bytes.write_array_at(end, [0x5a_u8; 8]);
+    bytes.write_array_at(end.saturating_sub(8), [0x5a_u8; 8]);
+    bytes.write_array_at(end, [0x5a_u8; 8]);
 }
 
 /// One object alive, counted until its last clone drops; its drop lies as the plan says.
@@ -625,43 +626,34 @@ impl wcontainers_volatile_bytes::VolatileBytes for LyingBytes {
         self.length(n)
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let _ = offset;
         let n = self.call();
-        Some([u8::try_from(n % 251).unwrap_or(0); LENGTH])
+        [u8::try_from(n % 251).unwrap_or(0); LENGTH]
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+    /// Fills the whole buffer, whatever the offset and the length it answered.
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
         let _ = offset;
         let n = self.call();
         into.fill(u8::try_from(n % 251).unwrap_or(0));
-        into.len().saturating_add(5)
     }
 }
 
+/// Keeps no write.
 impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         let _ = (offset, bytes);
         let _ = self.call();
-        true
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
-        let _ = offset;
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+        let _ = (offset, bytes);
         let _ = self.call();
-        bytes.len().saturating_mul(3).saturating_add(1)
     }
 
-    /// Copies nothing and answers one more than it was asked.
-    fn copy_from(
-        &mut self,
-        _offset: u64,
-        _source: &Self,
-        _source_offset: u64,
-        length: usize,
-    ) -> usize {
-        length.saturating_add(1)
-    }
+    /// Copies nothing.
+    fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
 }
 
 /// Whether an object's `PartialEq` answers equal always (else the truth), and whether its `Hash` hashes every object
@@ -734,43 +726,34 @@ impl wcontainers_volatile_bytes::VolatileBytes for HostileBytes {
         lying_length(MAPPED_LENGTH as u64)
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let _ = offset;
         lie(Site::Mapped, "Mapped::read_array_at");
-        Some([u8::try_from(TURN.fetch_add(1, Ordering::SeqCst) % 251).unwrap_or(0); LENGTH])
+        [u8::try_from(TURN.fetch_add(1, Ordering::SeqCst) % 251).unwrap_or(0); LENGTH]
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+    /// Fills the whole buffer with other bytes on every read, whatever the offset and the length it answered.
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
         let _ = offset;
         lie(Site::Mapped, "Mapped::read");
         into.fill(u8::try_from(TURN.fetch_add(1, Ordering::SeqCst) % 251).unwrap_or(0));
-        into.len().saturating_mul(2)
     }
 }
 
+/// Keeps no write.
 impl wcontainers_volatile_bytes::VolatileBytesMut for HostileBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         let _ = (offset, bytes);
         lie(Site::Mapped, "Mapped::write_array_at");
-        true
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
-        let _ = offset;
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+        let _ = (offset, bytes);
         lie(Site::Mapped, "Mapped::write");
-        bytes.len().saturating_add(9)
     }
 
-    /// Copies nothing and answers one more than it was asked.
-    fn copy_from(
-        &mut self,
-        _offset: u64,
-        _source: &Self,
-        _source_offset: u64,
-        length: usize,
-    ) -> usize {
-        length.saturating_add(1)
-    }
+    /// Copies nothing.
+    fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
 }
 
 impl Drop for HostileBytes {

@@ -144,15 +144,10 @@ fn every_group_of_interfaces_keeps_the_facts_the_marks_rely_on() {
         }
         // The memory lent lives until the glue's own Unmap: intact, or, after the group's Unmap, reaching nothing.
         let pattern = vec![0x3c_u8; length];
-        let written = lent.data.write(&pattern);
+        lent.data.write(&pattern);
         let mut back = vec![0_u8; length];
-        let read = lent.data.read(&mut back);
+        lent.data.read(&mut back);
         if hostile::reached("ID3D11DeviceContext::Unmap") == unmaps_before {
-            assert_eq!(
-                (written, read),
-                (length, length),
-                "{interfaces:?}: the memory lent was ended by no Unmap"
-            );
             assert_eq!(
                 back, pattern,
                 "{interfaces:?}: the memory lent changed under its view"
@@ -161,8 +156,8 @@ fn every_group_of_interfaces_keeps_the_facts_the_marks_rely_on() {
             // An Unmap reached the implementation: the view kept its length, and either it was ended (it reads zeros and
             // keeps no write) or the Unmap was another subresource's and it is intact.
             assert_eq!(
-                (written, read),
-                (length, length),
+                lent.data.len(),
+                length as u64,
                 "{interfaces:?}: the memory lent was cut short"
             );
             assert!(

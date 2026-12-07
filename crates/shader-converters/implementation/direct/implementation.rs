@@ -9,7 +9,7 @@ use wcontainers_shader_converters::{
     SLOT_COUNT, SLOT_REASON, SLOT_REASON_LENGTH, SUCCEEDED, ShaderConverters,
     StandaloneShaderConverters,
 };
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes};
+use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// The boundary's one signature: `(data, size, flags, slots) -> status`.

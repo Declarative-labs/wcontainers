@@ -5936,19 +5936,16 @@ impl wcontainers_volatile_bytes::VolatileBytes for Drifting {
         self.bytes.borrow().len() as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
-        let read = {
-            let held = self.bytes.borrow();
-            usize::try_from(offset)
-                .ok()
-                .and_then(|offset| held.get(offset..)?.first_chunk().copied())
-        };
-        self.drift();
-        read
+    /// A read past the end, which the owner's requirement rules out, gives zero for each byte outside.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+        let mut bytes = [0; LENGTH];
+        self.read_at(offset, &mut bytes);
+        bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
-        let count = {
+    /// A read past the end takes only the bytes inside.
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
+        {
             let held = self.bytes.borrow();
             let from = usize::try_from(offset)
                 .ok()
@@ -5956,39 +5953,28 @@ impl wcontainers_volatile_bytes::VolatileBytes for Drifting {
                 .unwrap_or_default();
             let count = into.len().min(from.len());
             into[..count].copy_from_slice(&from[..count]);
-            count
-        };
+        }
         self.drift();
-        count
     }
 }
 
 impl wcontainers_volatile_bytes::VolatileBytesMut for Drifting {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        self.drift();
-        let mut held = self.bytes.borrow_mut();
-        let Some(to) = usize::try_from(offset)
-            .ok()
-            .and_then(|offset| held.get_mut(offset..)?.first_chunk_mut())
-        else {
-            return false;
-        };
-        *to = bytes;
-        true
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+        self.write_at(offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+    /// A write past the end, which the owner's requirement rules out, keeps only the bytes that land inside.
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
         self.drift();
         let mut held = self.bytes.borrow_mut();
         let Some(to) = usize::try_from(offset)
             .ok()
             .and_then(|offset| held.get_mut(offset..))
         else {
-            return usize::MIN;
+            return;
         };
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
-        count
     }
 
     /// Reads the source, which drifts it, then writes what was read, which drifts this first.
@@ -5998,12 +5984,12 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for Drifting {
         source: &Self,
         source_offset: u64,
         length: usize,
-    ) -> usize {
+    ) {
         use wcontainers_volatile_bytes::VolatileBytes;
         let held = source.len().saturating_sub(source_offset);
         let mut bytes = vec![0; length.min(usize::try_from(held).unwrap_or(usize::MAX))];
-        let count = source.read_at(source_offset, &mut bytes);
-        self.write_at(offset, &bytes[..count])
+        source.read_at(source_offset, &mut bytes);
+        self.write_at(offset, &bytes);
     }
 }
 
@@ -13153,14 +13139,14 @@ mod drifting {
     fn a_copy_moves_what_both_views_hold_and_drifts_each_once() {
         let source = Drifting::new((1..=8).collect());
         let mut into = Drifting::new(vec![0; 4]);
-        assert_eq!(into.copy_from(1, &source, 6, 4), 2);
+        into.copy_from(1, &source, 6, 4);
         assert_eq!(*into.bytes.borrow(), [1, 7, 8, 1]);
         assert_eq!(*source.bytes.borrow(), (2..=9).collect::<Vec<u8>>());
-        assert_eq!(into.copy_from(1, &source, 1, 2), 2);
+        into.copy_from(1, &source, 1, 2);
         assert_eq!(*into.bytes.borrow(), [2, 3, 4, 2]);
-        assert_eq!(into.copy_from(4, &source, 0, usize::MAX), 0);
-        assert_eq!(into.copy_from(0, &source, 9, usize::MAX), 0);
-        assert_eq!(into.copy_from(0, &source, 4, usize::MAX), 4);
+        into.copy_from(4, &source, 0, usize::MAX);
+        into.copy_from(0, &source, 9, usize::MAX);
+        into.copy_from(0, &source, 4, usize::MAX);
         assert_eq!(source.len(), 8);
     }
 }

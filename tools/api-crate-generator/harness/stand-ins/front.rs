@@ -206,36 +206,34 @@ impl VolatileBytes for FrontMapped {
     fn len(&self) -> u64 {
         lock(&self.0).len() as u64
     }
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let mut bytes = [0_u8; LENGTH];
-        (self.read_at(offset, &mut bytes) == LENGTH).then_some(bytes)
+        self.read_at(offset, &mut bytes);
+        bytes
     }
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+    /// A read past the end, which the owner's requirement rules out, takes only the bytes inside.
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
         let held = lock(&self.0);
         let from = usize::try_from(offset).ok().and_then(|offset| held.get(offset..)).unwrap_or_default();
         let count = into.len().min(from.len());
         into[..count].copy_from_slice(&from[..count]);
-        count
     }
 }
 
+/// A write or a copy past the end keeps only the bytes that land inside.
 impl VolatileBytesMut for FrontMapped {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        if offset.checked_add(LENGTH as u64).is_none_or(|end| end > self.len()) {
-            return false;
-        }
-        self.write_at(offset, &bytes) == LENGTH
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+        self.write_at(offset, &bytes);
     }
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
         let mut held = lock(&self.0);
         let to = usize::try_from(offset).ok().and_then(|offset| held.get_mut(offset..)).unwrap_or_default();
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
-        count
     }
-    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) -> usize {
-        let moved: Vec<u8> = lock(&source.0).iter().skip(source_offset as usize).take(length).copied().collect();
-        self.write_at(offset, &moved)
+    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+        let moved: Vec<u8> = lock(&source.0).iter().skip(usize::try_from(source_offset).unwrap_or(usize::MAX)).take(length).copied().collect();
+        self.write_at(offset, &moved);
     }
 }
 
@@ -694,7 +692,11 @@ impl d3d11::DeviceContext for FrontContext {
         }
         let Some(result) = *lock(&query.0.result) else { return Ok(false) };
         if let Some(data) = data {
-            data.write(&query_bytes(query.0.desc.query.0 == QUERY_EVENT, result));
+            // As many of the answer's bytes as the caller's hold (the same count, checked above), so the write's
+            // requirement holds.
+            let answer = query_bytes(query.0.desc.query.0 == QUERY_EVENT, result);
+            let count = usize::try_from(data.len()).unwrap_or(usize::MAX).min(answer.len());
+            data.write(&answer[..count]);
         }
         Ok(true)
     }

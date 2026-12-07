@@ -171,39 +171,41 @@ impl VolatileBytes for LieBytes {
     fn len(&self) -> u64 {
         if lie(8) { random() } else { self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64 }
     }
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let mut bytes = [0_u8; LENGTH];
-        (self.read_at(offset, &mut bytes) == LENGTH).then_some(bytes)
+        self.read_at(offset, &mut bytes);
+        bytes
     }
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+    /// Takes the bytes inside, or now and then fills the whole buffer with one random byte, whatever it holds.
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
         maybe_panic(128);
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let from = usize::try_from(offset).ok().and_then(|offset| held.get(offset..)).unwrap_or_default();
         let count = into.len().min(from.len());
         into[..count].copy_from_slice(&from[..count]);
-        if lie(8) { random() as usize } else { count }
+        if lie(8) {
+            into.fill(random() as u8);
+        }
     }
 }
 
 impl VolatileBytesMut for LieBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        if offset.checked_add(LENGTH as u64).is_none_or(|end| end > self.len()) {
-            return false;
-        }
-        self.write_at(offset, &bytes) == LENGTH
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+        self.write_at(offset, &bytes);
     }
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+    /// Keeps the bytes that land inside, or now and then none.
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
         maybe_panic(128);
+        if lie(8) {
+            return;
+        }
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let to = usize::try_from(offset).ok().and_then(|offset| held.get_mut(offset..)).unwrap_or_default();
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
-        if lie(8) { random() as usize } else { count }
     }
-    /// Copies nothing and answers one more than it was asked.
-    fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, length: usize) -> usize {
-        length.saturating_add(1)
-    }
+    /// Copies nothing.
+    fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
 }
 
 fn mapped() -> LieBytes {
@@ -410,7 +412,9 @@ impl<const K: u8> d3d11::DeviceContext for Lie<K> {
             && lie(2)
         {
             let length = if lie(4) { below(1 << 16) } else { data.len().min(1 << 16) };
-            let _ = data.write(&vec![random() as u8; length as usize]);
+            // A length it chose, past the end of the caller's bytes now and then, which the owner's requirement rules
+            // out: the glue's view must cut it.
+            data.write(&vec![random() as u8; length as usize]);
         }
         result(|| lie(2))
     }

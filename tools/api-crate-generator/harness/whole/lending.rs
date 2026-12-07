@@ -75,7 +75,7 @@ fn leave_earlier_bytes(context: &SystemDeviceContext<SystemDirect3D11>, buffer: 
     let mut mapped = context.map(ResourceRef::Buffer(buffer), 0, WRITE, 0).expect("a Map");
     assert!(mapped.data.len() >= u64::from(WIDTH), "at least the description's bytes are lent");
     let lent = usize::try_from(mapped.data.len()).expect("a length");
-    assert_eq!(mapped.data.write(&vec![EARLIER; lent]), lent);
+    mapped.data.write(&vec![EARLIER; lent]);
     drop(mapped);
     context.unmap(ResourceRef::Buffer(buffer), 0);
     lent
@@ -86,7 +86,7 @@ fn shown(context: &SystemDeviceContext<SystemDirect3D11>, buffer: &Buffer, kind:
     RecordedBytes::lend_next(own);
     let mapped = context.map(ResourceRef::Buffer(buffer), 0, kind, 0).expect("a Map");
     let mut bytes = vec![WRITTEN; usize::try_from(mapped.data.len()).expect("a length")];
-    assert_eq!(mapped.data.read(&mut bytes), bytes.len());
+    mapped.data.read(&mut bytes);
     drop(mapped);
     context.unmap(ResourceRef::Buffer(buffer), 0);
     bytes
@@ -128,7 +128,7 @@ fn only_a_reading_map_gives_nothing_back_at_unmap() {
         let lent = leave_earlier_bytes(&context, &buffer);
         RecordedBytes::lend_next(vec![OWN; lent]);
         let mut mapped = context.map(ResourceRef::Buffer(&buffer), 0, kind, 0).expect("a Map");
-        assert_eq!(mapped.data.write(&vec![WRITTEN; lent]), lent);
+        mapped.data.write(&vec![WRITTEN; lent]);
         drop(mapped);
         context.unmap(ResourceRef::Buffer(&buffer), 0);
         let wanted = if kind.0 == READ.0 { vec![OWN; lent] } else { vec![WRITTEN; lent] };

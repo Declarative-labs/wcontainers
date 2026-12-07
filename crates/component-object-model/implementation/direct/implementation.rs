@@ -9,6 +9,8 @@
 //! only; no lock is held while code of either side runs; the bookkeeping is sealed; every length is checked before
 //! memory is touched, and every out-parameter is written on every path; one unsafe operation per block, each marked.
 
+#[path = "bounded.rs"]
+mod bounded;
 #[path = "foreign.rs"]
 mod foreign;
 #[path = "key.rs"]
@@ -22,6 +24,7 @@ mod pointers;
 #[path = "unknown.rs"]
 mod unknown;
 
+pub use bounded::{BoundedBytes, inside};
 pub use foreign::{ForeignObject, Interface};
 pub use key::GlueKey;
 pub use lent::{ForeignLent, Shadow};

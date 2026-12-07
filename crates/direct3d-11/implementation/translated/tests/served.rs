@@ -168,7 +168,7 @@ fn a_buffer_holds_its_initial_data_and_what_a_map_for_writing_wrote() {
     assert_eq!(read(&context, &buffer), counting(16));
     let mut mapped = context.map(ResourceRef::Buffer(&buffer), 0, D3D11_MAP_WRITE, 0).expect("a staging buffer maps for writing");
     assert_eq!(mapped.data.len(), 16);
-    assert_eq!(mapped.data.write_at(4, &[0xaa, 0xbb]), 2);
+    mapped.data.write_at(4, &[0xaa, 0xbb]);
     context.unmap(ResourceRef::Buffer(&buffer), 0);
     let mut written = counting(16);
     written[4..6].copy_from_slice(&[0xaa, 0xbb]);
@@ -234,26 +234,33 @@ fn a_method_not_served_refuses() {
 fn mapped_bytes_read_and_write_only_inside_their_length() {
     let mut bytes = MappedBytes::new(counting(8));
     assert_eq!(bytes.len(), 8);
-    assert_eq!(bytes.read_array_at::<2>(6), Some([6, 7]));
-    assert_eq!(bytes.read_array_at::<2>(7), None);
-    assert_eq!(bytes.read_array_at::<1>(u64::MAX), None);
-    let mut into = [0; 4];
-    assert_eq!(bytes.read_at(6, &mut into), 2);
-    assert_eq!(into, [6, 7, 0, 0]);
-    assert_eq!(bytes.read_at(9, &mut into), 0);
-    assert!(bytes.write_array_at(6, [0xa6, 0xa7]));
-    assert!(!bytes.write_array_at(7, [0xb7, 0xb8]));
-    assert_eq!(bytes.write_at(5, &[0xc5, 0xc6, 0xc7, 0xc8]), 3);
-    assert_eq!(bytes.write_at(8, &[1]), 0);
-    assert_eq!(bytes.write_at(u64::MAX, &[1]), 0);
+    assert_eq!(bytes.read_array_at::<2>(6), [6, 7]);
+    assert_eq!(bytes.read_array_at::<2>(7), [7, 0], "past the end, the byte inside and a zero");
+    assert_eq!(bytes.read_array_at::<1>(u64::MAX), [0]);
+    let mut into = [0xee; 4];
+    bytes.read_at(6, &mut into);
+    assert_eq!(into, [6, 7, 0xee, 0xee], "the bytes inside, the rest of the buffer as it was");
+    bytes.read_at(9, &mut into);
+    assert_eq!(into, [6, 7, 0xee, 0xee], "nothing past the end");
+    bytes.write_array_at(6, [0xa6, 0xa7]);
+    assert_eq!(bytes.held()[6..], [0xa6, 0xa7]);
+    bytes.write_array_at(7, [0xb7, 0xb8]);
+    assert_eq!(bytes.held()[6..], [0xa6, 0xb7], "the byte inside kept");
+    bytes.write_at(5, &[0xc5, 0xc6, 0xc7, 0xc8]);
+    bytes.write_at(8, &[1]);
+    bytes.write_at(u64::MAX, &[1]);
     assert_eq!(bytes.held(), vec![0, 1, 2, 3, 4, 0xc5, 0xc6, 0xc7]);
     let source = MappedBytes::new(vec![0xd0, 0xd1, 0xd2]);
-    assert_eq!(bytes.copy_from(1, &source, 1, 4), 2);
+    bytes.copy_from(1, &source, 1, 4);
     assert_eq!(bytes.held(), vec![0, 0xd1, 0xd2, 3, 4, 0xc5, 0xc6, 0xc7]);
+    bytes.copy_from(6, &source, 0, usize::MAX);
+    assert_eq!(bytes.held(), vec![0, 0xd1, 0xd2, 3, 4, 0xc5, 0xd0, 0xd1], "as many as both hold, of the most asked");
+    bytes.copy_from(0, &source, 3, 2);
+    assert_eq!(bytes.held(), vec![0, 0xd1, 0xd2, 3, 4, 0xc5, 0xd0, 0xd1], "none from the source's end");
     // A copy within one memory.
     let mut same = MappedBytes::new(counting(4));
     let alias = same.clone();
-    assert_eq!(same.copy_from(2, &alias, 0, 2), 2);
+    same.copy_from(2, &alias, 0, 2);
     assert_eq!(same.held(), vec![0, 1, 0, 1]);
 }
 
@@ -674,9 +681,9 @@ fn a_map_and_an_unmap_of_a_buffers_subresource_1_name_no_subresource() {
     let buffer = device.create_buffer(&staging(16), Some(&initial(vec![0; 16]))).expect("a staging buffer");
     assert_eq!(context.map(ResourceRef::Buffer(&buffer), 1, D3D11_MAP_WRITE, 0).err(), Some(E_INVALIDARG));
     let mut mapped = context.map(ResourceRef::Buffer(&buffer), 0, D3D11_MAP_WRITE, 0).expect("a staging buffer maps for writing");
-    assert_eq!(mapped.data.write_at(0, &[0xa1]), 1);
+    mapped.data.write_at(0, &[0xa1]);
     context.unmap(ResourceRef::Buffer(&buffer), 1);
-    assert_eq!(mapped.data.write_at(1, &[0xa2]), 1);
+    mapped.data.write_at(1, &[0xa2]);
     context.unmap(ResourceRef::Buffer(&buffer), 0);
     let mut wanted = vec![0; 16];
     wanted[..2].copy_from_slice(&[0xa1, 0xa2]);
@@ -1421,7 +1428,7 @@ fn a_map_for_writing_with_no_overwrite_keeps_the_rest_either_way() {
     let (device, _, context) = at_11_0();
     let buffer = device.create_buffer(&dynamic, Some(&initial(counting(16)))).expect("a dynamic buffer");
     let mut mapped = context.map(ResourceRef::Buffer(&buffer), 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0).expect("a dynamic buffer maps with no overwrite");
-    assert_eq!(mapped.data.write_at(4, &[0xaa, 0xbb]), 2);
+    mapped.data.write_at(4, &[0xaa, 0xbb]);
     context.unmap(ResourceRef::Buffer(&buffer), 0);
     let mut wanted = counting(16);
     wanted[4..6].copy_from_slice(&[0xaa, 0xbb]);
@@ -1450,7 +1457,7 @@ fn a_later_subresource_mapped_for_writing_holds_what_was_written_either_way() {
     let (device, _, context) = at_11_0();
     let made = device.create_texture_2d(&desc, &data).expect("a staging array");
     let mut mapped = context.map(ResourceRef::Texture2D(&made), 2, D3D11_MAP_WRITE, 0).expect("layer 1 maps for writing");
-    assert_eq!(mapped.data.write_at(u64::from(mapped.row_pitch), &[0xd0, 0xd1, 0xd2, 0xd3]), 4);
+    mapped.data.write_at(u64::from(mapped.row_pitch), &[0xd0, 0xd1, 0xd2, 0xd3]);
     context.unmap(ResourceRef::Texture2D(&made), 2);
     let rows = |sub| {
         let mapped = context.map(ResourceRef::Texture2D(&made), sub, D3D11_MAP_READ, 0).expect("maps for reading");
@@ -1799,7 +1806,7 @@ fn two_mappings_open_at_once_each_keep_what_was_written_either_way() {
         let mut mapped = context.map(ResourceRef::Texture2D(&texture), at, D3D11_MAP_WRITE, 0).expect("a layer maps for writing");
         for y in 0..2 {
             let written = &layer(at)[(y * row) as usize..][..row as usize];
-            assert_eq!(mapped.data.write_at(u64::from(y * mapped.row_pitch), written), row as usize);
+            mapped.data.write_at(u64::from(y * mapped.row_pitch), written);
         }
         lent.push(mapped);
     }

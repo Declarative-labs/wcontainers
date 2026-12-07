@@ -8,6 +8,8 @@ use crate::emit::HEADER;
 /// The files of the COM crate's `direct` implementation, by name.
 const FILES: &[(&str, &str)] = &[
     ("implementation.rs", include_str!("../templates/component-object-model-direct/implementation.rs")),
+    ("bounded.rs", include_str!("../templates/component-object-model-direct/bounded.rs")),
+    ("bounded_tests.rs", include_str!("../templates/component-object-model-direct/bounded_tests.rs")),
     ("foreign.rs", include_str!("../templates/component-object-model-direct/foreign.rs")),
     ("key.rs", include_str!("../templates/component-object-model-direct/key.rs")),
     ("lent.rs", include_str!("../templates/component-object-model-direct/lent.rs")),

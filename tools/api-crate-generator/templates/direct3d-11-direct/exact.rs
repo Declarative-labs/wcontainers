@@ -513,8 +513,8 @@ fn the_calling_glue_passes_and_views_exactly_the_documented_bytes() {
                         // an AddressSanitizer report; then its length is the reference's.
                         let viewed = usize::try_from(mapped.data.len()).unwrap_or(0);
                         let mut bytes = vec![0_u8; viewed];
-                        assert_eq!(mapped.data.read(&mut bytes), viewed);
-                        assert_eq!(mapped.data.write(&bytes), viewed);
+                        mapped.data.read(&mut bytes);
+                        mapped.data.write(&bytes);
                         assert_eq!(viewed, view, "{resource:?} {index} pitches {row_pitch} {depth_pitch}: the view is the reference's");
                         maps += 1;
                         viewed_bytes += u64::try_from(view).unwrap_or(0);
@@ -591,13 +591,13 @@ fn data_not_yet_available_answers_not_ready_and_leaves_the_callers_bytes_as_they
     for ready in [false, true] {
         let mut bytes = wcontainers_direct3d_11_recorder::RecordedBytes::new();
         let length = usize::try_from(bytes.len()).expect("the bytes' length");
-        assert_eq!(bytes.write(&vec![BEFORE; length]), length);
+        bytes.write(&vec![BEFORE; length]);
         #[expect(unsafe_code, reason = "exact.c's stand-in, told whether its data is ready")]
         // SAFETY: a plain store of the stand-in's.
         unsafe { exact_system_data_ready(i32::from(ready)) };
         let answer = context.get_data(d3d11::AsynchronousRef::Query(&query), Some(&mut bytes), 0);
         let mut held = vec![0_u8; length];
-        assert_eq!(bytes.read(&mut held), length);
+        bytes.read(&mut held);
         answers.push((answer, held.iter().all(|byte| *byte == BEFORE), held.iter().all(|byte| *byte == DATA_BYTE)));
     }
     // No bytes (the page: "If NULL, GetData will be used only to check status"): the system is given a null pData.
@@ -1830,12 +1830,12 @@ fn a_subresource_mapped_twice_never_reaches_the_system() {
     unsafe { exact_system_map_with(256, 256, u64::try_from(view).unwrap_or(0)) };
     let before = seen();
     let mut first = context.map(made.as_ref(), 0, Map(READ_WRITE), 0).expect("the first Map");
-    assert_eq!(first.data.write(&vec![7; view]), view);
+    first.data.write(&vec![7; view]);
     let second = context.map(made.as_ref(), 0, Map(READ_WRITE), 0);
     assert_eq!(second.err(), Some(wcontainers_component_object_model::constants::E_INVALIDARG), "a second Map is refused");
     assert_eq!(seen()[2], before[2] + 1, "the second Map never reached the system");
     let mut read = vec![0_u8; view];
-    assert_eq!(first.data.read(&mut read), view);
+    first.data.read(&mut read);
     assert_eq!(read, vec![7; view], "the first view still holds what was written through it");
     drop(first);
     context.unmap(made.as_ref(), 0);

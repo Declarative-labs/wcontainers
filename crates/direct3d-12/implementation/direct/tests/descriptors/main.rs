@@ -6055,11 +6055,14 @@ fn next_map_lies(lie: i32) {
     unsafe { standin_map_lie(lie) }
 }
 
-/// What a view reads at `at` (one byte), and how many bytes it read.
-fn view_byte(view: &impl wcontainers_volatile_bytes::VolatileBytes, at: u64) -> (usize, u8) {
-    let mut byte = [0_u8; 1];
-    let count = view.read_at(at, &mut byte);
-    (count, byte[0])
+/// What a byte of a buffer holds before a read, which a read past a view's end leaves.
+const UNREAD: u8 = 0xee;
+
+/// What a view reads at `at` into one byte that held `UNREAD`.
+fn view_byte(view: &impl wcontainers_volatile_bytes::VolatileBytes, at: u64) -> u8 {
+    let mut byte = [UNREAD; 1];
+    view.read_at(at, &mut byte);
+    byte[0]
 }
 
 #[test]
@@ -6090,11 +6093,15 @@ fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_m
     system_writes(&buffer, 63, 0xab);
     assert_eq!(
         view_byte(&first, 63),
-        (1, 0xab),
+        0xab,
         "what the GPU wrote, read in place: the last byte"
     );
-    assert_eq!(view_byte(&first, 64), (0, 0), "nothing past the width");
-    assert_eq!(first.write_at(0, &[7, 8]), 2);
+    assert_eq!(
+        view_byte(&first, 64),
+        UNREAD,
+        "nothing past the width: the buffer's byte left as it was"
+    );
+    first.write_at(0, &[7, 8]);
     assert_eq!(
         (system_byte(&buffer, 0), system_byte(&buffer, 1)),
         (7, 8),
@@ -6106,7 +6113,7 @@ fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_m
         (unmaps, 1),
         "an Unmap of another subresource, which no Map lent: refused"
     );
-    assert_eq!(view_byte(&first, 0), (1, 7));
+    assert_eq!(view_byte(&first, 0), 7);
     let second = buffer.map(0, None).expect("a nested Map");
     assert_eq!(
         map_record().2,
@@ -6114,7 +6121,7 @@ fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_m
         "the nested Map is the system's too, a null read range as given"
     );
     assert_eq!(system_maps(&buffer), 2, "the system counts both");
-    assert_eq!(view_byte(&second, 0), (1, 7), "the same memory");
+    assert_eq!(view_byte(&second, 0), 7, "the same memory");
     assert_eq!(
         wcontainers_direct3d_12_direct::mapped_outstanding(),
         outstanding + 2
@@ -6128,10 +6135,10 @@ fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_m
     assert_eq!(system_maps(&buffer), 1);
     assert_eq!(
         view_byte(&first, 0),
-        (1, 7),
+        7,
         "one Map left: both views still lend the memory"
     );
-    assert_eq!(view_byte(&second, 63), (1, 0xab));
+    assert_eq!(view_byte(&second, 63), 0xab);
     buffer.unmap(0, None);
     assert_eq!(
         (
@@ -6145,11 +6152,11 @@ fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_m
     // A revoked view reads zeros and keeps no write (component-object-model's `ForeignLent`): the memory holds 7 still.
     assert_eq!(
         view_byte(&first, 0),
-        (1, 0),
+        0,
         "the last Unmap revoked the view first: zeros read, not the memory's 7"
     );
-    assert_eq!(view_byte(&second, 0), (1, 0));
-    assert_eq!(first.write_at(0, &[9]), 1);
+    assert_eq!(view_byte(&second, 0), 0);
+    first.write_at(0, &[9]);
     assert_eq!(system_byte(&buffer, 0), 7, "no write reaches the memory");
     assert_eq!(
         wcontainers_direct3d_12_direct::mapped_outstanding(),
@@ -6165,7 +6172,7 @@ fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_m
     let again = buffer.map(0, None).expect("mapped again");
     assert_eq!(
         view_byte(&again, 0),
-        (1, 7),
+        7,
         "a view of its own after the last Unmap"
     );
     buffer.unmap(0, None);
@@ -6282,7 +6289,7 @@ fn a_map_the_system_fails_lends_no_address_for_or_lends_another_address_for_is_r
     system_writes(&buffer, 5, 0x5a);
     assert_eq!(
         view_byte(&first, 5),
-        (1, 0x5a),
+        0x5a,
         "the first view still lends the memory"
     );
     assert_eq!(first.len(), 64);
@@ -6294,7 +6301,7 @@ fn a_map_the_system_fails_lends_no_address_for_or_lends_another_address_for_is_r
     assert_eq!((map_record().1, system_maps(&buffer)), (unmaps + 3, 0));
     assert_eq!(
         view_byte(&first, 5),
-        (1, 0),
+        0,
         "revoked at the last Unmap: zeros, not the memory's 0x5a"
     );
     assert_eq!(
@@ -6370,9 +6377,5 @@ fn a_view_keeps_its_resource_and_memory_after_the_callers_last_handle_is_dropped
         after, live,
         "the view holds the resource: the system's object is not given back"
     );
-    assert_eq!(
-        view_byte(&view, 3),
-        (1, 0x33),
-        "and its memory is still lent"
-    );
+    assert_eq!(view_byte(&view, 3), 0x33, "and its memory is still lent");
 }

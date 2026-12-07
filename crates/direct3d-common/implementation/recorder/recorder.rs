@@ -238,7 +238,8 @@ mod known {
             .unwrap_or(KNOWN_MOST)
             .min(KNOWN_MOST);
         let known: Vec<u8> = (0..length).map(|at| known_byte(salt, at)).collect();
-        let _ = bytes.write(&known);
+        // No longer than the one length the bytes answered.
+        bytes.write(&known);
     }
 }
 

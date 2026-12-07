@@ -15643,7 +15643,9 @@ pub unsafe extern "system" fn device_context_map<V: direct3d_11::DeviceContext>(
             let past_implementation = lent_length.is_some_and(|length| {
                 u64::try_from(length).unwrap_or(u64::MAX) > implementation_length
             });
-            let Some(mut shadow) = lent_length.and_then(Shadow::allocate) else {
+            let Some(mut shadow) =
+                lent_length.and_then(|length| Shadow::allocate(length, implementation_length))
+            else {
                 found.value().unmap(resource_found.get(), subresource);
                 return Err(E_FAIL);
             };

@@ -9,8 +9,10 @@
 
 use core::ffi::c_void;
 
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::VolatileBytesMut;
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
+
+use crate::BoundedBytes;
 
 /// The C library's `memcpy`, read back by a volatile load so that the compiler cannot know which function it calls
 /// and replace the call with a copy that assumes no other party changes the source (as the owner's pointer crate).
@@ -105,13 +107,15 @@ pub unsafe fn read_text(pointer: *const u8, unit: usize, most: usize) -> Option<
     body()
 }
 
-/// Returns writable bytes of `length` bytes at `pointer`, or none for null.
+/// Returns writable bytes of `length` bytes at `pointer`, or none for null: a bounded view, so that no request of the
+/// safe code it is handed to reaches past the `length` bytes (the pointer view under it checks nothing in a release
+/// build).
 ///
 /// # Safety
 /// The metadata promises `length` writable bytes at `pointer` (`Out`, a `MemorySize` count), which are also
 /// readable, from any thread while the view lives, and the view does not outlive the call.
 #[expect(unsafe_code, reason = "the promise of an output pointer and a length from the C side")]
-pub unsafe fn writable_at(pointer: *mut u8, length: usize) -> Option<PointerBytes> {
+pub unsafe fn writable_at(pointer: *mut u8, length: usize) -> Option<BoundedBytes<PointerBytes>> {
     #[deny(unsafe_code)]
     let body = move || {
         if pointer.is_null() {
@@ -120,7 +124,7 @@ pub unsafe fn writable_at(pointer: *mut u8, length: usize) -> Option<PointerByte
         #[expect(unsafe_code, reason = "an output pointer and a length from the C side")]
         // SAFETY: the caller's promise, which is the promise `PointerAndLength::new` asks for.
         let config = unsafe { PointerAndLength::new(pointer, length) };
-        Some(PointerBytes::new(config))
+        Some(BoundedBytes::new(PointerBytes::new(config)))
     };
     body()
 }
@@ -138,7 +142,9 @@ pub unsafe fn write_bytes(pointer: *mut u8, bytes: &[u8]) -> bool {
         let Some(mut view) = (unsafe { writable_at(pointer, bytes.len()) }) else {
             return false;
         };
-        view.write(bytes) == bytes.len()
+        // The view is exactly `bytes.len()` long, so the write's requirement holds.
+        view.write(bytes);
+        true
     };
     body()
 }

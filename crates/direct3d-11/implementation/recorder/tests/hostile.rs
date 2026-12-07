@@ -171,7 +171,8 @@ impl VolatileBytes for Bytes {
             .len() as u64
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+    /// A read past the end, which the owner's requirement rules out, takes only the bytes inside.
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
         let held = self
             .0
             .lock()
@@ -182,27 +183,22 @@ impl VolatileBytes for Bytes {
             .unwrap_or_default();
         let count = into.len().min(from.len());
         into[..count].copy_from_slice(&from[..count]);
-        count
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
-        let held = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let from = usize::try_from(offset)
-            .ok()
-            .and_then(|offset| held.get(offset..offset.checked_add(LENGTH)?))?;
-        from.try_into().ok()
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+        let mut bytes = [u8::MIN; LENGTH];
+        self.read_at(offset, &mut bytes);
+        bytes
     }
 }
 
+/// A write or a copy past the end keeps only the bytes that land inside.
 impl VolatileBytesMut for Bytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        self.write_at(offset, &bytes) == LENGTH
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+        self.write_at(offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
         let mut held = self
             .0
             .lock()
@@ -213,26 +209,19 @@ impl VolatileBytesMut for Bytes {
             .unwrap_or_default();
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
-        count
     }
 
-    fn copy_from(
-        &mut self,
-        offset: u64,
-        source: &Self,
-        source_offset: u64,
-        length: usize,
-    ) -> usize {
+    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
         let moved: Vec<u8> = source
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
-            .skip(source_offset as usize)
+            .skip(usize::try_from(source_offset).unwrap_or(usize::MAX))
             .take(length)
             .copied()
             .collect();
-        self.write_at(offset, &moved)
+        self.write_at(offset, &moved);
     }
 }
 
@@ -247,42 +236,32 @@ impl VolatileBytes for Lying {
         self.length
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
         let _ = offset;
         self.touched.fetch_add(into.len(), Ordering::SeqCst);
-        0
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
         let _ = offset;
         self.touched.fetch_add(LENGTH, Ordering::SeqCst);
-        None
+        [u8::MIN; LENGTH]
     }
 }
 
 impl VolatileBytesMut for Lying {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         let _ = (offset, bytes);
         self.touched.fetch_add(LENGTH, Ordering::SeqCst);
-        false
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
         let _ = offset;
         self.touched.fetch_add(bytes.len(), Ordering::SeqCst);
-        0
     }
 
-    fn copy_from(
-        &mut self,
-        offset: u64,
-        source: &Self,
-        source_offset: u64,
-        length: usize,
-    ) -> usize {
+    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
         let _ = (offset, source, source_offset);
         self.touched.fetch_add(length, Ordering::SeqCst);
-        0
     }
 }
 
@@ -1310,25 +1289,24 @@ fn probe_27_lent_memory_after_its_unmap() {
     // serving glue's shadow holds whole.
     let lent = usize::try_from(mapped.data.len()).expect("a length");
     assert!(lent >= 256, "at least the description's bytes");
+    // A write past the end, which the owner's requirement rules out, keeps only the bytes lent: a read of one more
+    // leaves the buffer's last byte as it was.
+    mapped.data.write(&vec![5; lent + 44]);
+    let mut back = vec![7_u8; lent + 1];
+    mapped.data.read(&mut back);
     assert_eq!(
-        mapped.data.write(&vec![5; lent + 44]),
-        lent,
+        (back[..lent].iter().all(|&byte| byte == 5), back[lent]),
+        (true, 7),
         "no more than lent"
     );
     context.unmap(ResourceRef::Buffer(&buffer), 0);
     // After it the view keeps its length and stands for nobody's memory: a write is kept nowhere, a read gives zeros.
-    let written = mapped.data.write(&[9; 256]);
+    mapped.data.write(&[9; 256]);
     let mut read = [7_u8; 256];
-    let after = (mapped.data.read(&mut read), written, mapped.data.len());
-    let through = (after != (256, 256, lent as u64) || read != [0; 256]).then(|| {
-        format!(
-            "after Unmap: read {}, wrote {}, length {}, bytes read {:?}",
-            after.0,
-            after.1,
-            after.2,
-            &read[..8]
-        )
-    });
+    mapped.data.read(&mut read);
+    let length = mapped.data.len();
+    let through = (length != lent as u64 || read != [0; 256])
+        .then(|| format!("after Unmap: length {length}, bytes read {:?}", &read[..8]));
     assert!(outcome(
         27,
         "lent memory read and written after its Unmap",
@@ -1349,15 +1327,16 @@ fn probe_28_lent_memory_outliving_every_object() {
     let live = recorder::live();
     drop((buffer, context, device));
     // The view holds the context and the resource: the memory stays the system's, and lent, while it lives.
-    let written = mapped.data.write(&[3; 256]);
+    // The 256 bytes of the description, which the memory lent holds whole.
+    mapped.data.write(&[3; 256]);
     let mut read = [0_u8; 256];
-    let read_count = mapped.data.read(&mut read);
+    mapped.data.read(&mut read);
     let still = recorder::live();
     println!(
         "PROBE 28 objects alive {live} before the drops, {still} after (the view holds the context and the buffer)"
     );
-    let through = (written != 256 || read_count != 256 || read != [3; 256] || still + 1 < live)
-        .then(|| format!("wrote {written}, read {read_count}, objects alive {live} then {still}"));
+    let through = (read != [3; 256] || still + 1 < live)
+        .then(|| format!("read {:?}, objects alive {live} then {still}", &read[..8]));
     assert!(outcome(
         28,
         "lent memory used after the buffer, context and device are dropped",

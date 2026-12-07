@@ -662,14 +662,27 @@ pub(crate) fn write_buffer_from_impl(
     data: &impl VolatileBytes,
     mode: WriteMode,
 ) {
-    let read = |from: u64, into: &mut [u8]| data.read_at(from, into);
+    let length = data.len();
+    let read = |from: u64, into: &mut [u8]| held_read(data, length, from, into);
     write_buffer_by(
         gpu,
         buffer,
         offset,
-        &WriteSource::Held(data.len(), &read),
+        &WriteSource::Held(length, &read),
         mode,
     );
+}
+
+/// Reads into the start of `into` the bytes of `data`, `length` long by its one answer, that lie from `from` on, by one
+/// `read_at` asking only for those (its requirement), and returns how many.
+fn held_read(data: &impl VolatileBytes, length: u64, from: u64, into: &mut [u8]) -> usize {
+    let count = usize::try_from(length.saturating_sub(from))
+        .unwrap_or(usize::MAX)
+        .min(into.len());
+    if count > 0 {
+        data.read_at(from, &mut into[..count]);
+    }
+    count
 }
 
 fn write_buffer_by(
@@ -810,14 +823,15 @@ pub(crate) fn write_texture_from_impl(
         return gpu.fail(GpuError::GONE);
     };
     if t.blocks.is_some() || t.held != t.desc.format {
+        // As long as the one length the bytes answered, so the read's requirement holds.
         let mut bytes = vec![0; usize::try_from(data.len()).unwrap_or(usize::MAX)];
-        let read = data.read(&mut bytes);
-        bytes.truncate(read);
+        data.read(&mut bytes);
         write_texture_impl(gpu, region, extent, &bytes, row_pitch, rows_per_layer, mode);
         return;
     }
-    let read = |from: u64, into: &mut [u8]| data.read_at(from, into);
-    let src = WriteSource::Held(data.len(), &read);
+    let length = data.len();
+    let read = |from: u64, into: &mut [u8]| held_read(data, length, from, into);
+    let src = WriteSource::Held(length, &read);
     write_texels(gpu, region, extent, &src, row_pitch, rows_per_layer, mode);
 }
 
@@ -2241,8 +2255,16 @@ pub(crate) fn finish_read_into_impl(
     readback: Readback,
     dst: &mut impl VolatileBytesMut,
 ) {
+    // As the interface leaves open, bytes past the end of `dst` are dropped: each write asks only for the bytes that
+    // land inside its one length (the write's requirement).
+    let length = dst.len();
     finish_read_by(gpu, readback, &mut |at, bytes| {
-        dst.write_at(at, bytes);
+        let count = usize::try_from(length.saturating_sub(at))
+            .unwrap_or(usize::MAX)
+            .min(bytes.len());
+        if count > 0 {
+            dst.write_at(at, &bytes[..count]);
+        }
     });
 }
 

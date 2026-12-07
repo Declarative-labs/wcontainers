@@ -640,18 +640,18 @@ fn use_mapped(
         };
         mapped += 1;
         let length = usize::try_from(lent.data.len()).unwrap_or(0).min(1 << 20);
-        let _ = lent.data.write(&vec![0x5a; length]);
+        lent.data.write(&vec![0x5a; length]);
         let mut back = vec![0; length];
-        let _ = lent.data.read(&mut back);
+        lent.data.read(&mut back);
         let _ = lent.data.read_array_at::<8>(0);
-        let _ = lent.data.write_array_at(0, [0x3c_u8; 8]);
+        lent.data.write_array_at(0, [0x3c_u8; 8]);
         context.unmap(ResourceRef::Buffer(buffer), 0);
-        // After its Unmap the memory is gone: a write is kept nowhere and a read gives zeros.
-        let _ = lent.data.write(&[1; 16]);
-        assert!(
-            lent.data
-                .read_array_at::<16>(0)
-                .is_none_or(|bytes| bytes == [0; 16]),
+        // After its Unmap the memory is gone: a write is kept nowhere and a read gives zeros (past a shorter end too,
+        // where the view gives zero for each byte outside).
+        lent.data.write(&[1; 16]);
+        assert_eq!(
+            lent.data.read_array_at::<16>(0),
+            [0; 16],
             "lent memory written after its Unmap"
         );
     }
@@ -1023,19 +1023,4 @@ fn fuzz_every_method() {
         wcontainers_direct3d_11_direct::foreign_lent_outstanding()
     );
     settle(&format!("fuzz seed {seed}"), before);
-}
-
-/// The caller's bytes and the bytes a Map lends copy nothing between two views and answer one more than they were
-/// asked, the largest count past none.
-#[test]
-fn the_lying_bytes_copy_nothing_and_answer_one_more_than_asked() {
-    let _serial = serial();
-    let source = honest();
-    let mut target = honest();
-    assert_eq!(target.copy_from(1, &source, 2, 3), 4);
-    assert_eq!(target.copy_from(0, &source, 0, usize::MAX), usize::MAX);
-    let mapped = hostile::HostileBytes::new();
-    let mut into = hostile::HostileBytes::new();
-    assert_eq!(into.copy_from(1, &mapped, 2, 3), 4);
-    assert_eq!(into.copy_from(0, &mapped, 0, usize::MAX), usize::MAX);
 }

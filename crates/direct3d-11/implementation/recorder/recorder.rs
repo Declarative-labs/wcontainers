@@ -242,7 +242,8 @@ mod known {
             .unwrap_or(KNOWN_MOST)
             .min(KNOWN_MOST);
         let known: Vec<u8> = (0..length).map(|at| known_byte(salt, at)).collect();
-        let _ = bytes.write(&known);
+        // No longer than the one length the bytes answered.
+        bytes.write(&known);
     }
 }
 
@@ -383,20 +384,20 @@ impl Default for RecordedBytes {
     }
 }
 
+/// A request past the end, which the owner's requirement rules out, moves only the bytes inside: a buffer read leaves
+/// the rest of the buffer, an array read gives zero for each byte outside.
 impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
     fn len(&self) -> u64 {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
-        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let from = usize::try_from(offset)
-            .ok()
-            .and_then(|offset| held.get(offset..offset.checked_add(LENGTH)?))?;
-        from.try_into().ok()
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+        let mut bytes = [u8::MIN; LENGTH];
+        wcontainers_volatile_bytes::VolatileBytes::read_at(self, offset, &mut bytes);
+        bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let from = usize::try_from(offset)
             .ok()
@@ -404,24 +405,16 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
             .unwrap_or_default();
         let count = into.len().min(from.len());
         into[..count].copy_from_slice(&from[..count]);
-        count
     }
 }
 
+/// A write or a copy past the end keeps only the bytes that land inside.
 impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(to) = usize::try_from(offset)
-            .ok()
-            .and_then(|offset| held.get_mut(offset..offset.checked_add(LENGTH)?))
-        else {
-            return false;
-        };
-        to.copy_from_slice(&bytes);
-        true
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let to = usize::try_from(offset)
             .ok()
@@ -429,26 +422,19 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
             .unwrap_or_default();
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
-        count
     }
 
-    fn copy_from(
-        &mut self,
-        offset: u64,
-        source: &Self,
-        source_offset: u64,
-        length: usize,
-    ) -> usize {
+    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
         let moved: Vec<u8> = source
             .0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .skip(source_offset as usize)
+            .skip(usize::try_from(source_offset).unwrap_or(usize::MAX))
             .take(length)
             .copied()
             .collect();
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &moved)
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &moved);
     }
 }
 
