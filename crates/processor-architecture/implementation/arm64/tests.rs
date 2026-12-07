@@ -4111,8 +4111,9 @@ fn a_word_of_an_encoding_inside_another_steps_as_the_inner_one() {
         }
     }
     // MEASURED on the list of 2026-09: of the 179 pairs, 177 whose inner instruction has an example word; the step
-    // relation states the inner one of 70 of them.
-    assert_eq!((pairs, stepped), (177, 70));
+    // relation states the inner one of 74 of them. READ from the list: 4 of those are modified immediates, MOVI (bytes)
+    // inside SCVTF (vector, fixed-point), FMOV (half precision) inside FCVTZS, and MOVI (scalar and 2D) inside UCVTF.
+    assert_eq!((pairs, stepped), (177, 74));
 }
 
 /// size<23:22> of an Advanced SIMD integer encoding: 0 bytes, 1 halfwords, 2 words, 3 doublewords.
@@ -6571,16 +6572,13 @@ fn a_shift_word_with_immh_zero_is_undefined() {
     }
 }
 
-/// `elements_in` counts the elements of a size in a width; `replicate` puts an element in every lane.
+/// `elements_in` counts the elements of a size in a width.
 #[test]
-fn elements_are_counted_and_replicated_by_lane() {
-    use crate::advanced_simd::{elements_in, replicate};
+fn elements_are_counted_by_lane() {
+    use crate::advanced_simd::elements_in;
     assert_eq!(elements_in(128, 32), 4);
     assert_eq!(elements_in(64, 8), 8);
     assert_eq!(elements_in(128, 128), 1);
-    assert_eq!(replicate(0xAB, 8), to_lanes(&[0xAB; 16], 8));
-    assert_eq!(replicate(0x1234, 16), to_lanes(&[0x1234; 8], 16));
-    assert_eq!(replicate(5, 64), to_lanes(&[5, 5], 64));
 }
 
 /// BFMLALB and BFMLALT (by element) multiply the even (Q clear) or odd (Q set) BFloat16 lanes of Vn by element H:L:M of

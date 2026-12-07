@@ -30,6 +30,8 @@ use crate::operand::{Operand, OperandAccess, Signedness};
 use crate::pseudocode::{ones, sint, uint};
 use crate::{Instruction, Processor};
 
+pub mod copy;
+
 verus! {
 
 /// Which half of the elements a permutation takes, or where it starts.

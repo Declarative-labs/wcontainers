@@ -19,8 +19,6 @@ use crate::listing::{
     holds_of_listed_part_4, holds_of_listed_part_5, holds_of_listed_part_6, holds_of_listed_part_7,
     lemma_every_instruction,
 };
-use crate::operand::RegisterThirtyOne;
-use crate::registers::{read_register, write_register};
 use crate::{Exception, Instruction, Processor};
 
 const Q: Field = Field::new(30, 1);
@@ -30,17 +28,11 @@ const SZ: Field = Field::new(22, 1);
 const SCALAR: Field = Field::new(28, 1);
 const IMMH: Field = Field::new(19, 4);
 const IMMH_IMMB: Field = Field::new(16, 7);
-const IMM5: Field = Field::new(16, 5);
 const IMM4: Field = Field::new(11, 4);
 const ELEMENT_H: Field = Field::new(11, 1);
 const ELEMENT_L: Field = Field::new(21, 1);
 const ELEMENT_M: Field = Field::new(20, 1);
 const ELEMENT_RM: Field = Field::new(16, 4);
-const CMODE: Field = Field::new(12, 4);
-const IMMEDIATE_OP: Field = Field::new(29, 1);
-const O2: Field = Field::new(11, 1);
-const ABC: Field = Field::new(16, 3);
-const DEFGH: Field = Field::new(5, 5);
 const FCMLA_ROTATION: Field = Field::new(11, 2);
 const FCMLA_ELEMENT_ROTATION: Field = Field::new(13, 2);
 const FCADD_ROTATION: Field = Field::new(12, 1);
@@ -3032,11 +3024,6 @@ pub(crate) const fn with_element(vector: u128, index: u32, esize: u32, value: u1
     }
 }
 
-/// The element of `esize` bits in every lane of a register: its value times a one in the lowest bit of each lane.
-pub(crate) const fn replicate(value: u128, esize: u32) -> u128 {
-    value * (u128::MAX / ones(esize))
-}
-
 /// How many elements of `esize` bits `bits` holds.
 pub(crate) const fn elements_in(bits: u32, esize: u32) -> u32 {
     bits / esize
@@ -3259,88 +3246,12 @@ pub fn simulate_advanced_simd<LevelSpecific>(
         }
         AdvancedSimdOperation::DuplicateElement
         | AdvancedSimdOperation::DuplicateToScalar
-        | AdvancedSimdOperation::InsertElement => {
-            let imm5 = IMM5.read(word);
-            let Some((esize, index)) = to_imm5_element(imm5) else {
-                return undefined();
-            };
-            match operation {
-                AdvancedSimdOperation::InsertElement => {
-                    let source_index = if crate::planted::is(3026) {
-                        IMM4.read(word) % (elements_in(VECTOR_BITS, esize))
-                    } else {
-                        IMM4.read(word) >> esize.trailing_zeros().saturating_sub(3)
-                    };
-                    let value = element(processor.vector_registers[decoded.n], source_index, esize);
-                    let updated =
-                        with_element(processor.vector_registers[decoded.d], index, esize, value);
-                    write(processor, decoded.d, updated, VECTOR_BITS);
-                }
-                AdvancedSimdOperation::DuplicateToScalar => {
-                    let value = element(processor.vector_registers[decoded.n], index, esize);
-                    write(processor, decoded.d, value, esize);
-                }
-                _ => {
-                    let index = if crate::planted::is(3024) {
-                        index.saturating_sub(1)
-                    } else {
-                        index
-                    };
-                    let value = element(processor.vector_registers[decoded.n], index, esize);
-                    write(
-                        processor,
-                        decoded.d,
-                        replicate(value, esize),
-                        decoded.datasize(),
-                    );
-                }
-            }
-            Ok(())
-        }
-        AdvancedSimdOperation::DuplicateGeneral | AdvancedSimdOperation::InsertGeneral => {
-            let Some((esize, index)) = to_imm5_element(IMM5.read(word)) else {
-                return undefined();
-            };
-            let value = u128::from(read_register(
-                processor,
-                decoded.n as u32,
-                RegisterThirtyOne::ZeroRegister,
-            )) & ones(esize);
-            if operation == AdvancedSimdOperation::InsertGeneral {
-                let updated =
-                    with_element(processor.vector_registers[decoded.d], index, esize, value);
-                write(processor, decoded.d, updated, VECTOR_BITS);
-            } else {
-                write(
-                    processor,
-                    decoded.d,
-                    replicate(value, esize),
-                    decoded.datasize(),
-                );
-            }
-            Ok(())
-        }
-        AdvancedSimdOperation::MoveToGeneral { signed, doubleword } => {
-            let Some((esize, index)) = to_imm5_element(IMM5.read(word)) else {
-                return undefined();
-            };
-            let width = if doubleword { u64::BITS } else { u32::BITS };
-            let value = element(processor.vector_registers[decoded.n], index, esize);
-            let value = if signed && !crate::planted::is(3025) {
-                to_integer(value, esize, false) as u128 & ones(width)
-            } else {
-                value
-            };
-            write_register(
-                processor,
-                decoded.d as u32,
-                value as u64,
-                RegisterThirtyOne::ZeroRegister,
-            );
-            Ok(())
-        }
-        AdvancedSimdOperation::ModifiedImmediate => {
-            simulate_modified_immediate(processor, &decoded)
+        | AdvancedSimdOperation::InsertElement
+        | AdvancedSimdOperation::DuplicateGeneral
+        | AdvancedSimdOperation::InsertGeneral
+        | AdvancedSimdOperation::MoveToGeneral { .. }
+        | AdvancedSimdOperation::ModifiedImmediate => {
+            unreachable!("`simd::copy::simulate_stated_copy` takes every copy and modified immediate")
         }
         AdvancedSimdOperation::Dot { first, second } => {
             let (n, m) = (
@@ -3592,15 +3503,6 @@ fn to_matrix_lane(row: u32, pair: u32) -> u32 {
     } else {
         4 * row + 2 * pair
     }
-}
-
-/// The element size and index imm5 names: its lowest set bit gives the size, the bits above it the index.
-const fn to_imm5_element(imm5: u32) -> Option<(u32, u32)> {
-    let size = imm5.trailing_zeros();
-    if size > 3 {
-        return None;
-    }
-    Some((u8::BITS << size, imm5 >> (size + 1)))
 }
 
 /// The sum of the products of the four bytes of lane `first_lane` of `n` and of lane `second_lane` of `m`.
@@ -4459,71 +4361,6 @@ fn simulate_shift<LevelSpecific>(
             Ok(())
         }
     }
-}
-
-/// [AdvSIMDExpandImm](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/aarch64-functions-vector#impl-aarch64.AdvSIMDExpandImm.3), and the operation op and cmode give it.
-fn simulate_modified_immediate<LevelSpecific>(
-    processor: &mut Processor<LevelSpecific>,
-    decoded: &Decoded,
-) -> Result<(), Exception> {
-    let word = decoded.word;
-    let op = IMMEDIATE_OP.read(word);
-    let cmode = CMODE.read(word);
-    // Every combination below joins apart bits, so they are added.
-    let imm8 = u64::from((ABC.read(word) << 5) + DEFGH.read(word));
-    let replicate = |value: u64, bits: u32| {
-        (0..elements_in(u64::BITS, bits)).fold(0, |all, place| all + (value << (place * bits)))
-    };
-    let bit = |index: u32| (imm8 >> index) & 1;
-    let imm64 = match cmode >> 1 {
-        0b000 => replicate(imm8, 32),
-        0b001 => replicate(imm8 << 8, 32),
-        0b010 => replicate(imm8 << 16, 32),
-        0b011 => replicate(imm8 << 24, 32),
-        0b100 => replicate(imm8, 16),
-        0b101 => replicate(imm8 << 8, 16),
-        0b110 if cmode & 1 == 0 && crate::planted::is(3027) => replicate(imm8 << 8, 32),
-        0b110 if cmode & 1 == 0 => replicate((imm8 << 8) + 0xFF, 32),
-        0b110 => replicate((imm8 << 16) + 0xFFFF, 32),
-        _ => match (cmode & 1, op) {
-            (0, 0) => replicate(imm8, 8),
-            (0, _) => (0..8).fold(0, |all, index| all + ((bit(index) * 0xFF) << (index * 8))),
-            (_, 0) if O2.read(word) == 1 => {
-                let imm16 = (bit(7) << 15)
-                    + ((bit(6) ^ 1) << 14)
-                    + ((bit(6) * 0b11) << 12)
-                    + ((imm8 & 0x3F) << 6);
-                replicate(imm16, 16)
-            }
-            (_, 0) => {
-                let imm32 = (bit(7) << 31)
-                    + ((bit(6) ^ 1) << 30)
-                    + ((bit(6) * 0b1_1111) << 25)
-                    + ((imm8 & 0x3F) << 19);
-                replicate(imm32, 32)
-            }
-            _ => {
-                (bit(7) << 63)
-                    + ((bit(6) ^ 1) << 62)
-                    + ((bit(6) * 0xFF) << 54)
-                    + ((imm8 & 0x3F) << 48)
-            }
-        },
-    };
-    let imm = u128::from(imm64) + (u128::from(imm64) << HALF_VECTOR_BITS);
-    // ORR and BIC: the odd cmodes of a shifted word or halfword.
-    let logical = matches!(cmode, 0b0001 | 0b0011 | 0b0101 | 0b0111 | 0b1001 | 0b1011);
-    let datasize = decoded.datasize();
-    let d = processor.vector_registers[decoded.d];
-    let result = match (logical, op) {
-        (true, 0) => d | imm,
-        (true, _) if crate::planted::is(3028) => d | imm,
-        (true, _) => d & !imm,
-        (false, 1) if cmode != 0b1110 && cmode != 0b1111 => !imm,
-        _ => imm,
-    };
-    write(processor, decoded.d, result, datasize);
-    Ok(())
 }
 
 /// The precision a floating-point encoding names: half, or single or double as sz gives it.
