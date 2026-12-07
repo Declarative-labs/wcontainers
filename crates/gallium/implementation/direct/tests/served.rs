@@ -109,6 +109,8 @@ const COPIES: &[(&str, &[i64])] = &[
     ("set_stream_output_targets' targets and offsets", &[2, 0, 91, 0, 92]),
     ("set_sampler_views' views", &[2, 0, 0]),
     ("set_shader_images' views", &[2, 7, 4, 5, 6, 1, 2, 3, 0, 1, 0, 0, 0, 0, 0, 0, 7, 13, 14, 15, 0, 0, 0, 0, 0, 11, 12, 0, 0, 0, 0]),
+    ("transfer_flush_region's written bytes", &[4, 71, 72, 73, 74]),
+    ("buffer_unmap's written bytes", &[4, 81, 82, 83, 84]),
 ];
 
 /// Gallium lets the client change or free its memory once a call returns, and another of its threads may change it
@@ -8524,9 +8526,10 @@ fn shader_images_set_as_given() {
 /// texture's through Mesa's own texture_map and texture_unmap (the transfer helper's transfer_map and transfer_unmap),
 /// Mesa given each mapping's bytes and strides as the implementation made them, and the implementation given each back
 /// with the bytes Mesa wrote last, and a flush's bytes and box as Mesa wrote and gave them; each map with no transfer
-/// asked, no box, no resource or a resource of another screen reaching nothing; a map whose transfer C could not
-/// allocate given back at once with its bytes unchanged; a mapping left at the screen's end ended with it. Nothing is left.
-/// A process of its own.
+/// asked, no box, no resource or a resource of another screen, an unmap of none, a flush of no box or whose copy C could
+/// not allocate, reaching nothing; a transfer of another screen's context given back through this one's reaching nothing,
+/// and through its own given back; a map whose transfer C could not allocate given back at once with its bytes
+/// unchanged; a mapping left at the screen's end ended with it. Nothing is left. A process of its own.
 #[test]
 fn mappings_lent_written_and_given_back() {
     panicking_runs(&["mappings".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
@@ -8578,9 +8581,18 @@ fn mappings_run(run: &str) -> Option<Result<(), String>> {
             "destroy".to_string(),
             "destroy".to_string(),
         ];
+        // (The second screen's buffer, numbered 0, and its mapping, 1, never written.)
+        let elsewhere = vec![
+            PLAIN_CONTEXT.to_string(),
+            buffer_made,
+            format!("buffer_map resource {:?} level 0 usage {:?} arg4 {mapped_box:?}", Object::new("Resource", 0), MapFlags(1)),
+            format!("buffer_unmap transfer {:?} written {:?}", mapping(1), mapped_bytes(1)),
+            "destroy".to_string(),
+            "destroy".to_string(),
+        ];
         let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
-        same(after(&second_log), Some(vec![buffer_made, "destroy".to_string()]), "the second screen's implementation")?;
+        same(after(&second_log), Some(elsewhere), "the second screen's implementation")?;
         same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())

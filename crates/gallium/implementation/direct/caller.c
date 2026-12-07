@@ -117,6 +117,8 @@ void wc_caller_targets(uintptr_t context, uint32_t count, const uintptr_t *targe
 size_t wc_gallium_held(uintptr_t address);
 /* serve.c's: asks for its allocation `count` from now on this thread to be refused (negative: none). */
 void wc_gallium_refuse_allocation(int64_t count);
+/* serve.c's: the count the allocation refused since the last ask asked for; 0 for none. */
+size_t wc_gallium_refused_count(void);
 int drmGetCap(int fd, uint64_t capability, uint64_t *value);
 
 /* Every field the trait carries of each served state set to a value of its own (written by the generator, which
@@ -1964,14 +1966,17 @@ int wc_caller_images(uintptr_t first, uintptr_t second)
  * given back; its texture mapped for writing at level 2 through Mesa's own texture_map (the transfer helper's
  * transfer_map), read into `seen` after the first and `numbers` after the first two, written and given back through
  * Mesa's own texture_unmap. Each transfer holds a reference of its resource until its unmap, and is in the screen's list
- * until then. Then as Mesa never would, each mapping nothing and reaching nothing: no transfer asked, no box, no
- * resource, the second screen's resource; then C's transfer refused (the mapping made and given back at once); and the
- * buffer left mapped at the screen's end. 0 when every object was made and every check held, else the number of the
- * first that did not; everything is let go of and both screens destroyed. */
+ * until then. Then as Mesa never would, each reaching nothing: a map with no transfer asked (by buffer_map and by
+ * texture_map), no box or no resource (each asking no allocation), the second screen's resource; an unmap of no transfer;
+ * a flush with no box, and one whose copy C could not allocate; a transfer of the second screen's context given back
+ * through the first's (then through its own). Then C's transfer refused (the mapping made and given back at once,
+ * unchanged), and the buffer left mapped at the screen's end. 0 when every object was made and every check held, else the
+ * number of the first that did not; everything is let go of and both screens destroyed. */
 int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_t *numbers)
 {
     struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
     struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_context *elsewhere = two->context_create(two, NULL, 0);
     struct pipe_resource templat;
     filled_resource(&templat);
     struct pipe_resource *texture = one->resource_create(one, &templat);
@@ -1979,7 +1984,7 @@ int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_
     struct pipe_resource *buffer = one->resource_create(one, &templat);
     struct pipe_resource *other = two->resource_create(two, &templat);
     int status = 0;
-    if (!ctx || !texture || !buffer || !other) {
+    if (!ctx || !elsewhere || !texture || !buffer || !other) {
         status = 1;
     } else {
         struct pipe_box box, region;
@@ -2001,6 +2006,11 @@ int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_
             for (unsigned i = 0; i < WC_MAPPED_BYTES; i++)
                 bytes[i] = (uint8_t)(0x80 + i);
             ctx->transfer_flush_region(ctx, transfer, &region);
+            /* No box, and no allocation for C's copy: each flush reaches nothing. */
+            ctx->transfer_flush_region(ctx, transfer, NULL);
+            wc_gallium_refuse_allocation(0);
+            ctx->transfer_flush_region(ctx, transfer, &region);
+            wc_gallium_refuse_allocation(-1);
             for (unsigned i = 0; i < WC_MAPPED_BYTES; i++)
                 bytes[i] = (uint8_t)(0x40 + i);
             ctx->buffer_unmap(ctx, transfer);
@@ -2024,29 +2034,49 @@ int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_
                 status = 8;
         }
         /* Each refused, mapping nothing: the transfer asked is set to none where one is asked. */
-        if (status == 0 && ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_READ, &box, NULL))
+        if (status == 0 && (ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_READ, &box, NULL) || ctx->texture_map(ctx, texture, 0, PIPE_MAP_READ, &box, NULL)))
             status = 9;
+        /* (Neither a map with no box nor one of no resource asks an allocation.) */
+        wc_gallium_refuse_allocation(0);
         transfer = (struct pipe_transfer *)&box;
         if (status == 0 && (ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_READ, NULL, &transfer) || transfer))
             status = 10;
         transfer = (struct pipe_transfer *)&box;
         if (status == 0 && (ctx->buffer_map(ctx, NULL, 0, PIPE_MAP_READ, &box, &transfer) || transfer))
             status = 11;
+        if (status == 0 && wc_gallium_refused_count() != 0)
+            status = 12;
+        wc_gallium_refuse_allocation(-1);
         transfer = (struct pipe_transfer *)&box;
         if (status == 0 && (ctx->buffer_map(ctx, other, 0, PIPE_MAP_READ, &box, &transfer) || transfer))
-            status = 12;
+            status = 13;
+        ctx->buffer_unmap(ctx, NULL);
+        /* A transfer of the second screen's context given back through the first's: refused, it stays; then through its
+         * own. */
+        transfer = NULL;
+        if (status == 0 && !elsewhere->buffer_map(elsewhere, other, 0, PIPE_MAP_READ, &box, &transfer))
+            status = 14;
+        const size_t held_elsewhere = wc_gallium_held(second);
+        if (status == 0) {
+            ctx->buffer_unmap(ctx, transfer);
+            if (other->reference.count != 2 || wc_gallium_held(second) != held_elsewhere)
+                status = 15;
+            elsewhere->buffer_unmap(elsewhere, transfer);
+            if (status == 0 && (other->reference.count != 1 || wc_gallium_held(second) != held_elsewhere - 1))
+                status = 16;
+        }
         /* C's transfer refused: the implementation's mapping given back at once, unchanged. */
         wc_gallium_refuse_allocation(0);
         transfer = (struct pipe_transfer *)&box;
         if (status == 0 && (ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_READ, &box, &transfer) || transfer))
-            status = 13;
+            status = 17;
         wc_gallium_refuse_allocation(-1);
         if (status == 0 && (buffer->reference.count != 1 || wc_gallium_held(first) != held))
-            status = 14;
+            status = 18;
         /* Left mapped: the screen's end frees the transfer. */
         transfer = NULL;
         if (status == 0 && !ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_WRITE, &box, &transfer))
-            status = 15;
+            status = 19;
     }
     if (other)
         resource_let_go(two, other);
@@ -2054,6 +2084,8 @@ int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_
         resource_let_go(one, buffer);
     if (texture)
         resource_let_go(one, texture);
+    if (elsewhere)
+        elsewhere->destroy(elsewhere);
     if (ctx)
         ctx->destroy(ctx);
     two->destroy(two);
@@ -18040,6 +18072,42 @@ static void wc_stub_set_shader_images(uintptr_t screen, uintptr_t context, int32
     }
 }
 
+/* A buffer's mapping: the key the stub hands out, and the bytes it lends. */
+#define WC_STUB_MAPPING 0x54
+static const uint8_t wc_stub_mapped[4] = {61, 62, 63, 64};
+
+static struct wc_lent wc_stub_buffer_map(uintptr_t screen, uintptr_t context, uintptr_t resource, uint32_t level, uint32_t usage, struct wc_flat_pipe_box box)
+{
+    (void)screen, (void)context, (void)resource, (void)level, (void)usage, (void)box;
+    return (struct wc_lent){.key = WC_STUB_MAPPING, .length = sizeof wc_stub_mapped};
+}
+
+static uint8_t wc_stub_mapped_bytes(uintptr_t screen, uintptr_t context, uintptr_t mapping, uint8_t *bytes, uintptr_t length)
+{
+    (void)screen, (void)context, (void)mapping;
+    if (!bytes || length != sizeof wc_stub_mapped)
+        return 0;
+    memcpy(bytes, wc_stub_mapped, sizeof wc_stub_mapped);
+    return 1;
+}
+
+/* An unmap notes what serve.c passed and answers that the key was not held, so C keeps the transfer (and the client's
+ * memory the case reads after the call) until the screen's end. */
+static uint8_t wc_stub_buffer_unmap(uintptr_t screen, uintptr_t context, uintptr_t mapping, const uint8_t *written, uintptr_t length)
+{
+    (void)screen, (void)context, (void)mapping;
+    wc_stub_scribble();
+    wc_see_bytes(written, length);
+    return 0;
+}
+
+static void wc_stub_transfer_flush_region(uintptr_t screen, uintptr_t context, uintptr_t mapping, const uint8_t *written, uintptr_t length, struct wc_flat_pipe_box box)
+{
+    (void)screen, (void)context, (void)mapping, (void)box;
+    wc_stub_scribble();
+    wc_see_bytes(written, length);
+}
+
 /* Every other entry is none: a case that reached one would end the test. */
 static const struct wc_table wc_stub_table = {
     .context_create = wc_stub_context_create,
@@ -18067,6 +18135,10 @@ static const struct wc_table wc_stub_table = {
     .set_stream_output_targets = wc_stub_set_stream_output_targets,
     .set_sampler_views = wc_stub_set_sampler_views,
     .set_shader_images = wc_stub_set_shader_images,
+    .buffer_map = wc_stub_buffer_map,
+    .mapped_bytes = wc_stub_mapped_bytes,
+    .buffer_unmap = wc_stub_buffer_unmap,
+    .transfer_flush_region = wc_stub_transfer_flush_region,
 };
 
 /* The client's memory of a case, named for the stub to change. */
@@ -18092,7 +18164,8 @@ static int wc_copy_checked(void)
 /* Case `which` (tests/served.rs COPIES, the same order) through a screen served by the stub table: the client's memory
  * filled, the call made, what the stub noted written to `seen` (at most `room`, their count to `seen_count`). 0 when the
  * one copy entry ran and every byte of the client's memory it named reads as changed after the call; 1 the screen, 2
- * the context, 3 the resource not made; 4 no such case; 5 not one copy entry; 6 the client's memory not changed. */
+ * the context, 3 the resource not made; 4 no such case; 5 not one copy entry; 6 the client's memory not changed; 7 the
+ * buffer's mapping not made. */
 int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_count)
 {
     memset(wc_scribbled, 0, sizeof wc_scribbled);
@@ -18255,6 +18328,26 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
         images[1].u.buf.size = 12;
         wc_scribble_range(0, images, sizeof images);
         ctx->set_shader_images(ctx, MESA_SHADER_FRAGMENT, 0, 2, 0, images);
+        status = wc_copy_checked();
+        break;
+    }
+    case 14:
+    case 15: {
+        /* A buffer's lent bytes written, then flushed (14) or given back (15): the lent bytes are the client's memory. */
+        const struct pipe_box box = {.x = 0, .width = 4, .y = 0, .height = 1, .z = 0, .depth = 1};
+        struct pipe_transfer *transfer = NULL;
+        uint8_t *bytes = ctx->buffer_map(ctx, resource, 0, PIPE_MAP_WRITE, &box, &transfer);
+        if (!bytes || !transfer) {
+            status = 7;
+            break;
+        }
+        for (uint8_t i = 0; i < sizeof wc_stub_mapped; i++)
+            bytes[i] = (uint8_t)(which == 14 ? 71 + i : 81 + i);
+        wc_scribble_range(0, bytes, sizeof wc_stub_mapped);
+        if (which == 14)
+            ctx->transfer_flush_region(ctx, transfer, &box);
+        else
+            ctx->buffer_unmap(ctx, transfer);
         status = wc_copy_checked();
         break;
     }

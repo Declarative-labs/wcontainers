@@ -1605,25 +1605,25 @@ extern "C" fn buffer_map<G: Servable>(screen: usize, context: usize, resource: u
 
 /// Mesa's `pipe_context.buffer_unmap`, from its trampoline in serve.c.
 extern "C" fn buffer_unmap<G: Servable>(screen: usize, context: usize, mapping: usize, written: *const u8, length: usize) -> u8 {
-    registry::guarded(0, || {
-        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
-        let Some(context) = served.contexts.get(context) else { return 0 };
-        let Some(held) = served.mappings.take(mapping) else { return 0 };
-        let held = held.into_inner();
-        if length != held.length {
-            served.mappings.put(mapping, held);
-            return 0;
-        }
-        #[expect(unsafe_code, reason = "serve.c's wc_buffer_unmap passes its own copy of the lent bytes, `length` of them, written, live until this entry returns and written by nothing else meanwhile")]
-        // SAFETY: the pointer and the length are those of serve.c's own copy, live for this call.
-        let written = unsafe { core::slice::from_raw_parts(written, length) };
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    let Some(held) = served.mappings.take(mapping) else { return 0 };
+    let held = held.into_inner();
+    if length != held.length {
+        served.mappings.put(mapping, held);
+        return 0;
+    }
+    #[expect(unsafe_code, reason = "serve.c's wc_buffer_unmap passes its own copy of the lent bytes, `length` of them, written, live until this entry returns and written by nothing else meanwhile")]
+    // SAFETY: the pointer and the length are those of serve.c's own copy, live for this call.
+    let written = unsafe { core::slice::from_raw_parts(written, length) };
+    registry::guarded((), || {
         if held.helper {
             context.helper_transfer_unmap(held.mapping, written);
         } else {
             context.buffer_unmap(held.mapping, written);
         }
-        1
-    })
+    });
+    1
 }
 
 /// Mesa's `u_transfer_vtbl.transfer_map`, from its trampoline in serve.c.
@@ -1642,25 +1642,25 @@ extern "C" fn transfer_map<G: Servable>(screen: usize, context: usize, resource:
 
 /// Mesa's `u_transfer_vtbl.transfer_unmap`, from its trampoline in serve.c.
 extern "C" fn transfer_unmap<G: Servable>(screen: usize, context: usize, mapping: usize, written: *const u8, length: usize) -> u8 {
-    registry::guarded(0, || {
-        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
-        let Some(context) = served.contexts.get(context) else { return 0 };
-        let Some(held) = served.mappings.take(mapping) else { return 0 };
-        let held = held.into_inner();
-        if length != held.length {
-            served.mappings.put(mapping, held);
-            return 0;
-        }
-        #[expect(unsafe_code, reason = "serve.c's wc_transfer_unmap passes its own copy of the lent bytes, `length` of them, written, live until this entry returns and written by nothing else meanwhile")]
-        // SAFETY: the pointer and the length are those of serve.c's own copy, live for this call.
-        let written = unsafe { core::slice::from_raw_parts(written, length) };
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    let Some(held) = served.mappings.take(mapping) else { return 0 };
+    let held = held.into_inner();
+    if length != held.length {
+        served.mappings.put(mapping, held);
+        return 0;
+    }
+    #[expect(unsafe_code, reason = "serve.c's wc_transfer_unmap passes its own copy of the lent bytes, `length` of them, written, live until this entry returns and written by nothing else meanwhile")]
+    // SAFETY: the pointer and the length are those of serve.c's own copy, live for this call.
+    let written = unsafe { core::slice::from_raw_parts(written, length) };
+    registry::guarded((), || {
         if held.helper {
             context.helper_transfer_unmap(held.mapping, written);
         } else {
             context.buffer_unmap(held.mapping, written);
         }
-        1
-    })
+    });
+    1
 }
 
 /// Mesa's `u_transfer_vtbl.transfer_flush_region`, from its trampoline in serve.c.

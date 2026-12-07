@@ -330,11 +330,12 @@ static void *wc_lend(struct wc_context *c, struct wc_lent lent, struct pipe_reso
 {
     if (!lent.key)
         return NULL;
-    struct wc_transfer *t = NULL;
-    if (lent.length <= (SIZE_MAX - sizeof *t) / 2)
-        t = wc_calloc(1, sizeof *t + 2 * lent.length);
-    const uint8_t copied = c->screen->table->mapped_bytes(c->screen->key, c->key, lent.key, t ? t->bytes : NULL, t ? lent.length : 0);
-    if (!t || !copied) {
+    /* The transfer and twice the bytes, asked as pairs of bytes so that calloc checks the product: the count cannot wrap,
+     * since Rust's bytes are at most isize::MAX, half a size_t. */
+    struct wc_transfer *t = wc_calloc(lent.length + (sizeof *t + 1) / 2, 2);
+    /* (Rust answers 1 only where it was given bytes.) */
+    const uint8_t copied = c->screen->table->mapped_bytes(c->screen->key, c->key, lent.key, t ? t->bytes : NULL, lent.length);
+    if (!copied) {
         free(t);
         return NULL;
     }
@@ -1314,7 +1315,7 @@ static void *wc_buffer_map(struct pipe_context *pipe, struct pipe_resource *reso
     if (!out_transfer)
         return NULL;
     *out_transfer = NULL;
-    if (!resource || !box)
+    if (!box)
         return NULL;
     struct wc_flat_pipe_box flat_box;
     wc_flat_pipe_box_from(box, &flat_box);
@@ -1343,8 +1344,6 @@ static void *wc_transfer_map(struct pipe_context *pipe, struct pipe_resource *re
     if (!out_transfer)
         return NULL;
     *out_transfer = NULL;
-    if (!resource || !box)
-        return NULL;
     struct wc_flat_pipe_box flat_box;
     wc_flat_pipe_box_from(box, &flat_box);
     const struct wc_lent lent = c->screen->table->transfer_map(c->screen->key, c->key, wc_key_of_resource(resource), level, usage, flat_box);
@@ -1354,8 +1353,6 @@ static void *wc_transfer_map(struct pipe_context *pipe, struct pipe_resource *re
 static void wc_transfer_unmap(struct pipe_context *pipe, struct pipe_transfer *transfer)
 {
     struct wc_context *c = (struct wc_context *)pipe;
-    if (!transfer)
-        return;
     struct wc_transfer *t = (struct wc_transfer *)transfer;
     /* The lent bytes copied into C's own once: Mesa may still write the lent ones. */
     memcpy(t->bytes + t->length, t->bytes, t->length);
@@ -1369,11 +1366,11 @@ static void wc_transfer_unmap(struct pipe_context *pipe, struct pipe_transfer *t
 static void wc_transfer_flush_region(struct pipe_context *pipe, struct pipe_transfer *transfer, const struct pipe_box *box)
 {
     struct wc_context *c = (struct wc_context *)pipe;
-    if (!transfer || !box)
+    if (!box)
         return;
     struct wc_transfer *t = (struct wc_transfer *)transfer;
     /* The lent bytes copied into an allocation of C's own once: Mesa may still write the lent ones. */
-    uint8_t *written = wc_calloc(t->length ? t->length : 1, 1);
+    uint8_t *written = wc_calloc(t->length, 1);
     if (!written)
         return;
     memcpy(written, t->bytes, t->length);
