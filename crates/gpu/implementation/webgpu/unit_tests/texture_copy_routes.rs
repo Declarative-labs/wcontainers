@@ -16,7 +16,7 @@
 use super::draw;
 
 use wcontainers_gpu::{
-    Gpu, error::DeviceStatus, error::LossReason, format::Format, resource::Extent,
+    Gpu, caps::FormatUse, error::DeviceStatus, error::LossReason, format::Format, resource::Extent,
     resource::Origin, resource::ReadSource, resource::TextureDesc, resource::TextureDimension,
     resource::TextureRegion, resource::TextureUsage, resource::WriteMode, slow::SlowPath,
 };
@@ -317,17 +317,24 @@ fn refused(b: &mut WebGpu, what: &str, copy: impl FnOnce(&mut WebGpu)) {
 
 /// Copies the interface does not name are refused.
 ///
-/// These are a combined depth-stencil format and a depth format either way, and depth from a
-/// format outside its typeless group.
+/// These are a combined depth-stencil format and a depth format either way (24-bit and, where the
+/// device has it, 32-bit float), and depth from a format outside its typeless group.
 #[test]
 fn copies_between_other_groups_are_refused() {
     let mut b = device();
-    let pairs = [
+    let mut pairs = vec![
         (Format::Depth24PlusStencil8, Format::Depth24Plus),
         (Format::Depth24Plus, Format::Depth24PlusStencil8),
         (Format::R16Float, Format::Depth32Float),
         (Format::R32Float, Format::Depth16Unorm),
     ];
+    if b.caps().formats.uses[Format::Depth32FloatStencil8 as usize].contains(FormatUse::DEPTH_STENCIL)
+    {
+        pairs.extend([
+            (Format::Depth32FloatStencil8, Format::Depth32Float),
+            (Format::Depth32Float, Format::Depth32FloatStencil8),
+        ]);
+    }
     for (from, to) in pairs {
         let s = texture(&mut b, d2(from, [4, 4, 1]));
         let d = texture(&mut b, d2(to, [4, 4, 1]));
