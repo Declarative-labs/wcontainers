@@ -121,21 +121,22 @@ const STEPPED: [(InstructionClass, usize); 11] = [
 ];
 
 /// The states the whole list steps: since a word decodes only as a listed instruction no other one takes precedence
-/// over, the first in the list's order is the one Arm's decode gives, so these are the states of `STEPPED_BY_DECODE`;
-/// and the state of MRS of CTR_EL0, a level's own instruction, whose word MRS states with the chip's choices. And the
-/// listed instructions other than its own that a recorded word decodes as and whose step the relation states: MRS for
-/// that state among them.
-const STEPPED_BY_LIST: usize = STEPPED_BY_DECODE + 1;
+/// over, the first in the list's order is the one Arm's decode gives, so these are the states of `STEPPED_BY_DECODE`.
+/// And the listed instructions other than its own that a recorded word decodes as and whose step the relation states:
+/// MRS for the state of MRS of CTR_EL0, a level's own instruction, among them.
+const STEPPED_BY_LIST: usize = STEPPED_BY_DECODE;
 const OTHER_DECODINGS: usize = 3 + 1;
 /// The states whose one instruction Arm's decode gives the word, the inner one of those it decodes as, is stated: the
 /// recorded one's 247 less those of HINT whose hint number names an instruction of its own, plus those of that
 /// instruction (XPACLRI); and among them the words MSR (immediate), RETAASPPCR, RETABSPPCR and PRFM (register) hold but
 /// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take (250 on a chip that lacks no encoding); the states of the vector
 /// table's instructions, of the floating-point moves, of those that round nothing and of those that round, of the
-/// Advanced SIMD copies and modified immediates, of the bytewise ones and of the shifts by an immediate, MRS's; and the
-/// states of the instructions the Neoverse V2 lacks but the 10 hints among them.
+/// Advanced SIMD copies and modified immediates, of the bytewise ones and of the shifts by an immediate, MRS's, and that
+/// of MRS of CTR_EL0, whose word Arm's decode gives as MRS, stated with the chip's choices; and the states of the
+/// instructions the Neoverse V2 lacks but the 10 hints among them.
 const STEPPED_BY_DECODE: usize = 250
     + MRS_CASES
+    + 1
     + VECTOR_CASES
     + MOVE_CASES
     + UNROUNDED_CASES
