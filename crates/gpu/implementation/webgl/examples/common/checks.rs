@@ -417,6 +417,7 @@ pub fn vertex_and_instance_numbers_include_the_bases() {
             min_depth: 0f32.to_bits(),
             max_depth: 1f32.to_bits(),
         }];
+        let rebinds = b.slow_paths().counts[SlowPath::BaseVertexRebind as usize];
         b.begin_pass(&PassDesc {
             colors: core::array::from_fn(|i| {
                 (i == 0).then_some(ColorAttachment {
@@ -473,6 +474,14 @@ pub fn vertex_and_instance_numbers_include_the_bases() {
             },
         });
         b.end_pass();
+        // The streams are bound at an offset exactly where the draw has a base.
+        let based = first_instance != 0
+            || matches!(range, Range::Indexed { base_vertex, .. } if base_vertex != 0);
+        assert_eq!(
+            b.slow_paths().counts[SlowPath::BaseVertexRebind as usize] - rebinds,
+            u64::from(based),
+            "{name}: streams bound at an offset"
+        );
         let mut got = vec![0u8; 8 * 4 * 16];
         b.read_back_now(
             &ReadSource::Texture {
