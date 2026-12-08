@@ -149,4 +149,9 @@ pub enum PlacementError {
     OutOfMemory,
 }
 
+#[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
+pub broadcast group group_memory_capability_table_default {
+    MemoryCapabilityTable::lemma_always_true,
+}
+
 } // verus!
