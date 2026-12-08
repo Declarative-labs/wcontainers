@@ -8,7 +8,9 @@ use core::convert::Infallible;
 
 use crate::condition_flags::Nzcv;
 use crate::encoding::{RD, RM, RN};
-use crate::floating_point::documented_bits::{FZ, FZ16, IDC, IOC, READ_CONTROLS, UNSTATED_CONTROLS};
+use crate::floating_point::documented_bits::{
+    FZ, FZ16, IDC, IOC, READ_CONTROLS, UNSTATED_CONTROLS,
+};
 use crate::step::simulate_stated;
 use crate::{Exception, Instruction, Processor, ZERO_PROCESSOR};
 
@@ -281,9 +283,8 @@ fn compares_set_the_flags_of_the_order_of_the_values() {
                         let denormal = fpcr != 0
                             && precision.raises_denormal
                             && (precision.is_denormal(first) || precision.is_denormal(second));
-                        let status = KEPT
-                            | if invalid { IOC } else { 0 }
-                            | if denormal { IDC } else { 0 };
+                        let status =
+                            KEPT | if invalid { IOC } else { 0 } | if denormal { IDC } else { 0 };
                         let what = format!("{instruction:?} {first:#x} {second:#x} fpcr {fpcr:#x}");
                         assert_eq!(outcome, Some(Ok(None)), "{what}");
                         assert_eq!(after.condition_flags, to_flags(order), "{what}");

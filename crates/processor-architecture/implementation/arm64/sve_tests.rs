@@ -4,9 +4,9 @@ use alloc::vec::Vec;
 
 use crate::LISTED_INSTRUCTIONS;
 use crate::encoding::Field;
-use crate::floating_point::sve_remaining_elements::compute_logarithm;
 use crate::floating_point::Precision;
 use crate::floating_point::documented_bits::IOC;
+use crate::floating_point::sve_remaining_elements::compute_logarithm;
 use crate::sve::{ScalableOperand, to_scalable_instruction};
 
 /// The fields an operand encodes.
@@ -90,11 +90,7 @@ fn the_logarithm_of_a_nan_a_zero_and_an_infinity_is_an_end_of_the_width() {
                 expected,
                 "{precision:?} {bits:#x}"
             );
-            assert_eq!(
-                flags & IOC != 0,
-                invalid,
-                "{precision:?} {bits:#x}"
-            );
+            assert_eq!(flags & IOC != 0, invalid, "{precision:?} {bits:#x}");
         }
     }
 }
@@ -136,10 +132,6 @@ fn the_logarithm_of_a_number_is_the_exponent_of_its_leading_one() {
             expected,
             "{precision:?} {bits:#x} FPCR {fpcr:#x}"
         );
-        assert_eq!(
-            flags & IOC != 0,
-            invalid,
-            "{precision:?} {bits:#x}"
-        );
+        assert_eq!(flags & IOC != 0, invalid, "{precision:?} {bits:#x}");
     }
 }

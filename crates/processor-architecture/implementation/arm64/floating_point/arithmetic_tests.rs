@@ -273,20 +273,8 @@ fn special_operands_give_what_arm_gives() {
     let (infinity, one, zero, negative_zero) = (format.infinity(), 1.0_f64.to_bits(), 0, 1 << 63);
     let default = 0x7FF8_0000_0000_0000_u64;
     let cases = [
-        (
-            quiet,
-            signaling,
-            0,
-            signaling | (1 << 51),
-            IOC,
-        ),
-        (
-            signaling,
-            quiet,
-            0,
-            signaling | (1 << 51),
-            IOC,
-        ),
+        (quiet, signaling, 0, signaling | (1 << 51), IOC),
+        (signaling, quiet, 0, signaling | (1 << 51), IOC),
         // Two signaling NaNs: the first, made quiet.
         (
             signaling,
@@ -299,13 +287,7 @@ fn special_operands_give_what_arm_gives() {
         (one, other_quiet, 0, other_quiet, 0),
         (one, signaling, DN, default, IOC),
         (infinity, zero, 0, default, IOC),
-        (
-            negative_zero,
-            infinity | (1 << 63),
-            0,
-            default,
-            IOC,
-        ),
+        (negative_zero, infinity | (1 << 63), 0, default, IOC),
         (infinity, one | (1 << 63), 0, infinity | (1 << 63), 0),
         (zero, one | (1 << 63), 0, negative_zero, 0),
         // An infinity times a negative zero: the default NaN keeps no sign.
@@ -343,12 +325,7 @@ fn flush_to_zero_flushes_denormal_operands_and_tiny_products() {
     let (_, flags) = run(Instruction::FmulDouble, smallest_normal, third, 0);
     assert_eq!(flags, KEPT | UFC | IXC);
     assert_eq!(
-        run(
-            Instruction::FmulDouble,
-            smallest_normal,
-            half,
-            FZ
-        ),
+        run(Instruction::FmulDouble, smallest_normal, half, FZ),
         (0, KEPT | UFC)
     );
     assert_eq!(
@@ -375,7 +352,12 @@ fn flush_to_zero_flushes_denormal_operands_and_tiny_products() {
     );
     // The smallest normal value is no denormal: FZ keeps it, raising nothing.
     assert_eq!(
-        run(Instruction::FmulDouble, smallest_normal, 1.0_f64.to_bits(), FZ),
+        run(
+            Instruction::FmulDouble,
+            smallest_normal,
+            1.0_f64.to_bits(),
+            FZ
+        ),
         (u128::from(smallest_normal), KEPT)
     );
     assert_eq!(
@@ -718,8 +700,18 @@ fn a_feature_field_or_trap_enable_states_no_step() {
     let registers: &[(u32, u32)] = &[(0, 0), (5, 1), (16, 2)];
     let integer: &[(u32, u32)] = &[(0, 0), (5, 1)];
     let cases = [
-        (I::FmulDouble, registers, 1.5_f64.to_bits(), 3.0_f64.to_bits()),
-        (I::FnmulDouble, registers, 1.5_f64.to_bits(), 3.0_f64.to_bits()),
+        (
+            I::FmulDouble,
+            registers,
+            1.5_f64.to_bits(),
+            3.0_f64.to_bits(),
+        ),
+        (
+            I::FnmulDouble,
+            registers,
+            1.5_f64.to_bits(),
+            3.0_f64.to_bits(),
+        ),
         (
             I::FmulSingle,
             registers,
