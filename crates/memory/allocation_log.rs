@@ -22,4 +22,40 @@ pub closed spec fn allocation_log_as_sequence(log: MemoryAllocationLog) -> Seq<
     log.0
 }
 
+/// How many of the changes made the allocation, less how many ended it.
+pub open spec fn allocation_count_change(
+    changes: Seq<MemoryAllocationChange>,
+    allocation: MemoryAllocationIdentifier,
+) -> int
+    decreases changes.len(),
+{
+    if changes.len() == 0 {
+        0
+    } else {
+        let last = changes.last();
+        allocation_count_change(changes.drop_last(), allocation) + if last
+            == MemoryAllocationChange::Allocated(allocation) {
+            1int
+        } else if last == MemoryAllocationChange::Deallocated(allocation) {
+            -1int
+        } else {
+            0int
+        }
+    }
+}
+
+/// Whether the later log extends the earlier one and the share change of each allocation is the count its added changes made.
+pub open spec fn accounts_for_allocations(
+    earlier: Seq<MemoryAllocationChange>,
+    later: Seq<MemoryAllocationChange>,
+    share_change: spec_fn(MemoryAllocationIdentifier) -> real,
+) -> bool {
+    &&& earlier.is_prefix_of(later)
+    &&& forall|allocation: MemoryAllocationIdentifier| #[trigger]
+        share_change(allocation) == allocation_count_change(
+            later.skip(earlier.len() as int),
+            allocation,
+        ) as real
+}
+
 } // verus!

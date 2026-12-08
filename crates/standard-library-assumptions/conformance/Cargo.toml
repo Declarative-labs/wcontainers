@@ -1,0 +1,15 @@
+[package]
+name = "wcontainers-standard-library-assumptions-conformance"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "conformance.rs"
+
+[[test]]
+name = "standard_library"
+path = "tests/standard_library.rs"
+
+[lints]
+workspace = true

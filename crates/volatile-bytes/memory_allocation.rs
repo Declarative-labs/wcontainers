@@ -22,6 +22,7 @@ pub closed spec fn allocation_ever_holds(
 
 /// A representation of a single byte that was written at some point in time.
 pub ghost struct MemoryWrite {
+    pub allocation: MemoryAllocationIdentifier,
     pub position: nat,
     pub value: u8,
 }
