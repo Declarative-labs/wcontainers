@@ -195,11 +195,19 @@ pub proof fn lemma_model_add_lsl(m: Machine, w: u32, d: nat, n: nat, k: nat, amo
             system_call: false,
         }),
 {
-    vstd::arithmetic::power2::lemma2_to64();
+    // The model's step is proven apart, so the postcondition is checked with only its outcome known.
     let shifted = (m.x[k as int] as int * pow2(amount)) % (pow2(64) as int);
-    vstd::arithmetic::div_mod::lemma_mod_bound(m.x[k as int] as int * pow2(amount), pow2(64) as int);
-    lemma_add_lsl_read(m, w, d, n, k, amount);
-    lemma_add_effect(m, w, d, m.x[n as int] as int, shifted);
+    assert(model_add(m, w) == (Stepped {
+        after: Machine { x: m.x.update(d as int, ((m.x[n as int] + shifted) % two_to_64()) as u64), pc: (m.pc + 4) as u64, ..m },
+        accesses: Seq::empty(),
+        system_call: false,
+    })) by {
+        vstd::arithmetic::power2::lemma2_to64();
+        vstd::arithmetic::div_mod::lemma_mod_bound(m.x[k as int] as int * pow2(amount), pow2(64) as int);
+        lemma_add_lsl_read(m, w, d, n, k, amount);
+        lemma_add_effect(m, w, d, m.x[n as int] as int, shifted);
+    }
+    vstd::arithmetic::power2::lemma2_to64();
 }
 
 /// What the model reads of an ADD (shifted register, LSL) word with Rm below 31: Rd, the value of Rn (0 for 31, the zero
@@ -362,17 +370,19 @@ proof fn lemma_add_outcome(p: Processor<Infallible>, w: u32, operands: Seq<Opera
         integer_effect(p, w, operands, IntegerOperation::Add(FlagSetting::Preserves))->Ok_0.0
             == Some((d as u32, ((a + b) % two_to_64()) as u64, RegisterThirtyOne::ZeroRegister)),
 {
-    vstd::arithmetic::power2::lemma2_to64();
-    vstd::arithmetic::power2::lemma2_to64_rest();
-    assert(pow2(64) == 0x1_0000_0000_0000_0000);
-    let sources = seq![a as int, b as int].map_values(|value: int| value as u64);
-    assert(sources =~= seq![a, b]);
-    vstd::arithmetic::div_mod::lemma_small_mod(a as nat, pow2(64));
-    vstd::arithmetic::div_mod::lemma_small_mod(b as nat, pow2(64));
-    vstd::arithmetic::div_mod::lemma_small_mod(((a + b) % two_to_64()) as nat, pow2(64));
-    // The register written is the one read as Rd, with what its 31 names there (integer_effect copies both).
-    assert(integer_effect(p, w, operands, IntegerOperation::Add(FlagSetting::Preserves))->Ok_0.0
-        == Some((d as u32, ((a + b) % two_to_64()) as u64, RegisterThirtyOne::ZeroRegister)));
+    // The register written is the one read as Rd, with what its 31 names there (integer_effect copies both); proven
+    // apart, so the postcondition is checked with only this outcome known.
+    let effect = integer_effect(p, w, operands, IntegerOperation::Add(FlagSetting::Preserves));
+    assert(effect is Ok && effect->Ok_0.0 == Some((d as u32, ((a + b) % two_to_64()) as u64, RegisterThirtyOne::ZeroRegister))) by {
+        vstd::arithmetic::power2::lemma2_to64();
+        vstd::arithmetic::power2::lemma2_to64_rest();
+        assert(pow2(64) == 0x1_0000_0000_0000_0000);
+        let sources = seq![a as int, b as int].map_values(|value: int| value as u64);
+        assert(sources =~= seq![a, b]);
+        vstd::arithmetic::div_mod::lemma_small_mod(a as nat, pow2(64));
+        vstd::arithmetic::div_mod::lemma_small_mod(b as nat, pow2(64));
+        vstd::arithmetic::div_mod::lemma_small_mod(((a + b) % two_to_64()) as nat, pow2(64));
+    }
 }
 
 /// The fields of both ADD words, as the model reads them: Rd 1, Rn 1, Rm 2, imm6 0; shift 0, and 3 in the reserved one.

@@ -61,7 +61,7 @@ pub type GuestMemory = spec_fn(u64) -> (u8, PagePermission);
 
 /// Whether the model's step left the registers the machine calls unlisted as they were. (FPSR, like FPCR, NZCV and the
 /// vector registers, is a register `run_instructions` lists: instructions may change it. No row writes it all the same:
-/// [`lemma_row_effect_shape`].)
+/// [`lemma_row_after_keeps`].)
 pub open spec fn keeps_unlisted(p: Processor<Infallible>, q: Processor<Infallible>) -> bool {
     &&& q.process_state_controls == p.process_state_controls
     &&& q.predicate_registers == p.predicate_registers
@@ -71,7 +71,7 @@ pub open spec fn keeps_unlisted(p: Processor<Infallible>, q: Processor<Infallibl
 /// The machine's step read off the model's processor after it: x0 to x30, the stack pointer, the program counter, and
 /// the run ended by an exception (or already ended). What no row's instruction does is not read: none touches memory, none is SVC and none
 /// writes an unlisted register (the model's integer and branch effects are a register write, the flags and a target, or
-/// UNDEFINED; [`lemma_arm_step_is_row`] shows the last of these for every row).
+/// UNDEFINED; [`lemma_row_after_keeps`] shows the last of these for every row).
 pub open spec fn stepped_from(m: Machine, q: Processor<Infallible>) -> Stepped {
     Stepped {
         after: Machine {
@@ -161,13 +161,14 @@ pub open spec fn row_meaning(j: int) -> bool {
     &&& !row_is_branch(j) ==> writes_only_rd(row_operands(j))
 }
 
-/// A row's step keeps the registers the machine calls unlisted: raising an exception and completing an effect that
-/// writes no vector register both do.
-proof fn lemma_row_after_keeps(lacking: Seq<FixedBits>, j: int, p: Processor<Infallible>, w: u32)
+/// A ROW'S STEP KEEPS THE REGISTERS THE MACHINE CALLS UNLISTED, AND FPSR: raising an exception and completing an
+/// effect that writes no vector register and no FPSR both do.
+pub proof fn lemma_row_after_keeps(lacking: Seq<FixedBits>, j: int, p: Processor<Infallible>, w: u32)
     requires
         0 <= j < row_count(),
     ensures
         keeps_unlisted(p, row_after(lacking, j, p, w)),
+        row_after(lacking, j, p, w).floating_point_status == p.floating_point_status,
 {
     lemma_row_effect_shape(j, p, w);
 }
@@ -402,15 +403,14 @@ proof fn lemma_row_effect_shape(j: int, before: Processor<Infallible>, w: u32)
 {
 }
 
-/// UNDER [`arm_step`] A ROW'S WORD IS THE ROW'S STEP: the step read off [`row_after`], which keeps the unlisted
-/// registers and raises no SVC (so [`stepped_from`] reads all a row's step changes).
+/// UNDER [`arm_step`] A ROW'S WORD IS THE ROW'S STEP: the step read off [`row_after`], which raises no SVC (and keeps
+/// the unlisted registers, [`lemma_row_after_keeps`]; so [`stepped_from`] reads all a row's step changes).
 pub proof fn lemma_arm_step_is_row(lacking: Seq<FixedBits>, m: Machine, w: u32, k: int)
     requires
         0 <= k < row_count(),
         w & row_fixed(k).mask == row_fixed(k).value,
     ensures
         arm_step(lacking)(m, w) == stepped_from(m, row_after(lacking, k, processor_at(m), w)),
-        keeps_unlisted(processor_at(m), row_after(lacking, k, processor_at(m), w)),
         !row_is_branch(k) ==> !(row_after(lacking, k, processor_at(m), w).exception matches Some(Exception::SupervisorCall { .. })),
 {
     lemma_first_decoded(w, k);
@@ -418,7 +418,6 @@ pub proof fn lemma_arm_step_is_row(lacking: Seq<FixedBits>, m: Machine, w: u32, 
     let p = processor_at(m);
     let i = row_instruction(k);
     lemma_row_effect_shape(k, p, w);
-    lemma_row_after_keeps(lacking, k, p, w);
     let q = row_after(lacking, k, p, w);
     if !lacks(lacking, row_fixed(k)) && !matches_any(row_reserved(k), w) {
         match row_effect(k, p, w)->Some_0 {
@@ -505,34 +504,42 @@ pub proof fn lemma_register_only_step(lacking: Seq<FixedBits>, m: Machine, w: u3
             &&& rd_of(w) != 31 ==> s.after.sp == m.sp
         }),
 {
-    lemma_arm_step_is_row(lacking, m, w, k);
-    lemma_row(k);
-    let p = processor_at(m);
-    lemma_processor_at(m);
-    let q = row_after(lacking, k, p, w);
-    let s = stepped_from(m, q);
-    lemma_next_pc(m.pc);
-    let operation = decoded_integer(row_fixed(k))->Some_0;
-    lemma_written_is_rd(p, w, row_operands(k));
-    (Field { lowest_bit: 0, width: 5 }).lemma_value_below(w, 5);
-    vstd::arithmetic::power2::lemma2_to64();
-    if !lacks(lacking, row_fixed(k)) && !matches_any(row_reserved(k), w) {
-        match integer_effect(p, w, row_operands(k), operation) {
-            Err(_) => {},
-            Ok((write, _)) => {
-                assert(write is None || write->Some_0.0 == rd_of(w) as u32);
-                let effect = StatedEffect { write, flags: integer_effect(p, w, row_operands(k), operation)->Ok_0.1, target: None, opens_exclusive_monitor: false, vector: None, status: None };
-                assert(row_effect(k, p, w) == Some(Ok::<StatedEffect, Exception>(effect)));
-                lemma_registers_view(match write {
-                    Some((number, value, _)) => if number < 31 { p.general_purpose_registers@.update(number as int, value) } else { p.general_purpose_registers@ },
-                    None => p.general_purpose_registers@,
-                });
-            },
+    // The step is proven apart, so the postcondition is checked with only its outcome known.
+    let t = arm_step(lacking)(m, w);
+    assert(t.accesses.len() == 0 && !t.system_call && t.after.unlisted == m.unlisted && t.after.x.len() == 31
+        && (t.after.ended || t.after.pc == (m.pc + 4) as u64)
+        && (forall|r: int| 0 <= r < 31 && r != rd_of(w) ==> t.after.x[r] == #[trigger] m.x[r])
+        && (rd_of(w) != 31 ==> t.after.sp == m.sp)) by {
+        lemma_arm_step_is_row(lacking, m, w, k);
+        lemma_row(k);
+        let p = processor_at(m);
+        lemma_processor_at(m);
+        let q = row_after(lacking, k, p, w);
+        let s = stepped_from(m, q);
+        lemma_next_pc(m.pc);
+        let operation = decoded_integer(row_fixed(k))->Some_0;
+        lemma_written_is_rd(p, w, row_operands(k));
+        (Field { lowest_bit: 0, width: 5 }).lemma_value_below(w, 5);
+        vstd::arithmetic::power2::lemma2_to64();
+        if !lacks(lacking, row_fixed(k)) && !matches_any(row_reserved(k), w) {
+            match integer_effect(p, w, row_operands(k), operation) {
+                Err(_) => {},
+                Ok((write, _)) => {
+                    assert(write is None || write->Some_0.0 == rd_of(w) as u32);
+                    let effect = StatedEffect { write, flags: integer_effect(p, w, row_operands(k), operation)->Ok_0.1, target: None, opens_exclusive_monitor: false, vector: None, status: None };
+                    assert(row_effect(k, p, w) == Some(Ok::<StatedEffect, Exception>(effect)));
+                    lemma_registers_view(match write {
+                        Some((number, value, _)) => if number < 31 { p.general_purpose_registers@.update(number as int, value) } else { p.general_purpose_registers@ },
+                        None => p.general_purpose_registers@,
+                    });
+                },
+            }
         }
+        assert(s.after.x.len() == 31);
+        assert forall|r: int| 0 <= r < 31 && r != rd_of(w) implies s.after.x[r] == #[trigger] m.x[r] by {}
     }
-    assert(s.after.x.len() == 31);
-    assert forall|r: int| 0 <= r < 31 && r != rd_of(w) implies s.after.x[r] == #[trigger] m.x[r] by {}
 }
+
 
 /// The exit's move words are row words: `movz` and `movk` of 64 bits.
 pub open spec fn has_exit_words(lacking: Seq<FixedBits>) -> bool {
@@ -945,15 +952,19 @@ proof fn arm_add_by_value(lacking: Seq<FixedBits>, m: Machine)
         arm_step(lacking)(Machine { x: m.x.update(1, 5u64).update(2, 7u64), ..m }, ADD_X0_X1_X2).after.pc == (m.pc + 4) as u64,
 {
     let a = Machine { x: m.x.update(1, 5u64).update(2, 7u64), ..m };
-    lemma_arm_add_is_the_bound_add(lacking, a);
-    lemma_decode_more_adds();
-    lemma_more_add_fields();
-    vstd::arithmetic::power2::lemma2_to64();
-    assert(pow2(0) == 1);
-    assert(a.x.len() == 31 && a.x[1] == 5u64 && a.x[2] == 7u64);
-    lemma_model_add_lsl(a, ADD_X0_X1_X2, 0, 1, 2, 0);
-    assert(7 * pow2(0) == 7);
-    assert((7int % super::access::two_to_64()) == 7 && ((5 + 7int) % super::access::two_to_64()) == 12);
+    // The step is proven apart, so the values are checked with only its outcome known.
+    let s = arm_step(lacking)(a, ADD_X0_X1_X2);
+    assert(s.after.x[0] == ((5 + 7int) % super::access::two_to_64()) as u64 && s.after.pc == (m.pc + 4) as u64) by {
+        lemma_arm_add_is_the_bound_add(lacking, a);
+        lemma_decode_more_adds();
+        lemma_more_add_fields();
+        vstd::arithmetic::power2::lemma2_to64();
+        assert(pow2(0) == 1);
+        assert(a.x.len() == 31 && a.x[1] == 5u64 && a.x[2] == 7u64);
+        lemma_model_add_lsl(a, ADD_X0_X1_X2, 0, 1, 2, 0);
+        assert(7 * pow2(0) == 7);
+        assert((7int % super::access::two_to_64()) == 7);
+    }
 }
 
 /// `orr x0, x1, x2`, `add w0, w1, w2`, `cmp x1, x2` (SUBS XZR), `movn w0, #0`, `add x0, x1, w2, uxtw` (extended
