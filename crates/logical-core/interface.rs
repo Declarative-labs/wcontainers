@@ -294,6 +294,7 @@ pub trait LogicalCore<
                     let after = final(address_spaces)@[index];
 
                     &&& *final(after.address_space) == *final(before.address_space)
+                    &&& after.ranges == before.ranges
                     &&& keeps_memory_shards_and_capability(
                         *before.address_space,
                         *after.address_space,
