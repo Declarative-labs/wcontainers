@@ -226,12 +226,7 @@ pub trait Channel<M: Message> {
                 old(self).written().len(),
                 old(self).deliveries() + old(self).readable(limit),
             ),
-            wcontainers_volatile_bytes::views_bytes_of(
-                *final(buffer),
-                *old(buffer),
-                0,
-                old(buffer).spec_view_target().length as int,
-            ),
+            final(buffer).spec_view_target() == old(buffer).spec_view_target(),
             match read {
                 Ok(count) => {
                     &&& 0 < old(self).readable(limit).len() <= limit.get()
@@ -239,7 +234,9 @@ pub trait Channel<M: Message> {
                         (M::length() * old(self).readable(limit).len()) as int,
                         usize::MAX as int,
                     )
-                    &&& ever_held_written_bytes::<M>(
+                    &&& wrote_written_bytes::<M>(
+                        old(buffer).write_log_sequence(),
+                        final(buffer).write_log_sequence(),
                         old(buffer).spec_view_target(),
                         count,
                         old(self).written_from(),
@@ -268,7 +265,9 @@ pub trait Channel<M: Message> {
         while (count as u64) < lent
             invariant
                 count as u64 <= lent == borrowed.length() <= length,
-                wcontainers_volatile_bytes::views_bytes_of(*buffer, *old(buffer), 0, length as int),
+                buffer.spec_view_target() == target,
+                buffer.write_log_sequence() == old(buffer).write_log_sequence()
+                    + wcontainers_volatile_bytes::writes_to(target, 0, placed),
                 placed.len() == count,
                 wcontainers_volatile_bytes::ever_holds(target, 0, placed),
                 forall|index: int|
@@ -324,8 +323,10 @@ pub open spec fn lends<M: Message, Bytes: LentBytes>(
         )
 }
 
-/// Whether each of the first `count` bytes of the target held, at some moment, a value that its message's byte in `written_from` held.
-pub open spec fn ever_held_written_bytes<M: Message>(
+/// Whether the write log grew by exactly `count` bytes from the start of the target, each a value that its message's byte in `written_from` held.
+pub open spec fn wrote_written_bytes<M: Message>(
+    earlier: Seq<wcontainers_volatile_bytes::memory_allocation::MemoryWrite>,
+    later: Seq<wcontainers_volatile_bytes::memory_allocation::MemoryWrite>,
     target: wcontainers_volatile_bytes::MemoryViewTarget,
     count: usize,
     written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
@@ -335,6 +336,7 @@ pub open spec fn ever_held_written_bytes<M: Message>(
         {
             &&& values.len() == count
             &&& #[trigger] wcontainers_volatile_bytes::ever_holds(target, 0, values)
+            &&& later == earlier + wcontainers_volatile_bytes::writes_to(target, 0, values)
             &&& forall|index: int|
                 0 <= index < count ==> wcontainers_volatile_bytes::ever_holds(
                     written_from[positions[index / M::length() as int] as int],
