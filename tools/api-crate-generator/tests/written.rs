@@ -122,3 +122,51 @@ fn the_names_are_the_documented_texts() {
     let _ = std::fs::remove_dir_all(&out);
     assert!(missing.is_empty(), "not in the names modules: {missing:?}");
 }
+
+/// What the generator writes for OpenGL ES and EGL (`khronos`) is, for every Rust file, what the repository keeps in
+/// crates/egl and crates/opengl-es (but the hand-written browser implementation, `implementation/webgl`). It needs
+/// `GAC_KHRONOS` (the three pinned registries fetch-registries.sh prints, one per line) and `GAC_TREE`, and fails when
+/// asked for without them. (The kept manifests are left out: the tree's differ from what the generator writes, a
+/// difference this test does not judge.)
+#[test]
+#[ignore = "needs GAC_KHRONOS and GAC_TREE"]
+fn khronos_rust_written_equals_the_tree() {
+    let (Some(registries), Some(tree)) = (std::env::var_os("GAC_KHRONOS"), std::env::var_os("GAC_TREE")) else {
+        panic!("GAC_KHRONOS (the pinned registries, one per line) and GAC_TREE (the repository's root) must be set");
+    };
+    let registries: Vec<String> = registries.to_string_lossy().lines().map(str::to_string).collect();
+    let out = std::env::temp_dir().join(format!("gac-khronos-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let status = Command::new(env!("CARGO_BIN_EXE_api-crate-generator"))
+        .arg("khronos")
+        .args(&registries)
+        .arg(&out)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("the generator runs");
+    assert!(status.success(), "the generator fails: {status}");
+    let rust = |root: &Path| -> Vec<PathBuf> {
+        files(root).into_iter().filter(|file| file.extension().is_some_and(|extension| extension == "rs") && !file.starts_with("implementation/webgl")).collect()
+    };
+    let mut differing = Vec::new();
+    let mut compared = 0;
+    for folder in ["egl", "opengl-es"] {
+        let written_root = out.join("crates").join(folder);
+        let kept_root = Path::new(&tree).join("crates").join(folder);
+        let written = rust(&written_root);
+        if written != rust(&kept_root) {
+            differing.push(format!("{folder}: the Rust files differ"));
+            continue;
+        }
+        for file in written {
+            compared += 1;
+            if std::fs::read(written_root.join(&file)).ok() != std::fs::read(kept_root.join(&file)).ok() {
+                differing.push(format!("{folder}/{}", file.display()));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(compared > 0, "no Rust file written");
+    assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
+}
