@@ -106,13 +106,11 @@ pub struct Linked {
     pub held: std::cell::RefCell<Vec<u8>>,
 }
 
-/// What the context's GLSL ES 3.00 takes beyond the core language, and how the picture is turned.
+/// What the context's GLSL ES 3.00 takes beyond the core language. (Under GL's lower-left origin,
+/// which the back end keeps with EXT_clip_control too, every vertex program negates y as its last
+/// step, so row 0 is the top of the picture.)
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GlslSettings {
-    /// Under GL's lower-left origin (no EXT_clip_control, or a rasterizer that keeps the bottom-left
-    /// rule with the upper-left one) the last vertex stage negates y as its last step, so row 0 is the
-    /// top of the picture on both origin routes.
-    pub flip_y: bool,
     /// NV_shader_noperspective_interpolation's `noperspective`, which linear values take where the
     /// context has it; elsewhere they are carried times w ([`linear_by_w`]).
     pub noperspective: bool,
@@ -172,20 +170,19 @@ pub(crate) fn write_glsl(
     )
     .map_err(|e| e.to_string())?;
     let reflection = writer.write().map_err(|e| e.to_string())?;
-    if settings.flip_y && stage == naga::ShaderStage::Vertex {
-        // naga writes each `gl_Position = ...;` on a line of its own, just before the entry returns.
-        let mut flipped = String::with_capacity(out.len() + 64);
-        for line in out.lines() {
-            flipped.push_str(line);
-            flipped.push('\n');
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("gl_Position = ") {
-                flipped.push_str(&line[..line.len() - trimmed.len()]);
-                flipped.push_str("gl_Position.y = -gl_Position.y;\n");
-            }
+    // naga writes each `gl_Position = ...;` on a line of its own, just before the entry returns;
+    // only a vertex program has one.
+    let mut flipped = String::with_capacity(out.len() + 64);
+    for line in out.lines() {
+        flipped.push_str(line);
+        flipped.push('\n');
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("gl_Position = ") {
+            flipped.push_str(&line[..line.len() - trimmed.len()]);
+            flipped.push_str("gl_Position.y = -gl_Position.y;\n");
         }
-        out = flipped;
     }
+    let out = flipped;
     let out = qualifiers_written(out, &qualified, settings.noperspective);
     let carried: Vec<Qualified> = if settings.noperspective {
         Vec::new()
@@ -2460,10 +2457,7 @@ mod tests {
                 stage,
                 key: [0; 32],
             };
-            let settings = GlslSettings {
-                flip_y: false,
-                noperspective,
-            };
+            let settings = GlslSettings { noperspective };
             write_glsl(&module, settings).expect("writes").0
         };
         let sample = format!("#extension {SAMPLE_QUALIFIER_EXTENSION} : require");
