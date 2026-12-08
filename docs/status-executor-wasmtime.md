@@ -8,7 +8,59 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-08, run 72: growths the kernel refuses are tested (newest)
+## X2, 2026-12-08, run 73: every refusal the kernel may give, and each way to go on wrongly (newest)
+
+His main `4705e179e` ("tightened specs") merged (`33535391d`), then `aba7d373f` (the kernel core constructor,
+`8a752d42f`); no conflict. 117 owner files, 0 differ (MEASURED, `owner_files.sh`, at the end). Nothing here
+implements or calls what changed: the executor suite and `space_changes` only call `ByteSource::read`, whose new
+clauses give a caller more. No product code changed this run; only tests. No executor milestone started: X3 and X4
+wait on scheduling.
+
+Check 72 found three plants that survive and that a test can reach. Each now has a test that states the outcome from
+the WebAssembly specification of `memory.grow` and of instantiation, or from mmap(2) and fcntl(2):
+- R04 (a new memory whose reservation is refused falls back to no guard): `resource_limit` makes an engine reserving 64
+  pages with a guard of 64, and leaves the address space room for the reservation and half the guard. The instance is
+  not made; once the limit is lifted it is. The same for a host memory: `ENOMEM`, then made once lifted.
+- R07 (a move copies the reservation's length, not the size): `reservation` grows memories by many pages at once from a
+  size below, at and inside the reservation. `memory.grow` gives the size before, new pages hold zeros, old bytes stay,
+  and the memory moves only past its reservation.
+- R11 (a refused move sets the size to the old length): `resource_limit` has three new rows, a move from a size below
+  the reservation refused at each place: opening the bytes copied, opening the pages grown, reserving the new one.
+
+Every call in the direct crate the kernel may refuse (evidence/run73/calls73.txt), and each way to go on wrongly after
+it, as a plant (MEASURED at `65e4ebc4`, fresh clone, jobs `xw73-f2`, `xw73-r2`, `xw73-d2`; unplanted first and last:
+direct 0, executor 0, 188 passed, 0 failed):
+
+| Call | Refused by | Plants caught | Survive, and why |
+|---|---|---|---|
+| fcntl F_GET_SEALS | a file with no seals (ext4 /tmp) | F01 | F02 equivalent: no seal gives the same `EINVAL` |
+| fstat | nothing a test can cause | | F03 unreachable: a `BorrowedFd` is open; EFAULT, EOVERFLOW (64-bit) cannot happen; ENOMEM is the kernel out of memory |
+| mmap, a reservation | RLIMIT_AS | F04, F09, F10, R03, R04, R11, D02 | D04 equivalent (the `open` after it asks past the old length: `EINVAL`, so -1) |
+| mmap, a file over it | a file not open read-write (`EACCES`), sealed against writing (`EPERM`) | F05, F06, F07, F08 | |
+| mprotect | RLIMIT_DATA | M18, Q07, D01, D03, D05, R01, R02, R05, R06, R10 | |
+| munmap (drop) | the map count limit only | | no plant: the value is gone, nothing reads any state after it; the addresses leak and nothing names them |
+| `Instance::new` | wasmtime's own refusals | F12 (the next host memory's slot kept) | |
+
+Also caught: R07, R08, R09, R12, R13 (check 72's other plants). 31 plants, 28 caught, 3 survive as above (F02, F03, D04).
+
+New tests (all in this track's files):
+- conformance: a file sealed against writing is now refused with `EPERM` (fcntl(2) says no shared writable mapping may
+  show it); a host memory made, and a page mapped, share what is written with the file; a file reopened only for
+  reading or only for writing is refused with `EACCES`, and the page asked over stays as it was.
+- `resource_limit`: a move whose doubled reservation is refused, though the size asked would fit, gives -1: a move
+  reserves twice the length or nothing (`moved_capacity`'s documented rule).
+
+Bar at `cf357ea2d` (MEASURED, job `xw73-bar3`, fresh clone): META 0, FMT 0 for 4 packages, CHECK 0 for 5, CLIPPY 0,
+DIRECT 0, SUITE 0. Direct crate 17, 17 (conformance), 11, 10 (1 ignored), 1, 2, 14 passed, 0 failed; pointer 19;
+executor 1, 23, 11, 9, 1, 26, 5, 4, 14, 22 passed, 0 failed. `resource_limit` alone 20 of 20 (`xw73-f2`). cargo-mutants
+27.1.0 over `direct/implementation.rs`: 79 caught, 0 missed, 9 unviable (`xw73-mud2`). Linter pairs: 55, the same as
+run 72. Commit `cf357ea2d`'s message has 12 words, over the rule; carried (no force push).
+
+T133, T151, T160 and T197, reason restated (check 72): `HostMemories` is private and reached only through wasmtime,
+which checks minimum <= maximum before it asks and only ever grows, so these inputs cannot reach it through the safe
+trait.
+
+## X2, 2026-12-08, run 72: growths the kernel refuses are tested
 
 His main is still `fec7cde45`, already merged (MEASURED: fetched from his checkout at the start and the end). No owner
 file changed. No executor milestone started: X3 and X4 wait on scheduling.
