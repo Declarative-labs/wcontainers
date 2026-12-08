@@ -16,6 +16,8 @@
 use super::*;
 use super::model::*;
 use super::access::two_to_64;
+use super::arm_access_frame::kept_outside;
+use wcontainers_processor_architecture::{Assignment, apply_all};
 use core::convert::Infallible;
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::power2::pow2;
@@ -599,7 +601,21 @@ proof fn lemma_load_loads(
     }
 }
 
-/// THE MODEL'S ACCESS, AS THE MEANINGS SAY IT ([`access_facts`]).
+/// The memory changes of the model's step of the access in `memory`, as [`access_step`] takes its outcome.
+pub open spec fn access_changes(
+    memory: spec_fn(u64) -> (u8, PagePermission),
+    p: Processor<Infallible>,
+    word: u32,
+    operands: Seq<Operand>,
+    operation: LoadStoreOperation,
+) -> Seq<Assignment<PagePermission>> {
+    let (registers, vector, base, offset) = operands_addressed(p, word, operands, operation.bytes)->Some_0;
+    let writeback = base matches Some((_, indexing)) && indexing != Indexing::Offset;
+    accessed_outcome(register_view(p), p.program_counter, memory, registers, vector, base, offset as u64, writeback, false, operation, no_choices()).2
+}
+
+/// THE MODEL'S ACCESS, AS THE MEANINGS SAY IT ([`access_facts`]), and the model writes no byte of the window's memory
+/// outside the bytes the access touches (from the location, its address with the top byte left out).
 pub proof fn lemma_access(
     lo: int,
     hi: int,
@@ -619,10 +635,24 @@ pub proof fn lemma_access(
         access_shape(m, word, operands, op, registers, vector, n, indexing, offset),
     ensures
         access_facts(lo, hi, m, word, operands, op, registers, vector, n, indexing, offset),
+        kept_outside(
+            seq![(branch_address(start_of(m, n, indexing, offset) as u64) as int, total_of(op, registers) as nat)],
+            window_memory(lo, hi),
+            apply_all(window_memory(lo, hi), access_changes(window_memory(lo, hi), processor_at(m), word, operands, op)),
+        ),
 {
     lemma_accessed(lo, hi, m, word, operands, op, registers, vector, n, indexing, offset);
     let address = start_of(m, n, indexing, offset);
     let total = total_of(op, registers);
+    assert(1 <= total <= 32) by {
+        let k = registers.len() as int;
+        assert(1 <= op.bytes * k <= 32) by (nonlinear_arith)
+            requires
+                1 <= op.bytes <= 16,
+                1 <= k <= 2;
+    }
+    super::arm_access_frame::lemma_accessed_frame(processor_at(m), window_memory(lo, hi), window_memory(lo, hi), registers, vector,
+        Some((n, indexing)), offset, indexing != Indexing::Offset, false, op, no_choices());
     if address + total <= 0x100_0000_0000_0000 {
         lemma_untagged(address as u64);
         lemma_window_first_fault(lo, hi, address as u64, total as nat, AccessDirection::Read);

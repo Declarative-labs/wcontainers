@@ -1,4 +1,4 @@
-//! WHERE THE MODEL'S LOADS AND STORES REACH, PROVEN FROM THE MODEL. For every load, store and prefetch the model's own
+//! WHERE THE MODEL'S LOADS AND STORES REACH, PROVEN FROM THE MODEL. For every load, store, prefetch and atomic the model's own
 //! `load_store_outcome` (the transcription of Arm's pseudocode) writes no byte outside its [`footprint`], and what it
 //! does (its outcome, the registers after it and the bytes it writes) is the same in every two memories that hold the
 //! same bytes and permissions in its footprint: it reads no other byte ([`lemma_outcome_frame`]). The footprint is the
@@ -18,7 +18,7 @@ use wcontainers_processor_architecture_arm64::{AccessDirection, Exception, Fault
 use wcontainers_processor_architecture_arm64::LoadStoreChoices;
 use wcontainers_processor_architecture_arm64::branch::branch_address;
 use wcontainers_processor_architecture_arm64::load_store::{
-    Constrained, LoadStoreOperation, RegisterView, Transfer, accessed_outcome, constrained, data_count, first_fault,
+    Constrained, LoadStoreOperation, RegisterView, Transfer, accessed_outcome, atomic_outcome, constrained, data_count, first_fault,
     load_outcome, load_store_outcome, memory_bytes, operands_addressed, register_view, store_outcome, stored_bytes,
     transfer_outcome, well_shaped,
 };
@@ -46,7 +46,16 @@ pub proof fn lemma_in_range_examples()
         in_range(0xffff_ffff_ffff_fffc, 8, 0u64),
         in_range(0xffff_ffff_ffff_fffc, 8, 3u64),
         !in_range(0xffff_ffff_ffff_fffc, 8, 4u64),
+        in_ranges(seq![(0x1000int, 8nat)], 0x1007u64),
+        !in_ranges(seq![(0x1000int, 8nat)], 0x1008u64),
+        in_ranges(seq![(0x1000int, 8nat), (0x2000int, 8nat)], 0x1000u64),
+        !in_ranges(Seq::<(int, nat)>::empty(), 0x1000u64),
 {
+    reveal_with_fuel(in_ranges, 3);
+    let one = seq![(0x1000int, 8nat)];
+    let two = seq![(0x1000int, 8nat), (0x2000int, 8nat)];
+    assert(one.drop_last() =~= Seq::<(int, nat)>::empty());
+    assert(two.drop_last() =~= one);
     assert(in_range(0x1000, 8, 0x1000u64) && in_range(0x1000, 8, 0x1007u64) && !in_range(0x1000, 8, 0x1008u64)
         && !in_range(0x1000, 8, 0xfffu64)) by (compute_only);
     assert(in_range(0xffff_ffff_ffff_fffc, 8, 0u64) && in_range(0xffff_ffff_ffff_fffc, 8, 3u64)
@@ -54,8 +63,10 @@ pub proof fn lemma_in_range_examples()
 }
 
 /// The address is in one of the ranges (first byte, length).
-pub open spec fn in_ranges(ranges: Seq<(int, nat)>, address: u64) -> bool {
-    exists|k: int| 0 <= k < ranges.len() && in_range(ranges[k].0, ranges[k].1, address)
+pub open spec fn in_ranges(ranges: Seq<(int, nat)>, address: u64) -> bool
+    decreases ranges.len(),
+{
+    ranges.len() > 0 && (in_range(ranges.last().0, ranges.last().1, address) || in_ranges(ranges.drop_last(), address))
 }
 
 /// Two memories hold the same byte and permission at every address of the ranges.
@@ -65,7 +76,7 @@ pub open spec fn same_on(ranges: Seq<(int, nat)>, one: FrameMemory, other: Frame
 
 /// The memory after holds the byte and permission the memory before held at every address outside the ranges.
 pub open spec fn kept_outside(ranges: Seq<(int, nat)>, before: FrameMemory, after: FrameMemory) -> bool {
-    forall|address: u64| !in_ranges(ranges, address) ==> #[trigger] after(address) == before(address)
+    forall|address: u64| !(#[trigger] in_ranges(ranges, address)) ==> after(address) == before(address)
 }
 
 /// THE BYTES A LOAD OR STORE REACHES, from the model's addressing: from the location its address names (the address
@@ -81,9 +92,9 @@ pub open spec fn footprint(p: Processor<Infallible>, w: u32, operands: Seq<Opera
     }
 }
 
-/// The transfers [`lemma_outcome_frame`] covers: loads, stores and prefetches.
+/// The transfers [`lemma_outcome_frame`] covers: loads, stores, prefetches and atomics.
 pub open spec fn is_framed_transfer(transfer: Transfer) -> bool {
-    transfer is Load || transfer == Transfer::Store || transfer == Transfer::Prefetch
+    transfer is Load || transfer == Transfer::Store || transfer == Transfer::Prefetch || transfer is Atomic
 }
 
 /// The `o`-th byte from a location is in the range of `total` bytes from it.
@@ -177,7 +188,7 @@ pub proof fn lemma_first_fault_at(memory: FrameMemory, start: u64, length: nat, 
     }
 }
 
-/// THE TRANSFER STAYS IN ITS BYTES: a load, store or prefetch of `total` bytes from the location writes no byte outside
+/// THE TRANSFER STAYS IN ITS BYTES: a load, store, prefetch or atomic of `total` bytes from the location writes no byte outside
 /// them, raises no SVC, and does the same in two memories that hold the same in them.
 pub proof fn lemma_transfer_frame(
     view: RegisterView,
@@ -211,7 +222,7 @@ pub proof fn lemma_transfer_frame(
     let r = seq![(location as int, total)];
     assert forall|o: int| 0 <= o < total implies #[trigger] in_ranges(r, location.wrapping_add(o as u64)) by {
         lemma_in_own_range(location, o, total);
-        assert(in_range(r[0].0, r[0].1, location.wrapping_add(o as u64)));
+        assert(in_range(r.last().0, r.last().1, location.wrapping_add(o as u64)));
     }
     if same_on(r, one, other) {
         assert forall|o: int| 0 <= o < total implies #[trigger] one(location.wrapping_add(o as u64)) == other(location.wrapping_add(o as u64)) by {
@@ -234,8 +245,28 @@ pub proof fn lemma_transfer_frame(
             vstd::arithmetic::mul::lemma_mul_is_commutative(registers.len() as int, op.bytes as int);
             assert(data.len() == total);
             lemma_first_fault_at(one, location, total, AccessDirection::Write);
-            assert forall|address: u64| !in_ranges(r, address) implies #[trigger] apply_all(one, e1.2)(address) == one(address) by {
-                assert(!in_range(r[0].0, r[0].1, address));
+            assert forall|address: u64| !(#[trigger] in_ranges(r, address)) implies apply_all(one, e1.2)(address) == one(address) by {
+                assert(!in_range(r.last().0, r.last().1, address));
+                if e1.2.len() == 1 {
+                    reveal_with_fuel(apply_all, 2);
+                    let bytes = e1.2[0]->ValueAssignment_bytes;
+                    assert(e1.2[0] == Assignment::<PagePermission>::ValueAssignment { start: location, bytes });
+                    lemma_apply_outside(one, location, bytes, total, address);
+                    assert(apply_all(one, e1.2) == apply(apply_all(one, e1.2.drop_last()), e1.2[0]));
+                    assert(e1.2.drop_last() =~= Seq::<Assignment<PagePermission>>::empty());
+                }
+            }
+        },
+        Transfer::Atomic(_) => {
+            reveal(atomic_outcome);
+            let d = data_count(op.transfer, registers.len());
+            assert(d == 1);
+            assert(total == op.bytes) by (nonlinear_arith)
+                requires
+                    total == op.bytes * d,
+                    d == 1;
+            assert forall|address: u64| !(#[trigger] in_ranges(r, address)) implies apply_all(one, e1.2)(address) == one(address) by {
+                assert(!in_range(r.last().0, r.last().1, address));
                 if e1.2.len() == 1 {
                     reveal_with_fuel(apply_all, 2);
                     let bytes = e1.2[0]->ValueAssignment_bytes;
@@ -296,7 +327,7 @@ pub proof fn lemma_accessed_frame(
     lemma_transfer_frame(view, one, other, registers, vector, op, choices, reversed, address, branch_address(address), tag, total);
 }
 
-/// THE MODEL'S LOAD, STORE OR PREFETCH STAYS IN ITS FOOTPRINT: whatever the word, operands and chip's choices, its
+/// THE MODEL'S LOAD, STORE, PREFETCH OR ATOMIC STAYS IN ITS FOOTPRINT: whatever the word, operands and chip's choices, its
 /// `load_store_outcome` writes no byte outside [`footprint`], raises no SVC, and is the same in two memories that hold
 /// the same bytes and permissions in it.
 pub proof fn lemma_outcome_frame(
@@ -332,6 +363,11 @@ pub proof fn lemma_outcome_frame(
                             assert(op.bytes * n == 0) by (nonlinear_arith)
                                 requires
                                     n == 0;
+                        } else if op.transfer is Atomic {
+                            assert(op.bytes * n <= 8) by (nonlinear_arith)
+                                requires
+                                    n == 1,
+                                    op.bytes <= 8;
                         } else {
                             assert(op.bytes * n <= 32) by (nonlinear_arith)
                                 requires

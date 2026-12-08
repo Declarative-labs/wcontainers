@@ -282,6 +282,7 @@ proof fn lemma_access_0()
     ensures
         access_meaning(0),
 {
+    hide(stated_effect);
     assert(access_instruction(0) == Instruction::<Infallible>::StrbImmediateUnsignedOffset32 && access_fixed(0) == FixedBits { mask: 0xffc00000, value: 0x39000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::StrbImmediateUnsignedOffset32) == FixedBits { mask: 0xffc00000, value: 0x39000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::StrbImmediateUnsignedOffset32, FixedBits { mask: 0xffc00000, value: 0x39000000 })) by (compute_only);
@@ -312,6 +313,7 @@ proof fn lemma_access_1()
     ensures
         access_meaning(1),
 {
+    hide(stated_effect);
     assert(access_instruction(1) == Instruction::<Infallible>::LdrbImmediateUnsignedOffset32 && access_fixed(1) == FixedBits { mask: 0xffc00000, value: 0x39400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrbImmediateUnsignedOffset32) == FixedBits { mask: 0xffc00000, value: 0x39400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrbImmediateUnsignedOffset32, FixedBits { mask: 0xffc00000, value: 0x39400000 })) by (compute_only);
@@ -342,6 +344,7 @@ proof fn lemma_access_2()
     ensures
         access_meaning(2),
 {
+    hide(stated_effect);
     assert(access_instruction(2) == Instruction::<Infallible>::LdrsbImmediateUnsignedOffset64 && access_fixed(2) == FixedBits { mask: 0xffc00000, value: 0x39800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrsbImmediateUnsignedOffset64) == FixedBits { mask: 0xffc00000, value: 0x39800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrsbImmediateUnsignedOffset64, FixedBits { mask: 0xffc00000, value: 0x39800000 })) by (compute_only);
@@ -372,6 +375,7 @@ proof fn lemma_access_3()
     ensures
         access_meaning(3),
 {
+    hide(stated_effect);
     assert(access_instruction(3) == Instruction::<Infallible>::LdrsbImmediateUnsignedOffset32 && access_fixed(3) == FixedBits { mask: 0xffc00000, value: 0x39c00000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrsbImmediateUnsignedOffset32) == FixedBits { mask: 0xffc00000, value: 0x39c00000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrsbImmediateUnsignedOffset32, FixedBits { mask: 0xffc00000, value: 0x39c00000 })) by (compute_only);
@@ -402,6 +406,7 @@ proof fn lemma_access_4()
     ensures
         access_meaning(4),
 {
+    hide(stated_effect);
     assert(access_instruction(4) == Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset8 && access_fixed(4) == FixedBits { mask: 0xffc00000, value: 0x3d000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset8) == FixedBits { mask: 0xffc00000, value: 0x3d000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset8, FixedBits { mask: 0xffc00000, value: 0x3d000000 })) by (compute_only);
@@ -432,6 +437,7 @@ proof fn lemma_access_5()
     ensures
         access_meaning(5),
 {
+    hide(stated_effect);
     assert(access_instruction(5) == Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset8 && access_fixed(5) == FixedBits { mask: 0xffc00000, value: 0x3d400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset8) == FixedBits { mask: 0xffc00000, value: 0x3d400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset8, FixedBits { mask: 0xffc00000, value: 0x3d400000 })) by (compute_only);
@@ -462,6 +468,7 @@ proof fn lemma_access_6()
     ensures
         access_meaning(6),
 {
+    hide(stated_effect);
     assert(access_instruction(6) == Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset128 && access_fixed(6) == FixedBits { mask: 0xffc00000, value: 0x3d800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset128) == FixedBits { mask: 0xffc00000, value: 0x3d800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset128, FixedBits { mask: 0xffc00000, value: 0x3d800000 })) by (compute_only);
@@ -492,6 +499,7 @@ proof fn lemma_access_7()
     ensures
         access_meaning(7),
 {
+    hide(stated_effect);
     assert(access_instruction(7) == Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset128 && access_fixed(7) == FixedBits { mask: 0xffc00000, value: 0x3dc00000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset128) == FixedBits { mask: 0xffc00000, value: 0x3dc00000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset128, FixedBits { mask: 0xffc00000, value: 0x3dc00000 })) by (compute_only);
@@ -522,6 +530,7 @@ proof fn lemma_access_8()
     ensures
         access_meaning(8),
 {
+    hide(stated_effect);
     assert(access_instruction(8) == Instruction::<Infallible>::StrhImmediateUnsignedOffset32 && access_fixed(8) == FixedBits { mask: 0xffc00000, value: 0x79000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::StrhImmediateUnsignedOffset32) == FixedBits { mask: 0xffc00000, value: 0x79000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::StrhImmediateUnsignedOffset32, FixedBits { mask: 0xffc00000, value: 0x79000000 })) by (compute_only);
@@ -552,6 +561,7 @@ proof fn lemma_access_9()
     ensures
         access_meaning(9),
 {
+    hide(stated_effect);
     assert(access_instruction(9) == Instruction::<Infallible>::LdrhImmediateUnsignedOffset32 && access_fixed(9) == FixedBits { mask: 0xffc00000, value: 0x79400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrhImmediateUnsignedOffset32) == FixedBits { mask: 0xffc00000, value: 0x79400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrhImmediateUnsignedOffset32, FixedBits { mask: 0xffc00000, value: 0x79400000 })) by (compute_only);
@@ -582,6 +592,7 @@ proof fn lemma_access_10()
     ensures
         access_meaning(10),
 {
+    hide(stated_effect);
     assert(access_instruction(10) == Instruction::<Infallible>::LdrshImmediateUnsignedOffset64 && access_fixed(10) == FixedBits { mask: 0xffc00000, value: 0x79800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrshImmediateUnsignedOffset64) == FixedBits { mask: 0xffc00000, value: 0x79800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrshImmediateUnsignedOffset64, FixedBits { mask: 0xffc00000, value: 0x79800000 })) by (compute_only);
@@ -612,6 +623,7 @@ proof fn lemma_access_11()
     ensures
         access_meaning(11),
 {
+    hide(stated_effect);
     assert(access_instruction(11) == Instruction::<Infallible>::LdrshImmediateUnsignedOffset32 && access_fixed(11) == FixedBits { mask: 0xffc00000, value: 0x79c00000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrshImmediateUnsignedOffset32) == FixedBits { mask: 0xffc00000, value: 0x79c00000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrshImmediateUnsignedOffset32, FixedBits { mask: 0xffc00000, value: 0x79c00000 })) by (compute_only);
@@ -642,6 +654,7 @@ proof fn lemma_access_12()
     ensures
         access_meaning(12),
 {
+    hide(stated_effect);
     assert(access_instruction(12) == Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset16 && access_fixed(12) == FixedBits { mask: 0xffc00000, value: 0x7d000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset16) == FixedBits { mask: 0xffc00000, value: 0x7d000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset16, FixedBits { mask: 0xffc00000, value: 0x7d000000 })) by (compute_only);
@@ -672,6 +685,7 @@ proof fn lemma_access_13()
     ensures
         access_meaning(13),
 {
+    hide(stated_effect);
     assert(access_instruction(13) == Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset16 && access_fixed(13) == FixedBits { mask: 0xffc00000, value: 0x7d400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset16) == FixedBits { mask: 0xffc00000, value: 0x7d400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset16, FixedBits { mask: 0xffc00000, value: 0x7d400000 })) by (compute_only);
@@ -702,6 +716,7 @@ proof fn lemma_access_14()
     ensures
         access_meaning(14),
 {
+    hide(stated_effect);
     assert(access_instruction(14) == Instruction::<Infallible>::StrImmediateUnsignedOffset32 && access_fixed(14) == FixedBits { mask: 0xffc00000, value: 0xb9000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::StrImmediateUnsignedOffset32) == FixedBits { mask: 0xffc00000, value: 0xb9000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::StrImmediateUnsignedOffset32, FixedBits { mask: 0xffc00000, value: 0xb9000000 })) by (compute_only);
@@ -732,6 +747,7 @@ proof fn lemma_access_15()
     ensures
         access_meaning(15),
 {
+    hide(stated_effect);
     assert(access_instruction(15) == Instruction::<Infallible>::LdrImmediateUnsignedOffset32 && access_fixed(15) == FixedBits { mask: 0xffc00000, value: 0xb9400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrImmediateUnsignedOffset32) == FixedBits { mask: 0xffc00000, value: 0xb9400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrImmediateUnsignedOffset32, FixedBits { mask: 0xffc00000, value: 0xb9400000 })) by (compute_only);
@@ -762,6 +778,7 @@ proof fn lemma_access_16()
     ensures
         access_meaning(16),
 {
+    hide(stated_effect);
     assert(access_instruction(16) == Instruction::<Infallible>::LdrswImmediateUnsignedOffset64 && access_fixed(16) == FixedBits { mask: 0xffc00000, value: 0xb9800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrswImmediateUnsignedOffset64) == FixedBits { mask: 0xffc00000, value: 0xb9800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrswImmediateUnsignedOffset64, FixedBits { mask: 0xffc00000, value: 0xb9800000 })) by (compute_only);
@@ -792,6 +809,7 @@ proof fn lemma_access_17()
     ensures
         access_meaning(17),
 {
+    hide(stated_effect);
     assert(access_instruction(17) == Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset32 && access_fixed(17) == FixedBits { mask: 0xffc00000, value: 0xbd000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset32) == FixedBits { mask: 0xffc00000, value: 0xbd000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset32, FixedBits { mask: 0xffc00000, value: 0xbd000000 })) by (compute_only);
@@ -822,6 +840,7 @@ proof fn lemma_access_18()
     ensures
         access_meaning(18),
 {
+    hide(stated_effect);
     assert(access_instruction(18) == Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset32 && access_fixed(18) == FixedBits { mask: 0xffc00000, value: 0xbd400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset32) == FixedBits { mask: 0xffc00000, value: 0xbd400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset32, FixedBits { mask: 0xffc00000, value: 0xbd400000 })) by (compute_only);
@@ -852,6 +871,7 @@ proof fn lemma_access_19()
     ensures
         access_meaning(19),
 {
+    hide(stated_effect);
     assert(access_instruction(19) == Instruction::<Infallible>::StrImmediateUnsignedOffset64 && access_fixed(19) == FixedBits { mask: 0xffc00000, value: 0xf9000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::StrImmediateUnsignedOffset64) == FixedBits { mask: 0xffc00000, value: 0xf9000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::StrImmediateUnsignedOffset64, FixedBits { mask: 0xffc00000, value: 0xf9000000 })) by (compute_only);
@@ -882,6 +902,7 @@ proof fn lemma_access_20()
     ensures
         access_meaning(20),
 {
+    hide(stated_effect);
     assert(access_instruction(20) == Instruction::<Infallible>::LdrImmediateUnsignedOffset64 && access_fixed(20) == FixedBits { mask: 0xffc00000, value: 0xf9400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrImmediateUnsignedOffset64) == FixedBits { mask: 0xffc00000, value: 0xf9400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrImmediateUnsignedOffset64, FixedBits { mask: 0xffc00000, value: 0xf9400000 })) by (compute_only);
@@ -912,6 +933,7 @@ proof fn lemma_access_21()
     ensures
         access_meaning(21),
 {
+    hide(stated_effect);
     assert(access_instruction(21) == Instruction::<Infallible>::PrfmImmediateUnsignedOffset64 && access_fixed(21) == FixedBits { mask: 0xffc00000, value: 0xf9800000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::PrfmImmediateUnsignedOffset64) == FixedBits { mask: 0xffc00000, value: 0xf9800000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::PrfmImmediateUnsignedOffset64, FixedBits { mask: 0xffc00000, value: 0xf9800000 })) by (compute_only);
@@ -942,6 +964,7 @@ proof fn lemma_access_22()
     ensures
         access_meaning(22),
 {
+    hide(stated_effect);
     assert(access_instruction(22) == Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset64 && access_fixed(22) == FixedBits { mask: 0xffc00000, value: 0xfd000000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset64) == FixedBits { mask: 0xffc00000, value: 0xfd000000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::StrSimdFpImmediateUnsignedOffset64, FixedBits { mask: 0xffc00000, value: 0xfd000000 })) by (compute_only);
@@ -972,6 +995,7 @@ proof fn lemma_access_23()
     ensures
         access_meaning(23),
 {
+    hide(stated_effect);
     assert(access_instruction(23) == Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset64 && access_fixed(23) == FixedBits { mask: 0xffc00000, value: 0xfd400000 }) by (compute_only);
     assert(fixed_bits(Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset64) == FixedBits { mask: 0xffc00000, value: 0xfd400000 }) by (compute_only);
     assert(!is_hint_without_feature(Instruction::<Infallible>::LdrSimdFpImmediateUnsignedOffset64, FixedBits { mask: 0xffc00000, value: 0xfd400000 })) by (compute_only);

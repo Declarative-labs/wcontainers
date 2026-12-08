@@ -52,7 +52,7 @@ use vstd::pervasive::arbitrary;
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::power2::pow2;
 use wcontainers_processor_architecture_arm64::{DocumentedOperation, Exception, Instruction, PagePermission, Processor};
-use wcontainers_processor_architecture_arm64::branch::{BranchOperation, decoded_branch};
+use wcontainers_processor_architecture_arm64::branch::{BranchOperation, branch_effect, decoded_branch};
 use wcontainers_processor_architecture_arm64::encoding::{Field, FixedBits};
 use wcontainers_processor_architecture_arm64::integer::{FlagSetting, IntegerOperation, decoded_integer, integer_effect, operands_read};
 use wcontainers_processor_architecture_arm64::operand::{Operand, OperandAccess, RegisterThirtyOne, RegisterWidth};
@@ -263,6 +263,27 @@ pub open spec fn row_operation(j: int) -> Option<DocumentedOperation> {
 /// What the model's `stated_effect` gives the row's instruction, from the row's operation and operands.
 pub open spec fn row_effect(j: int, before: Processor<Infallible>, w: u32) -> Option<Result<StatedEffect, Exception>> {
     operation_effect(row_operation(j), false, row_operands(j), before, w)
+}
+
+/// THE ROW'S EFFECT, CASE BY CASE, as the model's `operation_effect` gives it: a branch row's the branch effect's
+/// register write and target, an integer row's the integer effect's register write and flags; neither writes a vector
+/// register or FPSR. (The proofs that need only these two cases read them here, with `operation_effect` closed.)
+pub proof fn lemma_row_effect_cases(j: int, before: Processor<Infallible>, w: u32)
+    requires
+        0 <= j < row_count(),
+    ensures
+        row_effect(j, before, w) == if row_is_branch(j) {
+            Some(match branch_effect(before, w, row_operands(j), decoded_branch(row_fixed(j))->Some_0) {
+                Ok((write, target)) => Ok(StatedEffect { write, flags: None, target, opens_exclusive_monitor: false, vector: None, status: None }),
+                Err(exception) => Err(exception),
+            })
+        } else {
+            Some(match integer_effect(before, w, row_operands(j), decoded_integer(row_fixed(j))->Some_0) {
+                Ok((write, flags)) => Ok(StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None, status: None }),
+                Err(exception) => Err(exception),
+            })
+        },
+{
 }
 
 /// The model's `is_applied` of the row's instruction, from the row's fixed bits, patterns and effect.
@@ -599,8 +620,11 @@ pub proof fn lemma_arm_step_is_row(lacking: Seq<FixedBits>, decided: Decided, m:
         !(row_after(lacking, k, processor_at(m), w).exception matches Some(Exception::SupervisorCall { .. })),
         keeps_unlisted(processor_at(m), row_after(lacking, k, processor_at(m), w)),
 {
-    // Which load and store row the word holds is known here only through its lemma.
+    // Which load and store row the word holds is known here only through its lemma, and the row's effect only by its
+    // cases.
     hide(held_access);
+    hide(operation_effect);
+    lemma_row_effect_cases(k, processor_at(m), w);
     lemma_first_decoded(w, k);
     lemma_no_access_held(w, k);
     let p = processor_at(m);
@@ -1116,7 +1140,9 @@ proof fn lemma_integer_row_after(lacking: Seq<FixedBits>, m: Machine, w: u32, k:
     // store row a word holds is no part of it.
     hide(integer_effect);
     hide(held_access);
+    hide(operation_effect);
     let p = processor_at(m);
+    lemma_row_effect_cases(k, p, w);
     lemma_processor_at(m);
     lemma_registers_from(m.x, 31);
     lemma_next_pc(m.pc);
@@ -1246,6 +1272,8 @@ proof fn lemma_arm_moves(lacking: Seq<FixedBits>, decided: Decided, m: Machine, 
 {
     // The step is known here only through the row lemmas; which load and store row a word holds is no part of it.
     hide(held_access);
+    hide(arm_step);
+    hide(operation_effect);
     let w = move_word(rd, half, k, keep);
     let h = half as u32;
     let kk = k as u32;
@@ -1324,7 +1352,9 @@ proof fn lemma_row_after_is_integer_step(lacking: Seq<FixedBits>, m: Machine, w:
     // The integer effect is known here only as a value (the register it writes is Rd by its own lemma), not its
     // definition.
     hide(integer_effect);
+    hide(operation_effect);
     let p = processor_at(m);
+    lemma_row_effect_cases(k, p, w);
     let operation = decoded_integer(row_fixed(k))->Some_0;
     let q = row_after(lacking, k, p, w);
     let s = stepped_from(m, q, Seq::empty());
