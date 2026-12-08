@@ -1366,14 +1366,14 @@ const MEASURE_DRAWS: u64 = 1_000;
 pub fn fuzz_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, counts: &Counts<E, G>) {
     let (seed, calls) = (given("WCONTAINERS_FUZZ_SEED", FUZZ_SEED), given("WCONTAINERS_FUZZ_CALLS", FUZZ_CALLS));
     let fuzzed = fuzz::<E, G>(folder, seed, calls, counts);
-    let reached = (reached(&fuzzed.gl_methods), reached(&fuzzed.egl_methods));
+    let called = (methods_called(&fuzzed.gl_methods), methods_called(&fuzzed.egl_methods));
     println!(
         "FUZZ seed {seed} calls {}, refused by the implementation itself: OpenGL ES {}, EGL {}; methods reached: OpenGL ES {} of {METHODS}, EGL {} of {EGL_TRAIT_METHODS}; calls reached: OpenGL ES {}, EGL {}",
         fuzzed.calls,
         fuzzed.refused,
         fuzzed.egl_refused,
-        reached.0,
-        reached.1,
+        called.0,
+        called.1,
         fuzzed.gl_methods.iter().sum::<u64>(),
         fuzzed.egl_methods.iter().sum::<u64>()
     );
@@ -1383,7 +1383,7 @@ pub fn fuzz_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, cou
     assert_eq!(fuzzed.gl_methods.len(), METHODS, "a count for each OpenGL ES method");
     assert_eq!(fuzzed.egl_methods.len(), EGL_TRAIT_METHODS, "a count for each EGL method");
     assert_eq!(
-        reached,
+        called,
         (METHODS, EGL_TRAIT_METHODS),
         "methods reached in seed {seed}; never called: OpenGL ES {:?}, EGL {:?}",
         never_called(&fuzzed.gl_methods),
@@ -1393,7 +1393,7 @@ pub fn fuzz_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, cou
 }
 
 /// How many methods were called at least once.
-fn reached(counts: &[u64]) -> usize {
+fn methods_called(counts: &[u64]) -> usize {
     counts.len() - never_called(counts).len()
 }
 
@@ -1404,13 +1404,13 @@ fn never_called(counts: &[u64]) -> Vec<usize> {
 
 #[cfg(test)]
 mod counting {
-    use super::{never_called, reached};
+    use super::{methods_called, never_called};
 
     /// Counts worked by hand: places 0 and 2 never called, so two of four reached.
     #[test]
-    fn reached_and_never_called_as_counted() {
+    fn called_and_never_called_as_counted() {
         assert_eq!(never_called(&[0, 2, 0, 1]), [0, 2]);
-        assert_eq!(reached(&[0, 2, 0, 1]), 2);
+        assert_eq!(methods_called(&[0, 2, 0, 1]), 2);
     }
 }
 
