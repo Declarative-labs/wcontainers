@@ -2211,6 +2211,9 @@ fn slot_run(run: &str) -> Option<Result<(), String>> {
             let mut wrong = Vec::new();
             let mut tried = 0_usize;
             let mut made = 0_usize;
+            let mut calls = SLOT_CALLS.map(|(call, _, _)| call);
+            calls.sort_unstable();
+            same(calls, std::array::from_fn(|at| i32::try_from(at).unwrap_or(i32::MAX)), "every call of wc_caller_slots once")?;
             for (call, bound, unbinds) in SLOT_CALLS {
                 for case in slot_cases(bound, unbinds, call != VERTEX_ELEMENTS) {
                     let before = log.calls().len();
@@ -3597,6 +3600,26 @@ fn trait_methods() -> Vec<String> {
     names
 }
 
+/// PROGRAM_CALLS, whose makers the program tests call, is every kind of program the screen trait holds (each
+/// `type ...Shader;` of `pub trait Gallium` in the interface file's own text), each once.
+#[test]
+fn the_program_calls_are_the_traits_programs() {
+    let mut inside = false;
+    let mut kinds = std::collections::BTreeSet::new();
+    for line in include_str!("../../../interface.rs").lines() {
+        if line.starts_with("pub trait Gallium:") {
+            inside = true;
+        } else if line == "}" {
+            inside = false;
+        } else if inside && let Some(kind) = line.strip_prefix("    type ").and_then(|rest| rest.strip_suffix(';')).filter(|kind| kind.ends_with("Shader")) {
+            kinds.insert(kind);
+        }
+    }
+    let listed: std::collections::BTreeSet<&str> = PROGRAM_CALLS.iter().map(|(_, kind, _, _)| *kind).collect();
+    assert_eq!(listed, kinds, "PROGRAM_CALLS against the trait's programs");
+    assert_eq!(listed.len(), PROGRAM_CALLS.len(), "a program listed twice");
+}
+
 /// The recording's METHODS, which the fuzzing test holds reached, is every method of the Gallium traits, each once: held
 /// to the names the interface file declares (`trait_methods`), not to the generator's list.
 #[test]
@@ -3662,6 +3685,33 @@ const MAP_FLAGS: u32 = 17;
 const MAP_WRITE: u32 = 1 << 1;
 const MAP_PERSISTENT: u32 = 1 << 8;
 const MAP_COHERENT: u32 = 1 << 9;
+
+/// The map flags as Mesa's own header declares them: each `PIPE_MAP_... = 1 << bit` line of `enum pipe_map_flags` in
+/// p_defines.h, read from the Mesa source beside the build WCONTAINERS_MESA names, by name with its bit.
+fn header_map_flags() -> Vec<(String, u32)> {
+    let build = std::path::PathBuf::from(std::env::var_os("WCONTAINERS_MESA").expect("WCONTAINERS_MESA names Mesa's build"));
+    let header = build.join("../src/src/gallium/include/pipe/p_defines.h");
+    let text = std::fs::read_to_string(&header).unwrap_or_else(|error| panic!("{}: {error}", header.display()));
+    let block = text.split("enum pipe_map_flags").nth(1).and_then(|rest| rest.split("};").next()).expect("the enumeration");
+    block
+        .lines()
+        .filter_map(|line| {
+            let (name, value) = line.trim().split_once(" = 1 << ")?;
+            Some((name.to_string(), value.trim_end_matches(',').parse().ok()?))
+        })
+        .collect()
+}
+
+/// The flags the map test states are Mesa's: MAP_FLAGS of them at bits 0 up, with WRITE, PERSISTENT and COHERENT at
+/// the bits stated.
+#[test]
+fn the_map_flags_are_mesas() {
+    let flags = header_map_flags();
+    let bits: Vec<u32> = flags.iter().map(|(_, bit)| *bit).collect();
+    assert_eq!(bits, (0..MAP_FLAGS).collect::<Vec<_>>(), "the header's flags: {flags:?}");
+    let bit_of = |name: &str| flags.iter().find(|(flag, _)| flag == name).map(|(_, bit)| 1_u32 << bit);
+    assert_eq!([bit_of("PIPE_MAP_WRITE"), bit_of("PIPE_MAP_PERSISTENT"), bit_of("PIPE_MAP_COHERENT")], [Some(MAP_WRITE), Some(MAP_PERSISTENT), Some(MAP_COHERENT)]);
+}
 
 /// The usage each line of `name`'s in the log asked, in order (the number after "usage MapFlags(").
 fn usages_reached(calls: &[String], name: &str) -> Vec<u32> {
