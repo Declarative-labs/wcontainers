@@ -25,8 +25,17 @@ pub trait ByteSource {
         Self::Error,
     >)
         ensures
-            final(into).spec_view_target().length == old(into).spec_view_target().length,
             read matches Ok(count) ==> count <= old(into).spec_view_target().length,
+            final(into).spec_view_target() == old(into).spec_view_target(),
+            read matches Ok(count) ==> exists|bytes: Seq<u8>|
+                bytes.len() == count && final(into).write_log_sequence() == old(
+                    into,
+                ).write_log_sequence() + #[trigger] wcontainers_volatile_bytes::writes_to(
+                    old(into).spec_view_target(),
+                    0,
+                    bytes,
+                ),
+            read is Err ==> final(into).write_log_sequence() == old(into).write_log_sequence(),
     ;
 }
 
