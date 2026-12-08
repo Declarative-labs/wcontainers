@@ -884,6 +884,30 @@ mod tests {
         }
     }
 
+    /// The pages the copying test grows a memory to, one at a time from one.
+    const COPYING_PAGES: usize = 1 << 10;
+
+    /// Grown one page at a time from one page reserved, a memory has copied fewer bytes than twice its size after each growth.
+    #[test]
+    fn own_memory_grown_a_page_at_a_time_copies_less_than_twice_its_size() {
+        let page = wasm_page();
+        let mut made = HostMemories::default()
+            .new_memory(MemoryType::new64(1, None), page, None, Some(page), page)
+            .expect("a memory of its own");
+        let mut copied = usize::MIN;
+        for pages in 2..=COPYING_PAGES {
+            let (base, before) = (made.as_ptr(), made.byte_size());
+            assert!(made.grow_to(pages * page).is_ok(), "a growth to {pages} pages");
+            if made.as_ptr() != base {
+                copied += before;
+            }
+            assert!(
+                copied < 2 * made.byte_size(),
+                "{copied:#x} bytes copied by {pages} pages"
+            );
+        }
+    }
+
     #[test]
     fn memory_of_another_type_leaves_the_host_memory_to_the_one_asked_for() {
         let reservation = host_reservation();
