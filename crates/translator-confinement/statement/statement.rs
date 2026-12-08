@@ -477,3 +477,5 @@ mod arm_access_frame;
 mod arm_complete;
 #[cfg(verus_keep_ghost)]
 mod arm_branch;
+#[cfg(verus_keep_ghost)]
+mod witnesses;
