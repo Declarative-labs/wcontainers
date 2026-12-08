@@ -1833,6 +1833,72 @@ pub fn clear_rects_clear_each_rectangle_clipped_to_the_view<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// `clear_rects` clears each kind of colour format by its own value: `rgba8uint` with (7, 200, 0,
+/// 255), `rgba8sint` with (-5, 100, -128, 127), `r32float` with 1.5 and `rgba16float` with (0.5, -2,
+/// 1, 0.25), each into its rectangle (1, 0) of a 2 by 1 view cleared to zero, the texel beside it
+/// left.
+pub fn clear_rects_clear_each_kind_of_format_by_its_value<B: Gpu>(mut b: B) {
+    let half = |v: f32| {
+        // Binary16 of values that hold exactly: sign, exponent (bias 15), ten fraction bits.
+        let bits = v.to_bits();
+        let exponent = ((bits >> 23) & 0xff) as i32 - 127 + 15;
+        (((bits >> 16) & 0x8000) | ((exponent as u32) << 10) | ((bits >> 13) & 0x3ff)) as u16
+    };
+    let sixteen =
+        |v: [f32; 4]| -> Vec<u8> { v.iter().flat_map(|&x| half(x).to_le_bytes()).collect() };
+    // (format, the clear value's words, the texel's bytes)
+    let cases: [(Format, [u32; 4], Vec<u8>); 4] = [
+        (Format::Rgba8Uint, [7, 200, 0, 255], vec![7, 200, 0, 255]),
+        (
+            Format::Rgba8Sint,
+            [-5i32 as u32, 100, -128i32 as u32, 127],
+            vec![(-5i8) as u8, 100, (-128i8) as u8, 127],
+        ),
+        (
+            Format::R32Float,
+            f32_bits([1.5, 0.0, 0.0, 0.0]),
+            1.5f32.to_le_bytes().to_vec(),
+        ),
+        (
+            Format::Rgba16Float,
+            f32_bits([0.5, -2.0, 1.0, 0.25]),
+            sixteen([0.5, -2.0, 1.0, 0.25]),
+        ),
+    ];
+    let rect = [ScissorRect {
+        x: 1,
+        y: 0,
+        width: 1,
+        height: 1,
+    }];
+    for (format, words, bytes) in cases {
+        if !b.caps().formats.uses[format as usize].contains(FormatUse::RENDER | FormatUse::COPY_OUT)
+        {
+            continue;
+        }
+        let t = texture(
+            &mut b,
+            format,
+            (2, 1),
+            1,
+            1,
+            TextureUsage::RENDER | TextureUsage::COPY_SRC,
+        );
+        let v = view(&mut b, &t, format);
+        b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
+        b.end_pass();
+        b.clear_rects(&v, format, ClearValue::Color(words), &rect)
+            .expect("clear_rects");
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(2, 1, 1), bytes.len());
+        let mut want = vec![0u8; bytes.len()];
+        want.extend_from_slice(&bytes);
+        assert_eq!(got, want, "{format:?}");
+        b.destroy(Object::TextureView(v));
+        b.destroy(Object::Texture(t));
+    }
+    ok(&mut b);
+}
+
 /// Clears pairs of rectangles that differ in one field, and states each picture.
 pub fn clear_rects_clear_each_field_of_their_own_rectangle<B: Gpu>(mut b: B) {
     // Each clear covers its own rectangle: for each two following rectangles of `one_field_rects`
@@ -16203,6 +16269,11 @@ macro_rules! tests {
         #[test]
         fn clear_rects_clear_each_field_of_their_own_rectangle() {
             $crate::clear_rects_clear_each_field_of_their_own_rectangle($value);
+        }
+
+        #[test]
+        fn clear_rects_clear_each_kind_of_format_by_its_value() {
+            $crate::clear_rects_clear_each_kind_of_format_by_its_value($value);
         }
 
         #[test]
