@@ -9410,8 +9410,20 @@ pub fn typeless_group_copies_keep_every_bit<B: Gpu>(mut b: B) {
             F::Rgba8Sint,
         ],
         &[F::Bgra8Unorm, F::Bgra8UnormSrgb],
-        &[F::R16Unorm, F::R16Snorm, F::R16Uint, F::R16Sint, F::R16Float],
-        &[F::Rg16Unorm, F::Rg16Snorm, F::Rg16Uint, F::Rg16Sint, F::Rg16Float],
+        &[
+            F::R16Unorm,
+            F::R16Snorm,
+            F::R16Uint,
+            F::R16Sint,
+            F::R16Float,
+        ],
+        &[
+            F::Rg16Unorm,
+            F::Rg16Snorm,
+            F::Rg16Uint,
+            F::Rg16Sint,
+            F::Rg16Float,
+        ],
         &[
             F::Rgba16Unorm,
             F::Rgba16Snorm,

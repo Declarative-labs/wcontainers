@@ -1499,7 +1499,11 @@ fn blit_resolve<O: OpenGlEs>(
         .blit_framebuffer(0, 0, w, h, 0, 0, w, h, mask, gles::NEAREST);
     gpu.applied.draw_framebuffer = Some(fb);
     // Every texel of the level's one layer or slice is replaced.
-    let replaced = if host::slices(&dst.desc, mip) == 1 { 1 << mip } else { 0 };
+    let replaced = if host::slices(&dst.desc, mip) == 1 {
+        1 << mip
+    } else {
+        0
+    };
     changed_on_gpu(dst, 1 << mip, replaced);
 }
 
