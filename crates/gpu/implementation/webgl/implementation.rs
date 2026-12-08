@@ -1193,16 +1193,21 @@ fn blit_keeps<O: OpenGlEs>(gpu: &mut Gl<O>, format: Format, twin: Format, bytes:
 
 /// The 24-bit depth probe (plan section 4.11): a triangle at depth 0.1 drawn into a 1 by 1
 /// `depth24plus` texture without and with a constant bias of one unit, each depth then fetched as
-/// float bits. One 24-bit step between them means 24-bit unsigned normalised storage, one float
-/// step 32-bit float storage; anything else is a bug of the back end's.
+/// float bits. A unit is the smallest difference the storage resolves, which GL ES 3.0 section 3.6.5
+/// leaves to the implementation: a whole number of 24-bit steps between them (llvmpipe's is one
+/// under a clip depth from zero, two from minus one) means 24-bit unsigned normalised storage, a few
+/// float steps and under half a 24-bit step 32-bit float storage; anything else is a bug of the back
+/// end's.
 fn probe_depth24<O: OpenGlEs>(gpu: &mut Gl<O>) -> Result<bool, String> {
     let bits = probe_bias(gpu, Format::Depth24Plus, 0.1, [0.0, 1.0])?;
     // A float near 0.1 holds a 24-bit step to an eighth, so a step shows as 8 float steps or so.
     let steps = bits.map(|b| f64::from(f32::from_bits(b)) * 16_777_215.0);
-    if bits[1] == bits[0] + 1 {
-        Ok(false)
-    } else if (steps[1] - steps[0] - 1.0).abs() < 0.25 {
+    let apart = steps[1] - steps[0];
+    let whole = apart.round();
+    if whole >= 1.0 && (apart - whole).abs() < 0.25 {
         Ok(true)
+    } else if bits[1] > bits[0] && apart < 0.5 {
+        Ok(false)
     } else {
         Err(format!(
             "depths {} and {} with and without the bias",

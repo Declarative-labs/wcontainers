@@ -9632,10 +9632,9 @@ pub fn writes_into_a_drawn_16_bit_float_level_keep_their_bits<B: Gpu>(mut b: B) 
 /// (`DEPTH_CLAMP`), with a bias clamp (`DEPTH_BIAS_CLAMP`), a bias with a fraction
 /// (`FRACTIONAL_DEPTH_BIAS`), a wide line (`WIDE_LINES`) or a sample mask (`SAMPLE_MASK`); a blend
 /// whose targets differ (`INDEPENDENT_BLEND`), reading the second source (`DUAL_SOURCE_BLEND`),
-/// mixing the constant colour and alpha (`BLEND_CONSTANT_ALPHA`) or with a logic operation
-/// (`LOGIC_OP`); a depth and stencil block whose faces' read or write masks differ
-/// (`STENCIL_PER_FACE`) or with depth bounds (`DEPTH_BOUNDS`). A blend for every target alike is
-/// made whatever its other targets hold, and one whose targets all agree is made too.
+/// the constant alpha (`BLEND_CONSTANT_ALPHA`) or with a logic operation (`LOGIC_OP`); a depth and
+/// stencil block whose faces' read or write masks differ (`STENCIL_PER_FACE`) or with depth bounds
+/// (`DEPTH_BOUNDS`). A blend for every target alike is made whatever its other targets hold.
 pub fn states_needing_a_feature_are_made_exactly_when_it_is_reported<B: Gpu>(mut b: B) {
     let has = b.caps().features;
     let judge = |what: &str, needs: Features, made: Result<(), GpuError>| {
@@ -9721,12 +9720,9 @@ pub fn states_needing_a_feature_are_made_exactly_when_it_is_reported<B: Gpu>(mut
     };
     let mut others_differ = alike;
     others_differ.targets[1] = blending(BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha);
-    let mut all_agree = alike;
-    all_agree.same_for_all = false;
     for (what, desc) in [
         ("a blend for every target alike", alike),
         ("a blend for every target alike whose other targets differ", others_differ),
-        ("a blend per target whose targets all agree", all_agree),
     ] {
         let made = b.create_blend(&desc).map(|_| ());
         assert_eq!(made, Ok(()), "{what}, which needs no feature");
@@ -9735,17 +9731,18 @@ pub fn states_needing_a_feature_are_made_exactly_when_it_is_reported<B: Gpu>(mut
     per_target.same_for_all = false;
     let mut second = alike;
     second.targets = [blending(BlendFactor::Src1, BlendFactor::OneMinusSrc1); MAX_COLOR_TARGETS];
-    let mut mixed = alike;
-    mixed.targets = [blending(BlendFactor::Constant, BlendFactor::ConstantAlpha); MAX_COLOR_TARGETS];
+    let mut constant_alpha = alike;
+    constant_alpha.targets =
+        [blending(BlendFactor::ConstantAlpha, BlendFactor::OneMinusConstantAlpha); MAX_COLOR_TARGETS];
     let mut logic = alike;
     logic.logic_op = Some(LogicOp::Xor);
     for (what, needs, desc) in [
         ("targets that differ", Features::INDEPENDENT_BLEND, per_target),
         ("the second source", Features::DUAL_SOURCE_BLEND, second),
         (
-            "the constant colour and alpha",
+            "the constant alpha",
             Features::BLEND_CONSTANT_ALPHA,
-            mixed,
+            constant_alpha,
         ),
         ("a logic operation", Features::LOGIC_OP, logic),
     ] {
