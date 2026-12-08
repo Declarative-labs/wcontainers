@@ -20,13 +20,13 @@ type Table = SoftwareMemoryCapabilityTable<View>;
 type Core = SoftwareLogicalCore<View>;
 
 /// Makes an address space of the machine with one writable shard over all of it.
-fn space(memory: &StaticMemoryOfMachine) -> Space {
+fn space(memory: &StaticMemoryOfMachine, core: &mut Core) -> Space {
     let writable = MemoryPermissions {
         data: DataPermission::ReadWrite,
         execute: false,
     };
     let mut made = space_on(memory, VIEW_SIZE as u64);
-    let backing = view_of(memory, VIEW_SIZE as u64);
+    let backing = view_of(core, VIEW_SIZE as u64);
     assert!(
         made.create(
             0,
@@ -121,8 +121,8 @@ fn since(before: Counts, after: Counts) -> Counts {
 
 /// One machine with `count` address spaces for task A and one more for task B; core 0 has switched to A and then to B.
 fn machine(count: usize) -> (Core, Vec<Space>, Task, Task) {
-    let (memory, cores) = new_machine(1);
-    let mut spaces: Vec<Space> = (0..=count).map(|_| space(&memory)).collect();
+    let (memory, mut cores) = new_machine(1);
+    let mut spaces: Vec<Space> = (0..=count).map(|_| space(&memory, &mut cores[0])).collect();
     let a: Vec<usize> = (0..count).collect();
     let task_a = task(&memory, &spaces, &a);
     let task_b = task(&memory, &spaces, &[count]);
@@ -152,9 +152,11 @@ fn switch_back_counts_and_times() {
             (0, 0, 0),
             "a switch back looks at no address space"
         );
-        assert!(
-            back_to_a.marks_compared <= 1 + KEPT as u64,
-            "at most one mark per place"
+        // The core compares the mark of the table it reads through (B's), then its kept places in order until one matches: A's mark
+        // went to the first kept place when the core moved on to B, so two marks are compared.
+        assert_eq!(
+            back_to_a.marks_compared, 2,
+            "a switch back to the table in the first kept place compares two marks"
         );
         let started = Instant::now();
         for round in 0..1_000_000u32 {
@@ -178,12 +180,60 @@ fn switch_back_counts_and_times() {
     }
 }
 
+/// The counts of one load of the task's table with nothing handed, which must ask for nothing.
+fn load_with_nothing(core: &mut Core, task: &Task) -> Counts {
+    let mut nothing: [&mut Space; 0] = [];
+    let before = counts(core);
+    assert!(
+        core.set_memory_capabilities(&task.table, &mut nothing)
+            .is_empty(),
+        "a core that joined every address space of the task asks for nothing"
+    );
+    since(before, counts(core))
+}
+
+#[test]
+fn handing_the_table_it_reads_through_again_compares_one_mark() {
+    let one_mark = Counts {
+        compared: 0,
+        looked_at: 0,
+        copied: 0,
+        marks_compared: 1,
+    };
+    let two_marks = Counts {
+        marks_compared: 2,
+        ..one_mark
+    };
+    for count in [1usize, 4, 64] {
+        // The core reads through B, and keeps A's mark in its first kept place.
+        let (mut core, _spaces, task_a, task_b) = machine(count);
+        assert_eq!(load_with_nothing(&mut core, &task_b), one_mark, "B again");
+        assert_eq!(
+            load_with_nothing(&mut core, &task_b),
+            one_mark,
+            "B a third time"
+        );
+        // A from the first kept place; B takes that place.
+        assert_eq!(
+            load_with_nothing(&mut core, &task_a),
+            two_marks,
+            "back to A"
+        );
+        assert_eq!(load_with_nothing(&mut core, &task_a), one_mark, "A again");
+        assert_eq!(
+            load_with_nothing(&mut core, &task_b),
+            two_marks,
+            "back to B"
+        );
+    }
+}
+
 #[test]
 fn a_change_a_first_load_and_the_marks_kept() {
     // What a change to a table costs: 1,000,000 create-and-drop pairs on a table holding `count` capabilities.
     for count in [1usize, 4, 64] {
-        let (memory, cores) = new_machine(1);
-        let mut spaces: Vec<Space> = (0..=count).map(|_| space(&memory)).collect();
+        let (memory, mut cores) = new_machine(1);
+        let mut spaces: Vec<Space> = (0..=count).map(|_| space(&memory, &mut cores[0])).collect();
         let a: Vec<usize> = (0..count).collect();
         let mut task_a = task(&memory, &spaces, &a);
         let extra = spaces[count].as_capability().clone();
@@ -228,8 +278,8 @@ fn a_change_a_first_load_and_the_marks_kept() {
 fn more_tasks_than_marks() {
     // `tasks` tasks of one address space each, switched in turn for three rounds: how many loads in the last round compared anything.
     for tasks in [2usize, KEPT, KEPT + 1, KEPT + 2, 2 * KEPT] {
-        let (memory, cores) = new_machine(1);
-        let mut spaces: Vec<Space> = (0..tasks).map(|_| space(&memory)).collect();
+        let (memory, mut cores) = new_machine(1);
+        let mut spaces: Vec<Space> = (0..tasks).map(|_| space(&memory, &mut cores[0])).collect();
         let all: Vec<Task> = (0..tasks)
             .map(|index| task(&memory, &spaces, &[index]))
             .collect();
@@ -261,9 +311,10 @@ fn more_tasks_than_marks() {
                 "a task the core keeps a mark of took the slow path"
             );
         } else {
-            assert!(
-                slow > 0,
-                "more tasks than the core keeps marks of all took the fast path"
+            // The places are refilled in turn, so a cycle of more tasks than places finds each task's mark already replaced.
+            assert_eq!(
+                slow, tasks,
+                "a switch back in a cycle longer than the core's places took the fast path"
             );
         }
     }
@@ -271,8 +322,8 @@ fn more_tasks_than_marks() {
 
 #[test]
 fn a_leave_forgets_every_mark() {
-    let (memory, cores) = new_machine(1);
-    let mut spaces: Vec<Space> = (0..3).map(|_| space(&memory)).collect();
+    let (memory, mut cores) = new_machine(1);
+    let mut spaces: Vec<Space> = (0..3).map(|_| space(&memory, &mut cores[0])).collect();
     let task_a = task(&memory, &spaces, &[0, 1]);
     let task_b = task(&memory, &spaces, &[2]);
     let mut core = cores.into_iter().next().expect("core 0");

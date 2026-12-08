@@ -1,12 +1,14 @@
-//! The share tokens a view holds of its allocation, and the bare bytes below views, which hold no share.
-//! The honest view and its allocator live in the crate of the core and address space, which alone may take bare bytes out of a view.
+//! The share tokens a view holds of its allocation, the bare bytes below views, which hold no share, and each logical core's own
+//! way to the host's memory, which carries that core's allocation log.
+//! The honest view lives in the crate of the core and address space, which alone may take bare bytes out of a view.
 #![no_std]
-#![allow(unused_imports, unused_variables, dead_code, unexpected_cfgs)]
+#![allow(unused_imports, unused_variables, dead_code)]
 
 use vstd::prelude::*;
 use vstd::resource::frac::FracGhost;
 use vstd::resource::Loc;
 use wcontainers_machine_owned::MachineIdentifier;
+use wcontainers_memory::allocation_log::{MemoryAllocationChange, MemoryAllocationLog};
 use wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier;
 use wcontainers_volatile_bytes::{
     MemoryViewTarget, SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut,
@@ -20,15 +22,17 @@ use wcontainers_volatile_bytes::{ever_holds, views_bytes_of, writes_to};
 verus! {
 
 /// Bytes that may be copied freely, so they hold no share: what a core copies into its translation lookaside buffer.
-pub trait BareBytes: VolatileBytesMut + Copy {
-    /// The memory these bytes are made of.
-    type Memory: BareMemory<Self> + Send + Sync;
+pub trait BareBytes: VolatileBytesMut + Copy + Send + Sync + 'static {
+    /// One logical core's own way to the memory these bytes are made of.
+    type CoreMemory: HostCoreMemory<Self> + Send;
 
-    fn narrow_bare(&self, offset: u64, length: u64) -> (narrowed: Self)
+    /// Returns bytes of `length` of these bytes from `offset`, with an empty write log.
+    fn slice_bare(&self, offset: u64, length: u64) -> (sliced: Self)
         requires
             offset + length <= self.spec_view_target().length,
         ensures
-            views_bytes_of(narrowed, *self, offset as int, length as int),
+            views_bytes_of(sliced, *self, offset as int, length as int),
+            sliced.write_log_sequence() == Seq::<MemoryWrite>::empty(),
     ;
 
     /// Appends the write log of the other bare bytes to this one's, and changes nothing else.
@@ -38,22 +42,87 @@ pub trait BareBytes: VolatileBytesMut + Copy {
             final(self).write_log_sequence() == old(self).write_log_sequence()
                 + other.write_log_sequence(),
     ;
+
+    /// Cuts these bytes at `offset`, keeping the bytes before it and returning the rest with an empty write log.
+    fn split_off_bare(&mut self, offset: u64) -> (rest: Self)
+        requires
+            offset <= old(self).spec_view_target().length,
+        ensures
+            views_bytes_of(*final(self), *old(self), 0, offset as int),
+            final(self).spec_view_target().ownership == old(self).spec_view_target().ownership,
+            views_bytes_of(
+                rest,
+                *old(self),
+                offset as int,
+                old(self).spec_view_target().length - offset,
+            ),
+            final(self).write_log_sequence() == old(self).write_log_sequence(),
+            rest.write_log_sequence() == Seq::<MemoryWrite>::empty(),
+    ;
+
+    /// Takes back the bytes right after these, appending their write log.
+    fn unsplit_bare(&mut self, rest: Self)
+        requires
+            rest.spec_view_target().ownership@ == old(self).spec_view_target().ownership@,
+            rest.spec_view_target().start == old(self).spec_view_target().start + old(
+                self,
+            ).spec_view_target().length,
+            old(self).spec_view_target().length + rest.spec_view_target().length <= u64::MAX,
+        ensures
+            views_bytes_of(
+                *final(self),
+                *old(self),
+                0,
+                old(self).spec_view_target().length + rest.spec_view_target().length,
+            ),
+            final(self).spec_view_target().ownership == old(self).spec_view_target().ownership,
+            final(self).write_log_sequence() == old(self).write_log_sequence()
+                + rest.write_log_sequence(),
+    ;
 }
 
-/// Where bare bytes come from: the memory below the allocator, which names each allocation by the identity it is handed.
-pub trait BareMemory<B: VolatileBytes> {
+/// One logical core's own way to the host's memory, which carries that core's allocation log.
+pub trait HostCoreMemory<B: VolatileBytesMut> {
+    spec fn allocation_log_sequence(&self) -> Seq<MemoryAllocationChange>;
+
+    proof fn borrow_allocation_log(tracked &self) -> (tracked log: &MemoryAllocationLog)
+        ensures
+            wcontainers_memory::allocation_log::allocation_log_as_sequence(*log)
+                == self.allocation_log_sequence(),
+    ;
+
+    /// Makes bytes of the allocation the token names, from its start, and logs that allocation.
     fn make(
         &mut self,
         length: u64,
-        allocation: Ghost<
-            FracGhost<wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier>,
-        >,
+        allocation: Ghost<FracGhost<MemoryAllocationIdentifier>>,
     ) -> (made: Option<B>)
         ensures
             made matches Some(bytes) ==> {
                 &&& bytes.spec_view_target().ownership == allocation@
+                &&& bytes.spec_view_target().start == 0
                 &&& bytes.spec_view_target().length == length
+                &&& final(self).allocation_log_sequence() == old(
+                    self,
+                ).allocation_log_sequence().push(MemoryAllocationChange::Allocated(allocation@@))
             },
+            made is None ==> final(self).allocation_log_sequence() == old(
+                self,
+            ).allocation_log_sequence(),
+    ;
+
+    /// Ends the allocation whose whole token it is handed with all its bytes, and logs that.
+    fn end(&mut self, bytes: B, allocation: Tracked<FracGhost<MemoryAllocationIdentifier>>)
+        requires
+            allocation@.frac() == 1real,
+            allocation@@.location == allocation@.id(),
+            bytes.spec_view_target().ownership@ == allocation@@,
+            bytes.spec_view_target().start == 0,
+            bytes.spec_view_target().length == allocation@@.length,
+        ensures
+            final(self).allocation_log_sequence() == old(self).allocation_log_sequence().push(
+                MemoryAllocationChange::Deallocated(allocation@@),
+            ),
     ;
 }
 
@@ -66,19 +135,21 @@ pub open spec fn counts<B: VolatileBytes>(
     &&& (token@.location == token.id())
 }
 
-/// Makes the token of a new allocation of the machine's memory: all of it, whose identifier names its own identity.
-pub proof fn fresh_token(machine: MachineIdentifier) -> (tracked token: FracGhost<
+/// Makes the token of a new allocation of `length` bytes of the machine's memory: all of it, whose identifier names its own
+/// identity.
+pub proof fn fresh_token(machine: MachineIdentifier, length: u64) -> (tracked token: FracGhost<
     MemoryAllocationIdentifier,
 >)
     ensures
         token.frac() == 1real,
         token@.machine == machine,
+        token@.length == length,
         token@.location == token.id(),
 {
     let tracked mut token = FracGhost::new(
-        MemoryAllocationIdentifier { location: arbitrary(), machine },
+        MemoryAllocationIdentifier { location: arbitrary(), machine, length },
     );
-    token.update(MemoryAllocationIdentifier { location: token.id(), machine });
+    token.update(MemoryAllocationIdentifier { location: token.id(), machine, length });
     token
 }
 

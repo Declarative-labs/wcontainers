@@ -437,16 +437,19 @@ mod tests {
                 online[online.len() / 2],
                 online[online.len() - 1],
             );
+            let starts = [lowest, middle, highest];
             let mut three = CpuSet::new();
-            for cpu in [lowest, middle, highest] {
+            for cpu in starts {
                 three.set(cpu as usize);
             }
-            let (mut agreed, mut inside) = (0, 0);
-            for _ in u8::MIN..u8::MAX {
-                // Moving the thread to the middle CPU first, then letting it run on all three, leaves it on the middle one.
+            let mut agreed_on: Vec<u64> = Vec::new();
+            for round in u8::MIN..u8::MAX {
+                // Each round moves the thread to one of the three CPUs in turn, then lets it run on all three: the kernel leaves a
+                // thread where it runs while that CPU stays allowed, so the CPU read differs from round to round.
+                let start = starts[usize::from(round) % starts.len()];
                 assert!(
                     DirectCpuAffinity
-                        .set_thread_cpus(&set_of_one(middle).expect("a set"))
+                        .set_thread_cpus(&set_of_one(start).expect("a set"))
                         .is_ok()
                 );
                 assert!(DirectCpuAffinity.set_thread_cpus(&three).is_ok());
@@ -458,16 +461,14 @@ mod tests {
                         current, before,
                         "the CPU read is not the one the kernel reports"
                     );
-                    agreed += 1;
-                    if before != lowest && before != highest {
-                        inside += 1;
+                    if !agreed_on.contains(&current) {
+                        agreed_on.push(current);
                     }
                 }
             }
-            assert!(agreed > 0, "the thread moved during every read");
             assert!(
-                inside > 0,
-                "the thread never ran on a CPU other than the lowest and the highest it may run on"
+                agreed_on.len() >= 2,
+                "the CPU read agreed with the kernel's report on fewer than two CPUs: {agreed_on:?}"
             );
         });
     }

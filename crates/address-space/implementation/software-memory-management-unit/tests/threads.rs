@@ -149,11 +149,11 @@ fn three_cores_on_three_threads_store_and_clear_their_rows() {
     let mut most_questions = usize::MIN;
     let mut most_invalidates = usize::MIN;
     for _ in usize::MIN..RUNS {
-        let (memory, cores) = new_machine(CORES);
+        let (memory, mut cores) = new_machine(CORES);
         let mut space = space_on(&memory, SPACE_LENGTH);
         let (narrowed_view, kept_view) = (
-            view_of(&memory, SHARD_LENGTH),
-            view_of(&memory, SHARD_LENGTH),
+            view_of(&mut cores[0], SHARD_LENGTH),
+            view_of(&mut cores[0], SHARD_LENGTH),
         );
         assert!(
             space

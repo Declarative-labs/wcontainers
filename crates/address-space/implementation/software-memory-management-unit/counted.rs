@@ -1,20 +1,17 @@
-//! The view whose ghost token holds its share of an allocation, and the allocators that make and end it. It lives in
+//! The view whose ghost token holds its share of an allocation. It lives in
 //! the crate of the core and address space that copy its bare bytes, so that nothing outside this crate can take them out of a view.
-use crate::memory::SoftwareMemory;
 use vstd::prelude::*;
 use vstd::resource::frac::FracGhost;
-use wcontainers_memory::Memory as _;
+use wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier;
 use wcontainers_volatile_bytes::{
     MemoryViewTarget, SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut,
 };
 // VERUS: proof functions exist only when Verus checks the crate, so their import is left out of plain builds.
 #[cfg(verus_keep_ghost)]
 use wcontainers_volatile_bytes::{views_bytes_of, writes_to};
-use wcontainers_volatile_bytes_counted::{BareBytes, BareMemory};
+use wcontainers_volatile_bytes_counted::BareBytes;
 // VERUS: spec functions exist only when Verus checks the crate, so their import is left out of plain builds.
 use crate::view::{BareBytesKey, CachedView};
-use vstd::rwlock::{RwLock, RwLockPredicate};
-use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
 #[cfg(verus_keep_ghost)]
 use wcontainers_volatile_bytes_counted::counts;
 
@@ -166,16 +163,12 @@ impl<B: BareBytes> SharedVolatileBytesMut for Counted<B> {
         self.token.borrow_mut().bounded_with(other.token.borrow());
     }
 
-    fn narrow(&mut self, offset: u64, length: u64) -> (narrowed: Self) {
+    fn slice(&mut self, offset: u64, length: u64) -> (sliced: Self) {
         proof {
             use_type_invariant(&*self);
         }
-        let bytes = self.bytes.narrow_bare(offset, length);
-        let tracked mut given;
-        proof {
-            given = self.token.borrow_mut().split();
-            // A narrow that gives the narrowed view a token of a new allocation, with an identifier of its own.
-        }
+        let bytes = self.bytes.slice_bare(offset, length);
+        let tracked given = self.token.borrow_mut().split();
         Counted { bytes, token: Tracked(given) }
     }
 
@@ -188,102 +181,43 @@ impl<B: BareBytes> SharedVolatileBytesMut for Counted<B> {
         let mut bytes = self.bytes;
         bytes.append_write_log(other_bytes);
         self.bytes = bytes;
-        // A combine that keeps only half of the other view's share.
         proof {
-            let tracked mut other_token = other_token;
-            // A combine that trusts equal identifiers: a view of another allocation with an equal identifier, whose token
-            // the library cannot join, is taken in by dropping its token.
-
             self.token.borrow_mut().combine(other_token);
         }
     }
-}
 
-/// What the lock around an allocator's bare memory keeps: nothing beyond the memory itself.
-pub struct AnyMemory;
-
-impl<M> RwLockPredicate<M> for AnyMemory {
-    open spec fn inv(self, memory: M) -> bool {
-        true
+    fn split_off(&mut self, offset: u64) -> (rest: Self) {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut bytes = self.bytes;
+        let rest = bytes.split_off_bare(offset);
+        self.bytes = bytes;
+        let tracked given = self.token.borrow_mut().split();
+        Counted { bytes: rest, token: Tracked(given) }
     }
-}
 
-/// A machine's allocator over bare memory, shared by every core: each allocation gets a fresh token of all of its share.
-pub struct CountingAllocator<B: BareBytes, M: BareMemory<B> + Send + Sync> {
-    memory: RwLock<M, AnyMemory>,
-    // VERUS: a field that only proofs read is erased from plain builds, so its never-read warning is allowed.
-    #[allow(dead_code)]
-    machine: Ghost<MachineIdentifier>,
-    marker: core::marker::PhantomData<B>,
-}
-
-impl<B: BareBytes, M: BareMemory<B> + Send + Sync> CountingAllocator<B, M> {
-    /// Private to this crate, so no code outside it stands between an allocator and its memory; the machine is the one whose
-    /// memory this is, which only this crate's memory of a machine names (`SoftwareMemory::new`).
-    pub(crate) fn new(memory: M, Ghost(machine): Ghost<MachineIdentifier>) -> (made: Self)
-        ensures
-            made.machine() == machine,
-    {
-        CountingAllocator {
-            memory: RwLock::new(memory, Ghost(AnyMemory)),
-            machine: Ghost(machine),
-            marker: core::marker::PhantomData,
+    fn unsplit(&mut self, rest: Self) {
+        proof {
+            use_type_invariant(&*self);
+            use_type_invariant(&rest);
+        }
+        let Counted { bytes: rest_bytes, token: Tracked(rest_token) } = rest;
+        let mut bytes = self.bytes;
+        bytes.unsplit_bare(rest_bytes);
+        self.bytes = bytes;
+        proof {
+            self.token.borrow_mut().combine(rest_token);
         }
     }
-
-    /// Runs a read of the memory below the allocator, for this crate's platform code.
-    pub(crate) fn with_memory<R>(&self, read: impl FnOnce(&M) -> R) -> R
-        requires
-            forall|memory: &M| #[trigger] read.requires((memory,)),
-    {
-        let handle = self.memory.acquire_read();
-        let result = read(handle.borrow());
-        handle.release_read();
-        result
-    }
 }
 
-impl<B: BareBytes, M: BareMemory<B> + Send + Sync> MachineOwned for CountingAllocator<B, M> {
-    closed spec fn machine(&self) -> MachineIdentifier {
-        self.machine@
-    }
-}
-
-impl<
-    B: BareBytes + Send + Sync,
-    M: BareMemory<B> + Send + Sync,
-> wcontainers_memory::Memory for CountingAllocator<B, M> {
-    type View = Counted<B>;
-
-    type AllocateError = ();
-
-    fn allocate(&self, length: u64) -> (allocated: Result<Counted<B>, ()>) {
-        // An allocator that names its allocations as another machine's.
-        // VERUS: a #[cfg] on a `let ghost` is not honored, so the choice is made with cfg!() in one statement.
-        let ghost machine = self.machine@;
-        let tracked mut given = wcontainers_volatile_bytes_counted::fresh_token(machine);
-        let (mut memory, handle) = self.memory.acquire_write();
-        let made = memory.make(length, Ghost(given));
-        handle.release_write(memory);
-        match made {
-            None => Err(()),
-            Some(bytes) => Ok(Counted { bytes, token: Tracked(given) }),
-        }
-    }
-
-    fn deallocate(&self, view: Counted<B>) {
-        let Counted { bytes, token: Tracked(token) } = view;
-    }
-}
-
-impl<B: BareBytes + Send + Sync> crate::view::sealed::OnlyThisCrate for Counted<B> {
+impl<B: BareBytes> crate::view::sealed::OnlyThisCrate for Counted<B> {
 
 }
 
-impl<B: BareBytes + Send + Sync> CachedView for Counted<B> {
+impl<B: BareBytes> CachedView for Counted<B> {
     type Bare = B;
-
-    type Allocator = CountingAllocator<B, B::Memory>;
 
     open spec fn bare_view(&self) -> B {
         Counted::<B>::bare_view(*self)
@@ -296,21 +230,24 @@ impl<B: BareBytes + Send + Sync> CachedView for Counted<B> {
     proof fn lemma_bare_views_the_same_bytes(&self) {
         Counted::<B>::lemma_bare_views_the_same_bytes(self);
     }
-}
 
-/// Narrows a view of all of an allocation and combines the two again: the share is whole again.
-pub fn narrow_and_combine<B: BareBytes + Send + Sync, M: BareMemory<B> + Send + Sync>(
-    allocator: &CountingAllocator<B, M>,
-    length: u64,
-)
-    requires
-        length >= 2,
-{
-    if let Ok(mut view) = allocator.allocate(length) {
-        let half = view.narrow(0, length / 2);
-        view.combine(half);
-        assert(view.spec_view_target().ownership.frac() == 1real);
-        allocator.deallocate(view);
+    fn from_bare(
+        bare: B,
+        share: Tracked<FracGhost<MemoryAllocationIdentifier>>,
+        key: BareBytesKey,
+    ) -> (view: Self) {
+        Counted { bytes: bare, token: share }
+    }
+
+    fn into_bare(self, key: BareBytesKey) -> (taken: (
+        B,
+        Tracked<FracGhost<MemoryAllocationIdentifier>>,
+    )) {
+        proof {
+            use_type_invariant(&self);
+        }
+        let Counted { bytes, token } = self;
+        (bytes, token)
     }
 }
 

@@ -14,6 +14,7 @@ path = "implementation.rs"
 [dependencies]
 wcontainers-volatile-bytes = { path = "../.." }
 wcontainers-machine-owned = { path = "../../../machine-owned" }
+wcontainers-memory = { path = "../../../memory" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 
 [package.metadata.verus]

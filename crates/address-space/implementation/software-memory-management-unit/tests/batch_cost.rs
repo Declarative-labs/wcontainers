@@ -21,11 +21,11 @@ fn setup() -> (SoftwareLogicalCore<View>, Vec<SoftwareAddressSpace<View>>) {
         execute: false,
     };
     let mut spaces = Vec::new();
-    let (memory, cores) = new_machine(STARTS.len() as u64);
+    let (memory, mut cores) = new_machine(STARTS.len() as u64);
     let mut table = new_table(&memory);
     for start_in_task in STARTS.iter() {
         let mut space = space_on(&memory, VIEW_SIZE);
-        let backing = view_of(&memory, VIEW_SIZE);
+        let backing = view_of(&mut cores[0], VIEW_SIZE);
         assert!(
             space
                 .create(

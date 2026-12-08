@@ -1,6 +1,6 @@
 [package]
 name = "wcontainers-processor-linux"
-description = "The logical cores of a Linux machine: each listed with its CPU's identification, and each lent to work run on that CPU alone."
+description = "The logical cores of a Linux machine: one per online CPU with its identification, each handed out once and running its work on that CPU alone."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,16 +12,19 @@ publish = false
 path = "implementation.rs"
 
 [dependencies]
+wcontainers-address-space = { path = "../../../address-space" }
 wcontainers-address-space-software-memory-management-unit = { path = "../../../address-space/implementation/software-memory-management-unit" }
 wcontainers-linux-cpu-affinity = { path = "../../../linux-cpu-affinity" }
 wcontainers-logical-core = { path = "../../../logical-core" }
 wcontainers-machine-owned = { path = "../../../machine-owned" }
+wcontainers-memory = { path = "../../../memory" }
+wcontainers-memory-shard = { path = "../../../memory-shard" }
 wcontainers-processor = { path = "../.." }
 wcontainers-processor-software-logical-cores = { path = "../software-logical-cores" }
+wcontainers-volatile-bytes-counted = { path = "../../../volatile-bytes/implementation/counted" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-wcontainers-address-space = { path = "../../../address-space" }
 wcontainers-capability-table = { path = "../../../capability-table" }
 wcontainers-linux-cpu-affinity-direct = { path = "../../../linux-cpu-affinity/implementation/direct" }
 wcontainers-processor-conformance = { path = "../../conformance" }

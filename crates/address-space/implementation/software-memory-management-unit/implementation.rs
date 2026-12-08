@@ -13,8 +13,8 @@ pub mod entries;
 pub mod machine;
 pub mod memory;
 pub mod numbers;
-// VERUS: the platform memory's bytes cannot be verified (no code outside the interface file can prove a read byte was held), so the
-// module is left out of Verus builds; a verified kernel is handed an allocator and never makes one.
+// VERUS: the platform memory's bytes and core memories cannot be verified (no code outside the interface files can prove a read byte
+// was held or make an allocation log), so the module is left out of Verus builds; a verified kernel is handed its cores.
 #[cfg(not(verus_keep_ghost))]
 pub mod platform;
 pub mod shared;

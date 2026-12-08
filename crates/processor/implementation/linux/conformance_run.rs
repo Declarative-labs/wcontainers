@@ -15,11 +15,11 @@ fn processor() -> LinuxProcessor<Counted<StaticBytes>, DirectCpuAffinity> {
     let Ok(cpus) = DirectCpuAffinity.online_cpus() else {
         panic!("the online CPUs could not be listed");
     };
-    let (memory, registry) = StaticMemoryOfMachine::over_static_memory(cpus.len() as u64);
+    let (memory, registry, hosts) = StaticMemoryOfMachine::over_static_memory(cpus.len() as u64);
     let Ok(table) = SoftwareMemoryCapabilityTable::new(&memory) else {
         panic!("an empty table could not be made");
     };
-    LinuxProcessor::new(DirectCpuAffinity, &cpus, registry, &table)
+    LinuxProcessor::new(DirectCpuAffinity, &cpus, registry, hosts, &table)
 }
 
 wcontainers_processor_conformance::tests!(processor());

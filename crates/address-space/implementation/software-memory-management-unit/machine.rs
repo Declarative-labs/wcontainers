@@ -15,13 +15,18 @@ use wcontainers_address_space::*;
 use wcontainers_capability_table::*;
 use wcontainers_logical_core::*;
 use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
-use wcontainers_memory::Memory as _;
 use wcontainers_memory_capability_table::*;
 use wcontainers_memory_shard::{Access, DataPermission, MemoryPermissions, MemoryShard};
 use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
 
+use wcontainers_memory::allocation_log::{MemoryAllocationChange, MemoryAllocationLog};
+use wcontainers_volatile_bytes_counted::{BareBytes, HostCoreMemory};
+// VERUS: proof functions exist only when Verus checks the crate, so their import is left out of plain builds.
+#[cfg(verus_keep_ghost)]
+use wcontainers_volatile_bytes_counted::fresh_token;
+
 use crate::entries::*;
-use crate::memory::SoftwareMemory;
+use crate::memory::{AllocateError, SoftwareMemory};
 use crate::numbers::*;
 use crate::shared::*;
 use crate::table::{
@@ -1372,10 +1377,8 @@ fn edit_shards<V: CachedView>(
         Edit::Split(index, offset) => {
             let (start, shard) = shards.remove(index);
             let MemoryShard { backing: mut whole, permissions } = shard;
-            let length = whole.len();
-            let first_view = whole.narrow(0, offset);
-            let mut second_view = whole.narrow(offset, length - offset);
-            second_view.combine(whole);
+            let second_view = whole.split_off(offset);
+            let first_view = whole;
             let second_start = start + offset;
             let first = MemoryShard { backing: first_view, permissions };
             let second = MemoryShard { backing: second_view, permissions };
@@ -1436,7 +1439,7 @@ fn edit_shards<V: CachedView>(
             let (start, shard) = shards.remove(index);
             let MemoryShard { backing: mut kept_view, permissions } = shard;
             let length = kept_view.len();
-            let copy_view = kept_view.narrow(0, length);
+            let copy_view = kept_view.slice(0, length);
             let kept = MemoryShard { backing: kept_view, permissions };
             let copy = MemoryShard { backing: copy_view, permissions };
             shards.insert(index, (start, kept));
@@ -1488,7 +1491,7 @@ fn edit_shards<V: CachedView>(
             let (start, shard) = shards.remove(index);
             let MemoryShard { backing: mut kept_view, permissions } = shard;
             let length = kept_view.len();
-            let copy_view = kept_view.narrow(0, length);
+            let copy_view = kept_view.slice(0, length);
             let kept = MemoryShard { backing: kept_view, permissions };
             let copy = MemoryShard { backing: copy_view, permissions };
             shards.insert(index, (start, kept));
@@ -3638,6 +3641,10 @@ fn add_saturating(first: u64, second: u64) -> (sum: u64) {
     }
 }
 
+/// What a refused run would report; a software core runs wherever its caller's thread runs, so it never refuses one.
+#[derive(Debug)]
+pub struct RunError;
+
 #[verifier::reject_recursive_types(V)]
 pub struct SoftwareLogicalCore<V: CachedView> {
     index: u64,
@@ -3655,6 +3662,8 @@ pub struct SoftwareLogicalCore<V: CachedView> {
     leaves: u64,
     fills: u64,
     parts: CoreParts<V>,
+    // The core's own way to the host's memory, which carries its allocation log.
+    host: <V::Bare as BareBytes>::CoreMemory,
     // The mark of the table the core reads through, when the core found it fully joined.
     current: Option<Mark>,
     // The copies of other tables the core found fully joined, each with its mark; a fixed number of places.
@@ -4588,9 +4597,11 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         index: u64,
         kind: u64,
         memory: &SoftwareMemoryCapabilityTable<V>,
+        host: <V::Bare as BareBytes>::CoreMemory,
         Tracked(core_number): Tracked<CoreNumber>,
     ) -> (made: Self)
         requires
+            host.allocation_log_sequence().len() == 0,
             holds_core_number(core_number, index as nat),
             core_number.token.value() is Owned,
             core_number.token.value()->Owned_1 is Some,
@@ -4599,6 +4610,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
             made.index() == index,
             made.kind_value() == kind,
             made.machine() == MachineIdentifier(core_number.token.loc()),
+            made.allocation_log_sequence().len() == 0,
             made.memory_capabilities() == *memory,
             made.translation_lookaside_buffer() == Map::<
                 SoftwareAddressSpaceCapability,
@@ -4622,6 +4634,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         let made = SoftwareLogicalCore {
             index,
             kind,
+            host,
             number: Tracked(number),
             current: None,
             kept,
@@ -4662,23 +4675,39 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         self.kind
     }
 
-    /// Makes one core of each kind given, in order, from the registry of the machine's core numbers, each pointed at a task's table.
+    /// Makes one core of each kind given, in order, from the registry of the machine's core numbers, each with its own host
+    /// memory, in order, and each pointed at a task's table.
     pub fn new_machine(
         Tracked(registry): Tracked<Registry>,
         kinds: &[u64],
+        hosts: Vec<<V::Bare as BareBytes>::CoreMemory>,
         memory: &SoftwareMemoryCapabilityTable<V>,
     ) -> (made: Vec<Self>)
         requires
             registry_is_well_formed(registry),
             registry.numbers.value()->Owned_0 == numbers_below(kinds@.len() as nat),
+            hosts@.len() == kinds@.len(),
+            forall|position: int|
+                0 <= position < hosts@.len() ==> (
+                #[trigger] hosts@[position]).allocation_log_sequence().len() == 0,
         ensures
             made@.len() == kinds@.len(),
             forall|index: int|
                 0 <= index < kinds@.len() ==> (#[trigger] made@[index]).index() == index as nat
                     && made@[index].kind_value() == kinds@[index] && made@[index].machine()
-                    == MachineIdentifier(registry.numbers.loc()),
+                    == MachineIdentifier(registry.numbers.loc())
+                    && made@[index].allocation_log_sequence().len() == 0,
     {
         let cores = kinds.len() as u64;
+        let ghost given = hosts@;
+        let mut hosts = hosts;
+        hosts.reverse();
+        proof {
+            assert forall|position: int| 0 <= position < hosts@.len() implies (
+            #[trigger] hosts@[position]).allocation_log_sequence().len() == 0 by {
+                assert(hosts@[position] == given[given.len() - 1 - position]);
+            }
+        }
         let tracked mut registry = registry;
         let ghost machine = registry.numbers.loc();
         proof {
@@ -4697,19 +4726,36 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                         ==> #[trigger] registry.numbers.value()->Owned_0.contains(number),
                 cores == kinds@.len(),
                 made@.len() == index,
+                index + hosts@.len() == cores,
+                forall|position: int|
+                    0 <= position < hosts@.len() ==> (
+                    #[trigger] hosts@[position]).allocation_log_sequence().len() == 0,
                 forall|earlier: int|
                     0 <= earlier < index ==> (#[trigger] made@[earlier]).index() == earlier as nat
                         && made@[earlier].kind_value() == kinds@[earlier]
-                        && made@[earlier].machine() == MachineIdentifier(machine),
+                        && made@[earlier].machine() == MachineIdentifier(machine)
+                        && made@[earlier].allocation_log_sequence().len() == 0,
             decreases cores - index,
         {
             let tracked number = take_number(&mut registry, index as nat);
+            let host = hosts.pop().unwrap();
             made.push(
-                SoftwareLogicalCore::new(index, kinds[index as usize], memory, Tracked(number)),
+                SoftwareLogicalCore::new(
+                    index,
+                    kinds[index as usize],
+                    memory,
+                    host,
+                    Tracked(number),
+                ),
             );
             index = index + 1;
         }
         made
+    }
+
+    /// The core's own way to the host's memory, for this crate's platform code.
+    pub(crate) fn host(&self) -> &<V::Bare as BareBytes>::CoreMemory {
+        &self.host
     }
 
     /// Counts the capability comparisons this core made at loads.
@@ -4761,6 +4807,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
     /// Forgets every mark, as the core does when it leaves an address space.
     fn forget_marks(&mut self)
         ensures
+            final(self).host == old(self).host,
             final(self).index == old(self).index,
             final(self).number == old(self).number,
             final(self).parts == old(self).parts,
@@ -4812,6 +4859,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                 *memory,
             ),
         ensures
+            final(self).host == old(self).host,
             final(self).index == old(self).index,
             final(self).number == old(self).number,
             final(self).parts == old(self).parts,
@@ -4870,6 +4918,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         requires
             memory.machine() == old(self).machine(),
         ensures
+            final(self).host == old(self).host,
             final(self).index == old(self).index,
             final(self).number == old(self).number,
             final(self).parts.joined == old(self).parts.joined,
@@ -5104,6 +5153,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
             start_in_task <= address,
             old(self).parts.joined@.contains_key(*capability),
         ensures
+            final(self).host == old(self).host,
             final(self).index == old(self).index,
             final(self).number == old(self).number,
             final(self).parts.memory_capabilities == old(self).parts.memory_capabilities,
@@ -5262,6 +5312,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                 old(self).memory_capabilities(),
             ),
         ensures
+            final(self).host == old(self).host,
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
             final(self).memory_capabilities() == old(self).memory_capabilities(),
@@ -5469,6 +5520,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
             old(address_space).machine() == old(self).machine(),
             memory.machine() == old(self).machine(),
         ensures
+            final(self).host == old(self).host,
             final(self).index == old(self).index,
             final(self).number == old(self).number,
             final(self).parts.memory_capabilities == old(self).parts.memory_capabilities,
@@ -5752,6 +5804,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
             old(address_space).machine() == old(self).machine(),
             old(self).translation_lookaside_buffer().contains_key(old(address_space).capability()),
         ensures
+            final(self).host == old(self).host,
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
             final(self).memory_capabilities() == old(self).memory_capabilities(),
@@ -6063,6 +6116,55 @@ impl<V: CachedView + 'static> LogicalCore<
         self.index
     }
 
+    type RunError = RunError;
+
+    fn run<Input, Output>(
+        &mut self,
+        input: Input,
+        work: impl FnOnce(&mut Self, Input) -> Output,
+    ) -> (ran: Result<Output, (RunError, Input)>) {
+        // A software core runs wherever its caller's thread runs, so the work is called here.
+        let output = work(self, input);
+        let ran: Result<Output, (RunError, Input)> = Ok(output);
+        proof {
+            // VERUS: the existential in the clause is found only through a term of the returned value's output.
+            let returned = ran->Ok_0;
+            assert(exists|core: &mut Self|
+                *core == *old(self) && *final(core) == *final(self) && #[trigger] work.ensures(
+                    (core, input),
+                    returned,
+                ));
+        }
+        ran
+    }
+
+    closed spec fn allocation_log_sequence(&self) -> Seq<MemoryAllocationChange> {
+        self.host.allocation_log_sequence()
+    }
+
+    proof fn borrow_allocation_log(tracked &self) -> (tracked log: &MemoryAllocationLog) {
+        self.host.borrow_allocation_log()
+    }
+
+    fn allocate(&mut self, length: u64) -> (allocated: Result<V, AllocateError>) {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let tracked token = fresh_token(self.machine(), length);
+        match self.host.make(length, Ghost(token)) {
+            Some(bytes) => Ok(V::from_bare(bytes, Tracked(token), BareBytesKey::new())),
+            None => Err(AllocateError::OutOfMemory),
+        }
+    }
+
+    fn deallocate(&mut self, view: V) {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let (bytes, share) = view.into_bare(BareBytesKey::new());
+        self.host.end(bytes, share);
+    }
+
     fn set_memory_capabilities(
         &mut self,
         memory: &SoftwareMemoryCapabilityTable<V>,
@@ -6095,6 +6197,7 @@ impl<V: CachedView + 'static> LogicalCore<
                 position <= count,
                 self.index == core_before.index,
                 self.number == core_before.number,
+                self.host == core_before.host,
                 self.parts.memory_capabilities == core_before.parts.memory_capabilities,
                 memory.machine() == core_before.machine(),
                 forall|index: int|
@@ -6437,6 +6540,7 @@ impl<V: CachedView + 'static> LogicalCore<
                 before.len() == 0 ==> *self == core_before,
                 self.index() == core_before.index(),
                 self.machine() == core_before.machine(),
+                self.host == core_before.host,
                 self.memory_capabilities() == core_before.memory_capabilities(),
                 self.translation_lookaside_buffer().dom()
                     == core_before.translation_lookaside_buffer().dom(),

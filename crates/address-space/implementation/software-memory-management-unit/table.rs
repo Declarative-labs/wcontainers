@@ -62,13 +62,21 @@ impl wcontainers_address_space::AddressSpaceCapability for SoftwareAddressSpaceC
         self.length
     }
 
-    proof fn lemma_clone_is_equal() {
+    broadcast proof fn lemma_always_true(&self) {
         assert forall|first: SoftwareAddressSpaceCapability, second: SoftwareAddressSpaceCapability|
          #[trigger]
             vstd::pervasive::cloned(first, second) implies first == second by {
             if vstd::pervasive::strictly_cloned(first, second) {
                 assert(call_ensures(SoftwareAddressSpaceCapability::clone, (&first,), second));
             }
+        }
+        assert forall|other: SoftwareAddressSpaceCapability|
+            self.machine()
+                == other.machine() implies #[trigger] vstd::std_specs::cmp::PartialEqSpec::eq_spec(
+            self,
+            &other,
+        ) == (*self == other) by {
+            lemma_eq_is_same();
         }
     }
 

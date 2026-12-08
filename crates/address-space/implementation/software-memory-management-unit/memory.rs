@@ -1,15 +1,12 @@
-//! A machine's memory, which allocates the views of its memory and gives the numbers its address spaces and tasks' tables are made
-//! with, so that each one made from it is of its machine.
-use crate::counted::{Counted, CountingAllocator};
+//! A machine's memory, which gives the numbers its address spaces and tasks' tables are made with, so that each one made from it
+//! is of its machine; each core of the machine allocates the views of its memory on its own log.
 use crate::numbers::*;
 use crate::view::CachedView;
+use core::marker::PhantomData;
 use vstd::prelude::*;
 use vstd::rwlock::{RwLock, RwLockPredicate};
 use vstd::tokens::InstanceId;
 use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
-use wcontainers_memory::Memory as _;
-use wcontainers_volatile_bytes::VolatileBytes;
-use wcontainers_volatile_bytes_counted::BareBytes;
 
 verus! {
 
@@ -24,19 +21,14 @@ impl RwLockPredicate<SpaceNumbers> for NumbersOf {
     }
 }
 
-/// A machine's memory: the allocator of its views and the numbers of its address spaces, behind a lock since works on several cores
-/// may make address spaces at once.
+/// A machine's memory: the numbers of its address spaces, behind a lock since works on several cores may make address spaces at
+/// once.
 pub struct SoftwareMemory<V: CachedView> {
     numbers: RwLock<SpaceNumbers, NumbersOf>,
-    allocator: V::Allocator,
+    views: PhantomData<V>,
 }
 
 impl<V: CachedView> SoftwareMemory<V> {
-    #[verifier::type_invariant]
-    spec fn is_well_formed(self) -> bool {
-        self.allocator.machine() == MachineIdentifier(self.numbers.pred().machine)
-    }
-
     /// The numbers of the machine's address spaces.
     pub fn numbers(&self) -> (numbers: &RwLock<SpaceNumbers, NumbersOf>)
         ensures
@@ -45,17 +37,10 @@ impl<V: CachedView> SoftwareMemory<V> {
         &self.numbers
     }
 
-    /// The allocator below, for this crate's platform code.
-    pub(crate) fn allocator(&self) -> &V::Allocator {
-        &self.allocator
-    }
-}
-
-impl<B: BareBytes + Send + Sync> SoftwareMemory<Counted<B>> {
-    /// Makes a machine's memory over bare memory, with the registry of its `cores` core numbers, which its processor is made from.
+    /// Makes a machine's memory with the registry of its `cores` core numbers, which its cores are made from.
     ///
-    /// It is private to this crate, so no code outside it puts its own memory under a machine.
-    pub(crate) fn new(memory: B::Memory, cores: u64) -> (made: (Self, Tracked<Registry>))
+    /// It is private to this crate, so no code outside it makes a registry of its own beside a machine's memory.
+    pub(crate) fn new(cores: u64) -> (made: (Self, Tracked<Registry>))
         ensures
             registry_is_well_formed(made.1@),
             made.1@.numbers.value()->Owned_0 == numbers_below(cores as nat),
@@ -63,10 +48,9 @@ impl<B: BareBytes + Send + Sync> SoftwareMemory<Counted<B>> {
     {
         let (registry, numbers) = SpaceNumbers::new_machine(cores);
         let ghost machine = numbers.machine();
-        let allocator = CountingAllocator::new(memory, Ghost(MachineIdentifier(machine)));
         let made = SoftwareMemory {
             numbers: RwLock::new(numbers, Ghost(NumbersOf { machine })),
-            allocator,
+            views: PhantomData,
         };
         (made, registry)
     }
@@ -78,24 +62,16 @@ impl<V: CachedView> MachineOwned for SoftwareMemory<V> {
     }
 }
 
+/// Why a core made no allocation: its host had no memory to give.
+#[derive(Debug)]
+pub enum AllocateError {
+    OutOfMemory,
+}
+
 impl<V: CachedView> wcontainers_memory::Memory for SoftwareMemory<V> {
     type View = V;
 
-    type AllocateError = <V::Allocator as wcontainers_memory::Memory>::AllocateError;
-
-    fn allocate(&self, length: u64) -> (allocated: Result<V, Self::AllocateError>) {
-        proof {
-            use_type_invariant(self);
-        }
-        self.allocator.allocate(length)
-    }
-
-    fn deallocate(&self, view: V) {
-        proof {
-            use_type_invariant(self);
-        }
-        self.allocator.deallocate(view)
-    }
+    type AllocateError = AllocateError;
 }
 
 } // verus!

@@ -1,7 +1,7 @@
-//! Checks that the Linux processor lists each CPU's identification, runs work on that CPU alone, and gives the CPUs back.
+//! Checks that the Linux processor hands out a core for each CPU with its identification, runs work on that CPU alone, and gives the
+//! CPUs back.
 #![cfg(all(target_os = "linux", target_arch = "aarch64"))]
 
-use std::sync::mpsc;
 use std::thread;
 
 use wcontainers_address_space::AddressSpace;
@@ -16,7 +16,7 @@ use wcontainers_linux_cpu_affinity::LinuxCpuAffinity;
 use wcontainers_linux_cpu_affinity_direct::DirectCpuAffinity;
 use wcontainers_logical_core::LogicalCore;
 use wcontainers_processor::Processor;
-use wcontainers_processor_linux::{LinuxProcessor, RunOnCpuError};
+use wcontainers_processor_linux::{LinuxLogicalCore, LinuxProcessor, RunOnCpuError};
 
 /// The views the tests' machines make.
 type View = Counted<StaticBytes>;
@@ -32,16 +32,28 @@ fn online() -> Vec<(u64, u64)> {
 }
 
 /// Makes the processor of a machine with a core for each CPU listed, over fresh platform memory, with the machine's memory.
-fn processor_of<Affinity: LinuxCpuAffinity>(
+fn processor_of<Affinity: LinuxCpuAffinity + Send + 'static>(
     affinity: Affinity,
     cpus: &[(u64, u64)],
 ) -> (LinuxProcessor<View, Affinity>, StaticMemoryOfMachine) {
-    let (memory, registry) = StaticMemoryOfMachine::over_static_memory(cpus.len() as u64);
+    let (memory, registry, hosts) = StaticMemoryOfMachine::over_static_memory(cpus.len() as u64);
     let table = SoftwareMemoryCapabilityTable::new(&memory).expect("an empty table");
     (
-        LinuxProcessor::new(affinity, cpus, registry, &table),
+        LinuxProcessor::new(affinity, cpus, registry, hosts, &table),
         memory,
     )
+}
+
+/// Hands out the cores of a machine with a core for each CPU listed, with the machine's memory.
+fn cores_of<Affinity: LinuxCpuAffinity + Send + 'static>(
+    affinity: Affinity,
+    cpus: &[(u64, u64)],
+) -> (Vec<LinuxLogicalCore<View, Affinity>>, StaticMemoryOfMachine) {
+    let (processor, memory) = processor_of(affinity, cpus);
+    let Ok(cores) = processor.into_cores() else {
+        panic!("the cores could not be handed out");
+    };
+    (cores, memory)
 }
 
 /// Reads the CPUs the thread may run on from /proc/thread-self/status, a source apart from the affinity calls.
@@ -75,14 +87,18 @@ fn cpu_lists() -> [Vec<(u64, u64)>; 3] {
 }
 
 #[test]
-fn lists_each_cpu_given_under_its_place_with_its_identification() {
+fn hands_out_a_core_for_each_cpu_given_under_its_place_with_its_identification() {
     for cpus in cpu_lists() {
-        let (processor, _) = processor_of(DirectCpuAffinity, &cpus);
-        let listed = processor.list_cores().expect("the cores are listed");
-        let expected: Vec<(u64, u64)> = (u64::MIN..)
-            .zip(cpus.iter().map(|(_, identification)| *identification))
+        let (cores, _) = cores_of(DirectCpuAffinity, &cpus);
+        let handed: Vec<(u64, u64, u64)> = cores
+            .iter()
+            .map(|core| (core.core_index(), core.kind(), core.cpu()))
             .collect();
-        assert_eq!(listed, expected);
+        let expected: Vec<(u64, u64, u64)> = (u64::MIN..)
+            .zip(cpus.iter())
+            .map(|(number, (cpu, identification))| (number, *identification, *cpu))
+            .collect();
+        assert_eq!(handed, expected);
     }
 }
 
@@ -95,13 +111,13 @@ fn runs_each_work_on_the_cpu_given_for_its_core_alone_and_gives_the_cpus_back() 
 
 /// Checks that the first, a middle and the last core of a processor made from `cpus` run their work on their CPU alone.
 fn runs_each_work_on_its_cpu_alone(cpus: &[(u64, u64)]) {
-    let (processor, _) = processor_of(DirectCpuAffinity, cpus);
+    let (mut cores, _) = cores_of(DirectCpuAffinity, cpus);
     let before = DirectCpuAffinity
         .thread_cpus()
         .expect("the thread's CPUs are read");
     let last = cpus.len() as u64 - 1;
     for number in [u64::MIN, last / 2, last] {
-        let ran = processor.run_on_core(number, (), |core, ()| {
+        let ran = cores[number as usize].run((), |core, ()| {
             let mut seen = Vec::new();
             for _ in u8::MIN..u8::MAX {
                 seen.push(DirectCpuAffinity.current_cpu());
@@ -141,7 +157,7 @@ fn runs_each_work_on_its_cpu_alone(cpus: &[(u64, u64)]) {
 #[test]
 fn a_core_keeps_what_its_work_joined() {
     let cpus = online();
-    let (processor, memory) = processor_of(DirectCpuAffinity, &cpus);
+    let (mut cores, memory) = cores_of(DirectCpuAffinity, &cpus);
     let mut table = SoftwareMemoryCapabilityTable::new(&memory).expect("an empty table");
     let mut space =
         SoftwareAddressSpace::new_of_length(&memory, SPACE_LENGTH).expect("a number is left");
@@ -150,17 +166,21 @@ fn a_core_keeps_what_its_work_joined() {
             .create(SPACE_LENGTH, space.as_capability().clone())
             .is_ok()
     );
-    let last = cpus.len() as u64 - 1;
-    let joined = processor.run_on_core(last, &mut space, |core, space| {
+    let last = cpus.len() - 1;
+    let core = &mut cores[last];
+    let joined = core.run(&mut space, |core, space| {
         core.set_memory_capabilities(&table, &mut [space])
     });
     assert!(joined.is_ok_and(|missing| missing.is_empty()));
-    let later = processor.run_on_core(last, (), |core, ()| {
-        core.set_memory_capabilities(&table, &mut [])
-    });
+    let later = core.run((), |core, ()| core.set_memory_capabilities(&table, &mut []));
     assert!(
         later.is_ok_and(|missing| missing.is_empty()),
         "core {last} forgot what it joined"
+    );
+    assert_eq!(
+        cores[u64::MIN as usize].set_memory_capabilities(&table, &mut []),
+        vec![SPACE_LENGTH],
+        "core 0 has the address space core {last} joined"
     );
 }
 
@@ -176,55 +196,6 @@ enum Refused {
 /// Linux's own calls, with one of them refused.
 struct RefusingAffinity {
     refused: Refused,
-}
-
-/// Linux's own calls, with every give-back of a thread's CPUs refused after the first.
-struct RefusingLaterGiveBacks {
-    given_back: std::sync::atomic::AtomicU64,
-}
-
-impl LinuxCpuAffinity for RefusingLaterGiveBacks {
-    type CpuSet = <DirectCpuAffinity as LinuxCpuAffinity>::CpuSet;
-    type ThreadCpusError = Refused;
-    type SetThreadCpusError = Refused;
-    type CpuSetOfOneError = Refused;
-    type OnlineCpusError = Refused;
-
-    fn thread_cpus(&self) -> Result<Self::CpuSet, Refused> {
-        DirectCpuAffinity
-            .thread_cpus()
-            .map_err(|_| Refused::ReadingTheThreadsCpus)
-    }
-
-    fn set_thread_cpus(&self, cpus: &Self::CpuSet) -> Result<(), Refused> {
-        if cpus.count() != 1
-            && self
-                .given_back
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                > 0
-        {
-            return Err(Refused::GivingTheCpusBack);
-        }
-        DirectCpuAffinity
-            .set_thread_cpus(cpus)
-            .map_err(|_| Refused::HoldingTheThread)
-    }
-
-    fn cpu_set_of_one(&self, cpu: u64) -> Result<Self::CpuSet, Refused> {
-        DirectCpuAffinity
-            .cpu_set_of_one(cpu)
-            .map_err(|_| Refused::MakingTheSetOfOne)
-    }
-
-    fn current_cpu(&self) -> u64 {
-        DirectCpuAffinity.current_cpu()
-    }
-
-    fn online_cpus(&self) -> Result<Vec<(u64, u64)>, Refused> {
-        DirectCpuAffinity
-            .online_cpus()
-            .map_err(|_| Refused::ReadingTheThreadsCpus)
-    }
 }
 
 impl LinuxCpuAffinity for RefusingAffinity {
@@ -285,12 +256,12 @@ fn runs_no_work_when_linux_refuses_to_hold_the_thread_and_returns_the_output_whe
         Refused::HoldingTheThread,
         Refused::GivingTheCpusBack,
     ] {
-        let (processor, _) = processor_of(RefusingAffinity { refused }, &cpus);
+        let (mut cores, _) = cores_of(RefusingAffinity { refused }, &cpus);
         let before = DirectCpuAffinity
             .thread_cpus()
             .expect("the thread's CPUs are read");
         let mut ran = false;
-        let result = processor.run_on_core(last, last, |_, input| {
+        let result = cores[last as usize].run(last, |_, input| {
             ran = true;
             input
         });
@@ -340,155 +311,4 @@ fn runs_no_work_when_linux_refuses_to_hold_the_thread_and_returns_the_output_whe
                 == before
         );
     }
-}
-
-#[test]
-fn refuses_a_second_work_on_a_lent_core() {
-    let cpus = online();
-    let (processor, _) = processor_of(DirectCpuAffinity, &cpus);
-    let last = cpus.len() as u64 - 1;
-    let nested = processor.run_on_core(last, (), |_, ()| {
-        matches!(
-            processor.run_on_core(last, last, |_, input| input),
-            Err((RunOnCpuError::Busy, input)) if input == last
-        )
-    });
-    assert!(
-        nested.is_ok_and(|refused| refused),
-        "a second work on a lent core was not refused as busy"
-    );
-}
-
-#[test]
-fn refuses_a_work_from_another_thread_on_a_lent_core_and_gives_that_thread_its_cpus_back() {
-    let cpus = online();
-    let (processor, _) = processor_of(DirectCpuAffinity, &cpus);
-    let last = cpus.len() as u64 - 1;
-    let (held_sender, held) = mpsc::channel();
-    let (done_sender, done) = mpsc::channel();
-    let shared = &processor;
-    thread::scope(|scope| {
-        let holder = scope.spawn(move || {
-            shared.run_on_core(last, (), |_, ()| {
-                held_sender.send(()).expect("the test waits");
-                done.recv().expect("the test ends the first work");
-            })
-        });
-        held.recv().expect("the first work holds the core");
-        let before = DirectCpuAffinity
-            .thread_cpus()
-            .expect("the thread's CPUs are read");
-        let mut ran = false;
-        let refused = processor.run_on_core(last, (), |_, ()| ran = true);
-        let after = DirectCpuAffinity
-            .thread_cpus()
-            .expect("the thread's CPUs are read again");
-        done_sender.send(()).expect("the first work waits");
-        assert!(holder.join().expect("the first work ended").is_ok());
-        assert!(before.count() > 1, "the test thread already ran on one CPU");
-        assert!(
-            matches!(refused, Err((RunOnCpuError::Busy, ()))) && !ran,
-            "a work on a lent core was not refused as busy"
-        );
-        assert!(
-            after == before,
-            "the refused thread did not get its CPUs back"
-        );
-    });
-}
-
-#[test]
-fn refuses_a_work_from_another_thread_on_a_lent_core_and_says_when_linux_also_refuses_the_cpus_back()
- {
-    let cpus = online();
-    let (processor, _) = processor_of(
-        RefusingAffinity {
-            refused: Refused::GivingTheCpusBack,
-        },
-        &cpus,
-    );
-    let last = cpus.len() as u64 - 1;
-    let (held_sender, held) = mpsc::channel();
-    let (done_sender, done) = mpsc::channel();
-    let shared = &processor;
-    thread::scope(|scope| {
-        let holder = scope.spawn(move || {
-            shared.run_on_core(last, (), |_, ()| {
-                held_sender.send(()).expect("the test waits");
-                done.recv().expect("the test ends the first work");
-            })
-        });
-        held.recv().expect("the first work holds the core");
-        let before = DirectCpuAffinity
-            .thread_cpus()
-            .expect("the thread's CPUs are read");
-        let mut ran = false;
-        let refused = processor.run_on_core(last, last, |_, input| {
-            ran = true;
-            input
-        });
-        let after = DirectCpuAffinity
-            .thread_cpus()
-            .expect("the thread's CPUs are read again");
-        let only = DirectCpuAffinity
-            .cpu_set_of_one(cpus[last as usize].0)
-            .expect("a set of one CPU is made");
-        assert!(DirectCpuAffinity.set_thread_cpus(&before).is_ok());
-        done_sender.send(()).expect("the first work waits");
-        // The first work ran and its thread's CPUs did not come back; that thread ends here.
-        assert!(holder.join().expect("the first work ended").is_ok());
-        assert!(before.count() > 1, "the test thread already ran on one CPU");
-        assert!(
-            matches!(
-                refused,
-                Err((RunOnCpuError::BusyAndNotRestored(Refused::GivingTheCpusBack), input)) if input == last
-            ) && !ran,
-            "a busy core whose thread's CPUs did not come back was not reported so"
-        );
-        assert!(
-            after == only,
-            "the refused thread's CPUs came back though Linux refused them"
-        );
-    });
-}
-
-#[test]
-fn reports_a_busy_core_as_busy_when_the_cpus_came_back() {
-    let cpus = online();
-    let (processor, _) = processor_of(
-        RefusingLaterGiveBacks {
-            given_back: std::sync::atomic::AtomicU64::new(u64::MIN),
-        },
-        &cpus,
-    );
-    let last = cpus.len() as u64 - 1;
-    let (held_sender, held) = mpsc::channel();
-    let (done_sender, done) = mpsc::channel();
-    let shared = &processor;
-    thread::scope(|scope| {
-        let holder = scope.spawn(move || {
-            shared.run_on_core(last, (), |_, ()| {
-                held_sender.send(()).expect("the test waits");
-                done.recv().expect("the test ends the first work");
-            })
-        });
-        held.recv().expect("the first work holds the core");
-        let before = DirectCpuAffinity
-            .thread_cpus()
-            .expect("the thread's CPUs are read");
-        let refused = processor.run_on_core(last, last, |_, input| input);
-        let after = DirectCpuAffinity
-            .thread_cpus()
-            .expect("the thread's CPUs are read again");
-        done_sender.send(()).expect("the first work waits");
-        let _ = holder.join().expect("the first work ended");
-        assert!(
-            matches!(refused, Err((RunOnCpuError::Busy, input)) if input == last),
-            "a busy core whose thread's CPUs came back was not reported as busy alone"
-        );
-        assert!(
-            after == before,
-            "the refused thread did not get its CPUs back"
-        );
-    });
 }

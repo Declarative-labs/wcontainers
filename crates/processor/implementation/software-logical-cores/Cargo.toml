@@ -1,6 +1,6 @@
 [package]
 name = "wcontainers-processor-software-logical-cores"
-description = "A processor that keeps the machine's software logical cores, numbered once each, and lends each to one work at a time."
+description = "A processor that keeps the machine's software logical cores, numbered once each, until it hands every one of them out once."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,6 +20,7 @@ wcontainers-processor = { path = "../.." }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 wcontainers-machine = { path = "../../../machine" }
 wcontainers-memory = { path = "../../../memory" }
+wcontainers-volatile-bytes-counted = { path = "../../../volatile-bytes/implementation/counted" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["std"] }
 
 [dev-dependencies]

@@ -1,6 +1,7 @@
 //! The tests every implementation of wcontainers-logical-core runs, written against its traits alone.
 //!
-//! Each suite function takes a core of a new machine with the machine's memory and a maker of address spaces of that memory.
+//! Each suite function takes a core of a new machine, which also allocates the memory of the shards it places, with the machine's
+//! memory and a maker of address spaces of that memory.
 //!
 //! The suite is plain code that Verus does not check, so before each call whose bounds are a requirement it checks them itself.
 
@@ -123,8 +124,9 @@ impl<Space> PlacedSpace<Space> {
 }
 
 /// Makes an address space with one shard of the permissions in it, and places it in the table at the `slot`-th place.
-fn place<M: Memory, Table: MemoryCapabilityTable<M>>(
+fn place<M: Memory, Table: MemoryCapabilityTable<M>, Core: LogicalCore<M, Table>>(
     table: &mut Table,
+    core: &mut Core,
     memory: &M,
     new_space: &mut impl FnMut(&M, u64) -> Table::AddressSpace,
     slot: u64,
@@ -138,13 +140,13 @@ fn place<M: Memory, Table: MemoryCapabilityTable<M>>(
     );
     let shard_length = length / SHARDS_IN_SPACE;
     let shard_start = shard_length;
-    let Ok(backing) = memory.allocate(shard_length) else {
-        panic!("the memory could not make {shard_length} bytes");
+    let Ok(backing) = core.allocate(shard_length) else {
+        panic!("the core could not allocate {shard_length} bytes");
     };
     assert_eq!(
         backing.len(),
         shard_length,
-        "the memory gives views of the asked length"
+        "the core allocates views of the asked length"
     );
     let Ok(()) = space.create(
         shard_start,
@@ -205,9 +207,17 @@ pub fn asks_for_each_address_space_it_has_not_joined<
         mut new_space,
     } = machine;
     let mut table = empty_table::<M, Table>(&memory);
-    let mut first = place(&mut table, &memory, &mut new_space, u64::MIN, READ_WRITE);
+    let mut first = place(
+        &mut table,
+        &mut core,
+        &memory,
+        &mut new_space,
+        u64::MIN,
+        READ_WRITE,
+    );
     let mut second = place(
         &mut table,
+        &mut core,
         &memory,
         &mut new_space,
         SHARDS_IN_SPACE,
@@ -215,6 +225,7 @@ pub fn asks_for_each_address_space_it_has_not_joined<
     );
     let mut third = place(
         &mut table,
+        &mut core,
         &memory,
         &mut new_space,
         SHARDS_IN_SPACE + 1,
@@ -256,9 +267,17 @@ pub fn lends_the_bytes_of_the_shard_at_the_address<
         mut new_space,
     } = machine;
     let mut table = empty_table::<M, Table>(&memory);
-    let mut first = place(&mut table, &memory, &mut new_space, u64::MIN, READ_WRITE);
+    let mut first = place(
+        &mut table,
+        &mut core,
+        &memory,
+        &mut new_space,
+        u64::MIN,
+        READ_WRITE,
+    );
     let mut second = place(
         &mut table,
+        &mut core,
         &memory,
         &mut new_space,
         SHARDS_IN_SPACE,
@@ -330,7 +349,14 @@ pub fn lends_a_shard_for_the_accesses_it_allows<
         .zip(u64::MIN..)
         .map(|(permissions, slot)| {
             (
-                place(&mut table, &memory, &mut new_space, slot, permissions),
+                place(
+                    &mut table,
+                    &mut core,
+                    &memory,
+                    &mut new_space,
+                    slot,
+                    permissions,
+                ),
                 permissions,
             )
         })
@@ -388,7 +414,14 @@ pub fn refuses_what_no_shard_allows<
         mut new_space,
     } = machine;
     let mut table = empty_table::<M, Table>(&memory);
-    let mut placed = place(&mut table, &memory, &mut new_space, u64::MIN, READ_WRITE);
+    let mut placed = place(
+        &mut table,
+        &mut core,
+        &memory,
+        &mut new_space,
+        u64::MIN,
+        READ_WRITE,
+    );
     let missing = core.set_memory_capabilities(&table, &mut [&mut placed.space]);
     assert!(
         missing.is_empty(),
@@ -446,7 +479,14 @@ pub fn lends_nothing_of_an_address_space_the_task_let_go<
         mut new_space,
     } = machine;
     let mut table = empty_table::<M, Table>(&memory);
-    let mut placed = place(&mut table, &memory, &mut new_space, u64::MIN, READ_WRITE);
+    let mut placed = place(
+        &mut table,
+        &mut core,
+        &memory,
+        &mut new_space,
+        u64::MIN,
+        READ_WRITE,
+    );
     let missing = core.set_memory_capabilities(&table, &mut [&mut placed.space]);
     assert!(
         missing.is_empty(),
@@ -492,9 +532,17 @@ pub fn refuses_a_write_once_the_range_of_a_read_only_shard_is_invalidated<
         mut new_space,
     } = machine;
     let mut table = empty_table::<M, Table>(&memory);
-    let mut alone = place(&mut table, &memory, &mut new_space, u64::MIN, READ_WRITE);
+    let mut alone = place(
+        &mut table,
+        &mut core,
+        &memory,
+        &mut new_space,
+        u64::MIN,
+        READ_WRITE,
+    );
     let mut first = place(
         &mut table,
+        &mut core,
         &memory,
         &mut new_space,
         u64::MIN + 1,
@@ -502,6 +550,7 @@ pub fn refuses_a_write_once_the_range_of_a_read_only_shard_is_invalidated<
     );
     let mut second = place(
         &mut table,
+        &mut core,
         &memory,
         &mut new_space,
         SHARDS_IN_SPACE,

@@ -15,6 +15,7 @@ pub use wcontainers_address_space_software_memory_management_unit::platform::{
 };
 pub use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
 pub use wcontainers_capability_table::CapabilityTable;
+pub use wcontainers_logical_core::LogicalCore;
 pub use wcontainers_memory::Memory;
 pub use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
@@ -42,9 +43,9 @@ pub fn new_table(memory: &StaticMemoryOfMachine) -> SoftwareMemoryCapabilityTabl
 /// Makes a machine of `cores` cores over fresh platform memory: its memory, and its cores in order, each pointed at an empty
 /// table.
 pub fn new_machine(cores: u64) -> (StaticMemoryOfMachine, Vec<SoftwareLogicalCore<View>>) {
-    let (memory, registry) = StaticMemoryOfMachine::over_static_memory(cores);
+    let (memory, registry, hosts) = StaticMemoryOfMachine::over_static_memory(cores);
     let table = new_table(&memory);
-    let made = SoftwareLogicalCore::new_machine(registry, &kinds_of(cores), &table);
+    let made = SoftwareLogicalCore::new_machine(registry, &kinds_of(cores), hosts, &table);
     assert_eq!(made.len() as u64, cores);
     (memory, made)
 }
@@ -62,9 +63,20 @@ pub fn space_on(memory: &StaticMemoryOfMachine, length: u64) -> SoftwareAddressS
         .expect("the machine numbers another address space")
 }
 
-/// Makes a view of `length` bytes of the memory.
-pub fn view_of(memory: &StaticMemoryOfMachine, length: u64) -> View {
-    memory.allocate(length).expect("the memory makes the bytes")
+/// Makes a view of a new allocation of `length` bytes that the core makes.
+pub fn view_of(core: &mut SoftwareLogicalCore<View>, length: u64) -> View {
+    core.allocate(length).expect("the core allocates the bytes")
+}
+
+/// Makes the last core of a new machine of `cores` cores with the machine's memory, for the address space suite.
+pub fn memory_and_core(
+    cores: u64,
+) -> wcontainers_address_space_conformance::MemoryAndCore<
+    StaticMemoryOfMachine,
+    SoftwareLogicalCore<View>,
+> {
+    let (memory, core) = last_core(cores);
+    wcontainers_address_space_conformance::MemoryAndCore { memory, core }
 }
 
 /// Makes the last core of a new machine of `cores` cores, with its memory and a maker of address spaces.

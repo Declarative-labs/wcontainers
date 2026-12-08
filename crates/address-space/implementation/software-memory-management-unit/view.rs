@@ -2,9 +2,16 @@
 //! Only this crate can take bare bytes out of a view or read them back out of a board, so no kernel keeps a writable copy.
 use alloc::vec::Vec;
 use vstd::prelude::*;
-use wcontainers_memory::Memory as _;
+use vstd::resource::frac::FracGhost;
 use wcontainers_memory_shard::MemoryShard;
-use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier;
+use wcontainers_volatile_bytes::{
+    MemoryViewTarget, SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut,
+};
+use wcontainers_volatile_bytes_counted::BareBytes;
+// VERUS: spec functions exist only when Verus checks the crate, so their import is left out of plain builds.
+#[cfg(verus_keep_ghost)]
+use wcontainers_volatile_bytes_counted::counts;
 // VERUS: proof functions exist only when Verus checks the crate, so their import is left out of plain builds.
 #[cfg(verus_keep_ghost)]
 use wcontainers_volatile_bytes::views_bytes_of;
@@ -37,11 +44,8 @@ pub(crate) mod sealed {
 
 }
 
-pub trait CachedView: SharedVolatileBytesMut + sealed::OnlyThisCrate {
-    type Bare: VolatileBytesMut + Copy + Send + Sync;
-
-    /// The allocator of a machine's memory that makes these views.
-    type Allocator: wcontainers_memory::Memory<View = Self> + Send + Sync;
+pub trait CachedView: SharedVolatileBytesMut + Send + Sync + sealed::OnlyThisCrate {
+    type Bare: BareBytes;
 
     spec fn bare_view(&self) -> Self::Bare;
 
@@ -53,6 +57,35 @@ pub trait CachedView: SharedVolatileBytesMut + sealed::OnlyThisCrate {
     proof fn lemma_bare_views_the_same_bytes(&self)
         ensures
             views_bytes_of(self.bare_view(), *self, 0, self.spec_view_target().length as int),
+    ;
+
+    /// Makes a view of bare bytes that holds the share the token is of their allocation.
+    fn from_bare(
+        bare: Self::Bare,
+        share: Tracked<FracGhost<MemoryAllocationIdentifier>>,
+        key: BareBytesKey,
+    ) -> (view: Self)
+        requires
+            counts(bare, share@),
+        ensures
+            view.spec_view_target() == (MemoryViewTarget {
+                ownership: share@,
+                ..bare.spec_view_target()
+            }),
+            view.write_log_sequence() == bare.write_log_sequence(),
+    ;
+
+    /// Takes the view apart into its bare bytes and the token of its share.
+    fn into_bare(self, key: BareBytesKey) -> (taken: (
+        Self::Bare,
+        Tracked<FracGhost<MemoryAllocationIdentifier>>,
+    ))
+        ensures
+            self.spec_view_target() == (MemoryViewTarget {
+                ownership: taken.1@,
+                ..taken.0.spec_view_target()
+            }),
+            counts(taken.0, taken.1@),
     ;
 }
 

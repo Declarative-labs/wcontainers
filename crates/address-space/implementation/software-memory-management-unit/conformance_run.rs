@@ -10,20 +10,21 @@ mod address_space_of_a_machine {
 
     wcontainers_address_space_conformance::tests!(
         SoftwareAddressSpace<View>,
-        new_machine(MANY_CORES).0
+        memory_and_core(MANY_CORES)
     );
 }
 
 mod memory_capability_table {
     use super::*;
 
-    wcontainers_memory_capability_table_conformance::tests!(
-        SoftwareMemoryCapabilityTable<View>,
+    wcontainers_memory_capability_table_conformance::tests!(SoftwareMemoryCapabilityTable<View>, {
+        let (memory, core) = last_core(MANY_CORES);
         wcontainers_memory_capability_table_conformance::TableMakers {
-            memory: new_machine(MANY_CORES).0,
+            memory,
             new_space: space_on,
+            core,
         }
-    );
+    });
 }
 
 mod logical_core_of_one_core {

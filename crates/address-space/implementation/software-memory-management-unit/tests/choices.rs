@@ -33,9 +33,12 @@ const READ_ONLY: MemoryPermissions = MemoryPermissions {
     execute: false,
 };
 
-fn shard(memory: &StaticMemoryOfMachine, permissions: MemoryPermissions) -> MemoryShard<View> {
+fn shard(
+    core: &mut SoftwareLogicalCore<View>,
+    permissions: MemoryPermissions,
+) -> MemoryShard<View> {
     MemoryShard {
-        backing: view_of(memory, SHARD_LENGTH),
+        backing: view_of(core, SHARD_LENGTH),
         permissions,
     }
 }
@@ -65,8 +68,8 @@ fn joined(
 ) {
     let (memory, mut core) = last_core(cores);
     let mut space = space_on(&memory, SPACE_LENGTH);
-    assert!(space.create(FIRST, shard(&memory, READ_WRITE)).is_ok());
-    assert!(space.create(SECOND, shard(&memory, READ_WRITE)).is_ok());
+    assert!(space.create(FIRST, shard(&mut core, READ_WRITE)).is_ok());
+    assert!(space.create(SECOND, shard(&mut core, READ_WRITE)).is_ok());
     let mut table = new_table(&memory);
     assert!(
         table
@@ -272,9 +275,9 @@ fn a_new_address_space_says_no_for_every_core() {
 #[test]
 fn a_core_that_never_joined_says_no_after_changes() {
     for cores in [1, MANY_CORES] {
-        let (memory, core) = last_core(cores);
+        let (memory, mut core) = last_core(cores);
         let mut space = space_on(&memory, SPACE_LENGTH);
-        assert!(space.create(FIRST, shard(&memory, READ_WRITE)).is_ok());
+        assert!(space.create(FIRST, shard(&mut core, READ_WRITE)).is_ok());
         assert!(space.set_permissions(&FIRST, READ_ONLY).is_ok());
         space.drop(&FIRST);
         let ranges = all_of(&space);
@@ -290,9 +293,9 @@ fn a_core_that_never_joined_says_no_after_changes() {
 
 #[test]
 fn an_address_space_made_by_new_says_no_for_every_core_after_changes() {
-    let (memory, _) = last_core(MANY_CORES);
+    let (memory, mut core) = last_core(MANY_CORES);
     let mut space = SoftwareAddressSpace::<View>::new(&memory).expect("an empty address space");
-    assert!(space.create(FIRST, shard(&memory, READ_WRITE)).is_ok());
+    assert!(space.create(FIRST, shard(&mut core, READ_WRITE)).is_ok());
     assert!(space.set_permissions(&FIRST, READ_ONLY).is_ok());
     space.drop(&FIRST);
     let ranges = all_of(&space);
@@ -303,7 +306,7 @@ fn an_address_space_made_by_new_says_no_for_every_core_after_changes() {
 
 #[test]
 fn each_address_space_of_a_machine_has_a_capability_of_its_own() {
-    let (memory, _) = last_core(MANY_CORES);
+    let (memory, mut core) = last_core(MANY_CORES);
     let first = space_on(&memory, SPACE_LENGTH);
     let second = space_on(&memory, SPACE_LENGTH);
     assert!(*first.as_capability() == first.as_capability().clone());
@@ -314,7 +317,7 @@ fn each_address_space_of_a_machine_has_a_capability_of_its_own() {
 
 #[test]
 fn an_address_space_made_by_new_covers_every_address() {
-    let (memory, _) = last_core(1);
+    let (memory, mut core) = last_core(1);
     let space = SoftwareAddressSpace::<View>::new(&memory).expect("an empty address space");
     assert_eq!(space.as_capability().len(), u64::MAX);
     assert_eq!(
@@ -349,10 +352,14 @@ fn keeps_what_it_joined_across_task_switches() {
 
 #[test]
 fn holds_every_change_that_fits() {
-    let (memory, _) = last_core(1);
+    let (memory, mut core) = last_core(1);
     let mut space = space_on(&memory, SPACE_LENGTH);
-    assert!(space.create(FIRST, shard(&memory, READ_WRITE)).is_ok());
-    assert!(space.create(FIRST * 2, shard(&memory, READ_WRITE)).is_ok());
+    assert!(space.create(FIRST, shard(&mut core, READ_WRITE)).is_ok());
+    assert!(
+        space
+            .create(FIRST * 2, shard(&mut core, READ_WRITE))
+            .is_ok()
+    );
     assert!(space.duplicate_within(&FIRST, FIRST * 4).is_ok());
     for offset in [1, SHARD_LENGTH / 2] {
         let start = FIRST * 4;
@@ -369,7 +376,7 @@ fn holds_every_change_that_fits() {
                 .create(
                     start + offset,
                     MemoryShard {
-                        backing: view_of(&memory, SHARD_LENGTH - offset),
+                        backing: view_of(&mut core, SHARD_LENGTH - offset),
                         permissions: READ_WRITE
                     }
                 )

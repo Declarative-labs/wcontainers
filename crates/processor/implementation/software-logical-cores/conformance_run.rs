@@ -1,11 +1,9 @@
-//! Runs the processor suite on software processors of one and of many cores, and checks how this one lends its cores.
-use std::sync::Barrier;
-use std::sync::atomic::Ordering;
-use std::thread;
-
+//! Runs the processor suite on software processors of one and of many cores, and checks how this one hands out its cores.
 use wcontainers_address_space::AddressSpace;
 use wcontainers_address_space_software_memory_management_unit::counted::Counted;
-use wcontainers_address_space_software_memory_management_unit::machine::SoftwareAddressSpace;
+use wcontainers_address_space_software_memory_management_unit::machine::{
+    SoftwareAddressSpace, SoftwareLogicalCore,
+};
 use wcontainers_address_space_software_memory_management_unit::platform::{
     StaticBytes, StaticMemoryOfMachine,
 };
@@ -14,7 +12,8 @@ use wcontainers_capability_table::CapabilityTable;
 use wcontainers_logical_core::LogicalCore;
 use wcontainers_machine::Machine;
 use wcontainers_processor::Processor;
-use wcontainers_processor_software_logical_cores::{NotHeld, SoftwareMachine, SoftwareProcessor};
+use wcontainers_processor_software_logical_cores::{SoftwareMachine, SoftwareProcessor};
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// The views the tests' machines make.
 type View = Counted<StaticBytes>;
@@ -34,17 +33,25 @@ fn kinds_of(cores: u64) -> Vec<u64> {
 
 /// Makes a machine of `cores` cores over fresh platform memory: its memory and its processor.
 fn machine_of(cores: u64) -> (StaticMemoryOfMachine, SoftwareProcessor<View>) {
-    let (memory, registry) = StaticMemoryOfMachine::over_static_memory(cores);
+    let (memory, registry, hosts) = StaticMemoryOfMachine::over_static_memory(cores);
     let Ok(table) = SoftwareMemoryCapabilityTable::<View>::new(&memory) else {
         panic!("no table")
     };
-    let processor = SoftwareProcessor::new(registry, &kinds_of(cores), &table);
+    let processor = SoftwareProcessor::new(registry, &kinds_of(cores), hosts, &table);
     (memory, processor)
 }
 
 /// Makes the processor of a machine of `cores` cores.
 fn processor(cores: u64) -> SoftwareProcessor<View> {
     machine_of(cores).1
+}
+
+/// Hands out the cores of the processor.
+fn cores_of(processor: SoftwareProcessor<View>) -> Vec<SoftwareLogicalCore<View>> {
+    let Ok(cores) = processor.into_cores() else {
+        panic!("the cores could not be handed out");
+    };
+    cores
 }
 
 mod one_core {
@@ -60,110 +67,32 @@ mod many_cores {
 }
 
 #[test]
-fn lists_each_core_once_under_its_number_with_the_kind_it_was_made_with() {
+fn hands_out_each_core_once_under_its_number_with_the_kind_it_was_made_with() {
     for cores in [1, MANY_CORES] {
-        let processor = processor(cores);
-        let Ok(listed) = processor.list_cores() else {
-            panic!("the cores could not be listed");
-        };
+        let handed: Vec<(u64, u64)> = cores_of(processor(cores))
+            .iter()
+            .map(|core| (core.core_index(), core.kind()))
+            .collect();
         assert_eq!(
-            listed,
+            handed,
             (u64::MIN..cores).zip(kinds_of(cores)).collect::<Vec<_>>()
         );
-        for (number, kind) in listed {
-            let Ok((lent, lent_kind, input)) =
-                processor.run_on_core(number, number, |core, input| {
-                    (core.core_index(), core.kind(), input)
-                })
-            else {
-                panic!("the work could not be run on core {number}");
-            };
-            assert_eq!((lent, lent_kind, input), (number, kind, number));
-        }
-        for unlisted in [cores, u64::MAX] {
-            assert!(matches!(
-                processor.lend_core(unlisted, unlisted, |core, _| core.core_index()),
-                Err((NotHeld::NoSuchCore, returned)) if returned == unlisted
-            ));
-        }
     }
 }
 
 #[test]
-fn a_second_work_on_a_lent_core_is_refused() {
-    let processor = processor(MANY_CORES);
-    for (held, other) in [(MANY_CORES - 1, u64::MIN), (u64::MIN + 1, MANY_CORES - 1)] {
-        let inner = processor.run_on_core(held, (), |outer, ()| {
-            let again = processor.run_on_core(held, other, |_, input| input);
-            let other_core = processor.run_on_core(other, (), |core, ()| core.core_index());
-            (
-                outer.core_index(),
-                matches!(again, Err((NotHeld::Busy, returned)) if returned == other),
-                other_core.ok(),
-            )
-        });
-        let Ok((outer, refused, other_core)) = inner else {
-            panic!("core {held} was not lent")
+fn runs_the_work_on_the_core_it_is_called_on_and_returns_its_output() {
+    for mut core in cores_of(processor(MANY_CORES)) {
+        let number = core.core_index();
+        let Ok((ran_on, input)) = core.run(number, |core, input| (core.core_index(), input)) else {
+            panic!("a software core refused a run");
         };
-        assert!(outer == held && refused && other_core == Some(other));
-        assert!(
-            processor
-                .run_on_core(held, (), |core, ()| core.core_index())
-                .ok()
-                == Some(held)
-        );
+        assert_eq!((ran_on, input), (number, number));
     }
 }
 
 #[test]
-fn two_threads_never_hold_one_core() {
-    let processor = processor(MANY_CORES);
-    let mut refused = usize::MIN;
-    for round in u64::MIN..u64::from(u16::MAX >> u8::BITS) {
-        let number = round % MANY_CORES;
-        let barrier = Barrier::new(2);
-        let holding = std::sync::atomic::AtomicU8::new(u8::MIN);
-        let results: Vec<_> = thread::scope(|scope| {
-            let runs: Vec<_> = (0..2)
-                .map(|_| {
-                    scope.spawn(|| {
-                        barrier.wait();
-                        processor.run_on_core(number, (), |core, ()| {
-                            assert_eq!(
-                                holding.fetch_add(1, Ordering::SeqCst),
-                                u8::MIN,
-                                "two works hold core {number}"
-                            );
-                            thread::yield_now();
-                            holding.fetch_sub(1, Ordering::SeqCst);
-                            core.core_index()
-                        })
-                    })
-                })
-                .collect();
-            runs.into_iter().map(|run| run.join().unwrap()).collect()
-        });
-        refused += results
-            .iter()
-            .filter(|result| matches!(result, Err((NotHeld::Busy, ()))))
-            .count();
-        assert!(
-            results
-                .iter()
-                .any(|result| matches!(result, Ok(lent) if *lent == number))
-        );
-        assert!(
-            results
-                .iter()
-                .all(|result| matches!(result, Ok(lent) if *lent == number)
-                    || matches!(result, Err((NotHeld::Busy, ()))))
-        );
-    }
-    println!("rounds of two threads asking for one core at once: {refused} refused as busy");
-}
-
-#[test]
-fn a_later_work_finds_what_an_earlier_one_joined_on_the_core() {
+fn a_later_run_finds_what_an_earlier_one_joined_on_the_core() {
     let (memory, processor) = machine_of(MANY_CORES);
     let Ok(mut table) = SoftwareMemoryCapabilityTable::<View>::new(&memory) else {
         panic!("no table")
@@ -176,46 +105,73 @@ fn a_later_work_finds_what_an_earlier_one_joined_on_the_core() {
             .create(SPACE_LENGTH, space.as_capability().clone())
             .is_ok()
     );
+    let mut cores = cores_of(processor);
     for number in [u64::MIN + 1, MANY_CORES - 1] {
-        let joined = processor.run_on_core(number, &mut space, |core, space| {
+        let core = &mut cores[number as usize];
+        let joined = core.run(&mut space, |core, space| {
             core.set_memory_capabilities(&table, &mut [space])
         });
         assert!(joined.is_ok_and(|missing| missing.is_empty()));
-        let later = processor.run_on_core(number, (), |core, ()| {
-            core.set_memory_capabilities(&table, &mut [])
-        });
+        let later = core.run((), |core, ()| core.set_memory_capabilities(&table, &mut []));
         assert!(
             later.is_ok_and(|missing| missing.is_empty()),
             "core {number} forgot the address space it joined"
         );
     }
-    let never = processor.run_on_core(u64::MIN, (), |core, ()| {
-        core.set_memory_capabilities(&table, &mut [])
-    });
-    assert!(
-        never.is_ok_and(|missing| missing == vec![SPACE_LENGTH]),
+    let never = cores[u64::MIN as usize].set_memory_capabilities(&table, &mut []);
+    assert_eq!(
+        never,
+        vec![SPACE_LENGTH],
         "core 0 has the address space another core joined"
     );
 }
 
 #[test]
-fn a_machine_lends_its_processor_and_its_memory_of_one_machine() {
+fn each_core_allocates_zeroed_bytes_of_its_own_and_takes_them_back_whole() {
+    const LENGTH: u64 = u8::BITS as u64;
+    let mut cores = cores_of(processor(MANY_CORES));
+    let mut views = Vec::new();
+    for (written, core) in cores.iter_mut().enumerate() {
+        let Ok(mut view) = core.allocate(LENGTH) else {
+            panic!("core {} made no allocation", core.core_index());
+        };
+        assert_eq!(view.len(), LENGTH);
+        assert_eq!(view.read_array_at::<{ u8::BITS as usize }>(0), [0; 8]);
+        view.write_array_at(0, [written as u8 + 1; 8]);
+        views.push(view);
+    }
+    // Each allocation still holds what was written to it alone: no two cores' allocations share a byte.
+    for (written, view) in views.iter().enumerate() {
+        assert_eq!(
+            view.read_array_at::<{ u8::BITS as usize }>(0),
+            [written as u8 + 1; 8]
+        );
+    }
+    for (core, view) in cores.iter_mut().zip(views) {
+        core.deallocate(view);
+    }
+}
+
+#[test]
+fn a_machine_gives_its_processor_and_its_memory_of_one_machine() {
     for cores in [1, MANY_CORES] {
-        let (memory, registry) = StaticMemoryOfMachine::over_static_memory(cores);
-        let Some(machine) = SoftwareMachine::new(memory, registry, &kinds_of(cores)) else {
+        let (memory, registry, hosts) = StaticMemoryOfMachine::over_static_memory(cores);
+        let Some(machine) = SoftwareMachine::new(memory, registry, &kinds_of(cores), hosts) else {
             panic!("the machine could not be made");
         };
-        let Ok(listed) = machine.processor().list_cores() else {
-            panic!("the cores could not be listed");
-        };
+        let (memory, processor) = machine.into_parts();
+        let mut cores_handed = cores_of(processor);
         assert_eq!(
-            listed,
+            cores_handed
+                .iter()
+                .map(|core| (core.core_index(), core.kind()))
+                .collect::<Vec<_>>(),
             (u64::MIN..cores).zip(kinds_of(cores)).collect::<Vec<_>>()
         );
-        let Ok(space) = SoftwareAddressSpace::<View>::new(machine.memory()) else {
+        let Ok(space) = SoftwareAddressSpace::<View>::new(&memory) else {
             panic!("an address space could not be made from the machine's memory");
         };
-        let Ok(mut table) = SoftwareMemoryCapabilityTable::<View>::new(machine.memory()) else {
+        let Ok(mut table) = SoftwareMemoryCapabilityTable::<View>::new(&memory) else {
             panic!("no table")
         };
         assert!(
@@ -223,11 +179,12 @@ fn a_machine_lends_its_processor_and_its_memory_of_one_machine() {
                 .create(u64::MIN, space.as_capability().clone())
                 .is_ok()
         );
-        let Ok(missing) = machine.processor().run_on_core(cores - 1, (), |core, ()| {
-            core.set_memory_capabilities(&table, &mut [])
-        }) else {
-            panic!("the work could not be run on the last core");
+        let Some(last) = cores_handed.last_mut() else {
+            panic!("the machine has no core");
         };
-        assert_eq!(missing, vec![u64::MIN]);
+        assert_eq!(
+            last.set_memory_capabilities(&table, &mut []),
+            vec![u64::MIN]
+        );
     }
 }

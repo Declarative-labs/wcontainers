@@ -1,21 +1,25 @@
 //! The tests every implementation of wcontainers-memory-capability-table runs, written against its traits alone.
 //!
-//! Each suite function takes a machine's memory, which it makes its tables from, and a maker of address spaces of that memory.
+//! Each suite function takes a machine's memory, which it makes its tables from, a maker of address spaces of that memory and a
+//! core of that machine, which allocates the memory of the shards it places.
 
 use wcontainers_address_space::{AddressSpace, AddressSpaceCapability};
 use wcontainers_capability_table::{
     CapabilityTable, CreateError, DuplicateFromError, DuplicateWithinError,
 };
+use wcontainers_logical_core::LogicalCore;
 use wcontainers_memory::Memory;
 use wcontainers_memory_capability_table::{MemoryCapabilityTable, PlacementError};
 use wcontainers_memory_shard::{DataPermission, MemoryPermissions, MemoryShard};
 use wcontainers_volatile_bytes::VolatileBytes;
 
-/// A machine's memory, with a maker of empty address spaces of a given length made from it.
-pub struct TableMakers<M, NewSpace> {
+/// A machine's memory, with a maker of empty address spaces of a given length made from it, and a core of the same machine.
+pub struct TableMakers<M, NewSpace, Core> {
     pub memory: M,
     /// Makes an empty address space of the memory's machine that covers the given number of addresses.
     pub new_space: NewSpace,
+    /// Allocates the memory of the shards the suite places.
+    pub core: Core,
 }
 
 /// The capability of an address space of the table's kind.
@@ -81,7 +85,7 @@ fn finds_nothing<M: Memory, Table: MemoryCapabilityTable<M>>(table: &Table, addr
 
 /// Checks that a new table places no address space anywhere.
 pub fn holds_nothing_when_new<M: Memory, Table: MemoryCapabilityTable<M>>(
-    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace, impl LogicalCore<M, Table>>,
 ) {
     let table: Table = new_table(&makers.memory);
     for address in [u64::MIN, space_lengths()[0], u64::MAX] {
@@ -95,11 +99,12 @@ pub fn finds_a_placed_address_space_at_each_of_its_addresses<
     M: Memory,
     Table: MemoryCapabilityTable<M>,
 >(
-    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace, impl LogicalCore<M, Table>>,
 ) {
     let TableMakers {
         memory,
         mut new_space,
+        ..
     } = makers;
     let mut table: Table = new_table(&memory);
     let [long, short] = space_lengths();
@@ -129,11 +134,12 @@ pub fn finds_a_placed_address_space_at_each_of_its_addresses<
 /// Checks that an address space is refused as taken at a placed one's start, as an overlap over its addresses, and placed right
 /// beside it; each refused capability comes back.
 pub fn refuses_an_address_space_over_a_placed_one<M: Memory, Table: MemoryCapabilityTable<M>>(
-    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace, impl LogicalCore<M, Table>>,
 ) {
     let TableMakers {
         memory,
         mut new_space,
+        ..
     } = makers;
     let mut table: Table = new_table(&memory);
     let [long, short] = space_lengths();
@@ -185,11 +191,12 @@ pub fn refuses_an_address_space_over_a_placed_one<M: Memory, Table: MemoryCapabi
 
 /// Checks that a dropped address space is no longer found and the others stay.
 pub fn drops_an_address_space<M: Memory, Table: MemoryCapabilityTable<M>>(
-    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace, impl LogicalCore<M, Table>>,
 ) {
     let TableMakers {
         memory,
         mut new_space,
+        ..
     } = makers;
     let mut table: Table = new_table(&memory);
     let [long, short] = space_lengths();
@@ -228,11 +235,12 @@ pub fn drops_an_address_space<M: Memory, Table: MemoryCapabilityTable<M>>(
 
 /// Checks that address spaces of two lengths placed at a second start are found at both, and refused over others.
 pub fn places_one_address_space_at_two_starts<M: Memory, Table: MemoryCapabilityTable<M>>(
-    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace, impl LogicalCore<M, Table>>,
 ) {
     let TableMakers {
         memory,
         mut new_space,
+        ..
     } = makers;
     let mut table: Table = new_table(&memory);
     let [long, short] = space_lengths();
@@ -276,11 +284,12 @@ pub fn places_one_address_space_at_two_starts<M: Memory, Table: MemoryCapability
 /// Checks that an address space of another table of the machine is placed here only where it fits, and the other table keeps
 /// it.
 pub fn places_an_address_space_of_another_table<M: Memory, Table: MemoryCapabilityTable<M>>(
-    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace, impl LogicalCore<M, Table>>,
 ) {
     let TableMakers {
         memory,
         mut new_space,
+        ..
     } = makers;
     let (mut table, mut other): (Table, Table) = (new_table(&memory), new_table(&memory));
     let [long, short] = space_lengths();
@@ -332,18 +341,19 @@ pub fn keeps_the_capability_of_an_address_space_that_changes<
     M: Memory,
     Table: MemoryCapabilityTable<M>,
 >(
-    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace>,
+    makers: TableMakers<M, impl FnMut(&M, u64) -> Table::AddressSpace, impl LogicalCore<M, Table>>,
 ) {
     let TableMakers {
         memory,
         mut new_space,
+        mut core,
     } = makers;
     let mut table: Table = new_table(&memory);
     let [long, short] = space_lengths();
     let mut space = new_space(&memory, long);
     assert!(table.create(long, space.as_capability().clone()).is_ok());
-    let Ok(backing) = memory.allocate(short) else {
-        panic!("the memory could not make {short} bytes");
+    let Ok(backing) = core.allocate(short) else {
+        panic!("the core could not allocate {short} bytes");
     };
     assert_eq!(backing.len(), short);
     let shard = MemoryShard {
