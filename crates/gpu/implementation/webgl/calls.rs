@@ -1,7 +1,6 @@
-//! A context for unit tests that records every call the back end makes (the method's name and its scalar
-//! arguments, in order) and then calls the wrapped context's own method; written by a script from the OpenGL ES
-//! crate's trait, one method a method. It also holds the back end to its rule that only GL values that differ
-//! are set: a call setting a piece of context state to the value the last call set it to is noted as
+//! A context for unit tests that looks at every call the back end makes (the method's name and its scalar
+//! arguments) and then calls the wrapped context's own method; written by a script from the OpenGL ES crate's
+//! trait, one method a method. It holds the back end to its rule that only GL values that differ are set: a call setting a piece of context state to the value the last call set it to is noted as
 //! redundant, and a context dropped with such a call fails its test. Only state no other call changes behind
 //! the set is judged: a deletion forgets the bindings it may undo, and a call setting several indexed values
 //! at once forgets each of them, so nothing is judged from a value the context may no longer hold. The pieces
@@ -9,7 +8,7 @@
 //! masks, faces, offsets, clip control, vertex arrays); the bindings of units, samplers, framebuffers and
 //! programs and the stencil functions, operations and masks are set again by the copy and upload routes
 //! (1,735 active units, 727 textures, 377 framebuffers, 354 samplers, 196 stencil functions, 102 programs,
-//! 23 stencil masks and 18 stencil operations over the suite, run 47), so they are recorded but not judged.
+//! 23 stencil masks and 18 stencil operations over the suite, run 47), so they are not judged.
 
 use std::collections::BTreeMap;
 use core::cell::RefCell;
@@ -18,11 +17,9 @@ use wcontainers_opengl_es::{CompressedPixelUnpack, OpenGlEs, PixelPack, PixelUnp
 /// A piece of context state: the setting call's family and the arguments that pick the piece.
 type Piece = (&'static str, Vec<String>);
 
-/// A context whose calls are recorded.
+/// A context whose calls are looked at.
 pub(crate) struct Recorded<O> {
     pub(crate) inner: O,
-    /// Each call: the method's name and its scalar arguments, each as its `Debug` text.
-    pub(crate) calls: RefCell<Vec<(&'static str, Vec<String>)>>,
     /// The value each known piece of state was last set to.
     state: RefCell<BTreeMap<Piece, Vec<String>>>,
     /// The calls that set a piece of state to the value it held.
@@ -33,7 +30,6 @@ impl<O> Recorded<O> {
     pub(crate) fn new(inner: O) -> Recorded<O> {
         Recorded {
             inner,
-            calls: RefCell::new(Vec::new()),
             state: RefCell::new(BTreeMap::new()),
             redundant: RefCell::new(Vec::new()),
         }
@@ -41,12 +37,6 @@ impl<O> Recorded<O> {
 
     fn note(&self, name: &'static str, args: Vec<String>) {
         self.judge(name, &args);
-        self.calls.borrow_mut().push((name, args));
-    }
-
-    /// The calls recorded since the last take, which empties the record.
-    pub(crate) fn take(&self) -> Vec<(&'static str, Vec<String>)> {
-        self.calls.take()
     }
 
     /// Notes `name(args)` as redundant where it sets a known piece of state to the value it holds,
@@ -113,7 +103,7 @@ impl<O> Drop for Recorded<O> {
                 redundant.is_empty(),
                 "{} calls set GL state to the value it held: {:?}",
                 redundant.len(),
-                &redundant
+                redundant
             );
         }
     }
