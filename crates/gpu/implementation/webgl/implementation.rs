@@ -2617,7 +2617,7 @@ fn stencil_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &TextureRef, dst: &Region,
             gpu.gl.uniform1ui(program.bit, bit);
             gpu.gl.stencil_func(gles::ALWAYS, reference, 0xff);
             gpu.gl.stencil_mask(u32::from(mask));
-            gpu.values.stencil_func = [(gles::ALWAYS, reference as u8, 0xff); 2];
+            gpu.values.stencil_func = ([gles::ALWAYS; 2], reference as u8, 0xff);
             gpu.values.stencil_write_mask = mask;
             own_draw(gpu);
         }
@@ -2740,11 +2740,11 @@ fn stencil_bits<O: OpenGlEs>(
     v.stencil_op = [keep; 2];
     for bit in 0..8 {
         let weight = f32::from(1u8 << bit) / 255.0;
-        let func = (gles::EQUAL, 1u8 << bit, 1u8 << bit);
+        let func = ([gles::EQUAL; 2], 1u8 << bit, 1u8 << bit);
         gpu.gl
-            .stencil_func(func.0, i32::from(func.1), u32::from(func.2));
+            .stencil_func(func.0[0], i32::from(func.1), u32::from(func.2));
         gpu.gl.blend_color(weight, weight, weight, weight);
-        gpu.values.stencil_func = [func; 2];
+        gpu.values.stencil_func = func;
         gpu.values.blend_color = [weight; 4];
         own_draw(gpu);
     }

@@ -24,8 +24,9 @@ pub(crate) struct GlValues {
     pub(crate) depth_func: u32,
     pub(crate) depth_mask: bool,
     pub(crate) stencil_test: bool,
-    /// Per face (front, back): compare, reference, read mask.
-    pub(crate) stencil_func: [(u32, u8, u8); 2],
+    /// The compare per face (front, back), then the reference and read mask both faces share
+    /// (WebGL takes no other).
+    pub(crate) stencil_func: ([u32; 2], u8, u8),
     /// Per face: fail, depth fail, pass.
     pub(crate) stencil_op: [[u32; 3]; 2],
     pub(crate) stencil_write_mask: u8,
@@ -61,7 +62,7 @@ impl GlValues {
             depth_func: gles::LESS,
             depth_mask: true,
             stencil_test: false,
-            stencil_func: [(gles::ALWAYS, 0, 0xff); 2],
+            stencil_func: ([gles::ALWAYS; 2], 0, 0xff),
             stencil_op: [[gles::KEEP; 3]; 2],
             stencil_write_mask: 0xff,
             cull: None,
@@ -319,13 +320,13 @@ pub(crate) fn depth_stencil(
         on
     ));
     if let Some(s) = &d.stencil {
-        let funcs = s.compare.map(|c| (c, reference, s.read_mask));
-        set_if!(v.stencil_func, funcs, |f: [(u32, u8, u8); 2]| {
-            if f[0] == f[1] {
-                gl.stencil_func(f[0].0, i32::from(f[0].1), u32::from(f[0].2));
+        let funcs = (s.compare, reference, s.read_mask);
+        set_if!(v.stencil_func, funcs, |(c, r, m): ([u32; 2], u8, u8)| {
+            if c[0] == c[1] {
+                gl.stencil_func(c[0], i32::from(r), u32::from(m));
             } else {
-                for (face, f) in [gles::FRONT, gles::BACK].into_iter().zip(f) {
-                    gl.stencil_func_separate(face, f.0, i32::from(f.1), u32::from(f.2));
+                for (face, c) in [gles::FRONT, gles::BACK].into_iter().zip(c) {
+                    gl.stencil_func_separate(face, c, i32::from(r), u32::from(m));
                 }
             }
         });
