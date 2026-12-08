@@ -8,10 +8,7 @@ use core::convert::Infallible;
 
 use crate::condition_flags::Nzcv;
 use crate::encoding::{RD, RM, RN};
-use crate::floating_point::{
-    ALTERNATE_HANDLING, FLUSH_HALF_TO_ZERO, FLUSH_TO_ZERO, INPUT_DENORMAL, INVALID_OPERATION,
-    TRAP_ENABLES,
-};
+use crate::floating_point::documented_bits::{FZ, FZ16, IDC, IOC, READ_CONTROLS, UNSTATED_CONTROLS};
 use crate::step::simulate_stated;
 use crate::{Exception, Instruction, Processor, ZERO_PROCESSOR};
 
@@ -125,7 +122,7 @@ fn precisions() -> [Precision; 3] {
             sign: 1 << 63,
             quiet: 1 << 51,
             exponent: 0x7FF0_0000_0000_0000,
-            flush: FLUSH_TO_ZERO,
+            flush: FZ,
             raises_denormal: true,
         },
         Precision {
@@ -145,7 +142,7 @@ fn precisions() -> [Precision; 3] {
             sign: 1 << 31,
             quiet: 1 << 22,
             exponent: 0x7F80_0000,
-            flush: FLUSH_TO_ZERO,
+            flush: FZ,
             raises_denormal: true,
         },
         Precision {
@@ -165,7 +162,7 @@ fn precisions() -> [Precision; 3] {
             sign: 1 << 15,
             quiet: 1 << 9,
             exponent: 0x7C00,
-            flush: FLUSH_HALF_TO_ZERO,
+            flush: FZ16,
             raises_denormal: false,
         },
     ]
@@ -285,8 +282,8 @@ fn compares_set_the_flags_of_the_order_of_the_values() {
                             && precision.raises_denormal
                             && (precision.is_denormal(first) || precision.is_denormal(second));
                         let status = KEPT
-                            | if invalid { INVALID_OPERATION } else { 0 }
-                            | if denormal { INPUT_DENORMAL } else { 0 };
+                            | if invalid { IOC } else { 0 }
+                            | if denormal { IDC } else { 0 };
                         let what = format!("{instruction:?} {first:#x} {second:#x} fpcr {fpcr:#x}");
                         assert_eq!(outcome, Some(Ok(None)), "{what}");
                         assert_eq!(after.condition_flags, to_flags(order), "{what}");
@@ -334,7 +331,7 @@ fn conditional_compares_take_the_immediate_where_the_condition_fails() {
                         assert_eq!(after.condition_flags, to_flags(order), "{what}");
                         assert_eq!(
                             after.floating_point_status,
-                            KEPT | if invalid { INVALID_OPERATION } else { 0 },
+                            KEPT | if invalid { IOC } else { 0 },
                             "{what}"
                         );
                     }
@@ -417,11 +414,10 @@ fn sign_operations_and_selects_write_the_bits_arm_gives() {
     }
 }
 
-/// ftype 10 is UNDEFINED, changing nothing; with any of FPCR's FEAT_AFP fields or trap enables set no step is stated,
-/// and the processor is left as it was:
+/// ftype 10 is UNDEFINED, changing nothing:
 /// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCMP--Floating-point-quiet-compare--scalar--
 #[test]
-fn an_undefined_ftype_and_an_unstated_control_change_nothing() {
+fn an_undefined_ftype_changes_nothing() {
     for instruction in precisions()
         .iter()
         .flat_map(|precision| precision.instructions)
@@ -435,24 +431,87 @@ fn an_undefined_ftype_and_an_unstated_control_change_nothing() {
         assert_eq!(after.vector_registers[0], ABOVE, "{instruction:?}");
         assert_eq!(after.floating_point_status, KEPT, "{instruction:?}");
         assert_eq!(after.condition_flags, NO_FLAGS, "{instruction:?}");
+    }
+}
+
+/// With any one of FPCR's FEAT_AFP fields FIZ<0>, AH<1>, NEP<2> or trap enables IOE<8>, DZE<9>, OFE<10>, UFE<11>,
+/// IXE<12>, IDE<15> set, named here from Arm's register description, no step is stated and the processor is left as it
+/// was; with any other single bit set that these instructions do not read (all but FZ16, RMode, FZ and DN), the step is
+/// the one with FPCR zero:
+/// https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register
+#[test]
+fn a_feature_field_or_trap_enable_states_no_step() {
+    let mut unstated = 0;
+    for instruction in precisions()
+        .iter()
+        .flat_map(|precision| precision.instructions)
+    {
+        for (name, bit) in UNSTATED_CONTROLS {
+            let (outcome, after) = run(instruction, &[], 1, 2, bit, NO_FLAGS);
+            assert_eq!(outcome, None, "{instruction:?} {name}");
+            assert_eq!(after.vector_registers[0], ABOVE, "{instruction:?} {name}");
+            assert_eq!(after.floating_point_status, KEPT, "{instruction:?} {name}");
+            assert_eq!(after.condition_flags, NO_FLAGS, "{instruction:?} {name}");
+            unstated += 1;
+        }
+        let (outcome, after) = run(instruction, &[], 1, 2, 0, NO_FLAGS);
+        assert!(matches!(outcome, Some(Ok(None))), "{instruction:?}");
+        let unread = UNSTATED_CONTROLS
+            .iter()
+            .fold(READ_CONTROLS, |bits, (_, bit)| bits | bit);
         for bit in (0..u64::BITS).map(|shift| 1_u64 << shift) {
-            if (ALTERNATE_HANDLING | TRAP_ENABLES) & bit == 0 {
+            if unread & bit != 0 {
                 continue;
             }
-            let (outcome, after) = run(instruction, &[], 1, 2, bit, NO_FLAGS);
-            assert_eq!(outcome, None, "{instruction:?} fpcr {bit:#x}");
-            assert_eq!(
-                after.vector_registers[0], ABOVE,
-                "{instruction:?} fpcr {bit:#x}"
-            );
-            assert_eq!(
-                after.floating_point_status, KEPT,
-                "{instruction:?} fpcr {bit:#x}"
-            );
-            assert_eq!(
-                after.condition_flags, NO_FLAGS,
-                "{instruction:?} fpcr {bit:#x}"
-            );
+            let (other_outcome, mut other) = run(instruction, &[], 1, 2, bit, NO_FLAGS);
+            assert_eq!(other.floating_point_control, bit);
+            other.floating_point_control = 0;
+            assert_eq!(other_outcome, outcome, "{instruction:?} fpcr {bit:#x}");
+            assert_eq!(other, after, "{instruction:?} fpcr {bit:#x}");
         }
+    }
+    assert_eq!(unstated, 3 * 9 * 9);
+}
+
+/// FCMP and FCMPE with zero compare Vn with +0.0, never with a register: with V0, the register bits 20:16 would name,
+/// holding 2.0, 1.0 still compares greater (NZCV 0010):
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCMP--Floating-point-quiet-compare--scalar--
+#[test]
+fn a_compare_with_zero_reads_no_second_register() {
+    for (instruction, one, two) in [
+        (
+            Instruction::FcmpImmediateDouble,
+            1.0_f64.to_bits(),
+            2.0_f64.to_bits(),
+        ),
+        (
+            Instruction::FcmpeImmediateDouble,
+            1.0_f64.to_bits(),
+            2.0_f64.to_bits(),
+        ),
+        (
+            Instruction::FcmpImmediateSingle,
+            u64::from(1.0_f32.to_bits()),
+            u64::from(2.0_f32.to_bits()),
+        ),
+        (Instruction::FcmpeImmediateHalf, 0x3C00, 0x4000),
+    ] {
+        let fixed = instruction.to_fixed_bits();
+        assert_eq!(fixed.value & (0x1F << 16), 0, "{instruction:?}");
+        let word = fixed.value | (1 << 5);
+        let mut processor = ZERO_PROCESSOR;
+        processor.vector_registers[0] = u128::from(two);
+        processor.vector_registers[1] = u128::from(one);
+        assert_eq!(
+            simulate_stated(instruction, &mut processor, word),
+            Some(Ok(None)),
+            "{instruction:?}"
+        );
+        assert_eq!(
+            processor.condition_flags,
+            to_flags(Some(Ordering::Greater)),
+            "{instruction:?}"
+        );
+        assert_eq!(processor.floating_point_status, 0, "{instruction:?}");
     }
 }

@@ -27,6 +27,8 @@ use crate::registers::{read_register, write_register};
 use crate::{Exception, Instruction, Processor};
 
 pub mod arithmetic;
+#[cfg(test)]
+pub(crate) mod documented_bits;
 pub mod lanes;
 pub mod moves;
 

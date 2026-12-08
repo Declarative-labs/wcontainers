@@ -9,9 +9,8 @@ use core::cmp::Ordering;
 use core::convert::Infallible;
 
 use crate::encoding::{Field, RD, RM, RN};
-use crate::floating_point::{
-    DEFAULT_NAN, FLUSH_TO_ZERO, INEXACT, INPUT_DENORMAL, INVALID_OPERATION, OVERFLOW,
-    ROUNDING_MODE_SHIFT, UNDERFLOW,
+use crate::floating_point::documented_bits::{
+    DN, FZ, IDC, IOC, IXC, OFC, READ_CONTROLS, RMODE_SHIFT, UFC, UNSTATED_CONTROLS,
 };
 use crate::step::simulate_stated;
 use crate::{Instruction, ZERO_PROCESSOR};
@@ -156,7 +155,7 @@ impl Format {
                 (0, _) | (1, false) | (2, true) => nearest,
                 _ => largest,
             };
-            return (result, OVERFLOW | INEXACT);
+            return (result, OFC | IXC);
         }
         let (_, mn, en) = decoded(nearest, self.fraction, self.exponent);
         let exact = compare(m, e, mn, en);
@@ -187,9 +186,9 @@ impl Format {
         };
         // Toward zero never reaches infinity; a directed step past the largest normal value overflows.
         if !self.is_finite(result) {
-            return (result, OVERFLOW | INEXACT);
+            return (result, OFC | IXC);
         }
-        let flags = if inexact { INEXACT } else { 0 } | if tiny && inexact { UNDERFLOW } else { 0 };
+        let flags = if inexact { IXC } else { 0 } | if tiny && inexact { UFC } else { 0 };
         (result, flags)
     }
 }
@@ -240,7 +239,7 @@ fn multiplies_round_the_exact_product_in_each_mode() {
         for &a in &values {
             for &b in &values {
                 for rmode in 0..4 {
-                    let fpcr = rmode << ROUNDING_MODE_SHIFT;
+                    let fpcr = rmode << RMODE_SHIFT;
                     let (result, flags) = format.expected(a, b, rmode);
                     let what = format!("{:?} {a:#x} {b:#x} rmode {rmode}", format.instructions[0]);
                     assert_eq!(
@@ -279,14 +278,14 @@ fn special_operands_give_what_arm_gives() {
             signaling,
             0,
             signaling | (1 << 51),
-            INVALID_OPERATION,
+            IOC,
         ),
         (
             signaling,
             quiet,
             0,
             signaling | (1 << 51),
-            INVALID_OPERATION,
+            IOC,
         ),
         // Two signaling NaNs: the first, made quiet.
         (
@@ -294,21 +293,23 @@ fn special_operands_give_what_arm_gives() {
             0x7FF0_0000_0000_0005,
             0,
             signaling | (1 << 51),
-            INVALID_OPERATION,
+            IOC,
         ),
         (other_quiet, quiet, 0, other_quiet, 0),
         (one, other_quiet, 0, other_quiet, 0),
-        (one, signaling, DEFAULT_NAN, default, INVALID_OPERATION),
-        (infinity, zero, 0, default, INVALID_OPERATION),
+        (one, signaling, DN, default, IOC),
+        (infinity, zero, 0, default, IOC),
         (
             negative_zero,
             infinity | (1 << 63),
             0,
             default,
-            INVALID_OPERATION,
+            IOC,
         ),
         (infinity, one | (1 << 63), 0, infinity | (1 << 63), 0),
         (zero, one | (1 << 63), 0, negative_zero, 0),
+        // An infinity times a negative zero: the default NaN keeps no sign.
+        (infinity, negative_zero, 0, default, IOC),
         (negative_zero, negative_zero, 0, zero, 0),
     ];
     for (a, b, fpcr, expected, flags) in cases {
@@ -340,32 +341,51 @@ fn flush_to_zero_flushes_denormal_operands_and_tiny_products() {
         (1 << 51, KEPT)
     );
     let (_, flags) = run(Instruction::FmulDouble, smallest_normal, third, 0);
-    assert_eq!(flags, KEPT | UNDERFLOW | INEXACT);
+    assert_eq!(flags, KEPT | UFC | IXC);
     assert_eq!(
         run(
             Instruction::FmulDouble,
             smallest_normal,
             half,
-            FLUSH_TO_ZERO
+            FZ
         ),
-        (0, KEPT | UNDERFLOW)
+        (0, KEPT | UFC)
     );
     assert_eq!(
         run(
             Instruction::FmulDouble,
             smallest_normal | (1 << 63),
             half,
-            FLUSH_TO_ZERO
+            FZ
         ),
-        (1 << 63, KEPT | UNDERFLOW)
+        (1 << 63, KEPT | UFC)
     );
     assert_eq!(
-        run(Instruction::FmulDouble, 1, 1.0_f64.to_bits(), FLUSH_TO_ZERO),
-        (0, KEPT | INPUT_DENORMAL)
+        run(Instruction::FmulDouble, 1, 1.0_f64.to_bits(), FZ),
+        (0, KEPT | IDC)
     );
     assert_eq!(
         run(Instruction::FmulDouble, 1, 1.0_f64.to_bits(), 0),
         (1, KEPT)
+    );
+    // A denormal second operand is flushed with Input Denormal too.
+    assert_eq!(
+        run(Instruction::FmulDouble, 1.0_f64.to_bits(), 1, FZ),
+        (0, KEPT | IDC)
+    );
+    // The smallest normal value is no denormal: FZ keeps it, raising nothing.
+    assert_eq!(
+        run(Instruction::FmulDouble, smallest_normal, 1.0_f64.to_bits(), FZ),
+        (u128::from(smallest_normal), KEPT)
+    );
+    assert_eq!(
+        run(
+            Instruction::FmulSingle,
+            u64::from(f32::MIN_POSITIVE.to_bits()),
+            u64::from(1.0_f32.to_bits()),
+            FZ
+        ),
+        (u128::from(f32::MIN_POSITIVE.to_bits()), KEPT)
     );
 }
 
@@ -374,22 +394,22 @@ fn flush_to_zero_flushes_denormal_operands_and_tiny_products() {
 /// UNDEFINED.
 #[test]
 fn half_precision_products_and_an_undefined_ftype() {
-    let fpcr_up = 1 << ROUNDING_MODE_SHIFT;
+    let fpcr_up = 1 << RMODE_SHIFT;
     assert_eq!(
         run(Instruction::FmulHalf, 0x3E00, 0x3E00, 0),
         (0x4080, KEPT)
     );
     assert_eq!(
         run(Instruction::FmulHalf, 0x3C01, 0x3C01, 0),
-        (0x3C02, KEPT | INEXACT)
+        (0x3C02, KEPT | IXC)
     );
     assert_eq!(
         run(Instruction::FmulHalf, 0x3C01, 0x3C01, fpcr_up),
-        (0x3C03, KEPT | INEXACT)
+        (0x3C03, KEPT | IXC)
     );
     assert_eq!(
         run(Instruction::FmulHalf, 0x7BFF, 0x4000, 0),
-        (0x7C00, KEPT | OVERFLOW | INEXACT)
+        (0x7C00, KEPT | OFC | IXC)
     );
     assert_eq!(
         run(Instruction::FnmulHalf, 0x3E00, 0x3E00, 0),
@@ -432,7 +452,7 @@ fn directed(format: &Format, sign: bool, m: u128, e: i64, nearest: u64, rmode: u
         3 if exact == Ordering::Less => toward(nearest),
         _ => nearest,
     };
-    (result, if exact == Ordering::Equal { 0 } else { INEXACT })
+    (result, if exact == Ordering::Equal { 0 } else { IXC })
 }
 
 /// SCVTF and UCVTF of a 32-bit and a 64-bit register, as an integer and with fraction bits, give in each rounding mode
@@ -534,7 +554,7 @@ fn conversions_from_integers_round_in_each_mode() {
                             let mut processor = ZERO_PROCESSOR;
                             processor.general_purpose_registers[1] = x;
                             processor.vector_registers[0] = u128::MAX;
-                            processor.floating_point_control = rmode << ROUNDING_MODE_SHIFT;
+                            processor.floating_point_control = rmode << RMODE_SHIFT;
                             processor.floating_point_status = KEPT;
                             let what =
                                 format!("{instruction:?} {x:#x} scale {scale} rmode {rmode}");
@@ -588,7 +608,7 @@ fn half_precision_from_integers() {
             }
             let mut processor = ZERO_PROCESSOR;
             processor.general_purpose_registers[1] = x;
-            processor.floating_point_control = rmode << ROUNDING_MODE_SHIFT;
+            processor.floating_point_control = rmode << RMODE_SHIFT;
             assert_eq!(
                 simulate_stated(instruction, &mut processor, word),
                 Some(Ok(None)),
@@ -601,23 +621,23 @@ fn half_precision_from_integers() {
         };
     assert_eq!(
         run_half(I::UcvtfIntegerImmediate32ToHalf, 2049, None, 0),
-        (0x6800, INEXACT)
+        (0x6800, IXC)
     );
     assert_eq!(
         run_half(I::UcvtfIntegerImmediate32ToHalf, 2049, None, 1),
-        (0x6801, INEXACT)
+        (0x6801, IXC)
     );
     assert_eq!(
         run_half(I::ScvtfIntegerImmediate64ToHalf, 65520, None, 0),
-        (0x7C00, OVERFLOW | INEXACT)
+        (0x7C00, OFC | IXC)
     );
     assert_eq!(
         run_half(I::ScvtfIntegerImmediate64ToHalf, 65520, None, 3),
-        (0x7BFF, INEXACT)
+        (0x7BFF, IXC)
     );
     assert_eq!(
         run_half(I::ScvtfFixedPointImmediate64ToHalf, 1, Some(0), 0),
-        (0, UNDERFLOW | INEXACT)
+        (0, UFC | IXC)
     );
     assert_eq!(
         run_half(I::ScvtfIntegerImmediate32ToHalf, 0xFFFF_FFFE, None, 0),
@@ -630,16 +650,16 @@ fn half_precision_from_integers() {
 /// 2^26 - 4 toward zero as singles.
 #[test]
 fn a_product_rounding_up_to_a_power_of_two_carries_into_the_exponent() {
-    let toward_zero = 3 << ROUNDING_MODE_SHIFT;
+    let toward_zero = 3 << RMODE_SHIFT;
     let (below, above) = (((1_u64 << 27) - 1) as f64, ((1_u64 << 27) + 1) as f64);
     let (below, above) = (below.to_bits(), above.to_bits());
     assert_eq!(
         run(Instruction::FmulDouble, below, above, 0),
-        (0x4350_0000_0000_0000, KEPT | INEXACT)
+        (0x4350_0000_0000_0000, KEPT | IXC)
     );
     assert_eq!(
         run(Instruction::FmulDouble, below, above, toward_zero),
-        (0x434F_FFFF_FFFF_FFFF, KEPT | INEXACT)
+        (0x434F_FFFF_FFFF_FFFF, KEPT | IXC)
     );
     let (below, above) = (
         u64::from(8191.0_f32.to_bits()),
@@ -647,10 +667,114 @@ fn a_product_rounding_up_to_a_power_of_two_carries_into_the_exponent() {
     );
     assert_eq!(
         run(Instruction::FmulSingle, below, above, 0),
-        (0x4C80_0000, KEPT | INEXACT)
+        (0x4C80_0000, KEPT | IXC)
     );
     assert_eq!(
         run(Instruction::FmulSingle, below, above, toward_zero),
-        (0x4C7F_FFFF, KEPT | INEXACT)
+        (0x4C7F_FFFF, KEPT | IXC)
     );
+}
+
+/// Sets the word's fields (each five bits at its shift), puts V1 and X1 to the first operand, V2 and SP to the second,
+/// and steps under FPCR: the outcome, the processor before and the processor after.
+fn stepped(
+    instruction: Instruction<Infallible>,
+    fields: &[(u32, u32)],
+    first: u64,
+    second: u64,
+    fpcr: u64,
+) -> (
+    Option<Result<Option<u64>, crate::Exception>>,
+    crate::Processor<()>,
+    crate::Processor<()>,
+) {
+    let word = fields
+        .iter()
+        .fold(instruction.to_fixed_bits().value, |word, (shift, value)| {
+            (word & !(0x1F << shift)) | (value << shift)
+        });
+    let mut processor = ZERO_PROCESSOR;
+    processor.vector_registers[0] = u128::MAX;
+    processor.vector_registers[1] = u128::from(first);
+    processor.vector_registers[2] = u128::from(second);
+    processor.general_purpose_registers[1] = first;
+    processor.stack_pointer = second;
+    processor.floating_point_control = fpcr;
+    processor.floating_point_status = KEPT;
+    let before = processor.clone();
+    let outcome = simulate_stated(instruction, &mut processor, word);
+    (outcome, before, processor)
+}
+
+/// With any one of FPCR's FEAT_AFP fields FIZ<0>, AH<1>, NEP<2> or trap enables IOE<8>, DZE<9>, OFE<10>, UFE<11>,
+/// IXE<12>, IDE<15> set, named here from Arm's register description, FMUL, FNMUL, SCVTF and UCVTF state no step and
+/// leave the processor as it was; with any other single bit set that they do not read (all but FZ16, RMode, FZ and DN),
+/// the step is the one with FPCR zero:
+/// https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register
+#[test]
+fn a_feature_field_or_trap_enable_states_no_step() {
+    use Instruction as I;
+    // Rd<4:0> 0, Rn<9:5> 1, Rm<20:16> 2, written from Arm's encodings.
+    let registers: &[(u32, u32)] = &[(0, 0), (5, 1), (16, 2)];
+    let integer: &[(u32, u32)] = &[(0, 0), (5, 1)];
+    let cases = [
+        (I::FmulDouble, registers, 1.5_f64.to_bits(), 3.0_f64.to_bits()),
+        (I::FnmulDouble, registers, 1.5_f64.to_bits(), 3.0_f64.to_bits()),
+        (
+            I::FmulSingle,
+            registers,
+            u64::from(1.5_f32.to_bits()),
+            u64::from(3.0_f32.to_bits()),
+        ),
+        (I::FnmulSingle, registers, u64::from(1.5_f32.to_bits()), 1),
+        (I::FmulHalf, registers, 0x3E00, 0x4200),
+        (I::FnmulHalf, registers, 0x3E00, 0x0001),
+        (I::ScvtfIntegerImmediate64ToDouble, integer, 7, 0),
+        (I::UcvtfIntegerImmediate32ToSingle, integer, u64::MAX, 0),
+        (I::ScvtfIntegerImmediate32ToHalf, integer, 3, 0),
+        (I::UcvtfFixedPointImmediate64ToDouble, integer, 12, 0),
+        (I::ScvtfFixedPointImmediate64ToSingle, integer, 12, 0),
+    ];
+    let mut unstated = 0;
+    for (instruction, fields, first, second) in cases {
+        for (name, bit) in UNSTATED_CONTROLS {
+            let (outcome, before, after) = stepped(instruction, fields, first, second, bit);
+            assert_eq!(outcome, None, "{instruction:?} {name}");
+            assert_eq!(after, before, "{instruction:?} {name}");
+            unstated += 1;
+        }
+        let (outcome, _, after) = stepped(instruction, fields, first, second, 0);
+        assert_eq!(outcome, Some(Ok(None)), "{instruction:?}");
+        let unread = UNSTATED_CONTROLS
+            .iter()
+            .fold(READ_CONTROLS, |bits, (_, bit)| bits | bit);
+        for bit in (0..u64::BITS).map(|shift| 1_u64 << shift) {
+            if unread & bit != 0 {
+                continue;
+            }
+            let (other_outcome, _, mut other) = stepped(instruction, fields, first, second, bit);
+            other.floating_point_control = 0;
+            assert_eq!(other_outcome, outcome, "{instruction:?} fpcr {bit:#x}");
+            assert_eq!(other, after, "{instruction:?} fpcr {bit:#x}");
+        }
+    }
+    assert_eq!(unstated, 11 * 9);
+}
+
+/// SCVTF and UCVTF read register 31 as XZR, never SP: with SP holding 5, X31 converts as zero, +0.0:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SCVTF--scalar--integer---Signed-integer-convert-to-floating-point--scalar--
+#[test]
+fn a_conversion_reads_register_thirty_one_as_zero() {
+    use Instruction as I;
+    for instruction in [
+        I::ScvtfIntegerImmediate64ToDouble,
+        I::UcvtfIntegerImmediate64ToDouble,
+        I::ScvtfIntegerImmediate32ToSingle,
+        I::ScvtfFixedPointImmediate64ToDouble,
+    ] {
+        let (outcome, _, after) = stepped(instruction, &[(0, 0), (5, 31)], 9, 5, 0);
+        assert_eq!(outcome, Some(Ok(None)), "{instruction:?}");
+        assert_eq!(after.vector_registers[0], 0, "{instruction:?}");
+        assert_eq!(after.floating_point_status, KEPT, "{instruction:?}");
+    }
 }

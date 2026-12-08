@@ -2002,28 +2002,40 @@ fn equality_and_clone_of_processors_permissions_and_instructions_are_identity() 
 }
 
 /// The conversion between the verified code's flags and PSTATE's, which Verus cannot read, on all sixteen values, and
-/// the immediate's bits in PSTATE's order.
+/// the immediate's bits in PSTATE's order: an nzcv<3:0> immediate (CCMP, FCCMP) holds N<3>, Z<2>, C<1> and V<0>, written
+/// out here from Arm's encodings rather than taken from the model:
+/// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CCMP--immediate---Conditional-compare--immediate--
 #[test]
 fn every_flag_value_converts_to_its_bit_and_back() {
     use crate::condition_flags::{
         IMMEDIATE_CARRY, IMMEDIATE_NEGATIVE, IMMEDIATE_OVERFLOW, IMMEDIATE_ZERO, Nzcv,
     };
+    assert_eq!(
+        (
+            IMMEDIATE_NEGATIVE,
+            IMMEDIATE_ZERO,
+            IMMEDIATE_CARRY,
+            IMMEDIATE_OVERFLOW
+        ),
+        (0b1000, 0b0100, 0b0010, 0b0001)
+    );
+    let (negative, zero, carry, overflow) = (0b1000_u64, 0b0100_u64, 0b0010_u64, 0b0001_u64);
     let position = ConditionFlags::OVERFLOW.bits().trailing_zeros();
     for (immediate, flag) in [
-        (IMMEDIATE_NEGATIVE, ConditionFlags::NEGATIVE),
-        (IMMEDIATE_ZERO, ConditionFlags::ZERO),
-        (IMMEDIATE_CARRY, ConditionFlags::CARRY),
-        (IMMEDIATE_OVERFLOW, ConditionFlags::OVERFLOW),
+        (negative, ConditionFlags::NEGATIVE),
+        (zero, ConditionFlags::ZERO),
+        (carry, ConditionFlags::CARRY),
+        (overflow, ConditionFlags::OVERFLOW),
     ] {
         assert_eq!(u64::from(flag.bits() >> position), immediate);
     }
     for bits in 0..=ConditionFlags::all().bits() >> position {
         let immediate = u64::from(bits);
         let nzcv = Nzcv {
-            negative: immediate & IMMEDIATE_NEGATIVE != 0,
-            zero: immediate & IMMEDIATE_ZERO != 0,
-            carry: immediate & IMMEDIATE_CARRY != 0,
-            overflow: immediate & IMMEDIATE_OVERFLOW != 0,
+            negative: immediate & negative != 0,
+            zero: immediate & zero != 0,
+            carry: immediate & carry != 0,
+            overflow: immediate & overflow != 0,
         };
         let flags = ConditionFlags::from(nzcv);
         assert_eq!(flags.bits(), bits << position);
