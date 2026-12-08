@@ -3188,9 +3188,10 @@ pub fn a_draw_after_an_own_fetch_reads_its_views_levels() {
 }
 
 /// 16-bit floats and R11G11B10, which GL does not read back, read back as stored (NaN payloads,
-/// infinities and denormals included) through their bits drawn into the unsigned integer twin
-/// (`CopyThroughBuffer`): now, later, and into a buffer, from a region of a layer of a level.
-/// B5G6R5, which GL reads back as bytes, the same way (packed again on the host).
+/// infinities and denormals included): now, later, and into a buffer, from a region of a layer of
+/// a level. 16-bit floats from their host copy, with no draw; R11G11B10 through its bits drawn into
+/// the unsigned integer twin (`CopyThroughBuffer`); B5G6R5, which GL reads back as bytes, packed
+/// again on the host.
 pub fn half_floats_read_back_as_stored() {
     use crate::kit;
     let mut b = host::make();
@@ -3288,18 +3289,26 @@ pub fn half_floats_read_back_as_stored() {
             want,
             "{format:?} copied into a buffer"
         );
-        // 16-bit and packed floats through their bits drawn into a twin; B5G6R5 packed again on
-        // the host, each of the three reads.
+        // Packed floats through their bits drawn into a twin and B5G6R5 packed again on the host,
+        // each of the three reads; 16-bit floats with no draw at all.
+        let half = matches!(
+            format,
+            Format::R16Float | Format::Rg16Float | Format::Rgba16Float
+        );
         let (path, before) = if format == Format::B5g6r5Unorm {
             (SlowPath::FormatConverted, converted)
         } else {
             (SlowPath::CopyThroughBuffer, drawn)
         };
-        assert!(
-            b.slow_paths().counts[path as usize] >= before + 3,
-            "{format:?}: {path:?} counted {} times in three reads",
-            b.slow_paths().counts[path as usize] - before
-        );
+        let counted = b.slow_paths().counts[path as usize] - before;
+        if half {
+            assert_eq!(counted, 0, "{format:?}: read from its host copy");
+        } else {
+            assert!(
+                counted >= 3,
+                "{format:?}: {path:?} counted {counted} times in three reads"
+            );
+        }
         assert_eq!(b.status(), DeviceStatus::Ok);
         b.destroy(Object::Buffer(out));
         b.destroy(Object::Texture(t));
@@ -5441,10 +5450,17 @@ pub fn copies_within_one_subresource() {
         );
         b.destroy(Object::Texture(t));
     }
-    // Every copy but that of the texture kept on the host, which reads the region before it writes.
+    // Every copy but those of the textures kept on the host (RGB32F and the 16-bit floats), which
+    // read the region before they write.
+    let kept = [
+        Format::Rgb32Float,
+        Format::R16Float,
+        Format::Rg16Float,
+        Format::Rgba16Float,
+    ];
     assert_eq!(
         b.slow_paths().counts[SlowPath::CopyWithinTexture as usize] - before,
-        cases.len() as u64 - 1,
+        cases.iter().filter(|c| !kept.contains(&c.0)).count() as u64,
         "each copy through a texture counted"
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
