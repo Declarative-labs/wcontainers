@@ -9,7 +9,7 @@ use crate::condition_flags::{ConditionFlags, Nzcv};
 use crate::encoding::{Field, RT};
 use crate::exception::{AccessDirection, Exception, SystemAccess};
 use crate::operand::RegisterThirtyOne;
-use crate::registers::{read_register, write_register};
+use crate::registers::read_register;
 
 verus! {
 
@@ -324,7 +324,14 @@ fn to_listed_access(named: (u32, u32, u32, u32, u32)) -> (access: Option<SystemR
     let (op0, op1, crn, crm, op2) = named;
     if op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 0 {
         Some(SystemRegisterAccess::Held(HeldRegister::ConditionFlags))
-    } else if op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 1 {
+    } else if (op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 1)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 0 && op2 == 7)
+        || (op0 == 3 && op1 == 3 && crn == 14 && crm == 2 && op2 == 0)
+        || (op0 == 3 && op1 == 3 && crn == 14 && crm == 2 && op2 == 1)
+        || (op0 == 3 && op1 == 3 && crn == 14 && crm == 2 && op2 == 2)
+        || (op0 == 3 && op1 == 3 && crn == 14 && crm == 3 && op2 == 0)
+        || (op0 == 3 && op1 == 3 && crn == 14 && crm == 3 && op2 == 1)
+        || (op0 == 3 && op1 == 3 && crn == 14 && crm == 3 && op2 == 2) {
         Some(SystemRegisterAccess::Trapped)
     } else if op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 5 {
         Some(SystemRegisterAccess::Held(HeldRegister::DataIndependentTiming))
@@ -340,83 +347,43 @@ fn to_listed_access(named: (u32, u32, u32, u32, u32)) -> (access: Option<SystemR
         Some(SystemRegisterAccess::Held(HeldRegister::SoftwareThreadId))
     } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 0 && op2 == 3 {
         Some(SystemRegisterAccess::Fixed(FixedValue::ReadOnlyThreadId))
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 0 && op2 == 7 {
-        Some(SystemRegisterAccess::Trapped)
     } else if op0 == 3 && op1 == 3 && crn == 0 && crm == 0 && op2 == 1 {
         Some(SystemRegisterAccess::Fixed(FixedValue::CacheType))
     } else if op0 == 3 && op1 == 3 && crn == 0 && crm == 0 && op2 == 7 {
         Some(SystemRegisterAccess::Fixed(FixedValue::ZeroBlockSize))
     } else if op0 == 2 && op1 == 3 && crn == 0 && crm == 1 && op2 == 0 {
         Some(SystemRegisterAccess::ReadOnlyZero)
-    } else if op0 == 2 && op1 == 3 && crn == 0 && crm == 4 && op2 == 0 {
+    } else if (op0 == 2 && op1 == 3 && crn == 0 && crm == 4 && op2 == 0)
+        || (op0 == 2 && op1 == 3 && crn == 0 && crm == 5 && op2 == 0) {
         Some(SystemRegisterAccess::ReadsZero)
-    } else if op0 == 2 && op1 == 3 && crn == 0 && crm == 5 && op2 == 0 {
-        Some(SystemRegisterAccess::ReadsZero)
-    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 0 && op2 == 0 {
+    } else if (op0 == 3 && op1 == 3 && crn == 14 && crm == 0 && op2 == 0)
+        || (op0 == 3 && op1 == 3 && crn == 14 && crm == 0 && op2 == 1)
+        || (op0 == 3 && op1 == 3 && crn == 14 && crm == 0 && op2 == 2)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 0)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 1)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 2)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 4)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 5)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 3 && op2 == 0)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 3 && op2 == 1)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 4 && op2 == 0)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 4 && op2 == 1)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 4 && op2 == 2)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 4 && op2 == 3)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 6 && op2 == 0)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 6 && op2 == 1)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 6 && op2 == 2)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 6 && op2 == 3)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 12 && op2 == 0)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 12 && op2 == 1)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 12 && op2 == 2)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 14 && op2 == 0)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 14 && op2 == 1)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 14 && op2 == 2)
+        || (op0 == 3 && op1 == 0 && crn == 0 && crm == 0 && op2 == 0) {
         Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 0 && op2 == 1 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 0 && op2 == 2 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 2 && op2 == 0 {
-        Some(SystemRegisterAccess::Trapped)
-    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 2 && op2 == 1 {
-        Some(SystemRegisterAccess::Trapped)
-    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 2 && op2 == 2 {
-        Some(SystemRegisterAccess::Trapped)
-    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 3 && op2 == 0 {
-        Some(SystemRegisterAccess::Trapped)
-    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 3 && op2 == 1 {
-        Some(SystemRegisterAccess::Trapped)
-    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 3 && op2 == 2 {
-        Some(SystemRegisterAccess::Trapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 0 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 1 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 2 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 4 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 5 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 3 && op2 == 0 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 3 && op2 == 1 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 4 && op2 == 0 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 4 && op2 == 1 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 4 && op2 == 2 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 4 && op2 == 3 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 6 && op2 == 0 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 6 && op2 == 1 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 6 && op2 == 2 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 6 && op2 == 3 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 12 && op2 == 0 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 12 && op2 == 1 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 12 && op2 == 2 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 14 && op2 == 0 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 14 && op2 == 1 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 14 && op2 == 2 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 0 && crn == 0 && crm == 0 && op2 == 0 {
-        Some(SystemRegisterAccess::ReadTrapped)
-    } else if op0 == 3 && op1 == 0 && crn == 1 && crm == 0 && op2 == 0 {
-        Some(SystemRegisterAccess::Undefined)
-    } else if op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 2 {
+    } else if (op0 == 3 && op1 == 0 && crn == 1 && crm == 0 && op2 == 0)
+        || (op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 2) {
         Some(SystemRegisterAccess::Undefined)
     } else {
         None
@@ -772,10 +739,9 @@ pub fn simulate_system_register_move<LevelSpecific>(
     use SystemRegisterAccess as A;
     let field = SYSTEM_REGISTER.read(word);
     let number = RT.read(word);
+    // The value and NZCV are undecided (`to_undecided_registers`): the expectation compares neither, so the processor
+    // keeps them.
     if direction == AccessDirection::Read {
-        // The value and NZCV are undecided; the expectation compares neither.
-        processor.condition_flags = Nzcv::from(ConditionFlags::empty());
-        write_register(processor, number, 0, RegisterThirtyOne::ZeroRegister);
         return Ok(());
     }
     let register = match to_system_register_access(field) {
