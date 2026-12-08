@@ -314,4 +314,48 @@ mod tests {
             }
         }
     }
+
+    /// The SPIR-V built-ins a geometry shader takes (`BuiltIn`'s numbers, from the SPIR-V
+    /// specification): position, primitive id and the distances on either side, the invocation
+    /// as an input only, the layer and viewport as outputs only; any other on either side is
+    /// refused by that side.
+    #[test]
+    fn geometry_built_ins_are_taken_by_side() {
+        use spirv::BuiltIn as B;
+        let both = [
+            (B::Position, builtin::POSITION),
+            (B::PrimitiveId, builtin::PRIMITIVE_ID),
+            (B::ClipDistance, builtin::CLIP_DISTANCE),
+            (B::CullDistance, builtin::CULL_DISTANCE),
+        ];
+        let input = [(B::InvocationId, builtin::GS_INSTANCE_ID)];
+        let output = [(B::Layer, builtin::LAYER_INDEX), (B::ViewportIndex, builtin::VIEWPORT_INDEX)];
+        let mut taken = 0;
+        // Every built-in SPIR-V numbers up to the vendor ones, and a few past them.
+        for b in (0..64).chain(4400..4500).chain(5000..5400) {
+            for side in [Side::Input, Side::Output] {
+                let own: &[(B, u64)] = match side {
+                    Side::Input => &input,
+                    Side::Output => &output,
+                };
+                let want = both.iter().chain(own).find(|(x, _)| *x as u32 == b).map(|(_, v)| *v);
+                let got = builtin_of(b, side);
+                match want {
+                    Some(v) => {
+                        assert_eq!(got, Ok(v), "{b} input {}", side == Side::Input);
+                        taken += 1;
+                    }
+                    None => assert_eq!(
+                        got,
+                        Err(ConvertError::Unsupported(match side {
+                            Side::Input => crate::refusal::GEOMETRY_INPUT,
+                            Side::Output => crate::refusal::GEOMETRY_OUTPUT,
+                        })),
+                        "{b} input {}", side == Side::Input
+                    ),
+                }
+            }
+        }
+        assert_eq!(taken, 4 * 2 + 1 + 2);
+    }
 }

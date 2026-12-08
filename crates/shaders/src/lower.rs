@@ -37,6 +37,8 @@ use crate::variant::texel::{TexelBuffer, TexelPlace};
 pub(crate) mod evaluate;
 pub(crate) mod geometry;
 pub(crate) mod hull;
+#[cfg(test)]
+mod tests;
 
 type Result<T> = core::result::Result<T, ConvertError>;
 

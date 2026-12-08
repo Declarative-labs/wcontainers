@@ -318,3 +318,57 @@ pub(crate) fn finish(
     hull::call_domain_inputs(module, function)?;
     Ok((SourceStage::Domain, extras, Vec::new()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The SPIR-V built-ins a hull or domain shader takes (`BuiltIn`'s numbers, from the SPIR-V
+    /// specification): position, primitive id, invocation (the control point), patch vertices and
+    /// the tessellation coordinate as inputs only, both factor arrays on either side; any other is
+    /// refused by stage and side (a hull's input, a hull's output, a domain's anything).
+    #[test]
+    fn tessellation_built_ins_are_taken_by_side_and_refused_by_stage() {
+        use spirv::BuiltIn as B;
+        let input = [
+            (B::Position, builtin::POSITION),
+            (B::PrimitiveId, builtin::PRIMITIVE_ID),
+            (B::InvocationId, builtin::TESS_CONTROL_POINT_ID),
+            (B::PatchVertices, builtin::TESS_CONTROL_POINT_COUNT_IN),
+            (B::TessCoord, builtin::TESS_COORD),
+        ];
+        let both = [
+            (B::TessLevelOuter, builtin::TESS_FACTOR_OUTER),
+            (B::TessLevelInner, builtin::TESS_FACTOR_INNER),
+        ];
+        let mut taken = 0;
+        for stage in [SourceStage::Hull, SourceStage::Domain] {
+            for b in (0..64).chain(4400..4500).chain(5000..5400) {
+                for side in [Side::Input, Side::Output] {
+                    let own: &[(B, u64)] = match side {
+                        Side::Input => &input,
+                        Side::Output => &[],
+                    };
+                    let want = both.iter().chain(own).find(|(x, _)| *x as u32 == b).map(|(_, v)| *v);
+                    let got = builtin_of(b, side, stage);
+                    match want {
+                        Some(v) => {
+                            assert_eq!(got, Ok(v), "{stage:?} {b} input {}", side == Side::Input);
+                            taken += 1;
+                        }
+                        None => assert_eq!(
+                            got,
+                            Err(ConvertError::Unsupported(match (stage, side) {
+                                (SourceStage::Hull, Side::Input) => crate::refusal::HULL_INPUT,
+                                (SourceStage::Hull, Side::Output) => crate::refusal::HULL_OUTPUT,
+                                _ => crate::refusal::DOMAIN_INPUT,
+                            })),
+                            "{stage:?} {b} input {}", side == Side::Input
+                        ),
+                    }
+                }
+            }
+        }
+        assert_eq!(taken, 2 * (5 + 2 * 2));
+    }
+}
