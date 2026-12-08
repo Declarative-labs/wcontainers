@@ -2791,3 +2791,34 @@ Measured on ARM64 from fresh clones (logs in wcontainers-scratch/graphics-api-cr
   clippy 0, unit tests 95, Windows tests 4 of 4, plants mine46-cases 4 of 4 by name. EXPORT_NAMES is not held this way
   yet (its 2 and 8 exports are the brief's census of d3d11.dll and dxgi.dll exports, but no test reads them from the
   metadata).
+
+## Run 47 (2026-12-08): his main 4705e179e merged; check 46's blocking item and its siblings
+
+- His main 4705e179e ("tightened specs") is merged (1a111ad34). Nothing of this track implements or calls what it
+  changed (byte-source, kernel-core, logical-core, the broadcast groups); every owner file is byte-identical to his main.
+- Check 46's blocking item: the Mesa compiler suite's METHODS is held to the trait (`held::the_suites_methods_are_the_traits`
+  reads every `fn` of `pub trait MesaCompiler` taking `self` from interface.rs; METHODS must be exactly those, each
+  once). The check's plants M01 and M02 are caught by that test.
+- The sibling search, mechanical: list-plants.py (scratch r47/tools) writes for every list and count constant a test
+  side uses (crates gallium, mesa-compiler, opengl-es and the generator's Windows tests) the plants DUP (an entry unlike
+  the first replaced by the first), DROP (the last left out), UP and DOWN (a count one more, one less). Left out by
+  rule, as inputs or efforts and not statements: rooms and buffer sizes, bit and enumeration values, seeds, call
+  budgets, thread and round counts, fuzz input tables. New holds where a plant survived:
+  - Mesa: IMAGE_FORMATS held to the flat form's `enum wc_storage_format` (constants.rs's own text); the image limit
+    stated both ways (one image more than IMAGES_A_PROGRAM is refused); the texture levels computed by the halving rule
+    and stated by hand in a test (the listed LEVELS were an input both sides read, so no plant could show); the
+    "N checked" counters and prints, which no test asserted, removed.
+  - Gallium: MAP_FLAGS, MAP_WRITE, MAP_PERSISTENT, MAP_COHERENT held to Mesa's p_defines.h read at test time;
+    SLOT_CALLS's calls each once; PROGRAM_CALLS held to the trait's program kinds.
+  - OpenGL ES: OWN_ENTRIES held to the EGL glue's `struct Own`; the suite's second EGL count (EGL_METHODS) removed for
+    EGL_TRAIT_METHODS; NOT_FUZZED (always empty) removed; the fuzz line's counts computed from the counted vectors and
+    asserted, the helpers stated by hand in a test.
+  - Windows: EXPORT_NAMES held to the metadata (each export, folded, is a function the metadata imports from a library
+    the set serves: 2 and 8); the sets both C caller tests check held to reports/direct3d-11-written.txt.
+- The map usage test also asks each flag alone (PIPE_MAP_READ among them): the check's G01 and G04 are now caught by it.
+- Still open (plants that survive, each with its next step): Gallium RESOURCE_CHECKS and CAPS_CHECKS (failure-message
+  tables: remove them from the generator, the C check number is the message); FLAT_FILLED (hold to the cases
+  wc_caller_flat_filled answers); CAPS_SEEDS (state the property it exists for: every two fields differ in some seed,
+  and one seed fewer does not do); MIXED_VIEW (pass the member to wc_caller_mixed_view so its number reaches C); the
+  OpenGL ES WEBGL_NAMES (reached only by the browser run). Not started: the Gallium conformance suite and the generated
+  per-pointer hostile C caller.
