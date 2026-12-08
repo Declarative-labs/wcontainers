@@ -105,14 +105,16 @@ pub(crate) fn colliding(reciprocal: f32) -> Vec<u32> {
     }
 }
 
-/// [`colliding`]'s scan of every word, for a reciprocal other than 0.
+/// [`colliding`]'s scan of every word, for a reciprocal other than 0. A word is read as [`UNORM24`]
+/// reads it: the product with 2^24 - 1 cut to an integer e, and e - 1 where e samples to another
+/// float. (The read also asks that e - 1 sample to the float; where it does not, neither e nor e - 1
+/// is the word, which is listed either way.)
 fn scan(reciprocal: f32) -> Vec<u32> {
     let sampled = |c: u32| (c as f32 * reciprocal).to_bits();
     let read = |bits: u32| {
-        let e = ((f32::from_bits(bits) * Format::UNORM24_MAX as f32).round() as u32)
-            .min(Format::UNORM24_MAX);
-        if sampled(e) != bits && e.checked_sub(1).is_some_and(|below| sampled(below) == bits) {
-            e - 1
+        let e = (f32::from_bits(bits) * Format::UNORM24_MAX as f32) as u32;
+        if sampled(e) != bits {
+            e.wrapping_sub(1)
         } else {
             e
         }
@@ -504,5 +506,14 @@ out highp uvec4 o;
     #[test]
     fn every_24_bit_word_reads_back_as_itself_but_one_where_a_device_samples_the_product() {
         assert_eq!(check(product_reciprocal()), Wrong::default());
+    }
+
+    /// The words listed as colliding are those the read on the GPU gives as another word (the test
+    /// above measures it there): 0xfffffe alone under llvmpipe's product, none under the nearest
+    /// float.
+    #[test]
+    fn the_colliding_words_are_those_the_read_gives_as_another() {
+        assert_eq!(super::colliding(0.0), Vec::<u32>::new());
+        assert_eq!(super::scan(product_reciprocal()), vec![PRODUCT_COLLIDING]);
     }
 }
