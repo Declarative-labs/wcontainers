@@ -7891,23 +7891,28 @@ pub fn programs_compute_integer_unary_operations_and_conversions<B: Gpu>(mut b: 
     let program = b
         .create_program(&Program::Compute(&cs))
         .expect("create_program");
-    let storage = |binding, buffer: &B::Buffer, size| BindingEntry {
-        binding,
-        stages: StageSet::COMPUTE,
-        resource: BindingResource::StorageBuffer {
-            range: BufferRange {
-                buffer,
-                offset: 0,
-                size,
+    fn storage<B: Gpu>(binding: u32, buffer: &B::Buffer, size: u64) -> BindingEntry<'_, B> {
+        BindingEntry {
+            binding,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::StorageBuffer {
+                range: BufferRange {
+                    buffer,
+                    offset: 0,
+                    size,
+                },
+                writable: true,
             },
-            writable: true,
-        },
-    };
+        }
+    }
     let first = b
-        .create_binding_set(&[storage(161, &input, n * 4), storage(162, &outs, n * 44)])
+        .create_binding_set(&[
+            storage::<B>(161, &input, n * 4),
+            storage::<B>(162, &outs, n * 44),
+        ])
         .expect("create_binding_set");
     let second = b
-        .create_binding_set(&[storage(161, &other, n * 4)])
+        .create_binding_set(&[storage::<B>(161, &other, n * 4)])
         .expect("create_binding_set");
     b.dispatch(&DispatchCall {
         program: &program,
