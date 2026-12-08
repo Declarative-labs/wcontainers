@@ -13,7 +13,7 @@ use wcontainers_wasmtime_direct::DirectWasmtime;
 /// <https://webassembly.github.io/spec/core/exec/runtime.html#memory-instances>
 pub(crate) const WEBASSEMBLY_PAGE_BYTES: u64 = 1 << 16;
 /// The name a test module exports its own memory under, and its `memory.grow`.
-pub(crate) const OWN_MEMORY_EXPORT: &str = "memory";
+pub(crate) const OWN_MEMORY_EXPORT: &str = "own memory";
 pub(crate) const GROW_EXPORT: &str = "grow";
 /// The test module's one memory, the first, and its one function and type, the first.
 pub(crate) const OWN_MEMORY_INDEX: u32 = u32::MIN;

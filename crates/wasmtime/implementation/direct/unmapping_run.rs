@@ -99,13 +99,21 @@ fn own_memory_unmaps_each_reservation_it_moves_from() {
             left.push(before);
         }
     }
-    assert_eq!(left.len(), MOVES_TO_THREE_PAGES, "the moves, from {left:x?}");
+    assert_eq!(
+        left.len(),
+        MOVES_TO_THREE_PAGES,
+        "the moves, from {left:x?}"
+    );
     let maps = std::fs::read_to_string(MAPS).expect("the process's map");
     for base in left {
         let holding: Vec<&str> = maps
             .lines()
             .filter(|line| (addresses(line).0..addresses(line).1).contains(&base))
             .collect();
-        assert_eq!(holding, Vec::<&str>::new(), "mappings at {base:#x}, moved from");
+        assert_eq!(
+            holding,
+            Vec::<&str>::new(),
+            "mappings at {base:#x}, moved from"
+        );
     }
 }
