@@ -2316,6 +2316,207 @@ pub proof fn lemma_load_store_fault_keeps_registers<LevelSpecific>(
     reveal(pair_outcome);
 }
 
+/// Where a load or store's access goes in the model and how many bytes it moves, once its operands decode: the
+/// address its base register, or for a literal the program counter, and its offset give, with its top byte left out
+/// where TBI0 applies, and the bytes of every register it moves; none where an operand is UNDEFINED.
+pub open spec fn load_store_accessed<LevelSpecific>(
+    processor: Processor<LevelSpecific>,
+    word: u32,
+    operands: Seq<Operand>,
+    operation: LoadStoreOperation,
+) -> Option<(u64, nat)> {
+    match operands_addressed(processor, word, operands, operation.bytes) {
+        None => None,
+        Some((registers, _, base, offset)) => {
+            let address = match base {
+                None => accessed_address(processor.program_counter, offset as u64, Indexing::Offset) as u64,
+                Some((number, indexing)) => accessed_address(
+                    read_x(register_view(processor), number, RegisterThirtyOne::StackPointer),
+                    offset as u64,
+                    indexing,
+                ) as u64,
+            };
+            Some((branch_address(address), (operation.bytes as nat * data_count(operation.transfer, registers.len())) as nat))
+        },
+    }
+}
+
+/// Whether the address is one of the `total` bytes from the location, which run on from address zero past the last.
+pub open spec fn is_accessed_byte(location: u64, total: nat, address: u64) -> bool {
+    address.wrapping_sub(location) < total
+}
+
+/// Whether the changes are none, or one value assignment from the location of at most `total` bytes, and all `total`
+/// of them where the access completed.
+pub open spec fn is_one_access(changes: Seq<Assignment<PagePermission>>, location: u64, total: nat, completed: bool) -> bool {
+    changes.len() == 0 || (changes.len() == 1 && match changes[0] {
+        Assignment::ValueAssignment { start, bytes } => start == location && bytes.len() <= total && (completed ==> bytes.len()
+            == total),
+        Assignment::PermissionAssignment { .. } => false,
+    })
+}
+
+/// A load or store changes memory only inside the bytes its access reaches in the model ([`load_store_accessed`]):
+/// its changes are none, or one value assignment from the access's location, of all its bytes where it completes and of
+/// fewer (a store across a fault) where it does not; so after them every address keeps its permission, and every
+/// address outside those bytes holds what it held before.
+pub proof fn lemma_load_store_changes_only_accessed_bytes<LevelSpecific>(
+    processor: Processor<LevelSpecific>,
+    memory: Memory<PagePermission>,
+    word: u32,
+    operands: Seq<Operand>,
+    operation: LoadStoreOperation,
+    choices: LoadStoreChoices,
+    address: u64,
+)
+    ensures
+        ({
+            let outcome = load_store_outcome(processor, memory, word, operands, operation, choices);
+            match load_store_accessed(processor, word, operands, operation) {
+                Some((location, total)) => is_one_access(outcome.2, location, total, outcome.0 is Ok),
+                None => outcome.2.len() == 0,
+            }
+        }),
+        apply_all(memory, load_store_outcome(processor, memory, word, operands, operation, choices).2)(address).1 == memory(
+            address,
+        ).1,
+        (match load_store_accessed(processor, word, operands, operation) {
+            Some((location, total)) => !is_accessed_byte(location, total, address),
+            None => true,
+        }) ==> apply_all(memory, load_store_outcome(processor, memory, word, operands, operation, choices).2)(address)
+            == memory(address),
+{
+    let outcome = load_store_outcome(processor, memory, word, operands, operation, choices);
+    let changes = outcome.2;
+    let view = register_view(processor);
+    match operands_addressed(processor, word, operands, operation.bytes) {
+        None => {},
+        Some((registers, vector, base, offset)) => {
+            let (location, total) = load_store_accessed(processor, word, operands, operation)->Some_0;
+            if well_shaped(registers, vector, operation) {
+                match constrained(registers, vector, base, operation, choices) {
+                    Constrained::Runs { writeback, pair_order_reversed } => {
+                        reveal(accessed_outcome);
+                        let (base_value, accessed) = match base {
+                            None => (0u64, accessed_address(processor.program_counter, offset as u64, Indexing::Offset) as u64),
+                            Some((number, indexing)) => {
+                                let base_value = read_x(view, number, RegisterThirtyOne::StackPointer);
+                                (base_value, accessed_address(base_value, offset as u64, indexing) as u64)
+                            },
+                        };
+                        assert(location == branch_address(accessed));
+                        let tag = match choices.fault_address_tag {
+                            Some(tag) => tag,
+                            None => FaultAddressTag::KeepsTopByte,
+                        };
+                        lemma_transfer_one_access(
+                            view,
+                            memory,
+                            registers,
+                            vector,
+                            operation,
+                            choices,
+                            pair_order_reversed,
+                            accessed,
+                            location,
+                            tag,
+                            total,
+                        );
+                    },
+                    _ => {},
+                }
+            }
+            lemma_changes_confined(memory, changes, location, total, address);
+        },
+    }
+}
+
+/// The changes of an access once its address passed its checks are one access from its location of its `total` bytes,
+/// as [`is_one_access`] states.
+proof fn lemma_transfer_one_access(
+    view: RegisterView,
+    memory: Memory<PagePermission>,
+    registers: Seq<(u32, RegisterWidth)>,
+    vector: bool,
+    operation: LoadStoreOperation,
+    choices: LoadStoreChoices,
+    pair_order_reversed: bool,
+    address: u64,
+    location: u64,
+    tag: FaultAddressTag,
+    total: nat,
+)
+    requires
+        well_shaped(registers, vector, operation),
+        total == operation.bytes as nat * data_count(operation.transfer, registers.len()),
+    ensures
+        ({
+            let transferred = transfer_outcome(
+                view,
+                memory,
+                registers,
+                vector,
+                operation,
+                choices,
+                pair_order_reversed,
+                address,
+                location,
+                tag,
+                total,
+            );
+            is_one_access(transferred.2, location, total, transferred.0 is Ok)
+        }),
+{
+    reveal(well_shaped);
+    reveal(transfer_outcome);
+    let bytes = operation.bytes as nat;
+    match operation.transfer {
+        Transfer::Store => {
+            reveal(store_outcome);
+            let data = stored_bytes(view, registers, vector, bytes);
+            lemma_stored_bytes_length(view, registers, vector, bytes);
+            assert(bytes * registers.len() == total) by (nonlinear_arith)
+                requires
+                    total == bytes * registers.len(),
+            ;
+            lemma_first_fault_offset(memory, location, data.len(), AccessDirection::Write);
+        },
+        Transfer::StoreExclusive => {
+            reveal(store_exclusive_outcome);
+            lemma_stored_bytes_length(view, registers.drop_first(), false, bytes);
+            assert(registers.drop_first().len() == (registers.len() - 1) as nat);
+        },
+        Transfer::Atomic(_) => {
+            reveal(atomic_outcome);
+        },
+        Transfer::CompareAndSwapPair => {
+            reveal(pair_outcome);
+        },
+        _ => {},
+    }
+}
+
+/// No change, or one value assignment from the location of at most `total` bytes, keeps every permission, and every
+/// byte outside the `total` bytes from the location.
+proof fn lemma_changes_confined(
+    memory: Memory<PagePermission>,
+    changes: Seq<Assignment<PagePermission>>,
+    location: u64,
+    total: nat,
+    address: u64,
+)
+    requires
+        is_one_access(changes, location, total, false),
+    ensures
+        apply_all(memory, changes)(address).1 == memory(address).1,
+        !is_accessed_byte(location, total, address) ==> apply_all(memory, changes)(address) == memory(address),
+{
+    if changes.len() == 1 {
+        assert(changes.drop_last() =~= Seq::<Assignment<PagePermission>>::empty());
+        assert(apply_all(memory, changes.drop_last()) == memory);
+    }
+}
+
 /// The registers the access names.
 spec fn named(addressed: Addressed) -> Seq<(u32, RegisterWidth)> {
     addressed.registers@.take(addressed.count as int)

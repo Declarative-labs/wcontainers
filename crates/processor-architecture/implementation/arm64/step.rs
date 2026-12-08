@@ -41,8 +41,9 @@ use crate::listing::{listed_operands, listed_preceding, listed_reserved};
 use crate::load_store::{LoadStoreChoices, simulate_load_store, to_load_store_operation};
 #[cfg(verus_keep_ghost)]
 use crate::load_store::{
-    RegisterView, decoded_load_store, lemma_load_store_fault_keeps_registers, lemma_receives_none,
-    load_store_outcome, only_registers_changed, register_view,
+    RegisterView, decoded_load_store, is_accessed_byte, is_one_access, lemma_load_store_changes_only_accessed_bytes,
+    lemma_load_store_fault_keeps_registers, lemma_receives_none, load_store_accessed, load_store_outcome,
+    only_registers_changed, register_view,
 };
 use crate::memory::{read_byte, read_permission};
 use crate::operand::RegisterThirtyOne;
@@ -191,6 +192,43 @@ pub proof fn lemma_load_store_states_no_effect<L>(instruction: Instruction<Infal
     if !(instruction is MrsCtrEl0 || instruction is LevelSpecific) {
         crate::documented::lemma_load_store_is_undocumented(instruction);
     }
+}
+
+/// A decided load or store's step changes memory only inside the bytes its access reaches in the model
+/// ([`load_store_accessed`] of its listed operands): its changes are none, or one value assignment from the access's
+/// location, of all its bytes where it completes; so after them every address keeps its permission, and every address
+/// outside those bytes holds what it held before, whatever its outcome.
+pub proof fn lemma_load_store_step_changes_only_accessed_bytes<L>(
+    decided: Seq<(FixedBits, LoadStoreChoices)>,
+    instruction: Instruction<Infallible>,
+    before: Processor<L>,
+    memory: Memory<PagePermission>,
+    word: u32,
+    address: u64,
+)
+    ensures
+        ({
+            let effect = load_store_effect(decided, instruction, before, memory, word);
+            match load_store_accessed(before, word, listed_operands(instruction), decoded_load_store(fixed_bits(instruction))->Some_0) {
+                Some((location, total)) => is_one_access(effect.2, location, total, effect.0 is Ok),
+                None => effect.2.len() == 0,
+            }
+        }),
+        apply_all(memory, load_store_effect(decided, instruction, before, memory, word).2)(address).1 == memory(address).1,
+        (match load_store_accessed(before, word, listed_operands(instruction), decoded_load_store(fixed_bits(instruction))->Some_0) {
+            Some((location, total)) => !is_accessed_byte(location, total, address),
+            None => true,
+        }) ==> apply_all(memory, load_store_effect(decided, instruction, before, memory, word).2)(address) == memory(address),
+{
+    lemma_load_store_changes_only_accessed_bytes(
+        before,
+        memory,
+        word,
+        listed_operands(instruction),
+        decoded_load_store(fixed_bits(instruction))->Some_0,
+        decided_choices(decided, fixed_bits(instruction), 0)->Some_0,
+        address,
+    );
 }
 
 /// What the documented instruction does with this word, where its family's simulation is proven: integer, branch,
