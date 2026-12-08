@@ -4894,6 +4894,7 @@ name = "wcontainers-kernel"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "vstd",
  "wcontainers-abi",
  "wcontainers-executor",
 ]

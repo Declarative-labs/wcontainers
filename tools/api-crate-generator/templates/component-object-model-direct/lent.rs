@@ -237,8 +237,8 @@ impl Shadow {
                 PoolBlock { view: PointerBytes::new(config), address: block.expose_provenance(), class }
             }
         };
-        // No longer than the block: `length` is at most its class, which `narrow` requires.
-        let view = block.view.narrow(u64::MIN, length as u64);
+        // No longer than the block: `length` is at most its class, which `slice` requires.
+        let view = block.view.slice(u64::MIN, length as u64);
         Some(Shadow(Some(block), view))
     }
 
