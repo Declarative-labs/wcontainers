@@ -1498,13 +1498,9 @@ fn blit_resolve<O: OpenGlEs>(
     gpu.gl
         .blit_framebuffer(0, 0, w, h, 0, 0, w, h, mask, gles::NEAREST);
     gpu.applied.draw_framebuffer = Some(fb);
-    // Every texel of the level's one layer or slice is replaced.
-    let replaced = if host::slices(&dst.desc, mip) == 1 {
-        1 << mip
-    } else {
-        0
-    };
-    changed_on_gpu(dst, 1 << mip, replaced);
+    // The level's minimum mark stays: a resolve into a signed normalised level is never judged to
+    // have replaced it, so a later read of the level asks for a host copy read back, never less.
+    changed_on_gpu(dst, 1 << mip, 0);
 }
 
 /// A whole copy between multisampled textures of one format and sample count: GL ES 3.0 blits
@@ -6023,16 +6019,15 @@ fn write_texture_held<O: OpenGlEs>(
     let (pitch, per_layer) = (row_pitch as usize, rows_per_layer as usize);
     let snorm = format::signed_normalised(t.desc.format);
     let level = 1 << region.mip;
-    if t.host.is_some() && t.drawn.get() & level != 0 {
-        if host::covers_level(&t.desc, region.mip, corner, size) {
-            // Every texel of the level is the host's again. Whether it holds a minimum is the
-            // write's alone, which the marks below take.
-            t.drawn.set(t.drawn.get() & !level);
-        } else if t.minimum.get() & level == 0 {
-            // Texels drawn since are read back while a draw still reads them exactly, before the
-            // bytes written (which a draw may not read back exactly) join them.
-            let _ = host_current(gpu, t, level);
-        }
+    if host::covers_level(&t.desc, region.mip, corner, size) {
+        // Every texel of the level is the host's again. Whether it holds a minimum is the write's
+        // alone, which the marks below take.
+        t.drawn.set(t.drawn.get() & !level);
+    } else if t.minimum.get() & level == 0 {
+        // Texels drawn since are read back while a draw still reads them exactly, before the bytes
+        // written (which a draw may not read back exactly) join them; nothing where none were
+        // drawn or the texture keeps no host copy.
+        let _ = host_current(gpu, t, level);
     }
     let wrote_minimum =
         snorm && host::write_holds_minimum(&t.desc, corner, size, data, pitch, per_layer);
