@@ -3,6 +3,9 @@
 //! Each suite function takes a machine's memory, which it makes its address spaces from, and a core of that machine, which
 //! allocates its views.
 //!
+//! No start is a free choice: shards are placed end to end and each one is checked from the shard before it and the one after
+//! it, and each refused start reaches one byte into a held shard with room beside it, so a start one byte off is seen.
+//!
 //! The suite is plain code that Verus does not check, so before each call whose bounds are a requirement it checks them itself.
 
 use wcontainers_address_space::{AddressSpace, AddressSpaceCapability, MemoryError};
@@ -19,16 +22,28 @@ pub struct MemoryAndCore<M, Core> {
     pub core: Core,
 }
 
-/// How many shards of one length the tests fit side by side in the address space.
-const SHARDS_IN_SPACE: u64 = u8::BITS as u64;
+/// The length of the long shards the tests place: no multiple of a word, so an address space that rounds a shard's end is seen.
+const LONG_SHARD: u64 = u8::MAX as u64;
 
-/// The longest shard the tests place, so that a long address space does not ask for a long allocation.
-const LONGEST_SHARD: u64 = u8::MAX as u64 + 1;
+/// The length of a word, the middle length the tests place.
+const WORD: u64 = size_of::<u32>() as u64;
+
+/// Where the tests place their first shard: one long shard in, so that a shard fits before it.
+const FIRST_START: u64 = LONG_SHARD;
+
+/// A start far after the first shards, with room for a long shard and more between them.
+const FAR_START: u64 = u16::MAX as u64;
 
 /// What the tests' shards allow: reading and writing data, running nothing.
 const READ_WRITE: MemoryPermissions = MemoryPermissions {
     data: DataPermission::ReadWrite,
     execute: false,
+};
+
+/// What the shards that tests do not write allow: reading data and running it.
+const READ_AND_RUN: MemoryPermissions = MemoryPermissions {
+    data: DataPermission::Read,
+    execute: true,
 };
 
 /// Each data permission a shard may have.
@@ -47,24 +62,18 @@ fn every_permission() -> impl Iterator<Item = MemoryPermissions> {
     })
 }
 
-/// Returns the lengths of the shards the tests place: one byte, a word, and the longest.
-fn shard_lengths(length: u64) -> [u64; 3] {
-    [size_of::<u8>() as u64, size_of::<u32>() as u64, length]
+/// Returns the lengths of the shards the tests place: one byte, a word, and a long one.
+fn shard_lengths() -> [u64; 3] {
+    [size_of::<u8>() as u64, WORD, LONG_SHARD]
 }
 
-/// Makes an empty address space from the memory, with how many addresses it covers and the length of the longest shards the
-/// tests place in it.
-fn empty_space<M: Memory, Space: AddressSpace<M>>(memory: &M) -> (Space, u64, u64) {
+/// Makes an empty address space from the memory, with how many addresses it covers.
+fn empty_space<M: Memory, Space: AddressSpace<M>>(memory: &M) -> (Space, u64) {
     let Ok(space) = Space::new(memory) else {
         panic!("an empty address space could not be made");
     };
     let covered = space.as_capability().len();
-    let shard_length = (covered / SHARDS_IN_SPACE).min(LONGEST_SHARD);
-    assert!(
-        shard_length > size_of::<u32>() as u64,
-        "the suite needs an address space of more than {SHARDS_IN_SPACE} words"
-    );
-    (space, covered, shard_length)
+    (space, covered)
 }
 
 /// Makes a shard of a new allocation of `length` bytes that the core makes, with the permissions.
@@ -101,6 +110,63 @@ fn place<M: Memory, Space: AddressSpace<M>>(
         "the suite places a shard only where it lies within the address space"
     );
     space.create(start, shard)
+}
+
+/// Places new shards of the lengths end to end from `first`, checks each from its neighbours, and returns their starts.
+fn place_end_to_end<
+    M: Memory,
+    Capabilities: MemoryCapabilityTable<M>,
+    Core: LogicalCore<M, Capabilities>,
+    Space: AddressSpace<M>,
+>(
+    space: &mut Space,
+    core: &mut Core,
+    first: u64,
+    lengths: [u64; 3],
+    permissions: MemoryPermissions,
+) -> [u64; 3] {
+    let starts = lengths.map({
+        let mut next = first;
+        move |length| {
+            let start = next;
+            next += length;
+            start
+        }
+    });
+    for (start, length) in starts.into_iter().zip(lengths) {
+        let Ok(()) = place(space, start, shard(core, length, permissions)) else {
+            panic!("a shard could not be placed in a free part of the address space");
+        };
+    }
+    finds_end_to_end(space, starts, lengths, permissions);
+    starts
+}
+
+/// Checks that shards of the lengths are found end to end from their starts: each at its first and last address, the address
+/// after it starting the next, nothing just before the first or just after the last, and none held under an inside address.
+fn finds_end_to_end<M: Memory, Space: AddressSpace<M>>(
+    space: &Space,
+    starts: [u64; 3],
+    lengths: [u64; 3],
+    permissions: MemoryPermissions,
+) {
+    let [first, ..] = starts;
+    finds_nothing(space, first - 1);
+    for (index, (start, length)) in starts.into_iter().zip(lengths).enumerate() {
+        finds(space, start, start, length, permissions);
+        finds(space, start + length - 1, start, length, permissions);
+        match (starts.get(index + 1), lengths.get(index + 1)) {
+            (Some(&next), Some(&next_length)) => {
+                finds(space, start + length, next, next_length, permissions)
+            }
+            _ => finds_nothing(space, start + length),
+        }
+    }
+    let [.., last] = starts;
+    assert!(
+        space.get(&(last + 1)).is_none(),
+        "a shard is held under an address inside it, not under its start only"
+    );
 }
 
 /// Says whether two permissions are the same.
@@ -157,7 +223,7 @@ pub fn holds_nothing_when_new<
     machine: MemoryAndCore<M, Core>,
 ) {
     let MemoryAndCore { memory, .. } = machine;
-    let (mut space, covered, _) = empty_space::<M, Space>(&memory);
+    let (mut space, covered) = empty_space::<M, Space>(&memory);
     finds_nothing(&space, u64::MIN);
     finds_nothing(&space, covered - 1);
     assert!(space.get(&u64::MIN).is_none());
@@ -174,25 +240,19 @@ pub fn finds_a_placed_shard_at_each_of_its_addresses<
     machine: MemoryAndCore<M, Core>,
 ) {
     let MemoryAndCore { memory, mut core } = machine;
-    let (mut space, _, longest) = empty_space::<M, Space>(&memory);
-    let starts = [longest, longest * 3, longest * 5];
-    for (start, length) in starts.into_iter().zip(shard_lengths(longest)) {
-        assert!(place(&mut space, start, shard(&mut core, length, READ_WRITE)).is_ok());
-    }
-    for (start, length) in starts.into_iter().zip(shard_lengths(longest)) {
-        finds(&space, start, start, length, READ_WRITE);
-        finds(&space, start + length / 2, start, length, READ_WRITE);
-        finds(&space, start + length - 1, start, length, READ_WRITE);
-        finds_nothing(&space, start - 1);
-        finds_nothing(&space, start + length);
-        if length > 1 {
-            assert!(space.get(&(start + 1)).is_none());
-        }
-    }
+    let (mut space, _) = empty_space::<M, Space>(&memory);
+    let starts = place_end_to_end(
+        &mut space,
+        &mut core,
+        FIRST_START,
+        shard_lengths(),
+        READ_WRITE,
+    );
+    finds_end_to_end(&space, starts, shard_lengths(), READ_WRITE);
 }
 
-/// Checks that a shard is refused as taken where one is held, as an overlap over a held shard's addresses, and placed right
-/// beside it; each refused shard comes back.
+/// Checks that a shard is refused as taken where one is held, as an overlap that reaches one byte into a held shard from either
+/// side, and placed right beside it; each refused shard comes back.
 pub fn refuses_a_shard_over_a_held_one<
     M: Memory,
     Capabilities: MemoryCapabilityTable<M>,
@@ -202,39 +262,51 @@ pub fn refuses_a_shard_over_a_held_one<
     machine: MemoryAndCore<M, Core>,
 ) {
     let MemoryAndCore { memory, mut core } = machine;
-    let (mut space, _, length) = empty_space::<M, Space>(&memory);
-    let start = length * 2;
-    assert!(place(&mut space, start, shard(&mut core, length, READ_WRITE)).is_ok());
-    for other in shard_lengths(length) {
+    let (mut space, _) = empty_space::<M, Space>(&memory);
+    let start = FAR_START;
+    assert!(place(&mut space, start, shard(&mut core, LONG_SHARD, READ_WRITE)).is_ok());
+    for other in shard_lengths() {
         match place(&mut space, start, shard(&mut core, other, READ_WRITE)) {
             Err((CreateError::IdentifierTaken, returned)) => {
                 assert_eq!(returned.backing.len(), other);
             }
             _ => panic!("a shard placed where one is held was not refused as taken"),
         }
-        let mut overlapping = vec![start + length - 1];
-        if other > 1 {
-            overlapping.push(start - other + 1);
-        }
-        for at in overlapping {
-            match place(&mut space, at, shard(&mut core, other, READ_WRITE)) {
-                Err((CreateError::Failed(MemoryError::Overlap), returned)) => {
-                    assert_eq!(returned.backing.len(), other);
-                }
-                _ => panic!("a shard over a held one at {at:#x} was not refused as an overlap"),
+    }
+    let onto_its_last_byte = shard_lengths().map(|other| (start + LONG_SHARD - 1, other));
+    let onto_its_first_byte = [WORD, LONG_SHARD].map(|other| (start - other + 1, other));
+    for (at, other) in onto_its_last_byte.into_iter().chain(onto_its_first_byte) {
+        match place(&mut space, at, shard(&mut core, other, READ_WRITE)) {
+            Err((CreateError::Failed(MemoryError::Overlap), returned)) => {
+                assert_eq!(returned.backing.len(), other);
             }
+            _ => panic!("a shard over a held one at {at:#x} was not refused as an overlap"),
         }
     }
-    finds(&space, start, start, length, READ_WRITE);
-    let word = size_of::<u32>() as u64;
-    for at in [start - word, start + length] {
-        match place(&mut space, at, shard(&mut core, word, READ_WRITE)) {
-            Ok(()) => finds(&space, at, at, word, READ_WRITE),
-            Err((CreateError::Failed(MemoryError::OutOfMemory), _)) => finds_nothing(&space, at),
-            Err(_) => panic!("a shard right beside a held one was refused as taken or overlapping"),
+    finds(&space, start, start, LONG_SHARD, READ_WRITE);
+    let (before, just_before) = (start - WORD, start - 1);
+    match place(&mut space, before, shard(&mut core, WORD, READ_WRITE)) {
+        Ok(()) => finds(&space, just_before, before, WORD, READ_WRITE),
+        Err((CreateError::Failed(MemoryError::OutOfMemory), _)) => {
+            finds_nothing(&space, just_before)
         }
+        Err(_) => panic!("a shard right before a held one was refused as taken or overlapping"),
     }
-    finds(&space, start, start, length, READ_WRITE);
+    let (after, just_after) = (start + LONG_SHARD, start + LONG_SHARD);
+    match place(&mut space, after, shard(&mut core, WORD, READ_WRITE)) {
+        Ok(()) => finds(&space, just_after, after, WORD, READ_WRITE),
+        Err((CreateError::Failed(MemoryError::OutOfMemory), _)) => {
+            finds_nothing(&space, just_after)
+        }
+        Err(_) => panic!("a shard right after a held one was refused as taken or overlapping"),
+    }
+    finds(
+        &space,
+        start + LONG_SHARD - 1,
+        start,
+        LONG_SHARD,
+        READ_WRITE,
+    );
 }
 
 /// Checks that a shard of each length is placed where it ends at the last address.
@@ -247,9 +319,8 @@ pub fn places_a_shard_that_ends_at_the_last_address<
     machine: MemoryAndCore<M, Core>,
 ) {
     let MemoryAndCore { memory, mut core } = machine;
-    let (_, _, longest) = empty_space::<M, Space>(&memory);
-    for length in shard_lengths(longest) {
-        let (mut space, covered, _) = empty_space::<M, Space>(&memory);
+    for length in shard_lengths() {
+        let (mut space, covered) = empty_space::<M, Space>(&memory);
         let start = covered - length;
         match place(&mut space, start, shard(&mut core, length, READ_WRITE)) {
             Ok(()) => finds(&space, covered - 1, start, length, READ_WRITE),
@@ -259,8 +330,8 @@ pub fn places_a_shard_that_ends_at_the_last_address<
     }
 }
 
-/// Checks that a dropped shard is no longer found and is given back once, the others stay, and a drop where nothing is held
-/// changes nothing.
+/// Checks that a drop at an address inside a shard changes nothing, a dropped shard is no longer found and is given back once,
+/// and the others stay.
 pub fn drops_a_shard_and_gives_it_back<
     M: Memory,
     Capabilities: MemoryCapabilityTable<M>,
@@ -270,53 +341,49 @@ pub fn drops_a_shard_and_gives_it_back<
     machine: MemoryAndCore<M, Core>,
 ) {
     let MemoryAndCore { memory, mut core } = machine;
-    let (mut space, _, length) = empty_space::<M, Space>(&memory);
-    let starts = [length, length * 3, length * 5];
-    let permissions = MemoryPermissions {
-        data: DataPermission::Read,
-        execute: true,
-    };
-    for (start, shard_length) in starts.into_iter().zip(shard_lengths(length)) {
-        assert!(
-            place(
-                &mut space,
-                start,
-                shard(&mut core, shard_length, permissions)
-            )
-            .is_ok()
-        );
+    let (mut space, _) = empty_space::<M, Space>(&memory);
+    let lengths = shard_lengths();
+    let starts = place_end_to_end(&mut space, &mut core, FIRST_START, lengths, READ_AND_RUN);
+    let [first, middle, last] = starts;
+    for (start, length) in starts.into_iter().zip(lengths) {
+        for inside in start + 1..start + length {
+            space.drop(&inside);
+        }
     }
-    space.drop(&starts[1]);
-    finds_nothing(&space, starts[1]);
-    assert!(space.get(&starts[1]).is_none());
-    finds(&space, starts[0], starts[0], 1, permissions);
-    finds(&space, starts[2], starts[2], length, permissions);
-    space.drop(&(starts[2] + 1));
-    finds(&space, starts[2], starts[2], length, permissions);
+    finds_end_to_end(&space, starts, lengths, READ_AND_RUN);
+    assert!(
+        space.take_dropped_memory_shard().is_none(),
+        "a drop where no shard starts gave a shard back"
+    );
+    space.drop(&middle);
+    finds_nothing(&space, middle);
+    finds_nothing(&space, last - 1);
+    assert!(space.get(&middle).is_none());
+    finds(&space, first, first, size_of::<u8>() as u64, READ_AND_RUN);
+    finds(&space, last, last, LONG_SHARD, READ_AND_RUN);
     let Some((dropped_start, dropped)) = space.take_dropped_memory_shard() else {
         panic!("the dropped shard was not given back");
     };
-    assert_eq!(dropped_start, starts[1]);
-    assert_eq!(dropped.backing.len(), size_of::<u32>() as u64);
-    assert!(same_permissions(dropped.permissions, permissions));
+    assert_eq!(dropped_start, middle);
+    assert_eq!(dropped.backing.len(), WORD);
+    assert!(same_permissions(dropped.permissions, READ_AND_RUN));
     assert!(
         space.take_dropped_memory_shard().is_none(),
         "one dropped shard was given back twice"
     );
     // The dropped shard holds the whole allocation the core made for it, as ending an allocation requires; its length is the one
     // part of that requirement plain code can see.
-    assert_eq!(dropped.backing.len(), shard_lengths(length)[1]);
     core.deallocate(dropped.backing);
-    space.drop(&starts[0]);
-    finds_nothing(&space, starts[0]);
-    finds(&space, starts[2], starts[2], length, permissions);
-    assert!(place(&mut space, starts[0], shard(&mut core, length, READ_WRITE)).is_ok());
-    finds(&space, starts[0], starts[0], length, READ_WRITE);
+    space.drop(&first);
+    finds_nothing(&space, first);
+    finds(&space, last, last, LONG_SHARD, READ_AND_RUN);
+    assert!(place(&mut space, first, shard(&mut core, WORD, READ_WRITE)).is_ok());
+    finds(&space, middle, first, WORD, READ_WRITE);
     let Some((dropped_start, dropped)) = space.take_dropped_memory_shard() else {
         panic!("the second dropped shard was not given back");
     };
-    assert_eq!(dropped_start, starts[0]);
-    assert_eq!(dropped.backing.len(), 1);
+    assert_eq!(dropped_start, first);
+    assert_eq!(dropped.backing.len(), size_of::<u8>() as u64);
     assert!(space.take_dropped_memory_shard().is_none());
 }
 
@@ -330,17 +397,19 @@ pub fn sets_the_permissions_of_one_shard<
     machine: MemoryAndCore<M, Core>,
 ) {
     let MemoryAndCore { memory, mut core } = machine;
-    let (mut space, _, length) = empty_space::<M, Space>(&memory);
-    let (first, second) = (length, length * 2);
-    assert!(place(&mut space, first, shard(&mut core, length, READ_WRITE)).is_ok());
-    assert!(place(&mut space, second, shard(&mut core, length, READ_WRITE)).is_ok());
+    let (mut space, _) = empty_space::<M, Space>(&memory);
+    let lengths = [LONG_SHARD; 3];
+    let [before, changed, after] =
+        place_end_to_end(&mut space, &mut core, FIRST_START, lengths, READ_WRITE);
     let mut now = READ_WRITE;
     for permissions in every_permission() {
-        if space.set_permissions(&first, permissions).is_ok() {
+        if space.set_permissions(&changed, permissions).is_ok() {
             now = permissions;
         }
-        finds(&space, first + length - 1, first, length, now);
-        finds(&space, second, second, length, READ_WRITE);
+        finds(&space, changed, changed, LONG_SHARD, now);
+        finds(&space, changed + LONG_SHARD - 1, changed, LONG_SHARD, now);
+        finds(&space, before, before, LONG_SHARD, READ_WRITE);
+        finds(&space, after, after, LONG_SHARD, READ_WRITE);
     }
 }
 
@@ -354,18 +423,18 @@ pub fn splits_a_shard_in_two<
     machine: MemoryAndCore<M, Core>,
 ) {
     let MemoryAndCore { memory, mut core } = machine;
-    let (mut space, _, length) = empty_space::<M, Space>(&memory);
-    let read_only = MemoryPermissions {
-        data: DataPermission::Read,
-        execute: true,
-    };
-    for (slot, offset) in [u64::MIN + 1, length / 2, length - 1]
+    let (mut space, _) = empty_space::<M, Space>(&memory);
+    let starts = place_end_to_end(
+        &mut space,
+        &mut core,
+        FIRST_START,
+        [LONG_SHARD; 3],
+        READ_AND_RUN,
+    );
+    for (start, offset) in starts
         .into_iter()
-        .enumerate()
+        .zip([size_of::<u8>() as u64, WORD, LONG_SHARD - 1])
     {
-        let start = length * (slot as u64 * 2 + 1);
-        assert!(place(&mut space, start, shard(&mut core, length, read_only)).is_ok());
-        finds(&space, start + length - 1, start, length, read_only);
         let held = space.get(&start).map(|held| held.backing.len());
         assert!(
             held.is_some_and(|held| u64::MIN < offset && offset < held),
@@ -373,30 +442,35 @@ pub fn splits_a_shard_in_two<
         );
         match space.split(&start, offset) {
             Ok(()) => {
-                finds(&space, start, start, offset, read_only);
-                finds(&space, start + offset - 1, start, offset, read_only);
+                let rest = start + offset;
+                let rest_length = LONG_SHARD - offset;
+                finds(&space, start, start, offset, READ_AND_RUN);
+                finds(&space, start + offset - 1, start, offset, READ_AND_RUN);
+                finds(&space, rest, rest, rest_length, READ_AND_RUN);
                 finds(
                     &space,
-                    start + offset,
-                    start + offset,
-                    length - offset,
-                    read_only,
-                );
-                finds(
-                    &space,
-                    start + length - 1,
-                    start + offset,
-                    length - offset,
-                    read_only,
+                    start + LONG_SHARD - 1,
+                    rest,
+                    rest_length,
+                    READ_AND_RUN,
                 );
             }
-            Err(_) => finds(&space, start + length - 1, start, length, read_only),
+            Err(_) => {
+                finds(&space, start + offset, start, LONG_SHARD, READ_AND_RUN);
+                finds(
+                    &space,
+                    start + LONG_SHARD - 1,
+                    start,
+                    LONG_SHARD,
+                    READ_AND_RUN,
+                );
+            }
         }
     }
 }
 
 /// Checks that a shard is copied to a new start only where it fits, refused from nothing or onto a taken start, as an overlap
-/// over a held shard, and as outside the address space past its end.
+/// one byte into a held shard, and as outside the address space past its end.
 pub fn duplicates_a_shard_only_where_it_fits<
     M: Memory,
     Capabilities: MemoryCapabilityTable<M>,
@@ -406,40 +480,46 @@ pub fn duplicates_a_shard_only_where_it_fits<
     machine: MemoryAndCore<M, Core>,
 ) {
     let MemoryAndCore { memory, mut core } = machine;
-    let (mut space, covered, length) = empty_space::<M, Space>(&memory);
-    let (start, other) = (length, length * 3);
-    assert!(place(&mut space, start, shard(&mut core, length, READ_WRITE)).is_ok());
-    assert!(place(&mut space, other, shard(&mut core, length, READ_WRITE)).is_ok());
+    let (mut space, covered) = empty_space::<M, Space>(&memory);
+    let (start, other) = (FIRST_START, FAR_START);
+    for held in [start, other] {
+        assert!(place(&mut space, held, shard(&mut core, LONG_SHARD, READ_WRITE)).is_ok());
+    }
     assert!(matches!(
-        space.duplicate_within(&(start + 1), length * 5),
+        space.duplicate_within(&(start + 1), covered - LONG_SHARD),
         Err(DuplicateWithinError::NothingHeld)
     ));
     assert!(matches!(
         space.duplicate_within(&start, other),
         Err(DuplicateWithinError::IdentifierTaken)
     ));
-    for overlapping in [start + 1, other - length + 1] {
+    for overlapping in [start + LONG_SHARD - 1, other - LONG_SHARD + 1] {
         assert!(matches!(
             space.duplicate_within(&start, overlapping),
             Err(DuplicateWithinError::Failed(MemoryError::Overlap))
         ));
     }
+    let outside = covered - LONG_SHARD + 1;
     assert!(matches!(
-        space.duplicate_within(&start, covered - length + 1),
+        space.duplicate_within(&start, outside),
         Err(DuplicateWithinError::Failed(
             MemoryError::OutsideAddressSpace
         ))
     ));
-    finds_nothing(&space, covered - 1);
-    for new_start in [length * 5, length * 6] {
+    finds_nothing(&space, outside);
+    for (before, new_start) in [(start, start + LONG_SHARD), (other, other + LONG_SHARD)] {
         match space.duplicate_within(&start, new_start) {
-            Ok(()) => finds(
-                &space,
-                new_start + length - 1,
-                new_start,
-                length,
-                READ_WRITE,
-            ),
+            Ok(()) => {
+                finds(&space, new_start - 1, before, LONG_SHARD, READ_WRITE);
+                finds(&space, new_start, new_start, LONG_SHARD, READ_WRITE);
+                finds(
+                    &space,
+                    before + LONG_SHARD + LONG_SHARD - 1,
+                    new_start,
+                    LONG_SHARD,
+                    READ_WRITE,
+                );
+            }
             Err(DuplicateWithinError::Failed(MemoryError::OutOfMemory)) => {
                 finds_nothing(&space, new_start)
             }
@@ -448,8 +528,8 @@ pub fn duplicates_a_shard_only_where_it_fits<
             }
         }
     }
-    finds(&space, start, start, length, READ_WRITE);
-    finds(&space, other, other, length, READ_WRITE);
+    finds(&space, start, start, LONG_SHARD, READ_WRITE);
+    finds(&space, other, other, LONG_SHARD, READ_WRITE);
 }
 
 /// Checks that a shard of another address space of the same machine is copied only where it fits, and that the other one keeps
@@ -463,41 +543,50 @@ pub fn duplicates_a_shard_from_another_address_space<
     machine: MemoryAndCore<M, Core>,
 ) {
     let MemoryAndCore { memory, mut core } = machine;
-    let (mut space, covered, length) = empty_space::<M, Space>(&memory);
-    let (mut other, _, _) = empty_space::<M, Space>(&memory);
-    let word = size_of::<u32>() as u64;
-    let (held, from_long, from_short) = (length, length * 3, length * 5);
-    assert!(place(&mut space, held, shard(&mut core, length, READ_WRITE)).is_ok());
-    assert!(place(&mut other, from_long, shard(&mut core, length, READ_WRITE)).is_ok());
-    assert!(place(&mut other, from_short, shard(&mut core, word, READ_WRITE)).is_ok());
+    let (mut space, covered) = empty_space::<M, Space>(&memory);
+    let (mut other, _) = empty_space::<M, Space>(&memory);
+    let held = FIRST_START;
+    assert!(place(&mut space, held, shard(&mut core, LONG_SHARD, READ_WRITE)).is_ok());
+    let lengths = [LONG_SHARD, WORD, size_of::<u8>() as u64];
+    let [from_long, from_word, _] =
+        place_end_to_end(&mut other, &mut core, FIRST_START, lengths, READ_WRITE);
     assert!(matches!(
-        space.duplicate_from(&mut other, &(from_long + 1), length * 6),
+        space.duplicate_from(&mut other, &(from_long + 1), covered - LONG_SHARD),
         Err(DuplicateFromError::NothingHeld)
     ));
     assert!(matches!(
-        space.duplicate_from(&mut other, &from_long, held),
+        space.duplicate_from(&mut other, &from_word, held),
         Err(DuplicateFromError::IdentifierTaken)
     ));
     assert!(matches!(
-        space.duplicate_from(&mut other, &from_long, held + length - 1),
+        space.duplicate_from(&mut other, &from_long, held + LONG_SHARD - 1),
         Err(DuplicateFromError::Failed(MemoryError::Overlap))
     ));
+    let outside = covered - LONG_SHARD + 1;
     assert!(matches!(
-        space.duplicate_from(&mut other, &from_long, covered - length + 1),
+        space.duplicate_from(&mut other, &from_long, outside),
         Err(DuplicateFromError::Failed(MemoryError::OutsideAddressSpace))
     ));
-    for (from, shard_length, new_start) in [
-        (from_long, length, length * 4),
-        (from_short, word, length * 6),
+    finds_nothing(&space, outside);
+    for (from, length, new_start, before) in [
+        (from_long, LONG_SHARD, held + LONG_SHARD, Some(held)),
+        (from_word, WORD, FAR_START, None),
     ] {
         match space.duplicate_from(&mut other, &from, new_start) {
-            Ok(()) => finds(
-                &space,
-                new_start + shard_length - 1,
-                new_start,
-                shard_length,
-                READ_WRITE,
-            ),
+            Ok(()) => {
+                match before {
+                    Some(before) => finds(&space, new_start - 1, before, LONG_SHARD, READ_WRITE),
+                    None => finds_nothing(&space, new_start - 1),
+                }
+                finds(&space, new_start, new_start, length, READ_WRITE);
+                finds(
+                    &space,
+                    new_start + length - 1,
+                    new_start,
+                    length,
+                    READ_WRITE,
+                );
+            }
             Err(DuplicateFromError::Failed(MemoryError::OutOfMemory)) => {
                 finds_nothing(&space, new_start)
             }
@@ -507,9 +596,14 @@ pub fn duplicates_a_shard_from_another_address_space<
                 )
             }
         }
-        finds(&other, from, from, shard_length, READ_WRITE);
     }
-    finds(&space, held, held, length, READ_WRITE);
+    finds(&space, held + LONG_SHARD - 1, held, LONG_SHARD, READ_WRITE);
+    finds_end_to_end(
+        &other,
+        [from_long, from_word, from_word + WORD],
+        lengths,
+        READ_WRITE,
+    );
 }
 
 /// Checks that the length and the capability stay the same across changes, and that a clone of the capability equals it.
@@ -522,14 +616,15 @@ pub fn keeps_its_length_and_capability<
     machine: MemoryAndCore<M, Core>,
 ) {
     let MemoryAndCore { memory, mut core } = machine;
-    let (mut space, covered, length) = empty_space::<M, Space>(&memory);
+    let (mut space, covered) = empty_space::<M, Space>(&memory);
     let capability = space.as_capability().clone();
     assert!(capability == *space.as_capability());
     assert_eq!(capability.len(), covered);
-    assert!(place(&mut space, length, shard(&mut core, length, READ_WRITE)).is_ok());
-    let _ = space.split(&length, length / 2);
-    let _ = space.set_permissions(&length, READ_WRITE);
-    space.drop(&length);
+    let start = FIRST_START;
+    assert!(place(&mut space, start, shard(&mut core, LONG_SHARD, READ_WRITE)).is_ok());
+    let _ = space.split(&start, WORD);
+    let _ = space.set_permissions(&start, READ_AND_RUN);
+    space.drop(&start);
     assert_eq!(space.as_capability().len(), covered);
     assert!(capability == *space.as_capability());
 }
