@@ -52,6 +52,13 @@ The check's other findings:
 - Commit `d7c62d086`'s message has 12 words, over the rule. History is not rewritten (no force push); it is carried
   with `7aaa2de57`.
 
+Bar at `5d8ff44d0` (MEASURED, job `xw72-bar2`, a fresh clone): META 0, FMT 0 for 4 packages, CHECK 0 for 5, CLIPPY 0,
+DIRECT 0, SUITE 0. Direct crate 17, 16, 11, 9, 1 (`resource_limit`), 2 and 14 passed, 0 failed (1 ignored, the cost);
+pointer 19; executor 1, 23, 11, 9, 1, 26, 5, 4, 14, 22 passed, 0 failed. `resource_limit` alone 20 of 20 (`xw72-lim3`).
+Linter pairs in this track's files: 55, the same as run 71 (the first bar found `GROW_FAILED` defined twice; both test
+binaries now share `memory_grow.rs`). Security: no new `unsafe` line (direct crate 15, as before); no new dependency
+(rustix's `process` feature for the tests only).
+
 ## X2, 2026-12-08: his main with allocation on the logical core; own memories grow by moving
 
 His main `fec7cde45` merged (`dfc7cee0a`, no conflict). 117 files of his interface folders, 0 differ, also against his
