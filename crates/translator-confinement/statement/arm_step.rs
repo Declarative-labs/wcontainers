@@ -1358,7 +1358,6 @@ proof fn lemma_row_after_is_integer_step(lacking: Seq<FixedBits>, m: Machine, w:
     let q = row_after(lacking, k, p, w);
     let s = stepped_from(m, q, Seq::empty());
     let t = integer_step(p, m, w, row_operands(k), operation);
-    lemma_row_after_keeps(lacking, k, p, w);
     lemma_next_pc(m.pc);
     lemma_registers_from(m.x, 31);
     lemma_integer_write_is_rd(p, w, k);
