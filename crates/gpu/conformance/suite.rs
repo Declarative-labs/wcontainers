@@ -13149,4 +13149,16 @@ mod drifting {
         into.copy_from(0, &source, 4, usize::MAX);
         assert_eq!(source.len(), 8);
     }
+
+    /// An array read takes the bytes from its offset, zero for each past the end, then drifts once; an array write
+    /// drifts once, then keeps the bytes that land inside.
+    #[test]
+    fn arrays_read_and_written_by_value_drift_once() {
+        let mut bytes = Drifting::new(vec![1, 2, 3, 4]);
+        assert_eq!(bytes.read_array_at::<2>(1), [2, 3]);
+        assert_eq!(*bytes.bytes.borrow(), [2, 3, 4, 5]);
+        assert_eq!(bytes.read_array_at::<2>(3), [5, 0]);
+        bytes.write_array_at(3, [9, 9]);
+        assert_eq!(*bytes.bytes.borrow(), [4, 5, 6, 9]);
+    }
 }
