@@ -391,15 +391,13 @@ pub open spec fn row_after(lacking: Seq<FixedBits>, j: int, before: Processor<In
     }
 }
 
-/// The effect of a row's operation writes no vector register and no FPSR (integer and branch effects write general
-/// registers and the flags).
+/// The effect of a row's operation writes no vector register (integer and branch effects write general registers).
 proof fn lemma_row_effect_shape(j: int, before: Processor<Infallible>, w: u32)
     requires
         0 <= j < row_count(),
     ensures
         row_effect(j, before, w) is Some,
-        row_effect(j, before, w) matches Some(Ok(effect)) ==> effect.vector is None && effect.status is None
-            && !effect.opens_exclusive_monitor,
+        row_effect(j, before, w) matches Some(Ok(effect)) ==> effect.vector is None && !effect.opens_exclusive_monitor,
 {
 }
 

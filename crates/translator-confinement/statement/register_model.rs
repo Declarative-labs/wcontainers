@@ -382,6 +382,7 @@ proof fn lemma_add_outcome(p: Processor<Infallible>, w: u32, operands: Seq<Opera
         vstd::arithmetic::div_mod::lemma_small_mod(a as nat, pow2(64));
         vstd::arithmetic::div_mod::lemma_small_mod(b as nat, pow2(64));
         vstd::arithmetic::div_mod::lemma_small_mod(((a + b) % two_to_64()) as nat, pow2(64));
+        assert(effect->Ok_0.0 == Some((d as u32, ((a + b) % two_to_64()) as u64, RegisterThirtyOne::ZeroRegister)));
     }
 }
 
