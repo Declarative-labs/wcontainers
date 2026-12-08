@@ -897,7 +897,10 @@ mod tests {
         let mut copied = usize::MIN;
         for pages in 2..=COPYING_PAGES {
             let (base, before) = (made.as_ptr(), made.byte_size());
-            assert!(made.grow_to(pages * page).is_ok(), "a growth to {pages} pages");
+            assert!(
+                made.grow_to(pages * page).is_ok(),
+                "a growth to {pages} pages"
+            );
             if made.as_ptr() != base {
                 copied += before;
             }

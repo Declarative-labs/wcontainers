@@ -112,7 +112,10 @@ fn made(
 fn seen(store: &Store<()>, memory: &Memory) -> (u64, u8) {
     let mut byte = [u8::MIN];
     memory.read(store, usize::MIN, &mut byte).expect("a read");
-    (memory.data_size(store) as u64 / WEBASSEMBLY_PAGE_BYTES, byte[0])
+    (
+        memory.data_size(store) as u64 / WEBASSEMBLY_PAGE_BYTES,
+        byte[0],
+    )
 }
 
 /// A growth the kernel refuses gives -1 and leaves the size and bytes as they were, wherever the refusal falls; a module
@@ -169,7 +172,16 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
     ];
     for row in &rows {
         let (mut store, memory, grow) = made(&wasmtime, row.reserved_pages, row.may_move);
-        memory.write(&mut store, usize::MIN, &[MARK]).expect("a write");
+        memory
+            .write(&mut store, usize::MIN, &[MARK])
+            .expect("a write");
+        // A first call on a thread maps wasmtime's signal stack, so one runs before the limit: a growth of no pages.
+        assert_eq!(
+            grow.call(&mut store, u64::MIN).expect("a call"),
+            START_PAGES,
+            "memory.grow of no pages gives the size: {}",
+            row.name
+        );
         let limited = Limited::new(row.resource, row.room);
         let given = grow.call(&mut store, row.grown_pages);
         drop(limited);
@@ -205,7 +217,10 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
     let limited = Limited::new(Resource::Data, half_page);
     let refused = Instance::new(&mut store, &module, &[]).is_err();
     drop(limited);
-    assert!(refused, "an instance whose memory the kernel refuses to open");
+    assert!(
+        refused,
+        "an instance whose memory the kernel refuses to open"
+    );
     assert!(
         Instance::new(&mut store, &module, &[]).is_ok(),
         "an instance once the limit is lifted"
