@@ -683,6 +683,9 @@ impl<V: CachedView> SoftwareMemoryCapabilityTable<V> {
     }
 
     /// Lists the starts whose capabilities are not among the sorted known ones, with how many capability comparisons that took.
+    // VERUS: a slice made from a field of a type with an invariant must go to a call marked as one that cannot unwind, so the core
+    // passes its vector itself.
+    #[allow(clippy::ptr_arg, reason = "Verus refuses the slice form, as the note above says")]
     pub fn starts_not_in_counted(&self, known: &Vec<SoftwareAddressSpaceCapability>) -> (made: (
         Vec<u64>,
         u64,

@@ -21,6 +21,9 @@ type View = Counted<StaticBytes>;
 /// How many cores the larger test machine has.
 const MANY_CORES: u64 = u8::BITS as u64;
 
+/// The index of the second core, the first past core 0.
+const SECOND_CORE: u64 = 1;
+
 /// How many addresses the tests' address spaces cover.
 const SPACE_LENGTH: u64 = u16::MAX as u64 + 1;
 
@@ -106,7 +109,7 @@ fn a_later_run_finds_what_an_earlier_one_joined_on_the_core() {
             .is_ok()
     );
     let mut cores = cores_of(processor);
-    for number in [u64::MIN + 1, MANY_CORES - 1] {
+    for number in [SECOND_CORE, MANY_CORES - 1] {
         let core = &mut cores[number as usize];
         let joined = core.run(&mut space, |core, space| {
             core.set_memory_capabilities(&table, &mut [space])

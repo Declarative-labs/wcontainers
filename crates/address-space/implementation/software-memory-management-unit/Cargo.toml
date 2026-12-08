@@ -38,12 +38,5 @@ path = "conformance_run.rs"
 [package.metadata.verus]
 verify = true
 
-# VERUS: the crate tells apart a build that Verus checks with `cfg(verus_keep_ghost)`, so that name is a known cfg here; the rest
-# is the workspace's lint table.
-[lints.rust]
-unsafe_code = "forbid"
-unsafe_op_in_unsafe_fn = "deny"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
-
-[lints.clippy]
-type_complexity = "allow"
+[lints]
+workspace = true

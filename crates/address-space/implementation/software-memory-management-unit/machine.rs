@@ -1649,9 +1649,7 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
             );
         }
         parts.rows = Ghost(rows_with_taken(parts.rows@, parts.members@, taken));
-        if parts.changes < u64::MAX {
-            parts.changes += 1;
-        }
+        parts.changes = parts.changes.saturating_add(1);
         parts.last_change = last;
         proof {
             let space_ghost = parts.ghost_parts@;
@@ -4941,9 +4939,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
             },
             None => false,
         };
-        if self.marks_compared < u64::MAX {
-            self.marks_compared += 1;
-        }
+        self.marks_compared = self.marks_compared.saturating_add(1);
         if same {
             CoreParts::commit_back(&mut self.parts, self.index, Vec::new(), Ghost(*memory));
             proof {
@@ -4982,9 +4978,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                 },
                 None => false,
             };
-            if self.marks_compared < u64::MAX {
-                self.marks_compared += 1;
-            }
+            self.marks_compared = self.marks_compared.saturating_add(1);
             if hit {
                 let mut taken: Option<(Mark, SoftwareMemoryCapabilityTable<V>)> = None;
                 swap_kept(&mut self.kept, position, &mut taken);
@@ -5334,9 +5328,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         let ghost before = *self;
         let ghost memory = self.parts.memory_capabilities@;
         if let Some(position) = self.hit(address, length, access) {
-            if self.hits < u64::MAX {
-                self.hits += 1;
-            }
+            self.hits = self.hits.saturating_add(1);
             return Some(position);
         }
         let found = self.parts.table.lookup(address);
@@ -5378,12 +5370,9 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                         memory.state()[start_in_task],
                     ));
                 }
-                if self.fills < u64::MAX {
-                    self.fills += 1;
-                }
+                self.fills = self.fills.saturating_add(1);
                 let filled = self.fill(start_in_task, &capability, address, length, access);
                 proof {
-                    memory.lemma_always_true();
                     assert(memory.state().dom().contains(start_in_task));
                     assert(memory.state().values().contains(capability));
                     assert(copies_of(self.parts.joined@).dom() =~= copies_of(
@@ -5599,9 +5588,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                         ));
                         assert(address_space.state() =~= space_before.state());
                     }
-                    if self.leaves < u64::MAX {
-                        self.leaves += 1;
-                    }
+                    self.leaves = self.leaves.saturating_add(1);
                     // The core stops caching under the next index, leaving its own row in place.
 
                 }
@@ -5673,9 +5660,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                         Ghost(MachineIdentifier(self.number@.loc())),
                     );
                     handle.release_write(board);
-                    if self.joins < u64::MAX {
-                        self.joins += 1;
-                    }
+                    self.joins = self.joins.saturating_add(1);
                     proof {
                         assert(copies_of(self.parts.joined@).dom() =~= self.parts.joined@.dom());
                         let buffer = address_space.presumed_translation_lookaside_buffers();
@@ -5835,13 +5820,9 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
             self.entries_outside(ranges)
         };
         {
-            if self.drops < u64::MAX {
-                self.drops += 1;
-            }
+            self.drops = self.drops.saturating_add(1);
         }
-        if self.row_updates < u64::MAX {
-            self.row_updates += 1;
-        }
+        self.row_updates = self.row_updates.saturating_add(1);
         let shared = Arc::clone(&address_space.shared);
         let (mut board, handle) = address_space.open_board(&shared);
         CoreParts::commit_invalidate(
