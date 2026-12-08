@@ -2829,9 +2829,9 @@ fn host_current<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef, levels: u32) -> Re
         Format::Rgba8Snorm => Format::Rgba8Sint,
         Format::R16Snorm => Format::R16Sint,
         Format::Rg16Snorm => Format::Rg16Sint,
-        Format::Rgba16Snorm => Format::Rgba16Sint,
         Format::R16Float => Format::R16Uint,
         Format::Rg16Float => Format::Rg16Uint,
+        // `rgba16snorm` and `rgba16float`: a draw writes the stored bits into either integer twin.
         _ => Format::Rgba16Uint,
     };
     for mip in (0..d.mip_levels).filter(|m| drawn & (1 << m) != 0) {
