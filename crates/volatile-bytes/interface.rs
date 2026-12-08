@@ -200,15 +200,16 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
     ;
 
     /// Returns another view of `length` of the bytes from `offset`, which takes part of this view's share.
-    fn narrow(&mut self, offset: u64, length: u64) -> (narrowed: Self)
+    fn slice(&mut self, offset: u64, length: u64) -> (sliced: Self)
         requires
             offset + length <= old(self).spec_view_target().length,
         ensures
             views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
-            views_bytes_of(narrowed, *old(self), offset as int, length as int),
+            views_bytes_of(sliced, *old(self), offset as int, length as int),
             final(self).write_log_sequence() == old(self).write_log_sequence(),
+            sliced.write_log_sequence() == Seq::<crate::memory_allocation::MemoryWrite>::empty(),
             final(self).spec_view_target().ownership.frac()
-                + narrowed.spec_view_target().ownership.frac() == old(
+                + sliced.spec_view_target().ownership.frac() == old(
                 self,
             ).spec_view_target().ownership.frac(),
     ;
@@ -217,6 +218,10 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
     fn combine(&mut self, other: Self)
         requires
             other.spec_view_target().ownership@ == old(self).spec_view_target().ownership@,
+            old(self).spec_view_target().start <= other.spec_view_target().start,
+            other.spec_view_target().start + other.spec_view_target().length <= old(
+                self,
+            ).spec_view_target().start + old(self).spec_view_target().length,
         ensures
             views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
             final(self).spec_view_target().ownership.frac() == old(
@@ -225,39 +230,47 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             final(self).write_log_sequence() == old(self).write_log_sequence()
                 + other.write_log_sequence(),
     ;
-}
 
-pub trait ExtendableVolatileBytesMut: VolatileBytesMut {
-    type Error;
-
-    /// Whether the bytes are in the state that this error reports, for moving their end to the length.
-    spec fn set_length_error_is_applicable(&self, length: u64, error: Self::Error) -> bool;
-
-    /// The value each byte an extension reveals held at some moment, if the store promises one.
-    spec fn revealed_byte_expectation() -> Option<u8>;
-
-    /// Moves the end of the bytes to the length, keeping their start, and moves nothing when it fails.
-    fn set_length(&mut self, length: u64) -> (set: Result<(), Self::Error>)
+    /// Cuts the view at `offset`, keeping the bytes before it and returning a view of the rest with part of this view's share.
+    fn split_off(&mut self, offset: u64) -> (rest: Self)
+        requires
+            offset <= old(self).spec_view_target().length,
         ensures
-            set is Ok ==> views_bytes_of(*final(self), *old(self), 0, length as int),
-            set is Err ==> *final(self) == *old(self),
-            set matches Err(error) ==> old(self).set_length_error_is_applicable(length, error),
-            final(self).spec_view_target().ownership == old(self).spec_view_target().ownership,
-            writes_only_between(
-                old(self).write_log_sequence(),
-                final(self).write_log_sequence(),
-                old(self).spec_view_target(),
-                old(self).spec_view_target().length,
-                final(self).spec_view_target().length,
+            views_bytes_of(*final(self), *old(self), 0, offset as int),
+            views_bytes_of(
+                rest,
+                *old(self),
+                offset as int,
+                old(self).spec_view_target().length - offset,
             ),
-            forall|offset: u64, byte: u8|
-                old(self).spec_view_target().length <= offset
-                    < final(self).spec_view_target().length && Self::revealed_byte_expectation()
-                    == Some(byte) ==> #[trigger] ever_holds(
-                    final(self).spec_view_target(),
-                    offset,
-                    Seq::empty().push(byte),
-                ),
+            final(self).write_log_sequence() == old(self).write_log_sequence(),
+            rest.write_log_sequence() == Seq::<crate::memory_allocation::MemoryWrite>::empty(),
+            final(self).spec_view_target().ownership.frac()
+                + rest.spec_view_target().ownership.frac() == old(
+                self,
+            ).spec_view_target().ownership.frac(),
+    ;
+
+    /// Takes back in a view of the bytes right after these, with its share.
+    fn unsplit(&mut self, rest: Self)
+        requires
+            rest.spec_view_target().ownership@ == old(self).spec_view_target().ownership@,
+            rest.spec_view_target().start == old(self).spec_view_target().start + old(
+                self,
+            ).spec_view_target().length,
+            old(self).spec_view_target().length + rest.spec_view_target().length <= u64::MAX,
+        ensures
+            views_bytes_of(
+                *final(self),
+                *old(self),
+                0,
+                old(self).spec_view_target().length + rest.spec_view_target().length,
+            ),
+            final(self).spec_view_target().ownership.frac() == old(
+                self,
+            ).spec_view_target().ownership.frac() + rest.spec_view_target().ownership.frac(),
+            final(self).write_log_sequence() == old(self).write_log_sequence()
+                + rest.write_log_sequence(),
     ;
 }
 
@@ -289,24 +302,11 @@ pub open spec fn writes_to(target: MemoryViewTarget, offset: u64, bytes: Seq<u8>
         bytes.len(),
         |index: int|
             crate::memory_allocation::MemoryWrite {
+                allocation: target.ownership@,
                 position: (target.start + offset + index) as nat,
                 value: bytes[index],
             },
     )
-}
-
-/// Whether the later log is the earlier one and then only writes to the target's bytes from `from` up to `to`.
-pub open spec fn writes_only_between(
-    earlier: Seq<crate::memory_allocation::MemoryWrite>,
-    later: Seq<crate::memory_allocation::MemoryWrite>,
-    target: MemoryViewTarget,
-    from: u64,
-    to: u64,
-) -> bool {
-    &&& earlier.is_prefix_of(later)
-    &&& forall|index: int|
-        earlier.len() <= index < later.len() ==> target.start + from <= (
-        #[trigger] later[index]).position < target.start + to
 }
 
 /// Whether bytes are a view of `length` bytes of other bytes, starting `offset` bytes in.
@@ -319,6 +319,19 @@ pub open spec fn views_bytes_of<Bytes: VolatileBytes, Other: VolatileBytes>(
     &&& bytes.spec_view_target().length == length
     &&& bytes.spec_view_target().ownership@ == other.spec_view_target().ownership@
     &&& bytes.spec_view_target().start == other.spec_view_target().start + offset
+}
+
+/// The share of the allocation that the bytes have, none when they are of another allocation.
+pub open spec fn allocation_share<Bytes: VolatileBytes>(
+    bytes: Bytes,
+    allocation: crate::memory_allocation::MemoryAllocationIdentifier,
+) -> real {
+    let ownership = bytes.spec_view_target().ownership;
+    if ownership@ == allocation {
+        ownership.frac()
+    } else {
+        0real
+    }
 }
 
 } // verus!

@@ -85,7 +85,7 @@ fn copy_while_another_writes(memory: &mut SharedMapping) {
 #[test]
 fn copies_while_another_thread_writes() {
     let mut memory = anonymous(2 * STOP as usize);
-    let mut other = memory.narrow(0, memory.len());
+    let mut other = memory.slice(0, memory.len());
     std::thread::scope(|scope| {
         scope.spawn(move || write_until_stopped(&mut other));
         copy_while_another_writes(&mut memory);

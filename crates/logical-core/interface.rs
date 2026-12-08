@@ -74,6 +74,91 @@ pub trait LogicalCore<
     #[allow(reviewable::method_without_clause, reason = "a kind is a label that promises nothing")]
     fn kind(&self) -> Self::Kind;
 
+    type RunError: Send;
+
+    /// Moves the calling thread onto this core for as long as the work runs on the input, and returns what the work returned or else the input.
+    fn run<Input, Output>(
+        &mut self,
+        input: Input,
+        work: impl FnOnce(&mut Self, Input) -> Output,
+    ) -> (ran: Result<Output, (Self::RunError, Input)>)
+        requires
+            forall|core: &mut Self| *core == *old(self) ==> #[trigger] work.requires((core, input)),
+            forall|core: &mut Self, output: Output| #[trigger]
+                work.ensures((core, input), output) ==> final(core).index() == core.index()
+                    && final(core).machine() == core.machine(),
+        ensures
+            final(self).index() == old(self).index(),
+            final(self).machine() == old(self).machine(),
+            match ran {
+                Ok(output) => exists|core: &mut Self|
+                    *core == *old(self) && *final(core) == *final(self) && #[trigger] work.ensures(
+                        (core, input),
+                        output,
+                    ),
+                Err((_, returned)) => returned == input && *final(self) == *old(self),
+            },
+    ;
+
+    /// The allocations this core made and ended, in chronological order.
+    spec fn allocation_log_sequence(&self) -> Seq<
+        wcontainers_memory::allocation_log::MemoryAllocationChange,
+    >;
+
+    proof fn borrow_allocation_log(tracked &self) -> (tracked log:
+        &wcontainers_memory::allocation_log::MemoryAllocationLog)
+        ensures
+            wcontainers_memory::allocation_log::allocation_log_as_sequence(*log)
+                == self.allocation_log_sequence(),
+    ;
+
+    /// Makes an allocation of `length` bytes of this machine's memory and returns a view of all of it.
+    fn allocate(&mut self, length: u64) -> (allocated: Result<Memory::View, Memory::AllocateError>)
+        ensures
+            final(self).index() == old(self).index(),
+            final(self).machine() == old(self).machine(),
+            final(self).memory_capabilities() == old(self).memory_capabilities(),
+            final(self).translation_lookaside_buffer() == old(self).translation_lookaside_buffer(),
+            allocated matches Ok(view) ==> {
+                let target = view.spec_view_target();
+
+                &&& target.start == 0
+                &&& target.length == length
+                &&& target.ownership.frac() == 1real
+                &&& target.ownership@.machine == old(self).machine()
+                &&& target.ownership@.length == length
+                &&& final(self).allocation_log_sequence() == old(
+                    self,
+                ).allocation_log_sequence().push(
+                    wcontainers_memory::allocation_log::MemoryAllocationChange::Allocated(
+                        target.ownership@,
+                    ),
+                )
+            },
+            allocated is Err ==> final(self).allocation_log_sequence() == old(
+                self,
+            ).allocation_log_sequence(),
+    ;
+
+    /// Ends the allocation of a view of this machine's memory that holds all of it.
+    fn deallocate(&mut self, view: Memory::View)
+        requires
+            view.spec_view_target().ownership@.machine == old(self).machine(),
+            view.spec_view_target().ownership.frac() == 1real,
+            view.spec_view_target().start == 0,
+            view.spec_view_target().length == view.spec_view_target().ownership@.length,
+        ensures
+            final(self).index() == old(self).index(),
+            final(self).machine() == old(self).machine(),
+            final(self).memory_capabilities() == old(self).memory_capabilities(),
+            final(self).translation_lookaside_buffer() == old(self).translation_lookaside_buffer(),
+            final(self).allocation_log_sequence() == old(self).allocation_log_sequence().push(
+                wcontainers_memory::allocation_log::MemoryAllocationChange::Deallocated(
+                    view.spec_view_target().ownership@,
+                ),
+            ),
+    ;
+
     /// Sets the task's memory capabilities this core reads through, as a context switch does, joining and leaving among the address spaces it is handed.
     fn set_memory_capabilities(
         &mut self,
@@ -86,6 +171,7 @@ pub trait LogicalCore<
         ensures
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
+            final(self).allocation_log_sequence() == old(self).allocation_log_sequence(),
             final(self).memory_capabilities() == *memory_capabilities,
             reconciles(
                 old(address_spaces)@,
@@ -115,6 +201,7 @@ pub trait LogicalCore<
         ensures
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
+            final(self).allocation_log_sequence() == old(self).allocation_log_sequence(),
             final(self).memory_capabilities() == old(self).memory_capabilities(),
             copies_only_through(
                 old(self).translation_lookaside_buffer(),
@@ -151,6 +238,7 @@ pub trait LogicalCore<
         ensures
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
+            final(self).allocation_log_sequence() == old(self).allocation_log_sequence(),
             final(self).memory_capabilities() == old(self).memory_capabilities(),
             copies_only_through(
                 old(self).translation_lookaside_buffer(),
@@ -193,6 +281,7 @@ pub trait LogicalCore<
         ensures
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
+            final(self).allocation_log_sequence() == old(self).allocation_log_sequence(),
             final(self).memory_capabilities() == old(self).memory_capabilities(),
             final(self).translation_lookaside_buffer().dom() == old(
                 self,

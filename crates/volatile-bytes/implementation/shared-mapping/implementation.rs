@@ -123,9 +123,17 @@ impl VolatileBytesMut for SharedMapping {
 
 /// Forwards to the base type; each view holds the `Arc` of the map.
 impl SharedVolatileBytesMut for SharedMapping {
-    fn narrow(&mut self, offset: u64, length: u64) -> SharedMapping {
-        SharedMapping { bytes: self.bytes.narrow(offset, length), _map: Arc::clone(&self._map) }
+    fn slice(&mut self, offset: u64, length: u64) -> SharedMapping {
+        SharedMapping { bytes: self.bytes.slice(offset, length), _map: Arc::clone(&self._map) }
     }
 
     fn combine(&mut self, _other: SharedMapping) {}
+
+    fn split_off(&mut self, offset: u64) -> SharedMapping {
+        SharedMapping { bytes: self.bytes.split_off(offset), _map: Arc::clone(&self._map) }
+    }
+
+    fn unsplit(&mut self, rest: SharedMapping) {
+        self.bytes.unsplit(rest.bytes);
+    }
 }
