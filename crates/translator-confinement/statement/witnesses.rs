@@ -2,7 +2,8 @@
 //! its definition be made as strong as `false` unseen. Here the translator's exit piece (the four words `translate`
 //! emits to leave for guest address 0x401004 from window 0x6_0000_0000: `movz x23`, two `movk x23`, `br x23`, as the
 //! pins have them) meets every hypothesis of the arm way's theorems (confined, chained, whole run, interrupt bounds)
-//! and of the process way's, under Arm's model ([`arm_step`]) on a chip that lacks nothing.
+//! and of the process way's, and the copied piece of `add x0, x1, x2` meets those of the copied pieces' theorem, under
+//! Arm's model ([`arm_step`]) on a chip that lacks nothing.
 
 use super::*;
 use super::compose::*;
@@ -13,6 +14,8 @@ use super::process_looks::*;
 use super::arm_step::*;
 use super::arm_branch::*;
 use super::arm_access_rows::*;
+use super::arm_rows::*;
+use super::copy::{copied, exit_slot, in_reach};
 use wcontainers_processor_architecture_arm64::encoding::FixedBits;
 use wcontainers_processor_architecture_arm64::step::decided_choices;
 
@@ -132,6 +135,28 @@ pub proof fn the_process_way_s_hypotheses_hold(decided: Decided)
     assert(process_meant(step, p.instructions, process_exit_descs()[0]));
     assert forall|i: int| 0 <= i < p.looks.len() implies !looks_at(p, i) by {}
     process_described_is_confined(step, p.instructions, p.a, process_exit_descs());
+}
+
+/// THE COPIED PIECES' HYPOTHESES HOLD OF `add x0, x1, x2` (an integer row's word, row 93, writing x0), copied for guest
+/// address 0x401000 in window 0x6_0000_0000, on a chip that lacks nothing; and so its piece is confined.
+pub proof fn the_copied_piece_s_hypotheses_hold(decided: Decided)
+    ensures
+        ({
+            let a = Allowed { length: 20, ..exit_place() };
+            &&& is_integer_row_word(0x8b02_0020u32)
+            &&& rd_of(0x8b02_0020u32) != frame_register()
+            &&& in_reach(a, 0x40_1000)
+            &&& is_confined(arm_step(Seq::empty(), decided), copied(0x8b02_0020u32, exit_slot(a, 0x40_1004) as u64), a)
+        }),
+{
+    let a = Allowed { length: 20, ..exit_place() };
+    assert(!row_is_branch(93) && 0x8b02_0020u32 & row_fixed(93).mask == row_fixed(93).value && 93 < row_count()) by (compute_only);
+    vstd::arithmetic::power2::lemma2_to64();
+    assert(vstd::arithmetic::power2::pow2(0) == 1 && vstd::arithmetic::power2::pow2(5) == 32);
+    assert(0x8b02_0020int / (vstd::arithmetic::power2::pow2(0) as int) == 0x8b02_0020int);
+    assert(0x8b02_0020int % (vstd::arithmetic::power2::pow2(5) as int) == 0);
+    assert(rd_field().value(0x8b02_0020u32) == 0);
+    copied_register_only_is_confined_under_arm(Seq::empty(), decided, 0x8b02_0020u32, a, 0x40_1000);
 }
 
 } // verus!
