@@ -334,7 +334,9 @@ fn uniform_only_buffers_given_as_draw_inputs_are_refused() {
     }
 }
 
-/// A buffer of 16 bytes read back into 10 bytes gives the first 10, and into 20 keeps the last 4.
+/// A buffer of 16 bytes read back into fewer bytes gives as many of its first bytes as they hold:
+/// into 0, none; into 1, the first; into 10, the first 10; into 15, all but the last; into 16, all.
+/// Into 20 it gives all 16 and keeps the last 4.
 ///
 /// The same holds through `finish_read_into`.
 #[test]
@@ -342,7 +344,7 @@ fn buffer_read_backs_finish_into_fewer_bytes_than_they_hold() {
     let mut b = device();
     let x = other(&mut b, 16);
     let want = &held(7)[..16];
-    for len in [10, 20] {
+    for len in [0, 1, 10, 15, 16, 20] {
         for into in [false, true] {
             let rb = b
                 .read_back(&ReadSource::Buffer {
@@ -368,7 +370,42 @@ fn buffer_read_backs_finish_into_fewer_bytes_than_they_hold() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// A texture of two rows of four read back into 6 bytes gives the first row and two more bytes.
+/// Bytes another party holds, written into a buffer from its start, land whole at every length
+/// around the part a write moves at a time (4096 bytes): one byte, a word, a part and a word or a
+/// byte less or more, and two parts; the last part lands as much of a part as is left. The
+/// buffer's bytes past them are kept.
+#[test]
+fn held_writes_land_whole_at_every_length_around_a_part() {
+    const SIZE: usize = 8200;
+    let mut b = device();
+    for len in [1, 4, 4092, 4095, 4096, 4097, 4100, 8192] {
+        let x = other(&mut b, SIZE as u64);
+        // No byte of these is zero or one `held(7)` holds (0x70 to 0x7f).
+        let mut bytes: Vec<u8> = (0..len).map(|i| (i % 64) as u8 + 1).collect();
+        let mut want: Vec<u8> = held(7).into_iter().cycle().take(SIZE).collect();
+        want[..len].copy_from_slice(&bytes);
+        let guest = RefCell::new(bytes.as_mut_slice());
+        b.write_buffer_from(&x, 0, &guest, WriteMode::Ordered);
+        let rb = b
+            .read_back(&ReadSource::Buffer {
+                buffer: &x,
+                offset: 0,
+                size: SIZE as u64,
+            })
+            .unwrap();
+        b.submit();
+        b.wait_read(&rb);
+        let mut got = vec![0; SIZE];
+        b.finish_read(rb, &mut got);
+        assert_eq!(got, want, "{len} bytes");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A texture of two rows of four read back into fewer bytes gives as many of its first bytes as
+/// they hold, each row landing alone: into 6, the first row and two more bytes. Of the second row
+/// none lands into 4, one into 5, all but one into 7 and all into 8; of the first, one lands into
+/// 1 and all but one into 3.
 ///
 /// The same holds through `finish_read_into`.
 #[test]
@@ -380,23 +417,25 @@ fn texture_read_backs_finish_into_fewer_bytes_than_they_hold() {
         height: 2,
         depth_or_layers: 1,
     };
-    for into in [false, true] {
-        let rb = b
-            .read_back(&ReadSource::Texture {
-                region: at(&t),
-                extent,
-            })
-            .unwrap();
-        b.submit();
-        b.wait_read(&rb);
-        let mut got = vec![0; 6];
-        if into {
-            let mut guest = RefCell::new(got.as_mut_slice());
-            b.finish_read_into(rb, &mut guest);
-        } else {
-            b.finish_read(rb, &mut got);
+    for len in [0, 1, 3, 4, 5, 6, 7, 8] {
+        for into in [false, true] {
+            let rb = b
+                .read_back(&ReadSource::Texture {
+                    region: at(&t),
+                    extent,
+                })
+                .unwrap();
+            b.submit();
+            b.wait_read(&rb);
+            let mut got = vec![0xcc; len];
+            if into {
+                let mut guest = RefCell::new(got.as_mut_slice());
+                b.finish_read_into(rb, &mut guest);
+            } else {
+                b.finish_read(rb, &mut got);
+            }
+            assert_eq!(got, bytes[..len], "{len} bytes, into {into}");
         }
-        assert_eq!(got, bytes[..6], "into {into}");
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }

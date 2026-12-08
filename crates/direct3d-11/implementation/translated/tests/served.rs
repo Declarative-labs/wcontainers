@@ -242,6 +242,12 @@ fn mapped_bytes_read_and_write_only_inside_their_length() {
     assert_eq!(into, [6, 7, 0xee, 0xee], "the bytes inside, the rest of the buffer as it was");
     bytes.read_at(9, &mut into);
     assert_eq!(into, [6, 7, 0xee, 0xee], "nothing past the end");
+    // Reads of 4 that end at the end, one past it, three past it and at it: all, all but one, one and none land.
+    for (offset, after) in [(4, [4, 5, 6, 7]), (5, [5, 6, 7, 0xee]), (7, [7, 0xee, 0xee, 0xee]), (8, [0xee; 4])] {
+        let mut four = [0xee; 4];
+        bytes.read_at(offset, &mut four);
+        assert_eq!(four, after, "read_at({offset}) of 4");
+    }
     bytes.write_array_at(6, [0xa6, 0xa7]);
     assert_eq!(bytes.held()[6..], [0xa6, 0xa7]);
     bytes.write_array_at(7, [0xb7, 0xb8]);
@@ -259,6 +265,19 @@ fn mapped_bytes_read_and_write_only_inside_their_length() {
     assert_eq!(bytes.held(), vec![0, 0xd1, 0xd2, 3, 4, 0xc5, 0xd0, 0xd1], "none from the source's end");
     bytes.copy_from(3, &source, 0, 1);
     assert_eq!(bytes.held(), vec![0, 0xd1, 0xd2, 0xd0, 4, 0xc5, 0xd0, 0xd1], "exactly the one byte asked, though both hold more");
+    // Copies from a source of 3: of 4 from 3, none moves; from 2, one; from 1, two; from 0, all but one of the 4 asked;
+    // of 3 from 0, all asked.
+    for (source_offset, length, after) in [
+        (3, 4, [0xee; 4]),
+        (2, 4, [0xd2, 0xee, 0xee, 0xee]),
+        (1, 4, [0xd1, 0xd2, 0xee, 0xee]),
+        (0, 4, [0xd0, 0xd1, 0xd2, 0xee]),
+        (0, 3, [0xd0, 0xd1, 0xd2, 0xee]),
+    ] {
+        let mut target = MappedBytes::new(vec![0xee; 4]);
+        target.copy_from(0, &source, source_offset, length);
+        assert_eq!(target.held(), after, "copy_from(0, {source_offset}, {length})");
+    }
     // A copy within one memory.
     let mut same = MappedBytes::new(counting(4));
     let alias = same.clone();

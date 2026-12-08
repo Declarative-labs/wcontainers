@@ -19,6 +19,11 @@ const COPIES: &[(u64, u64, usize, usize)] = &[
     (7, 9, 20, 20),
     (0, 30, 8, 2),
     (31, 0, 8, 1),
+    (28, 0, 4, 4),
+    (29, 0, 4, 3),
+    (0, 28, 4, 4),
+    (0, 29, 4, 3),
+    (0, 31, 4, 1),
     (5, 32, 4, 0),
     (32, 0, 4, 0),
     (0, u64::MAX, 4, 0),
@@ -27,8 +32,9 @@ const COPIES: &[(u64, u64, usize, usize)] = &[
     (0, 0, usize::MAX, 32),
 ];
 
-/// Reads and writes, each as (offset, length): inside, across the end, at it, past it, and at the last offset there is.
-const ASKS: &[(u64, usize)] = &[(0, 4), (5, 8), (28, 8), (31, 1), (32, 4), (40, 4), (u64::MAX, 4), (3, 0), (0, 32)];
+/// Reads and writes, each as (offset, length): inside, across the end, at it, past it, and at the last offset there is;
+/// and of 4 bytes ending at the end, one past it and three past it, so that all, all but one and one of them land inside.
+const ASKS: &[(u64, usize)] = &[(0, 4), (5, 8), (28, 8), (31, 1), (32, 4), (40, 4), (u64::MAX, 4), (3, 0), (0, 32), (28, 4), (29, 4), (31, 4)];
 
 /// The bytes 1, 2, ... `SIDE`.
 fn numbered() -> Vec<u8> {

@@ -205,7 +205,7 @@ fn only_a_reading_map_gives_nothing_back_at_unmap() {
 }
 
 /// The recorder's count, which the test below reads: a read or a write of its bytes that reaches past their end counts
-/// one; one that ends at their end, or lies inside, counts none.
+/// one; one that ends at their end, or lies inside, counts none; a copy counts none, even past the end of both views.
 #[test]
 fn the_recorder_counts_each_read_and_write_past_the_end_of_its_bytes() {
     let _serial = serial();
@@ -231,6 +231,13 @@ fn the_recorder_counts_each_read_and_write_past_the_end_of_its_bytes() {
         RecordedBytes::requests_past_the_end(),
         before + 2,
         "a write one byte past the end"
+    );
+    let source = RecordedBytes::new();
+    bytes.copy_from(end - 3, &source, end - 3, 4);
+    assert_eq!(
+        RecordedBytes::requests_past_the_end(),
+        before + 2,
+        "a copy one byte past the end of both views"
     );
 }
 

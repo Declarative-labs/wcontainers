@@ -13150,6 +13150,31 @@ mod drifting {
         assert_eq!(source.len(), 8);
     }
 
+    /// Requests of 3 at offsets 1 to 4 of 4 bytes, which all, all but one, one and none of land inside: a read takes
+    /// those and leaves the rest of its buffer, then drifts; a write drifts, then keeps those; a copy from 4 bytes
+    /// moves those of the source into this view, which drifts first.
+    #[test]
+    fn reads_writes_and_copies_move_the_bytes_that_lie_inside() {
+        for (offset, read, written, copied) in [
+            (1, [2, 3, 4], [2, 9, 9, 9], [2, 3, 4, 1]),
+            (2, [3, 4, 0xee], [2, 3, 9, 9], [3, 4, 1, 1]),
+            (3, [4, 0xee, 0xee], [2, 3, 4, 9], [4, 1, 1, 1]),
+            (4, [0xee; 3], [2, 3, 4, 5], [1, 1, 1, 1]),
+        ] {
+            let bytes = Drifting::new(vec![1, 2, 3, 4]);
+            let mut into = [0xee; 3];
+            bytes.read_at(offset, &mut into);
+            assert_eq!(into, read, "read_at({offset}) of 3");
+            let mut bytes = Drifting::new(vec![1, 2, 3, 4]);
+            bytes.write_at(offset, &[9, 9, 9]);
+            assert_eq!(*bytes.bytes.borrow(), written, "write_at({offset}) of 3");
+            let source = Drifting::new(vec![1, 2, 3, 4]);
+            let mut target = Drifting::new(vec![0; 4]);
+            target.copy_from(0, &source, offset, 3);
+            assert_eq!(*target.bytes.borrow(), copied, "copy_from(0, {offset}, 3)");
+        }
+    }
+
     /// An array read takes the bytes from its offset, zero for each past the end, then drifts once; an array write
     /// drifts once, then keeps the bytes that land inside.
     #[test]

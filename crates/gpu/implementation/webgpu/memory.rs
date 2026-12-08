@@ -829,8 +829,13 @@ pub(crate) fn write_texture_from_impl(
         write_texture_impl(gpu, region, extent, &bytes, row_pitch, rows_per_layer, mode);
         return;
     }
+    // `write_texels` refuses an extent whose rows reach past this one length before it stages any, and stages only
+    // bytes inside those rows: every read lies inside (its requirement), so none is cut.
     let length = data.len();
-    let read = |from: u64, into: &mut [u8]| held_read(data, length, from, into);
+    let read = |from: u64, into: &mut [u8]| {
+        data.read_at(from, into);
+        into.len()
+    };
     let src = WriteSource::Held(length, &read);
     write_texels(gpu, region, extent, &src, row_pitch, rows_per_layer, mode);
 }
@@ -1040,7 +1045,7 @@ fn staging_rows(
                 WriteSource::Held(_, read) => {
                     for start in (0..row as usize).step_by(STAGED_PART) {
                         let n = (row as usize - start).min(STAGED_PART);
-                        read(from + start as u64, &mut part[..n]);
+                        let n = read(from + start as u64, &mut part[..n]);
                         staged
                             .slice(to + start..to + start + n)
                             .copy_from_slice(&part[..n]);
@@ -2389,14 +2394,18 @@ mod held_tests {
         }
     }
 
-    /// Reads of 10 numbered bytes into 4: from 2, all 4 (bytes 2 to 5); from 8, the last 2 (the rest of the buffer
-    /// as it was); from 10 and past, none and no request.
+    /// Reads of 10 numbered bytes into 4: from 2, all 4 (bytes 2 to 5); from 6, all 4, the last of them the last byte;
+    /// from 7, all but one (the last 3); from 8, the last 2; from 9, the last one (the rest of the buffer as it was);
+    /// from 10 and past, none and no request.
     #[test]
     fn a_held_read_asks_for_and_takes_only_the_bytes_from_its_place_that_lie_inside() {
         let data = Strict::holding(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
         for (from, count, into_after, asked) in [
             (2, 4, [2, 3, 4, 5], vec![(2, 4)]),
+            (6, 4, [6, 7, 8, 9], vec![(6, 4)]),
+            (7, 3, [7, 8, 9, 0xee], vec![(7, 3)]),
             (8, 2, [8, 9, 0xee, 0xee], vec![(8, 2)]),
+            (9, 1, [9, 0xee, 0xee, 0xee], vec![(9, 1)]),
             (10, 0, [0xee; 4], vec![]),
             (u64::MAX, 0, [0xee; 4], vec![]),
         ] {
@@ -2408,12 +2417,16 @@ mod held_tests {
         }
     }
 
-    /// Writes of 4 bytes onto 10 of 0xee: at 2, all 4; at 8, the first 2; at 10 and past, none and no request.
+    /// Writes of 4 bytes onto 10 of 0xee: at 2, all 4; at 6, all 4, the last onto the last byte; at 7, all but one
+    /// (the first 3); at 8, the first 2; at 9, the first one; at 10 and past, none and no request.
     #[test]
     fn a_held_write_asks_for_and_writes_only_the_bytes_that_land_inside() {
         for (at, count, after, asked) in [
             (2, 4, vec![0xee, 0xee, 1, 2, 3, 4, 0xee, 0xee, 0xee, 0xee], vec![(2, 4)]),
+            (6, 4, vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2, 3, 4], vec![(6, 4)]),
+            (7, 3, vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2, 3], vec![(7, 3)]),
             (8, 2, vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2], vec![(8, 2)]),
+            (9, 1, vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1], vec![(9, 1)]),
             (10, 0, vec![0xee; 10], vec![]),
             (u64::MAX, 0, vec![0xee; 10], vec![]),
         ] {

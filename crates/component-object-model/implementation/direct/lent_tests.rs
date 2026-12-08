@@ -42,6 +42,11 @@ const COPIES: &[(u64, u64, usize, usize)] = &[
     (7, 9, 20, 20),
     (0, 30, 8, 2),
     (31, 0, 8, 1),
+    (28, 0, 4, 4),
+    (29, 0, 4, 3),
+    (0, 28, 4, 4),
+    (0, 29, 4, 3),
+    (0, 31, 4, 1),
     (5, 32, 4, 0),
     (32, 0, 4, 0),
     (0, u64::MAX, 4, 0),
@@ -147,6 +152,25 @@ fn revoked_memory_keeps_its_length_reads_zeros_and_keeps_no_write() {
         [0, 0, 0, 0, BEFORE, BEFORE],
         "a revoked view reads zeros as long as both hold"
     );
+    // Reads of 4 that end at the end, one past it, three past it and four past it: all, all but one, one and none of
+    // them lie inside.
+    for (offset, zeros) in [
+        (LENGTH - 4, 4),
+        (LENGTH - 3, 3),
+        (LENGTH - 1, 1),
+        (LENGTH, 0),
+    ] {
+        let mut four = [BEFORE; 4];
+        kept.read_at(offset as u64, &mut four);
+        let expected: Vec<u8> = (0..four.len())
+            .map(|at| if at < zeros { 0 } else { BEFORE })
+            .collect();
+        assert_eq!(
+            four.to_vec(),
+            expected,
+            "a revoked read of 4 at {offset}: {zeros} zeros"
+        );
+    }
     assert_eq!(kept.read_array_at::<2>(0), [0, 0]);
     assert_eq!(
         kept.read_array_at::<2>(LENGTH as u64 - 1),
@@ -267,6 +291,55 @@ fn a_shadow_shorter_than_the_implementations_bytes_reads_and_writes_the_bytes_le
     let mut target = Strict::holding(&[4; 5]);
     shadow.empty_into(&mut target);
     assert_eq!(*target.0.borrow(), vec![1, 2, 3, 4, 4]);
+    shadow.give_back();
+}
+
+/// An implementation's bytes of none, one, all but one and all of the 4 bytes lent: one read fills that many of the
+/// shadow, the rest as it was, and one write gives back that many; neither asks past their end.
+#[test]
+fn a_shadow_reads_and_writes_as_many_of_the_implementations_bytes_as_it_holds() {
+    let numbered = [1, 2, 3, 4];
+    for held in [0, 1, 3, 4] {
+        let source = Strict::holding(&numbered[..held]);
+        let mut shadow = Shadow::allocate(numbered.len(), source.len()).expect("a small block");
+        shadow.fill(&[7; 4]);
+        shadow.fill_from(&source);
+        let filled: Vec<u8> = (0..numbered.len())
+            .map(|at| if at < held { numbered[at] } else { 7 })
+            .collect();
+        assert_eq!(shadow.contents(), Some(filled), "{held} bytes held: filled");
+        shadow.fill(&[9; 4]);
+        let mut target = Strict::holding(&vec![4; held]);
+        shadow.empty_into(&mut target);
+        assert_eq!(
+            *target.0.borrow(),
+            vec![9; held],
+            "{held} bytes held: given back"
+        );
+        shadow.give_back();
+    }
+}
+
+/// `fill` copies as many bytes as both hold and returns how many: of 4 bytes lent, none of none, one of one, all but
+/// one of 3 (the last byte as it was), and all of 4 and of 5.
+#[test]
+fn a_shadow_fills_as_many_bytes_as_both_hold() {
+    let mut shadow = Shadow::allocate(4, 4).expect("a small block");
+    for (bytes, count, after) in [
+        (vec![7; 4], 4, [7, 7, 7, 7]),
+        (vec![], 0, [7, 7, 7, 7]),
+        (vec![1], 1, [1, 7, 7, 7]),
+        (vec![2; 3], 3, [2, 2, 2, 7]),
+        (vec![3; 5], 4, [3, 3, 3, 3]),
+    ] {
+        assert_eq!(shadow.fill(&bytes), count, "a fill of {}", bytes.len());
+        assert_eq!(
+            shadow.contents(),
+            Some(after.to_vec()),
+            "after a fill of {}",
+            bytes.len()
+        );
+    }
     shadow.give_back();
 }
 
