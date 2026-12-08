@@ -104,6 +104,6 @@ fn the_suite_notes_a_call_that_panicked_as_one() {
     let answers = wcontainers_direct3d_11_conformance::every_answer_of(Served(Panicking));
     let panicked = format!("{ID3D11_DEVICE_GET_EXCEPTION_MODE} on {DEVICE_KIND}: panicked");
     let answered = format!("{ID3D11_DEVICE_GET_FEATURE_LEVEL} on {DEVICE_KIND} -> ");
-    assert!(answers.iter().any(|line| *line == panicked), "{answers:?}");
+    assert!(answers.contains(&panicked), "{answers:?}");
     assert!(answers.iter().any(|line| line.starts_with(&answered)), "{answers:?}");
 }
