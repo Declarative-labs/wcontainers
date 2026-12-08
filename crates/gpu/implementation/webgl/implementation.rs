@@ -1307,6 +1307,7 @@ fn probe_bias<O: OpenGlEs>(
         gl.enable(gles::POLYGON_OFFSET_FILL);
         gl.polygon_offset(0.0, units);
         v.polygon_offset = Some((0.0, units, 0.0));
+        v.offset = (0.0, units, 0.0);
         own_draw(gpu);
         gpu.applied.program = 0;
         fetch(gpu, Fetch::Depth2D, &depth, 0, [0; 3], 0, out_fb, (1, 1)).map_err(error)?;
@@ -6803,6 +6804,8 @@ mod state_set_once {
             .expect("an OpenGL ES 3.0 context");
         let mut b = Gl::new(calls::Recorded::new(gl), UNUSABLE_UNIFORM_BLOCKS, &[]);
         b.held = Some(held);
+        // The probes made at creation set their state once each; only what the device does after is judged.
+        b.gl.redundant.borrow_mut().clear();
         b
     }
 

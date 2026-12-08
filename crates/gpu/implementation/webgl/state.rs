@@ -30,9 +30,14 @@ pub(crate) struct GlValues {
     pub(crate) stencil_op: [[u32; 3]; 2],
     pub(crate) stencil_write_mask: u8,
     pub(crate) cull: Option<u32>,
+    /// The face GL culls when culling is on, which it keeps while culling is off.
+    pub(crate) cull_face: u32,
     pub(crate) front_face: u32,
     /// Slope factor, constant units and clamp, when the offset is on.
     pub(crate) polygon_offset: Option<(f32, f32, f32)>,
+    /// The slope factor, constant units and clamp GL holds, which it keeps while the offset is off
+    /// (`polygonOffset` sets a clamp of zero, as EXT_polygon_offset_clamp says).
+    pub(crate) offset: (f32, f32, f32),
     /// Whether the line offset is on (WEBGL_polygon_mode).
     pub(crate) line_offset: bool,
     pub(crate) fill_lines: bool,
@@ -60,8 +65,10 @@ impl GlValues {
             stencil_op: [[gles::KEEP; 3]; 2],
             stencil_write_mask: 0xff,
             cull: None,
+            cull_face: gles::BACK,
             front_face: gles::CCW,
             polygon_offset: None,
+            offset: (0.0, 0.0, 0.0),
             line_offset: false,
             fill_lines: false,
             depth_clamp: false,
@@ -403,7 +410,7 @@ pub(crate) fn raster(gl: &impl OpenGlEs, v: &mut GlValues, r: &GlRaster) {
                 if v.cull.is_none() {
                     enable(gl, gles::CULL_FACE, true);
                 }
-                gl.cull_face(face);
+                set_if!(v.cull_face, face, |f| gl.cull_face(f));
             }
             None => enable(gl, gles::CULL_FACE, false),
         }
@@ -414,13 +421,13 @@ pub(crate) fn raster(gl: &impl OpenGlEs, v: &mut GlValues, r: &GlRaster) {
         if v.polygon_offset.is_none() || r.polygon_offset.is_none() {
             enable(gl, gles::POLYGON_OFFSET_FILL, r.polygon_offset.is_some());
         }
-        match r.polygon_offset {
-            // EXT_polygon_offset_clamp, which `create_raster` asked for.
-            Some((factor, units, clamp)) if clamp != 0.0 => {
+        if let Some(offset) = r.polygon_offset {
+            set_if!(v.offset, offset, |(factor, units, clamp)| if clamp != 0.0 {
+                // EXT_polygon_offset_clamp, which `create_raster` asked for.
                 let _ = gl.polygon_offset_clamp_ext(factor, units, clamp);
-            }
-            Some((factor, units, _)) => gl.polygon_offset(factor, units),
-            None => {}
+            } else {
+                gl.polygon_offset(factor, units)
+            });
         }
         v.polygon_offset = r.polygon_offset;
     }
