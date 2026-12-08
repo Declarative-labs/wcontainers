@@ -1005,34 +1005,16 @@ impl<O: OpenGlEs> Gl<O> {
     }
 }
 
-/// Whether `blitFramebuffer` between textures of one float format keeps every bit (NaN payloads
-/// and signs, denormals), which GL does not promise: special 16-bit and 32-bit floats blitted,
-/// drawn as bits into their unsigned integer twins and read back. False where float textures are
-/// no targets (without EXT_color_buffer_float).
+/// Whether `blitFramebuffer` between textures of one 32-bit float format keeps every bit (NaN
+/// payloads and signs, denormals), which GL does not promise: special 32-bit floats blitted, drawn
+/// as bits into their unsigned integer twin and read back. False where float textures are no
+/// targets (without EXT_color_buffer_float). 16-bit floats are kept on the host, which their copies
+/// read.
 fn probe_float_blits<O: OpenGlEs>(gpu: &mut Gl<O>) -> bool {
-    let halves = [
-        0x7c01u16, 0x7dc4, 0xfe01, 0x7e00, 0x0001, 0x83ff, 0x8000, 0xfc00,
-    ];
     let singles = [0x7f80_0001u32, 0xffc0_0001, 0x0000_0001, 0x807f_ffff];
-    let cases = [
-        (
-            Format::Rgba16Float,
-            Format::Rgba16Uint,
-            halves
-                .iter()
-                .flat_map(|h| h.to_le_bytes())
-                .collect::<Vec<u8>>(),
-        ),
-        (
-            Format::Rgba32Float,
-            Format::Rgba32Uint,
-            singles.iter().flat_map(|s| s.to_le_bytes()).collect(),
-        ),
-    ];
-    cases.iter().all(|(format, twin, bytes)| {
-        gpu.caps.formats.uses[*format as usize].contains(FormatUse::RENDER)
-            && blit_keeps(gpu, *format, *twin, bytes)
-    })
+    let bytes: Vec<u8> = singles.iter().flat_map(|s| s.to_le_bytes()).collect();
+    gpu.caps.formats.uses[Format::Rgba32Float as usize].contains(FormatUse::RENDER)
+        && blit_keeps(gpu, Format::Rgba32Float, Format::Rgba32Uint, &bytes)
 }
 
 /// Writes both infinities, 2 and -0.5 (each a half float exactly, so a draw converting as Direct3D and Vulkan do
@@ -1087,6 +1069,7 @@ fn draw_reads<O: OpenGlEs>(gpu: &mut Gl<O>, format: Format, fragment: &str) -> O
         let fb = texture_framebuffer(gpu, &texture, 0, 0);
         gpu.gl.use_program(program);
         own_draw_into(gpu, fb, [0, 0, 1, 1]);
+        changed_on_gpu(&texture, 1, 1);
         let region = Region {
             texture: texture.clone(),
             mip: 0,
@@ -1515,6 +1498,9 @@ fn blit_resolve<O: OpenGlEs>(
     gpu.gl
         .blit_framebuffer(0, 0, w, h, 0, 0, w, h, mask, gles::NEAREST);
     gpu.applied.draw_framebuffer = Some(fb);
+    // Every texel of the level's one layer or slice is replaced.
+    let replaced = if host::slices(&dst.desc, mip) == 1 { 1 << mip } else { 0 };
+    changed_on_gpu(dst, 1 << mip, replaced);
 }
 
 /// A whole copy between multisampled textures of one format and sample count: GL ES 3.0 blits
@@ -1869,6 +1855,7 @@ fn copy_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent
             own_draw_into(gpu, fb, rect);
         }
     }
+    changed_on_gpu(&dst.texture, 1 << dst.mip, 0);
     true
 }
 
@@ -2004,6 +1991,7 @@ fn blit_same<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent: E
         );
         gpu.applied.draw_framebuffer = Some(fb);
     }
+    changed_on_gpu(&dst.texture, 1 << dst.mip, 0);
 }
 
 /// Opens the write masks and the scissor for a clear or a copy, which obey them, and makes the next
@@ -2816,8 +2804,8 @@ fn copy_host_kept<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, exte
 }
 
 /// Before the levels of `levels` (by bit) of the host copy of `t` are read: where draws wrote
-/// their texels since (signed normalised formats with EXT_render_snorm), each is drawn into a
-/// texture of its signed integer twin, which reads back as stored, and written into the host
+/// their texels since (signed normalised formats with EXT_render_snorm, 16-bit floats), each is
+/// drawn into a texture of its integer twin, which reads back as stored, and written into the host
 /// copy ([`SlowPath::HostCopyReadBack`]). A draw reads the smallest value as the one above it,
 /// so in a level whose host copy may hold it, the texels are not recovered.
 fn host_current<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef, levels: u32) -> Result<(), GpuError> {
@@ -2840,7 +2828,10 @@ fn host_current<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef, levels: u32) -> Re
         Format::Rgba8Snorm => Format::Rgba8Sint,
         Format::R16Snorm => Format::R16Sint,
         Format::Rg16Snorm => Format::Rg16Sint,
-        _ => Format::Rgba16Sint,
+        Format::Rgba16Snorm => Format::Rgba16Sint,
+        Format::R16Float => Format::R16Uint,
+        Format::Rg16Float => Format::Rg16Uint,
+        _ => Format::Rgba16Uint,
     };
     for mip in (0..d.mip_levels).filter(|m| drawn & (1 << m) != 0) {
         let extent = Extent {
@@ -2886,7 +2877,7 @@ fn host_current<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef, levels: u32) -> Re
             extent,
         ) {
             true => read_texture_now(gpu, &region(held.clone(), 0), extent, &mut bytes),
-            false => Err(unbuilt(gpu, "draws from this signed normalised format")),
+            false => Err(unbuilt(gpu, "draws from this format kept on the host")),
         };
         destroy_held(gpu, Held::Texture(held));
         read?;
@@ -2899,9 +2890,9 @@ fn host_current<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef, levels: u32) -> Re
 }
 
 /// After the GPU changed the levels of `levels` (by bit) of `t` other than through its host copy,
-/// by a pass or by `generateMipmap`, replacing every texel of the levels of `replaced`: where `t`
-/// keeps a host copy (signed normalised formats with EXT_render_snorm, the one kind kept that
-/// renders), its copy of those levels is stale until [`host_current`] reads them back by draws,
+/// by a pass, a resolve or `generateMipmap`, replacing every texel of the levels of `replaced`: where
+/// `t` keeps a host copy (signed normalised formats with EXT_render_snorm and 16-bit floats, the
+/// kinds kept that render), its copy of those levels is stale until [`host_current`] reads them back by draws,
 /// and the replaced levels hold no smallest value, which no GPU write gives (GL ES 3.0 section
 /// 2.1.6.2: a float becomes round(f * 127), at least -127). Both marks are read only where `t`
 /// keeps a host copy.
@@ -6027,18 +6018,20 @@ fn write_texture_held<O: OpenGlEs>(
     let (pitch, per_layer) = (row_pitch as usize, rows_per_layer as usize);
     let snorm = format::signed_normalised(t.desc.format);
     let level = 1 << region.mip;
-    if snorm && host::covers_level(&t.desc, region.mip, corner, size) {
-        // Every texel of the level is the host's again. Whether it holds a minimum is the write's
-        // alone, which the marks below take.
-        t.drawn.set(t.drawn.get() & !level);
+    if t.host.is_some() && t.drawn.get() & level != 0 {
+        if host::covers_level(&t.desc, region.mip, corner, size) {
+            // Every texel of the level is the host's again. Whether it holds a minimum is the
+            // write's alone, which the marks below take.
+            t.drawn.set(t.drawn.get() & !level);
+        } else if t.minimum.get() & level == 0 {
+            // Texels drawn since are read back while a draw still reads them exactly, before the
+            // bytes written (which a draw may not read back exactly) join them.
+            let _ = host_current(gpu, t, level);
+        }
     }
     let wrote_minimum =
         snorm && host::write_holds_minimum(&t.desc, corner, size, data, pitch, per_layer);
     if wrote_minimum {
-        // Texels drawn since are read back while a draw still reads them exactly.
-        if t.minimum.get() & level == 0 {
-            let _ = host_current(gpu, t, level);
-        }
         t.minimum.set(t.minimum.get() | level);
     }
     if let Some(h) = &region.texture.host {

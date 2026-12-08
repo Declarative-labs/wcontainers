@@ -1,6 +1,7 @@
 //! Textures kept on the host as well (`HostCopyKept`): formats GLES 3.0 cannot read back (RGB9E5,
-//! the three-channel 32-bit ones, the block-compressed and the signed normalised ones), whose read
-//! backs and copies come from the bytes written. Block-compressed textures without their WebGL
+//! the three-channel 32-bit ones, the block-compressed and the signed normalised ones) or reads back
+//! only by a draw that loses some of their bits (16-bit floats), whose read backs and copies come
+//! from the bytes written. Block-compressed textures without their WebGL
 //! extension, and the two-pixel formats, are stored decoded (`BlockDecoded`).
 
 use std::cell::RefCell;
@@ -8,15 +9,23 @@ use wcontainers_gpu::{
     format::FORMAT_FACTS, format::Format, resource::TextureDesc, resource::TextureDimension,
 };
 
-/// Whether textures of `format` keep a host copy: GL cannot read them back, and GPU writes never
-/// reach them (they are not renderable) or, for signed normalised formats with EXT_render_snorm,
-/// mark the levels they change (a pass, `generateMipmap`), which are read back into the host copy
-/// by draws before it is read.
+/// Whether textures of `format` keep a host copy: GL cannot read them back exactly, and GPU writes
+/// never reach them (they are not renderable) or, for signed normalised formats with
+/// EXT_render_snorm and for 16-bit floats, mark the levels they change (a pass, a resolve,
+/// `generateMipmap`), which are read back into the host copy by draws before it is read. A draw
+/// reads a 16-bit float through the sampler, which may make a signalling NaN quiet (MEASURED on
+/// llvmpipe: 0x7c39 read as 0x7e39), so the bytes written are kept.
 pub(crate) fn kept(format: Format) -> bool {
     use Format as F;
     matches!(
         format,
-        F::Rgb9e5Float | F::Rgb32Float | F::Rgb32Uint | F::Rgb32Sint
+        F::Rgb9e5Float
+            | F::Rgb32Float
+            | F::Rgb32Uint
+            | F::Rgb32Sint
+            | F::R16Float
+            | F::Rg16Float
+            | F::Rgba16Float
     ) || FORMAT_FACTS[format as usize].block.0 > 1
         || crate::format::signed_normalised(format)
 }

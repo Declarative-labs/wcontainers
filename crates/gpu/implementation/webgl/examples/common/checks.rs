@@ -5052,14 +5052,16 @@ pub fn special_float_values_keep_their_bits() {
     b.destroy(Object::Texture(out));
 }
 
-/// Copies within one float format are blits, taking no slow path, where the probe found blits keep
-/// every bit; else they take a counted route. The bits kept are checked by
+/// Copies within one 32-bit float format are blits, taking no slow path, where the probe found blits
+/// keep every bit; else they take a counted route. The bits kept are checked by
 /// `copies_within_a_typeless_group`, on both routes (all.cmd runs it with `float_blits` off).
+/// (16-bit floats are copied from their host copy, which `typeless_group_copies_keep_every_bit`
+/// checks.)
 pub fn copies_within_one_float_format_take_the_probed_route() {
     use crate::kit;
     let mut b = host::make();
     let usage = TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
-    for format in [Format::Rgba16Float, Format::R32Float] {
+    for format in [Format::R32Float, Format::Rgba32Float] {
         let a = kit::texture(
             &mut b,
             TextureDimension::D2,
