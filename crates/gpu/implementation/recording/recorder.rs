@@ -1611,7 +1611,8 @@ impl Gpu for Recorder {
                                 "a fragment input the vertex shader does not write",
                             ));
                         }
-                        Some(o) if *o != input => {
+                        // Found by its location: the rest is the type, interpolation and sampling.
+                        Some(o) if (&o.1, o.2, o.3) != (&input.1, input.2, input.3) => {
                             return Err(GpuError::Invalid(
                                 "a fragment input of another type, interpolation or sampling than the vertex output",
                             ));
