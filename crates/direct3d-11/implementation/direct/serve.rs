@@ -48,7 +48,7 @@ pub(crate) struct Tables<V>(PhantomData<V>);
 )]
 impl<V: direct3d_11::Asynchronous> Tables<V> {
     /// `ID3D11Asynchronous`'s table for objects of type `V`.
-    pub const ASYNCHRONOUS: &'static AsynchronousTable = &AsynchronousTable {
+    pub(crate) const ASYNCHRONOUS: &'static AsynchronousTable = &AsynchronousTable {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -85,7 +85,7 @@ impl<V: direct3d_11::AuthenticatedChannel> Tables<V> {
 )]
 impl<V: direct3d_11::BlendState> Tables<V> {
     /// `ID3D11BlendState`'s table for objects of type `V`.
-    pub const BLEND_STATE: &'static BlendStateTable = &BlendStateTable {
+    pub(crate) const BLEND_STATE: &'static BlendStateTable = &BlendStateTable {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -295,7 +295,7 @@ impl<V: direct3d_11::DepthStencilView> Tables<V> {
 )]
 impl<V: direct3d_11::Device> Tables<V> {
     /// `ID3D11Device`'s table for objects of type `V`.
-    pub const DEVICE: &'static DeviceTable = &DeviceTable {
+    pub(crate) const DEVICE: &'static DeviceTable = &DeviceTable {
         unknown: unknown_table::<V>(),
         device_create_buffer: device_create_buffer::<V>,
         device_create_texture_1d: device_create_texture_1d::<V>,
@@ -347,7 +347,7 @@ impl<V: direct3d_11::Device> Tables<V> {
 )]
 impl<V: direct3d_11::Device1> Tables<V> {
     /// `ID3D11Device1`'s table for objects of type `V`.
-    pub const DEVICE1: &'static Device1Table = &Device1Table {
+    pub(crate) const DEVICE1: &'static Device1Table = &Device1Table {
         unknown: unknown_table::<V>(),
         device_create_buffer: device_create_buffer::<V>,
         device_create_texture_1d: device_create_texture_1d::<V>,
@@ -406,7 +406,7 @@ impl<V: direct3d_11::Device1> Tables<V> {
 )]
 impl<V: direct3d_11::Device2> Tables<V> {
     /// `ID3D11Device2`'s table for objects of type `V`.
-    pub const DEVICE2: &'static Device2Table = &Device2Table {
+    pub(crate) const DEVICE2: &'static Device2Table = &Device2Table {
         unknown: unknown_table::<V>(),
         device_create_buffer: device_create_buffer::<V>,
         device_create_texture_1d: device_create_texture_1d::<V>,
@@ -469,7 +469,7 @@ impl<V: direct3d_11::Device2> Tables<V> {
 )]
 impl<V: direct3d_11::Device3> Tables<V> {
     /// `ID3D11Device3`'s table for objects of type `V`.
-    pub const DEVICE3: &'static Device3Table = &Device3Table {
+    pub(crate) const DEVICE3: &'static Device3Table = &Device3Table {
         unknown: unknown_table::<V>(),
         device_create_buffer: device_create_buffer::<V>,
         device_create_texture_1d: device_create_texture_1d::<V>,
@@ -697,7 +697,7 @@ impl<V: direct3d_11::Device5> Tables<V> {
 )]
 impl<V: direct3d_11::DeviceChild> Tables<V> {
     /// `ID3D11DeviceChild`'s table for objects of type `V`.
-    pub const DEVICE_CHILD: &'static DeviceChildTable = &DeviceChildTable {
+    pub(crate) const DEVICE_CHILD: &'static DeviceChildTable = &DeviceChildTable {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -712,7 +712,7 @@ impl<V: direct3d_11::DeviceChild> Tables<V> {
 )]
 impl<V: direct3d_11::DeviceContext> Tables<V> {
     /// `ID3D11DeviceContext`'s table for objects of type `V`.
-    pub const DEVICE_CONTEXT: &'static DeviceContextTable = &DeviceContextTable {
+    pub(crate) const DEVICE_CONTEXT: &'static DeviceContextTable = &DeviceContextTable {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -844,7 +844,7 @@ impl<V: direct3d_11::DeviceContext> Tables<V> {
 )]
 impl<V: direct3d_11::DeviceContext1> Tables<V> {
     /// `ID3D11DeviceContext1`'s table for objects of type `V`.
-    pub const DEVICE_CONTEXT1: &'static DeviceContext1Table = &DeviceContext1Table {
+    pub(crate) const DEVICE_CONTEXT1: &'static DeviceContext1Table = &DeviceContext1Table {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -995,7 +995,7 @@ impl<V: direct3d_11::DeviceContext1> Tables<V> {
 )]
 impl<V: direct3d_11::DeviceContext2> Tables<V> {
     /// `ID3D11DeviceContext2`'s table for objects of type `V`.
-    pub const DEVICE_CONTEXT2: &'static DeviceContext2Table = &DeviceContext2Table {
+    pub(crate) const DEVICE_CONTEXT2: &'static DeviceContext2Table = &DeviceContext2Table {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -1156,7 +1156,7 @@ impl<V: direct3d_11::DeviceContext2> Tables<V> {
 )]
 impl<V: direct3d_11::DeviceContext3> Tables<V> {
     /// `ID3D11DeviceContext3`'s table for objects of type `V`.
-    pub const DEVICE_CONTEXT3: &'static DeviceContext3Table = &DeviceContext3Table {
+    pub(crate) const DEVICE_CONTEXT3: &'static DeviceContext3Table = &DeviceContext3Table {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -1665,7 +1665,7 @@ impl<V: direct3d_11::Predicate> Tables<V> {
 )]
 impl<V: direct3d_11::Query> Tables<V> {
     /// `ID3D11Query`'s table for objects of type `V`.
-    pub const QUERY: &'static QueryTable = &QueryTable {
+    pub(crate) const QUERY: &'static QueryTable = &QueryTable {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -1700,7 +1700,7 @@ impl<V: direct3d_11::Query1> Tables<V> {
 )]
 impl<V: direct3d_11::RasterizerState> Tables<V> {
     /// `ID3D11RasterizerState`'s table for objects of type `V`.
-    pub const RASTERIZER_STATE: &'static RasterizerStateTable = &RasterizerStateTable {
+    pub(crate) const RASTERIZER_STATE: &'static RasterizerStateTable = &RasterizerStateTable {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -1716,7 +1716,7 @@ impl<V: direct3d_11::RasterizerState> Tables<V> {
 )]
 impl<V: direct3d_11::RasterizerState1> Tables<V> {
     /// `ID3D11RasterizerState1`'s table for objects of type `V`.
-    pub const RASTERIZER_STATE1: &'static RasterizerState1Table = &RasterizerState1Table {
+    pub(crate) const RASTERIZER_STATE1: &'static RasterizerState1Table = &RasterizerState1Table {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -1778,7 +1778,7 @@ impl<V: direct3d_11::RefTrackingOptions> Tables<V> {
 )]
 impl<V: direct3d_11::RenderTargetView> Tables<V> {
     /// `ID3D11RenderTargetView`'s table for objects of type `V`.
-    pub const RENDER_TARGET_VIEW: &'static RenderTargetViewTable = &RenderTargetViewTable {
+    pub(crate) const RENDER_TARGET_VIEW: &'static RenderTargetViewTable = &RenderTargetViewTable {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -1814,7 +1814,7 @@ impl<V: direct3d_11::RenderTargetView1> Tables<V> {
 )]
 impl<V: direct3d_11::Resource> Tables<V> {
     /// `ID3D11Resource`'s table for objects of type `V`.
-    pub const RESOURCE: &'static ResourceTable = &ResourceTable {
+    pub(crate) const RESOURCE: &'static ResourceTable = &ResourceTable {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -1848,15 +1848,16 @@ impl<V: direct3d_11::SamplerState> Tables<V> {
 )]
 impl<V: direct3d_11::ShaderResourceView> Tables<V> {
     /// `ID3D11ShaderResourceView`'s table for objects of type `V`.
-    pub const SHADER_RESOURCE_VIEW: &'static ShaderResourceViewTable = &ShaderResourceViewTable {
-        unknown: unknown_table::<V>(),
-        device_child_get_device: device_child_get_device::<V>,
-        device_child_get_private_data: device_child_get_private_data_refused,
-        device_child_set_private_data: device_child_set_private_data::<V>,
-        device_child_set_private_data_interface: device_child_set_private_data_interface::<V>,
-        view_get_resource: view_get_resource_refused,
-        shader_resource_view_get_desc: shader_resource_view_get_desc::<V>,
-    };
+    pub(crate) const SHADER_RESOURCE_VIEW: &'static ShaderResourceViewTable =
+        &ShaderResourceViewTable {
+            unknown: unknown_table::<V>(),
+            device_child_get_device: device_child_get_device::<V>,
+            device_child_get_private_data: device_child_get_private_data_refused,
+            device_child_set_private_data: device_child_set_private_data::<V>,
+            device_child_set_private_data_interface: device_child_set_private_data_interface::<V>,
+            view_get_resource: view_get_resource_refused,
+            shader_resource_view_get_desc: shader_resource_view_get_desc::<V>,
+        };
 }
 
 #[allow(
@@ -1948,7 +1949,7 @@ impl<V: direct3d_11::Texture1D> Tables<V> {
 )]
 impl<V: direct3d_11::Texture2D> Tables<V> {
     /// `ID3D11Texture2D`'s table for objects of type `V`.
-    pub const TEXTURE_2D: &'static Texture2DTable = &Texture2DTable {
+    pub(crate) const TEXTURE_2D: &'static Texture2DTable = &Texture2DTable {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -1987,7 +1988,7 @@ impl<V: direct3d_11::Texture2D1> Tables<V> {
 )]
 impl<V: direct3d_11::Texture3D> Tables<V> {
     /// `ID3D11Texture3D`'s table for objects of type `V`.
-    pub const TEXTURE_3D: &'static Texture3DTable = &Texture3DTable {
+    pub(crate) const TEXTURE_3D: &'static Texture3DTable = &Texture3DTable {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -2040,7 +2041,7 @@ impl<V: direct3d_11::TracingDevice> Tables<V> {
 )]
 impl<V: direct3d_11::UnorderedAccessView> Tables<V> {
     /// `ID3D11UnorderedAccessView`'s table for objects of type `V`.
-    pub const UNORDERED_ACCESS_VIEW: &'static UnorderedAccessViewTable =
+    pub(crate) const UNORDERED_ACCESS_VIEW: &'static UnorderedAccessViewTable =
         &UnorderedAccessViewTable {
             unknown: unknown_table::<V>(),
             device_child_get_device: device_child_get_device::<V>,
@@ -2092,7 +2093,7 @@ impl<V: direct3d_11::VertexShader> Tables<V> {
 )]
 impl<V: direct3d_11::VideoContext> Tables<V> {
     /// `ID3D11VideoContext`'s table for objects of type `V`.
-    pub const VIDEO_CONTEXT: &'static VideoContextTable = &VideoContextTable {
+    pub(crate) const VIDEO_CONTEXT: &'static VideoContextTable = &VideoContextTable {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -2210,7 +2211,7 @@ impl<V: direct3d_11::VideoContext> Tables<V> {
 )]
 impl<V: direct3d_11::VideoContext1> Tables<V> {
     /// `ID3D11VideoContext1`'s table for objects of type `V`.
-    pub const VIDEO_CONTEXT1: &'static VideoContext1Table = &VideoContext1Table {
+    pub(crate) const VIDEO_CONTEXT1: &'static VideoContext1Table = &VideoContext1Table {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -2353,7 +2354,7 @@ impl<V: direct3d_11::VideoContext1> Tables<V> {
 )]
 impl<V: direct3d_11::VideoContext2> Tables<V> {
     /// `ID3D11VideoContext2`'s table for objects of type `V`.
-    pub const VIDEO_CONTEXT2: &'static VideoContext2Table = &VideoContext2Table {
+    pub(crate) const VIDEO_CONTEXT2: &'static VideoContext2Table = &VideoContext2Table {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -2692,7 +2693,7 @@ impl<V: direct3d_11::VideoDecoderOutputView> Tables<V> {
 )]
 impl<V: direct3d_11::VideoDevice> Tables<V> {
     /// `ID3D11VideoDevice`'s table for objects of type `V`.
-    pub const VIDEO_DEVICE: &'static VideoDeviceTable = &VideoDeviceTable {
+    pub(crate) const VIDEO_DEVICE: &'static VideoDeviceTable = &VideoDeviceTable {
         unknown: unknown_table::<V>(),
         video_device_create_video_decoder: video_device_create_video_decoder::<V>,
         video_device_create_video_processor: video_device_create_video_processor::<V>,
@@ -2726,7 +2727,7 @@ impl<V: direct3d_11::VideoDevice> Tables<V> {
 )]
 impl<V: direct3d_11::VideoDevice1> Tables<V> {
     /// `ID3D11VideoDevice1`'s table for objects of type `V`.
-    pub const VIDEO_DEVICE1: &'static VideoDevice1Table = &VideoDevice1Table {
+    pub(crate) const VIDEO_DEVICE1: &'static VideoDevice1Table = &VideoDevice1Table {
         unknown: unknown_table::<V>(),
         video_device_create_video_decoder: video_device_create_video_decoder::<V>,
         video_device_create_video_processor: video_device_create_video_processor::<V>,
@@ -2828,7 +2829,7 @@ impl<V: direct3d_11::VideoProcessor> Tables<V> {
 )]
 impl<V: direct3d_11::VideoProcessorEnumerator> Tables<V> {
     /// `ID3D11VideoProcessorEnumerator`'s table for objects of type `V`.
-    pub const VIDEO_PROCESSOR_ENUMERATOR: &'static VideoProcessorEnumeratorTable =
+    pub(crate) const VIDEO_PROCESSOR_ENUMERATOR: &'static VideoProcessorEnumeratorTable =
         &VideoProcessorEnumeratorTable {
             unknown: unknown_table::<V>(),
             device_child_get_device: device_child_get_device::<V>,
@@ -2922,7 +2923,7 @@ impl<V: direct3d_11::VideoProcessorOutputView> Tables<V> {
 )]
 impl<V: direct3d_11::View> Tables<V> {
     /// `ID3D11View`'s table for objects of type `V`.
-    pub const VIEW: &'static ViewTable = &ViewTable {
+    pub(crate) const VIEW: &'static ViewTable = &ViewTable {
         unknown: unknown_table::<V>(),
         device_child_get_device: device_child_get_device::<V>,
         device_child_get_private_data: device_child_get_private_data_refused,
@@ -5644,7 +5645,7 @@ impl crate::SystemDirect3D11 {
     unsafe_code,
     reason = "ID3D11Asynchronous::GetDataSize, which the C side calls"
 )]
-pub unsafe extern "system" fn asynchronous_get_data_size<V: direct3d_11::Asynchronous>(
+pub(crate) unsafe extern "system" fn asynchronous_get_data_size<V: direct3d_11::Asynchronous>(
     this: Raw,
 ) -> u32 {
     #[deny(unsafe_code)]
@@ -5799,7 +5800,7 @@ pub(crate) unsafe extern "system" fn authenticated_channel_get_channel_handle<
     unsafe_code,
     reason = "ID3D11BlendState::GetDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn blend_state_get_desc<V: direct3d_11::BlendState>(
+pub(crate) unsafe extern "system" fn blend_state_get_desc<V: direct3d_11::BlendState>(
     this: Raw,
     desc: *mut u8,
 ) {
@@ -6821,7 +6822,7 @@ pub(crate) unsafe extern "system" fn depth_stencil_view_get_desc<
     unsafe_code,
     reason = "ID3D11Device::CreateBuffer, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_buffer<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_buffer<V: direct3d_11::Device>(
     this: Raw,
     desc: *const u8,
     initial_data: *const u8,
@@ -6933,7 +6934,7 @@ pub unsafe extern "system" fn device_create_buffer<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::CreateTexture1D, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_texture_1d<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_texture_1d<V: direct3d_11::Device>(
     this: Raw,
     desc: *const u8,
     initial_data: *const u8,
@@ -7047,7 +7048,7 @@ pub unsafe extern "system" fn device_create_texture_1d<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::CreateTexture2D, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_texture_2d<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_texture_2d<V: direct3d_11::Device>(
     this: Raw,
     desc: *const u8,
     initial_data: *const u8,
@@ -7164,7 +7165,7 @@ pub unsafe extern "system" fn device_create_texture_2d<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::CreateTexture3D, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_texture_3d<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_texture_3d<V: direct3d_11::Device>(
     this: Raw,
     desc: *const u8,
     initial_data: *const u8,
@@ -7278,7 +7279,7 @@ pub unsafe extern "system" fn device_create_texture_3d<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::CreateShaderResourceView, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_shader_resource_view<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_shader_resource_view<V: direct3d_11::Device>(
     this: Raw,
     resource: Raw,
     desc: *const u8,
@@ -7350,7 +7351,7 @@ pub unsafe extern "system" fn device_create_shader_resource_view<V: direct3d_11:
     unsafe_code,
     reason = "ID3D11Device::CreateUnorderedAccessView, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_unordered_access_view<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_unordered_access_view<V: direct3d_11::Device>(
     this: Raw,
     resource: Raw,
     desc: *const u8,
@@ -7422,7 +7423,7 @@ pub unsafe extern "system" fn device_create_unordered_access_view<V: direct3d_11
     unsafe_code,
     reason = "ID3D11Device::CreateRenderTargetView, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_render_target_view<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_render_target_view<V: direct3d_11::Device>(
     this: Raw,
     resource: Raw,
     desc: *const u8,
@@ -7494,7 +7495,7 @@ pub unsafe extern "system" fn device_create_render_target_view<V: direct3d_11::D
     unsafe_code,
     reason = "ID3D11Device::CreateDepthStencilView, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_depth_stencil_view<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_depth_stencil_view<V: direct3d_11::Device>(
     this: Raw,
     resource: Raw,
     desc: *const u8,
@@ -7567,7 +7568,7 @@ pub unsafe extern "system" fn device_create_depth_stencil_view<V: direct3d_11::D
     unsafe_code,
     reason = "ID3D11Device::CreateInputLayout, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_input_layout<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_input_layout<V: direct3d_11::Device>(
     this: Raw,
     input_element_descs: *const u8,
     num_elements: u32,
@@ -7684,7 +7685,7 @@ pub unsafe extern "system" fn device_create_input_layout<V: direct3d_11::Device>
     unsafe_code,
     reason = "ID3D11Device::CreateVertexShader, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_vertex_shader<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_vertex_shader<V: direct3d_11::Device>(
     this: Raw,
     shader_bytecode: *const u8,
     bytecode_length: usize,
@@ -7775,7 +7776,7 @@ pub unsafe extern "system" fn device_create_vertex_shader<V: direct3d_11::Device
     unsafe_code,
     reason = "ID3D11Device::CreateGeometryShader, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_geometry_shader<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_geometry_shader<V: direct3d_11::Device>(
     this: Raw,
     shader_bytecode: *const u8,
     bytecode_length: usize,
@@ -7866,7 +7867,7 @@ pub unsafe extern "system" fn device_create_geometry_shader<V: direct3d_11::Devi
     unsafe_code,
     reason = "ID3D11Device::CreateGeometryShaderWithStreamOutput, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_geometry_shader_with_stream_output<
+pub(crate) unsafe extern "system" fn device_create_geometry_shader_with_stream_output<
     V: direct3d_11::Device,
 >(
     this: Raw,
@@ -8024,7 +8025,7 @@ pub unsafe extern "system" fn device_create_geometry_shader_with_stream_output<
     unsafe_code,
     reason = "ID3D11Device::CreatePixelShader, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_pixel_shader<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_pixel_shader<V: direct3d_11::Device>(
     this: Raw,
     shader_bytecode: *const u8,
     bytecode_length: usize,
@@ -8115,7 +8116,7 @@ pub unsafe extern "system" fn device_create_pixel_shader<V: direct3d_11::Device>
     unsafe_code,
     reason = "ID3D11Device::CreateHullShader, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_hull_shader<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_hull_shader<V: direct3d_11::Device>(
     this: Raw,
     shader_bytecode: *const u8,
     bytecode_length: usize,
@@ -8206,7 +8207,7 @@ pub unsafe extern "system" fn device_create_hull_shader<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::CreateDomainShader, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_domain_shader<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_domain_shader<V: direct3d_11::Device>(
     this: Raw,
     shader_bytecode: *const u8,
     bytecode_length: usize,
@@ -8297,7 +8298,7 @@ pub unsafe extern "system" fn device_create_domain_shader<V: direct3d_11::Device
     unsafe_code,
     reason = "ID3D11Device::CreateComputeShader, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_compute_shader<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_compute_shader<V: direct3d_11::Device>(
     this: Raw,
     shader_bytecode: *const u8,
     bytecode_length: usize,
@@ -8388,7 +8389,7 @@ pub unsafe extern "system" fn device_create_compute_shader<V: direct3d_11::Devic
     unsafe_code,
     reason = "ID3D11Device::CreateClassLinkage, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_class_linkage<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_class_linkage<V: direct3d_11::Device>(
     this: Raw,
     linkage: *mut Raw,
 ) -> i32 {
@@ -8437,7 +8438,7 @@ pub unsafe extern "system" fn device_create_class_linkage<V: direct3d_11::Device
     unsafe_code,
     reason = "ID3D11Device::CreateBlendState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_blend_state<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_blend_state<V: direct3d_11::Device>(
     this: Raw,
     blend_state_desc: *const u8,
     blend_state: *mut Raw,
@@ -8502,7 +8503,7 @@ pub unsafe extern "system" fn device_create_blend_state<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::CreateDepthStencilState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_depth_stencil_state<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_depth_stencil_state<V: direct3d_11::Device>(
     this: Raw,
     depth_stencil_desc: *const u8,
     depth_stencil_state: *mut Raw,
@@ -8578,7 +8579,7 @@ pub unsafe extern "system" fn device_create_depth_stencil_state<V: direct3d_11::
     unsafe_code,
     reason = "ID3D11Device::CreateRasterizerState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_rasterizer_state<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_rasterizer_state<V: direct3d_11::Device>(
     this: Raw,
     rasterizer_desc: *const u8,
     rasterizer_state: *mut Raw,
@@ -8645,7 +8646,7 @@ pub unsafe extern "system" fn device_create_rasterizer_state<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11Device::CreateSamplerState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_sampler_state<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_sampler_state<V: direct3d_11::Device>(
     this: Raw,
     sampler_desc: *const u8,
     sampler_state: *mut Raw,
@@ -8709,7 +8710,7 @@ pub unsafe extern "system" fn device_create_sampler_state<V: direct3d_11::Device
     unsafe_code,
     reason = "ID3D11Device::CreateQuery, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_query<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_query<V: direct3d_11::Device>(
     this: Raw,
     query_desc: *const u8,
     query: *mut Raw,
@@ -8794,7 +8795,7 @@ pub unsafe extern "system" fn device_create_query<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::CreatePredicate, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_predicate<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_predicate<V: direct3d_11::Device>(
     this: Raw,
     predicate_desc: *const u8,
     predicate: *mut Raw,
@@ -8862,7 +8863,7 @@ pub unsafe extern "system" fn device_create_predicate<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::CreateCounter, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_counter<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_counter<V: direct3d_11::Device>(
     this: Raw,
     counter_desc: *const u8,
     counter: *mut Raw,
@@ -8926,7 +8927,7 @@ pub unsafe extern "system" fn device_create_counter<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::CreateDeferredContext, which the C side calls"
 )]
-pub unsafe extern "system" fn device_create_deferred_context<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_create_deferred_context<V: direct3d_11::Device>(
     this: Raw,
     context_flags: u32,
     deferred_context: *mut Raw,
@@ -8979,7 +8980,7 @@ pub unsafe extern "system" fn device_create_deferred_context<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11Device::OpenSharedResource, which the C side calls"
 )]
-pub unsafe extern "system" fn device_open_shared_resource<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_open_shared_resource<V: direct3d_11::Device>(
     this: Raw,
     h_resource: usize,
     returned_interface: *const u8,
@@ -9843,7 +9844,7 @@ pub unsafe extern "system" fn device_open_shared_resource<V: direct3d_11::Device
     unsafe_code,
     reason = "ID3D11Device::CheckFormatSupport, which the C side calls"
 )]
-pub unsafe extern "system" fn device_check_format_support<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_check_format_support<V: direct3d_11::Device>(
     this: Raw,
     format: i32,
     format_support: *mut u8,
@@ -9885,7 +9886,9 @@ pub unsafe extern "system" fn device_check_format_support<V: direct3d_11::Device
     unsafe_code,
     reason = "ID3D11Device::CheckMultisampleQualityLevels, which the C side calls"
 )]
-pub unsafe extern "system" fn device_check_multisample_quality_levels<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_check_multisample_quality_levels<
+    V: direct3d_11::Device,
+>(
     this: Raw,
     format: i32,
     sample_count: u32,
@@ -9936,7 +9939,7 @@ pub unsafe extern "system" fn device_check_multisample_quality_levels<V: direct3
     unsafe_code,
     reason = "ID3D11Device::CheckCounterInfo, which the C side calls"
 )]
-pub unsafe extern "system" fn device_check_counter_info<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_check_counter_info<V: direct3d_11::Device>(
     this: Raw,
     counter_info: *mut u8,
 ) {
@@ -9977,7 +9980,7 @@ pub unsafe extern "system" fn device_check_counter_info<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::CheckFeatureSupport, which the C side calls"
 )]
-pub unsafe extern "system" fn device_check_feature_support<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_check_feature_support<V: direct3d_11::Device>(
     this: Raw,
     feature: i32,
     feature_support_data: *mut u8,
@@ -10018,7 +10021,7 @@ pub unsafe extern "system" fn device_check_feature_support<V: direct3d_11::Devic
     unsafe_code,
     reason = "ID3D11Device::SetPrivateData, which the C side calls"
 )]
-pub unsafe extern "system" fn device_set_private_data<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_set_private_data<V: direct3d_11::Device>(
     this: Raw,
     guid: *const u8,
     data_size: u32,
@@ -10081,7 +10084,7 @@ pub unsafe extern "system" fn device_set_private_data<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::SetPrivateDataInterface, which the C side calls"
 )]
-pub unsafe extern "system" fn device_set_private_data_interface<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_set_private_data_interface<V: direct3d_11::Device>(
     this: Raw,
     guid: *const u8,
     data: Raw,
@@ -10124,7 +10127,9 @@ pub unsafe extern "system" fn device_set_private_data_interface<V: direct3d_11::
     unsafe_code,
     reason = "ID3D11Device::GetFeatureLevel, which the C side calls"
 )]
-pub unsafe extern "system" fn device_get_feature_level<V: direct3d_11::Device>(this: Raw) -> i32 {
+pub(crate) unsafe extern "system" fn device_get_feature_level<V: direct3d_11::Device>(
+    this: Raw,
+) -> i32 {
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
@@ -10146,7 +10151,9 @@ pub unsafe extern "system" fn device_get_feature_level<V: direct3d_11::Device>(t
     unsafe_code,
     reason = "ID3D11Device::GetCreationFlags, which the C side calls"
 )]
-pub unsafe extern "system" fn device_get_creation_flags<V: direct3d_11::Device>(this: Raw) -> u32 {
+pub(crate) unsafe extern "system" fn device_get_creation_flags<V: direct3d_11::Device>(
+    this: Raw,
+) -> u32 {
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
@@ -10168,7 +10175,7 @@ pub unsafe extern "system" fn device_get_creation_flags<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::GetDeviceRemovedReason, which the C side calls"
 )]
-pub unsafe extern "system" fn device_get_device_removed_reason<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_get_device_removed_reason<V: direct3d_11::Device>(
     this: Raw,
 ) -> i32 {
     #[deny(unsafe_code)]
@@ -10192,7 +10199,7 @@ pub unsafe extern "system" fn device_get_device_removed_reason<V: direct3d_11::D
     unsafe_code,
     reason = "ID3D11Device::GetImmediateContext, which the C side calls"
 )]
-pub unsafe extern "system" fn device_get_immediate_context<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_get_immediate_context<V: direct3d_11::Device>(
     this: Raw,
     immediate_context: *mut Raw,
 ) {
@@ -10251,7 +10258,7 @@ pub unsafe extern "system" fn device_get_immediate_context<V: direct3d_11::Devic
     unsafe_code,
     reason = "ID3D11Device::SetExceptionMode, which the C side calls"
 )]
-pub unsafe extern "system" fn device_set_exception_mode<V: direct3d_11::Device>(
+pub(crate) unsafe extern "system" fn device_set_exception_mode<V: direct3d_11::Device>(
     this: Raw,
     raise_flags: u32,
 ) -> i32 {
@@ -10277,7 +10284,9 @@ pub unsafe extern "system" fn device_set_exception_mode<V: direct3d_11::Device>(
     unsafe_code,
     reason = "ID3D11Device::GetExceptionMode, which the C side calls"
 )]
-pub unsafe extern "system" fn device_get_exception_mode<V: direct3d_11::Device>(this: Raw) -> u32 {
+pub(crate) unsafe extern "system" fn device_get_exception_mode<V: direct3d_11::Device>(
+    this: Raw,
+) -> u32 {
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
@@ -10348,7 +10357,7 @@ pub(crate) extern "system" fn device_get_private_data_refused(
     unsafe_code,
     reason = "ID3D11Device1::GetImmediateContext1, which the C side calls"
 )]
-pub unsafe extern "system" fn device1_get_immediate_context1<V: direct3d_11::Device1>(
+pub(crate) unsafe extern "system" fn device1_get_immediate_context1<V: direct3d_11::Device1>(
     this: Raw,
     immediate_context: *mut Raw,
 ) {
@@ -10407,7 +10416,7 @@ pub unsafe extern "system" fn device1_get_immediate_context1<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11Device1::CreateDeferredContext1, which the C side calls"
 )]
-pub unsafe extern "system" fn device1_create_deferred_context1<V: direct3d_11::Device1>(
+pub(crate) unsafe extern "system" fn device1_create_deferred_context1<V: direct3d_11::Device1>(
     this: Raw,
     context_flags: u32,
     deferred_context: *mut Raw,
@@ -10460,7 +10469,7 @@ pub unsafe extern "system" fn device1_create_deferred_context1<V: direct3d_11::D
     unsafe_code,
     reason = "ID3D11Device1::CreateBlendState1, which the C side calls"
 )]
-pub unsafe extern "system" fn device1_create_blend_state1<V: direct3d_11::Device1>(
+pub(crate) unsafe extern "system" fn device1_create_blend_state1<V: direct3d_11::Device1>(
     this: Raw,
     blend_state_desc: *const u8,
     blend_state: *mut Raw,
@@ -10527,7 +10536,7 @@ pub unsafe extern "system" fn device1_create_blend_state1<V: direct3d_11::Device
     unsafe_code,
     reason = "ID3D11Device1::CreateRasterizerState1, which the C side calls"
 )]
-pub unsafe extern "system" fn device1_create_rasterizer_state1<V: direct3d_11::Device1>(
+pub(crate) unsafe extern "system" fn device1_create_rasterizer_state1<V: direct3d_11::Device1>(
     this: Raw,
     rasterizer_desc: *const u8,
     rasterizer_state: *mut Raw,
@@ -10595,7 +10604,9 @@ pub unsafe extern "system" fn device1_create_rasterizer_state1<V: direct3d_11::D
     unsafe_code,
     reason = "ID3D11Device1::CreateDeviceContextState, which the C side calls"
 )]
-pub unsafe extern "system" fn device1_create_device_context_state<V: direct3d_11::Device1>(
+pub(crate) unsafe extern "system" fn device1_create_device_context_state<
+    V: direct3d_11::Device1,
+>(
     this: Raw,
     flags: u32,
     feature_levels: *const u8,
@@ -10725,7 +10736,7 @@ pub unsafe extern "system" fn device1_create_device_context_state<V: direct3d_11
     unsafe_code,
     reason = "ID3D11Device1::OpenSharedResource1, which the C side calls"
 )]
-pub unsafe extern "system" fn device1_open_shared_resource1<V: direct3d_11::Device1>(
+pub(crate) unsafe extern "system" fn device1_open_shared_resource1<V: direct3d_11::Device1>(
     this: Raw,
     h_resource: usize,
     returned_interface: *const u8,
@@ -11587,7 +11598,9 @@ pub unsafe extern "system" fn device1_open_shared_resource1<V: direct3d_11::Devi
     unsafe_code,
     reason = "ID3D11Device1::OpenSharedResourceByName, which the C side calls"
 )]
-pub unsafe extern "system" fn device1_open_shared_resource_by_name<V: direct3d_11::Device1>(
+pub(crate) unsafe extern "system" fn device1_open_shared_resource_by_name<
+    V: direct3d_11::Device1,
+>(
     this: Raw,
     lp_name: *const u8,
     dw_desired_access: u32,
@@ -12465,7 +12478,7 @@ pub unsafe extern "system" fn device1_open_shared_resource_by_name<V: direct3d_1
     unsafe_code,
     reason = "ID3D11Device2::GetImmediateContext2, which the C side calls"
 )]
-pub unsafe extern "system" fn device2_get_immediate_context2<V: direct3d_11::Device2>(
+pub(crate) unsafe extern "system" fn device2_get_immediate_context2<V: direct3d_11::Device2>(
     this: Raw,
     immediate_context: *mut Raw,
 ) {
@@ -12524,7 +12537,7 @@ pub unsafe extern "system" fn device2_get_immediate_context2<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11Device2::CreateDeferredContext2, which the C side calls"
 )]
-pub unsafe extern "system" fn device2_create_deferred_context2<V: direct3d_11::Device2>(
+pub(crate) unsafe extern "system" fn device2_create_deferred_context2<V: direct3d_11::Device2>(
     this: Raw,
     context_flags: u32,
     deferred_context: *mut Raw,
@@ -12577,7 +12590,9 @@ pub unsafe extern "system" fn device2_create_deferred_context2<V: direct3d_11::D
     unsafe_code,
     reason = "ID3D11Device2::CheckMultisampleQualityLevels1, which the C side calls"
 )]
-pub unsafe extern "system" fn device2_check_multisample_quality_levels1<V: direct3d_11::Device2>(
+pub(crate) unsafe extern "system" fn device2_check_multisample_quality_levels1<
+    V: direct3d_11::Device2,
+>(
     this: Raw,
     format: i32,
     sample_count: u32,
@@ -12671,7 +12686,7 @@ pub(crate) unsafe extern "system" fn device2_get_resource_tiling_refused(
     unsafe_code,
     reason = "ID3D11Device3::CreateRasterizerState2, which the C side calls"
 )]
-pub unsafe extern "system" fn device3_create_rasterizer_state2<V: direct3d_11::Device3>(
+pub(crate) unsafe extern "system" fn device3_create_rasterizer_state2<V: direct3d_11::Device3>(
     this: Raw,
     rasterizer_desc: *const u8,
     rasterizer_state: *mut Raw,
@@ -12739,7 +12754,9 @@ pub unsafe extern "system" fn device3_create_rasterizer_state2<V: direct3d_11::D
     unsafe_code,
     reason = "ID3D11Device3::CreateShaderResourceView1, which the C side calls"
 )]
-pub unsafe extern "system" fn device3_create_shader_resource_view1<V: direct3d_11::Device3>(
+pub(crate) unsafe extern "system" fn device3_create_shader_resource_view1<
+    V: direct3d_11::Device3,
+>(
     this: Raw,
     resource: Raw,
     desc1: *const u8,
@@ -12811,7 +12828,9 @@ pub unsafe extern "system" fn device3_create_shader_resource_view1<V: direct3d_1
     unsafe_code,
     reason = "ID3D11Device3::CreateUnorderedAccessView1, which the C side calls"
 )]
-pub unsafe extern "system" fn device3_create_unordered_access_view1<V: direct3d_11::Device3>(
+pub(crate) unsafe extern "system" fn device3_create_unordered_access_view1<
+    V: direct3d_11::Device3,
+>(
     this: Raw,
     resource: Raw,
     desc1: *const u8,
@@ -12883,7 +12902,7 @@ pub unsafe extern "system" fn device3_create_unordered_access_view1<V: direct3d_
     unsafe_code,
     reason = "ID3D11Device3::CreateRenderTargetView1, which the C side calls"
 )]
-pub unsafe extern "system" fn device3_create_render_target_view1<V: direct3d_11::Device3>(
+pub(crate) unsafe extern "system" fn device3_create_render_target_view1<V: direct3d_11::Device3>(
     this: Raw,
     resource: Raw,
     desc1: *const u8,
@@ -12955,7 +12974,7 @@ pub unsafe extern "system" fn device3_create_render_target_view1<V: direct3d_11:
     unsafe_code,
     reason = "ID3D11Device3::CreateQuery1, which the C side calls"
 )]
-pub unsafe extern "system" fn device3_create_query1<V: direct3d_11::Device3>(
+pub(crate) unsafe extern "system" fn device3_create_query1<V: direct3d_11::Device3>(
     this: Raw,
     query_desc1: *const u8,
     query1: *mut Raw,
@@ -13019,7 +13038,7 @@ pub unsafe extern "system" fn device3_create_query1<V: direct3d_11::Device3>(
     unsafe_code,
     reason = "ID3D11Device3::GetImmediateContext3, which the C side calls"
 )]
-pub unsafe extern "system" fn device3_get_immediate_context3<V: direct3d_11::Device3>(
+pub(crate) unsafe extern "system" fn device3_get_immediate_context3<V: direct3d_11::Device3>(
     this: Raw,
     immediate_context: *mut Raw,
 ) {
@@ -13078,7 +13097,7 @@ pub unsafe extern "system" fn device3_get_immediate_context3<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11Device3::CreateDeferredContext3, which the C side calls"
 )]
-pub unsafe extern "system" fn device3_create_deferred_context3<V: direct3d_11::Device3>(
+pub(crate) unsafe extern "system" fn device3_create_deferred_context3<V: direct3d_11::Device3>(
     this: Raw,
     context_flags: u32,
     deferred_context: *mut Raw,
@@ -15010,7 +15029,7 @@ pub(crate) unsafe extern "system" fn device5_create_fence<V: direct3d_11::Device
     unsafe_code,
     reason = "ID3D11DeviceChild::GetDevice, which the C side calls"
 )]
-pub unsafe extern "system" fn device_child_get_device<V: direct3d_11::DeviceChild>(
+pub(crate) unsafe extern "system" fn device_child_get_device<V: direct3d_11::DeviceChild>(
     this: Raw,
     device: *mut Raw,
 ) {
@@ -15063,7 +15082,7 @@ pub unsafe extern "system" fn device_child_get_device<V: direct3d_11::DeviceChil
     unsafe_code,
     reason = "ID3D11DeviceChild::SetPrivateData, which the C side calls"
 )]
-pub unsafe extern "system" fn device_child_set_private_data<V: direct3d_11::DeviceChild>(
+pub(crate) unsafe extern "system" fn device_child_set_private_data<V: direct3d_11::DeviceChild>(
     this: Raw,
     guid: *const u8,
     data_size: u32,
@@ -15126,7 +15145,7 @@ pub unsafe extern "system" fn device_child_set_private_data<V: direct3d_11::Devi
     unsafe_code,
     reason = "ID3D11DeviceChild::SetPrivateDataInterface, which the C side calls"
 )]
-pub unsafe extern "system" fn device_child_set_private_data_interface<
+pub(crate) unsafe extern "system" fn device_child_set_private_data_interface<
     V: direct3d_11::DeviceChild,
 >(
     this: Raw,
@@ -15183,7 +15202,7 @@ pub(crate) extern "system" fn device_child_get_private_data_refused(
     unsafe_code,
     reason = "ID3D11DeviceContext::VSSetConstantBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_vs_set_constant_buffers<
+pub(crate) unsafe extern "system" fn device_context_vs_set_constant_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -15255,7 +15274,7 @@ pub unsafe extern "system" fn device_context_vs_set_constant_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::PSSetShaderResources, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ps_set_shader_resources<
+pub(crate) unsafe extern "system" fn device_context_ps_set_shader_resources<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -15331,7 +15350,7 @@ pub unsafe extern "system" fn device_context_ps_set_shader_resources<
     unsafe_code,
     reason = "ID3D11DeviceContext::PSSetShader, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ps_set_shader<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_ps_set_shader<V: direct3d_11::DeviceContext>(
     this: Raw,
     pixel_shader: Raw,
     class_instances: *const Raw,
@@ -15410,7 +15429,9 @@ pub unsafe extern "system" fn device_context_ps_set_shader<V: direct3d_11::Devic
     unsafe_code,
     reason = "ID3D11DeviceContext::PSSetSamplers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ps_set_samplers<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_ps_set_samplers<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     start_slot: u32,
     num_samplers: u32,
@@ -15472,7 +15493,7 @@ pub unsafe extern "system" fn device_context_ps_set_samplers<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::VSSetShader, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_vs_set_shader<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_vs_set_shader<V: direct3d_11::DeviceContext>(
     this: Raw,
     vertex_shader: Raw,
     class_instances: *const Raw,
@@ -15551,7 +15572,7 @@ pub unsafe extern "system" fn device_context_vs_set_shader<V: direct3d_11::Devic
     unsafe_code,
     reason = "ID3D11DeviceContext::DrawIndexed, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_draw_indexed<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_draw_indexed<V: direct3d_11::DeviceContext>(
     this: Raw,
     index_count: u32,
     start_index_location: u32,
@@ -15584,7 +15605,7 @@ pub unsafe extern "system" fn device_context_draw_indexed<V: direct3d_11::Device
     unsafe_code,
     reason = "ID3D11DeviceContext::Draw, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_draw<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_draw<V: direct3d_11::DeviceContext>(
     this: Raw,
     vertex_count: u32,
     start_vertex_location: u32,
@@ -15612,7 +15633,7 @@ pub unsafe extern "system" fn device_context_draw<V: direct3d_11::DeviceContext>
     unsafe_code,
     reason = "ID3D11DeviceContext::Map, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_map<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_map<V: direct3d_11::DeviceContext>(
     this: Raw,
     resource: Raw,
     subresource: u32,
@@ -15705,7 +15726,7 @@ pub unsafe extern "system" fn device_context_map<V: direct3d_11::DeviceContext>(
     unsafe_code,
     reason = "ID3D11DeviceContext::Unmap, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_unmap<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_unmap<V: direct3d_11::DeviceContext>(
     this: Raw,
     resource: Raw,
     subresource: u32,
@@ -15753,7 +15774,7 @@ pub unsafe extern "system" fn device_context_unmap<V: direct3d_11::DeviceContext
     unsafe_code,
     reason = "ID3D11DeviceContext::PSSetConstantBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ps_set_constant_buffers<
+pub(crate) unsafe extern "system" fn device_context_ps_set_constant_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -15825,7 +15846,9 @@ pub unsafe extern "system" fn device_context_ps_set_constant_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::IASetInputLayout, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ia_set_input_layout<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_ia_set_input_layout<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     input_layout: Raw,
 ) {
@@ -15860,7 +15883,7 @@ pub unsafe extern "system" fn device_context_ia_set_input_layout<V: direct3d_11:
     unsafe_code,
     reason = "ID3D11DeviceContext::IASetVertexBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ia_set_vertex_buffers<
+pub(crate) unsafe extern "system" fn device_context_ia_set_vertex_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -15980,7 +16003,9 @@ pub unsafe extern "system" fn device_context_ia_set_vertex_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::IASetIndexBuffer, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ia_set_index_buffer<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_ia_set_index_buffer<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     index_buffer: Raw,
     format: i32,
@@ -16021,7 +16046,7 @@ pub unsafe extern "system" fn device_context_ia_set_index_buffer<V: direct3d_11:
     unsafe_code,
     reason = "ID3D11DeviceContext::DrawIndexedInstanced, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_draw_indexed_instanced<
+pub(crate) unsafe extern "system" fn device_context_draw_indexed_instanced<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -16063,7 +16088,9 @@ pub unsafe extern "system" fn device_context_draw_indexed_instanced<
     unsafe_code,
     reason = "ID3D11DeviceContext::DrawInstanced, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_draw_instanced<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_draw_instanced<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     vertex_count_per_instance: u32,
     instance_count: u32,
@@ -16100,7 +16127,7 @@ pub unsafe extern "system" fn device_context_draw_instanced<V: direct3d_11::Devi
     unsafe_code,
     reason = "ID3D11DeviceContext::GSSetConstantBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_gs_set_constant_buffers<
+pub(crate) unsafe extern "system" fn device_context_gs_set_constant_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -16172,7 +16199,7 @@ pub unsafe extern "system" fn device_context_gs_set_constant_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::GSSetShader, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_gs_set_shader<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_gs_set_shader<V: direct3d_11::DeviceContext>(
     this: Raw,
     shader: Raw,
     class_instances: *const Raw,
@@ -16253,7 +16280,7 @@ pub unsafe extern "system" fn device_context_gs_set_shader<V: direct3d_11::Devic
     unsafe_code,
     reason = "ID3D11DeviceContext::IASetPrimitiveTopology, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ia_set_primitive_topology<
+pub(crate) unsafe extern "system" fn device_context_ia_set_primitive_topology<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -16281,7 +16308,7 @@ pub unsafe extern "system" fn device_context_ia_set_primitive_topology<
     unsafe_code,
     reason = "ID3D11DeviceContext::VSSetShaderResources, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_vs_set_shader_resources<
+pub(crate) unsafe extern "system" fn device_context_vs_set_shader_resources<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -16357,7 +16384,9 @@ pub unsafe extern "system" fn device_context_vs_set_shader_resources<
     unsafe_code,
     reason = "ID3D11DeviceContext::VSSetSamplers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_vs_set_samplers<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_vs_set_samplers<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     start_slot: u32,
     num_samplers: u32,
@@ -16419,7 +16448,7 @@ pub unsafe extern "system" fn device_context_vs_set_samplers<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::Begin, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_begin<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_begin<V: direct3d_11::DeviceContext>(
     this: Raw,
     async_: Raw,
 ) {
@@ -16445,7 +16474,7 @@ pub unsafe extern "system" fn device_context_begin<V: direct3d_11::DeviceContext
     unsafe_code,
     reason = "ID3D11DeviceContext::End, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_end<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_end<V: direct3d_11::DeviceContext>(
     this: Raw,
     async_: Raw,
 ) {
@@ -16471,7 +16500,7 @@ pub unsafe extern "system" fn device_context_end<V: direct3d_11::DeviceContext>(
     unsafe_code,
     reason = "ID3D11DeviceContext::GetData, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_get_data<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_get_data<V: direct3d_11::DeviceContext>(
     this: Raw,
     async_: Raw,
     data: *mut u8,
@@ -16512,7 +16541,9 @@ pub unsafe extern "system" fn device_context_get_data<V: direct3d_11::DeviceCont
     unsafe_code,
     reason = "ID3D11DeviceContext::SetPredication, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_set_predication<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_set_predication<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     predicate: Raw,
     predicate_value: i32,
@@ -16550,7 +16581,7 @@ pub unsafe extern "system" fn device_context_set_predication<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::GSSetShaderResources, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_gs_set_shader_resources<
+pub(crate) unsafe extern "system" fn device_context_gs_set_shader_resources<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -16626,7 +16657,9 @@ pub unsafe extern "system" fn device_context_gs_set_shader_resources<
     unsafe_code,
     reason = "ID3D11DeviceContext::GSSetSamplers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_gs_set_samplers<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_gs_set_samplers<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     start_slot: u32,
     num_samplers: u32,
@@ -16688,7 +16721,7 @@ pub unsafe extern "system" fn device_context_gs_set_samplers<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::OMSetRenderTargets, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_om_set_render_targets<
+pub(crate) unsafe extern "system" fn device_context_om_set_render_targets<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -16771,7 +16804,7 @@ pub unsafe extern "system" fn device_context_om_set_render_targets<
     unsafe_code,
     reason = "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_om_set_render_targets_and_unordered_access_views<
+pub(crate) unsafe extern "system" fn device_context_om_set_render_targets_and_unordered_access_views<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -16949,7 +16982,9 @@ pub unsafe extern "system" fn device_context_om_set_render_targets_and_unordered
     unsafe_code,
     reason = "ID3D11DeviceContext::OMSetBlendState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_om_set_blend_state<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_om_set_blend_state<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     blend_state: Raw,
     blend_factor: *const u8,
@@ -17000,7 +17035,7 @@ pub unsafe extern "system" fn device_context_om_set_blend_state<V: direct3d_11::
     unsafe_code,
     reason = "ID3D11DeviceContext::OMSetDepthStencilState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_om_set_depth_stencil_state<
+pub(crate) unsafe extern "system" fn device_context_om_set_depth_stencil_state<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -17039,7 +17074,9 @@ pub unsafe extern "system" fn device_context_om_set_depth_stencil_state<
     unsafe_code,
     reason = "ID3D11DeviceContext::SOSetTargets, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_so_set_targets<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_so_set_targets<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     num_buffers: u32,
     so_targets: *const Raw,
@@ -17122,7 +17159,9 @@ pub unsafe extern "system" fn device_context_so_set_targets<V: direct3d_11::Devi
     unsafe_code,
     reason = "ID3D11DeviceContext::DrawAuto, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_draw_auto<V: direct3d_11::DeviceContext>(this: Raw) {
+pub(crate) unsafe extern "system" fn device_context_draw_auto<V: direct3d_11::DeviceContext>(
+    this: Raw,
+) {
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
@@ -17144,7 +17183,7 @@ pub unsafe extern "system" fn device_context_draw_auto<V: direct3d_11::DeviceCon
     unsafe_code,
     reason = "ID3D11DeviceContext::DrawIndexedInstancedIndirect, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_draw_indexed_instanced_indirect<
+pub(crate) unsafe extern "system" fn device_context_draw_indexed_instanced_indirect<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -17178,7 +17217,7 @@ pub unsafe extern "system" fn device_context_draw_indexed_instanced_indirect<
     unsafe_code,
     reason = "ID3D11DeviceContext::DrawInstancedIndirect, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_draw_instanced_indirect<
+pub(crate) unsafe extern "system" fn device_context_draw_instanced_indirect<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -17212,7 +17251,7 @@ pub unsafe extern "system" fn device_context_draw_instanced_indirect<
     unsafe_code,
     reason = "ID3D11DeviceContext::Dispatch, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_dispatch<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_dispatch<V: direct3d_11::DeviceContext>(
     this: Raw,
     thread_group_count_x: u32,
     thread_group_count_y: u32,
@@ -17246,7 +17285,9 @@ pub unsafe extern "system" fn device_context_dispatch<V: direct3d_11::DeviceCont
     unsafe_code,
     reason = "ID3D11DeviceContext::DispatchIndirect, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_dispatch_indirect<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_dispatch_indirect<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     buffer_for_args: Raw,
     aligned_byte_offset_for_args: u32,
@@ -17277,7 +17318,7 @@ pub unsafe extern "system" fn device_context_dispatch_indirect<V: direct3d_11::D
     unsafe_code,
     reason = "ID3D11DeviceContext::RSSetState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_rs_set_state<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_rs_set_state<V: direct3d_11::DeviceContext>(
     this: Raw,
     rasterizer_state: Raw,
 ) {
@@ -17311,7 +17352,9 @@ pub unsafe extern "system" fn device_context_rs_set_state<V: direct3d_11::Device
     unsafe_code,
     reason = "ID3D11DeviceContext::RSSetViewports, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_rs_set_viewports<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_rs_set_viewports<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     num_viewports: u32,
     viewports: *const u8,
@@ -17363,7 +17406,9 @@ pub unsafe extern "system" fn device_context_rs_set_viewports<V: direct3d_11::De
     unsafe_code,
     reason = "ID3D11DeviceContext::RSSetScissorRects, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_rs_set_scissor_rects<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_rs_set_scissor_rects<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     num_rects: u32,
     rects: *const u8,
@@ -17414,7 +17459,7 @@ pub unsafe extern "system" fn device_context_rs_set_scissor_rects<V: direct3d_11
     unsafe_code,
     reason = "ID3D11DeviceContext::CopySubresourceRegion, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_copy_subresource_region<
+pub(crate) unsafe extern "system" fn device_context_copy_subresource_region<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -17474,7 +17519,7 @@ pub unsafe extern "system" fn device_context_copy_subresource_region<
     unsafe_code,
     reason = "ID3D11DeviceContext::CopyResource, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_copy_resource<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_copy_resource<V: direct3d_11::DeviceContext>(
     this: Raw,
     dst_resource: Raw,
     src_resource: Raw,
@@ -17504,7 +17549,9 @@ pub unsafe extern "system" fn device_context_copy_resource<V: direct3d_11::Devic
     unsafe_code,
     reason = "ID3D11DeviceContext::UpdateSubresource, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_update_subresource<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_update_subresource<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     dst_resource: Raw,
     dst_subresource: u32,
@@ -17569,7 +17616,9 @@ pub unsafe extern "system" fn device_context_update_subresource<V: direct3d_11::
     unsafe_code,
     reason = "ID3D11DeviceContext::CopyStructureCount, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_copy_structure_count<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_copy_structure_count<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     dst_buffer: Raw,
     dst_aligned_byte_offset: u32,
@@ -17607,7 +17656,7 @@ pub unsafe extern "system" fn device_context_copy_structure_count<V: direct3d_11
     unsafe_code,
     reason = "ID3D11DeviceContext::ClearRenderTargetView, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_clear_render_target_view<
+pub(crate) unsafe extern "system" fn device_context_clear_render_target_view<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -17652,7 +17701,7 @@ pub unsafe extern "system" fn device_context_clear_render_target_view<
     unsafe_code,
     reason = "ID3D11DeviceContext::ClearUnorderedAccessViewUint, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_clear_unordered_access_view_uint<
+pub(crate) unsafe extern "system" fn device_context_clear_unordered_access_view_uint<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -17697,7 +17746,7 @@ pub unsafe extern "system" fn device_context_clear_unordered_access_view_uint<
     unsafe_code,
     reason = "ID3D11DeviceContext::ClearUnorderedAccessViewFloat, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_clear_unordered_access_view_float<
+pub(crate) unsafe extern "system" fn device_context_clear_unordered_access_view_float<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -17742,7 +17791,7 @@ pub unsafe extern "system" fn device_context_clear_unordered_access_view_float<
     unsafe_code,
     reason = "ID3D11DeviceContext::ClearDepthStencilView, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_clear_depth_stencil_view<
+pub(crate) unsafe extern "system" fn device_context_clear_depth_stencil_view<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -17783,7 +17832,7 @@ pub unsafe extern "system" fn device_context_clear_depth_stencil_view<
     unsafe_code,
     reason = "ID3D11DeviceContext::GenerateMips, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_generate_mips<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_generate_mips<V: direct3d_11::DeviceContext>(
     this: Raw,
     shader_resource_view: Raw,
 ) {
@@ -17813,7 +17862,9 @@ pub unsafe extern "system" fn device_context_generate_mips<V: direct3d_11::Devic
     unsafe_code,
     reason = "ID3D11DeviceContext::SetResourceMinLOD, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_set_resource_min_lod<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_set_resource_min_lod<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     resource: Raw,
     min_lod: f32,
@@ -17843,7 +17894,9 @@ pub unsafe extern "system" fn device_context_set_resource_min_lod<V: direct3d_11
     unsafe_code,
     reason = "ID3D11DeviceContext::GetResourceMinLOD, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_get_resource_min_lod<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_get_resource_min_lod<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     resource: Raw,
 ) -> f32 {
@@ -17869,7 +17922,9 @@ pub unsafe extern "system" fn device_context_get_resource_min_lod<V: direct3d_11
     unsafe_code,
     reason = "ID3D11DeviceContext::ResolveSubresource, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_resolve_subresource<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_resolve_subresource<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     dst_resource: Raw,
     dst_subresource: u32,
@@ -17909,7 +17964,9 @@ pub unsafe extern "system" fn device_context_resolve_subresource<V: direct3d_11:
     unsafe_code,
     reason = "ID3D11DeviceContext::ExecuteCommandList, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_execute_command_list<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_execute_command_list<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     command_list: Raw,
     restore_context_state: i32,
@@ -17942,7 +17999,7 @@ pub unsafe extern "system" fn device_context_execute_command_list<V: direct3d_11
     unsafe_code,
     reason = "ID3D11DeviceContext::HSSetShaderResources, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_hs_set_shader_resources<
+pub(crate) unsafe extern "system" fn device_context_hs_set_shader_resources<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -18018,7 +18075,7 @@ pub unsafe extern "system" fn device_context_hs_set_shader_resources<
     unsafe_code,
     reason = "ID3D11DeviceContext::HSSetShader, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_hs_set_shader<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_hs_set_shader<V: direct3d_11::DeviceContext>(
     this: Raw,
     hull_shader: Raw,
     class_instances: *const Raw,
@@ -18097,7 +18154,9 @@ pub unsafe extern "system" fn device_context_hs_set_shader<V: direct3d_11::Devic
     unsafe_code,
     reason = "ID3D11DeviceContext::HSSetSamplers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_hs_set_samplers<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_hs_set_samplers<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     start_slot: u32,
     num_samplers: u32,
@@ -18159,7 +18218,7 @@ pub unsafe extern "system" fn device_context_hs_set_samplers<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::HSSetConstantBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_hs_set_constant_buffers<
+pub(crate) unsafe extern "system" fn device_context_hs_set_constant_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -18231,7 +18290,7 @@ pub unsafe extern "system" fn device_context_hs_set_constant_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::DSSetShaderResources, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ds_set_shader_resources<
+pub(crate) unsafe extern "system" fn device_context_ds_set_shader_resources<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -18307,7 +18366,7 @@ pub unsafe extern "system" fn device_context_ds_set_shader_resources<
     unsafe_code,
     reason = "ID3D11DeviceContext::DSSetShader, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ds_set_shader<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_ds_set_shader<V: direct3d_11::DeviceContext>(
     this: Raw,
     domain_shader: Raw,
     class_instances: *const Raw,
@@ -18386,7 +18445,9 @@ pub unsafe extern "system" fn device_context_ds_set_shader<V: direct3d_11::Devic
     unsafe_code,
     reason = "ID3D11DeviceContext::DSSetSamplers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ds_set_samplers<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_ds_set_samplers<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     start_slot: u32,
     num_samplers: u32,
@@ -18448,7 +18509,7 @@ pub unsafe extern "system" fn device_context_ds_set_samplers<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::DSSetConstantBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ds_set_constant_buffers<
+pub(crate) unsafe extern "system" fn device_context_ds_set_constant_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -18520,7 +18581,7 @@ pub unsafe extern "system" fn device_context_ds_set_constant_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::CSSetShaderResources, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_cs_set_shader_resources<
+pub(crate) unsafe extern "system" fn device_context_cs_set_shader_resources<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -18596,7 +18657,7 @@ pub unsafe extern "system" fn device_context_cs_set_shader_resources<
     unsafe_code,
     reason = "ID3D11DeviceContext::CSSetUnorderedAccessViews, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_cs_set_unordered_access_views<
+pub(crate) unsafe extern "system" fn device_context_cs_set_unordered_access_views<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -18699,7 +18760,7 @@ pub unsafe extern "system" fn device_context_cs_set_unordered_access_views<
     unsafe_code,
     reason = "ID3D11DeviceContext::CSSetShader, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_cs_set_shader<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_cs_set_shader<V: direct3d_11::DeviceContext>(
     this: Raw,
     compute_shader: Raw,
     class_instances: *const Raw,
@@ -18780,7 +18841,9 @@ pub unsafe extern "system" fn device_context_cs_set_shader<V: direct3d_11::Devic
     unsafe_code,
     reason = "ID3D11DeviceContext::CSSetSamplers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_cs_set_samplers<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_cs_set_samplers<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     start_slot: u32,
     num_samplers: u32,
@@ -18842,7 +18905,7 @@ pub unsafe extern "system" fn device_context_cs_set_samplers<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::CSSetConstantBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_cs_set_constant_buffers<
+pub(crate) unsafe extern "system" fn device_context_cs_set_constant_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -18914,7 +18977,7 @@ pub unsafe extern "system" fn device_context_cs_set_constant_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::VSGetConstantBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_vs_get_constant_buffers<
+pub(crate) unsafe extern "system" fn device_context_vs_get_constant_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -18996,7 +19059,7 @@ pub unsafe extern "system" fn device_context_vs_get_constant_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::PSGetShaderResources, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ps_get_shader_resources<
+pub(crate) unsafe extern "system" fn device_context_ps_get_shader_resources<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -19083,7 +19146,9 @@ pub unsafe extern "system" fn device_context_ps_get_shader_resources<
     unsafe_code,
     reason = "ID3D11DeviceContext::PSGetSamplers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ps_get_samplers<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_ps_get_samplers<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     start_slot: u32,
     num_samplers: u32,
@@ -19159,7 +19224,7 @@ pub unsafe extern "system" fn device_context_ps_get_samplers<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::PSGetConstantBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ps_get_constant_buffers<
+pub(crate) unsafe extern "system" fn device_context_ps_get_constant_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -19241,7 +19306,9 @@ pub unsafe extern "system" fn device_context_ps_get_constant_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::IAGetInputLayout, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ia_get_input_layout<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_ia_get_input_layout<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     input_layout: *mut Raw,
 ) {
@@ -19291,7 +19358,7 @@ pub unsafe extern "system" fn device_context_ia_get_input_layout<V: direct3d_11:
     unsafe_code,
     reason = "ID3D11DeviceContext::IAGetVertexBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ia_get_vertex_buffers<
+pub(crate) unsafe extern "system" fn device_context_ia_get_vertex_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -19415,7 +19482,9 @@ pub unsafe extern "system" fn device_context_ia_get_vertex_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::IAGetIndexBuffer, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ia_get_index_buffer<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_ia_get_index_buffer<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     index_buffer: *mut Raw,
     format: *mut u8,
@@ -19496,7 +19565,7 @@ pub unsafe extern "system" fn device_context_ia_get_index_buffer<V: direct3d_11:
     unsafe_code,
     reason = "ID3D11DeviceContext::GSGetConstantBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_gs_get_constant_buffers<
+pub(crate) unsafe extern "system" fn device_context_gs_get_constant_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -19578,7 +19647,7 @@ pub unsafe extern "system" fn device_context_gs_get_constant_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::IAGetPrimitiveTopology, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ia_get_primitive_topology<
+pub(crate) unsafe extern "system" fn device_context_ia_get_primitive_topology<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -19617,7 +19686,7 @@ pub unsafe extern "system" fn device_context_ia_get_primitive_topology<
     unsafe_code,
     reason = "ID3D11DeviceContext::VSGetShaderResources, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_vs_get_shader_resources<
+pub(crate) unsafe extern "system" fn device_context_vs_get_shader_resources<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -19704,7 +19773,9 @@ pub unsafe extern "system" fn device_context_vs_get_shader_resources<
     unsafe_code,
     reason = "ID3D11DeviceContext::VSGetSamplers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_vs_get_samplers<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_vs_get_samplers<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     start_slot: u32,
     num_samplers: u32,
@@ -19780,7 +19851,9 @@ pub unsafe extern "system" fn device_context_vs_get_samplers<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::GetPredication, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_get_predication<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_get_predication<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     predicate: *mut Raw,
     predicate_value: *mut u8,
@@ -19850,7 +19923,7 @@ pub unsafe extern "system" fn device_context_get_predication<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::GSGetShaderResources, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_gs_get_shader_resources<
+pub(crate) unsafe extern "system" fn device_context_gs_get_shader_resources<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -19937,7 +20010,9 @@ pub unsafe extern "system" fn device_context_gs_get_shader_resources<
     unsafe_code,
     reason = "ID3D11DeviceContext::GSGetSamplers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_gs_get_samplers<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_gs_get_samplers<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     start_slot: u32,
     num_samplers: u32,
@@ -20013,7 +20088,7 @@ pub unsafe extern "system" fn device_context_gs_get_samplers<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::OMGetRenderTargets, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_om_get_render_targets<
+pub(crate) unsafe extern "system" fn device_context_om_get_render_targets<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -20131,7 +20206,7 @@ pub unsafe extern "system" fn device_context_om_get_render_targets<
     unsafe_code,
     reason = "ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_om_get_render_targets_and_unordered_access_views<
+pub(crate) unsafe extern "system" fn device_context_om_get_render_targets_and_unordered_access_views<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -20316,7 +20391,9 @@ pub unsafe extern "system" fn device_context_om_get_render_targets_and_unordered
     unsafe_code,
     reason = "ID3D11DeviceContext::OMGetBlendState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_om_get_blend_state<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_om_get_blend_state<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     blend_state: *mut Raw,
     blend_factor: *mut u8,
@@ -20404,7 +20481,7 @@ pub unsafe extern "system" fn device_context_om_get_blend_state<V: direct3d_11::
     unsafe_code,
     reason = "ID3D11DeviceContext::OMGetDepthStencilState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_om_get_depth_stencil_state<
+pub(crate) unsafe extern "system" fn device_context_om_get_depth_stencil_state<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -20481,7 +20558,9 @@ pub unsafe extern "system" fn device_context_om_get_depth_stencil_state<
     unsafe_code,
     reason = "ID3D11DeviceContext::SOGetTargets, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_so_get_targets<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_so_get_targets<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     num_buffers: u32,
     so_targets: *mut Raw,
@@ -20553,7 +20632,7 @@ pub unsafe extern "system" fn device_context_so_get_targets<V: direct3d_11::Devi
     unsafe_code,
     reason = "ID3D11DeviceContext::RSGetState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_rs_get_state<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_rs_get_state<V: direct3d_11::DeviceContext>(
     this: Raw,
     rasterizer_state: *mut Raw,
 ) {
@@ -20605,7 +20684,9 @@ pub unsafe extern "system" fn device_context_rs_get_state<V: direct3d_11::Device
     unsafe_code,
     reason = "ID3D11DeviceContext::RSGetViewports, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_rs_get_viewports<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_rs_get_viewports<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     num_viewports: *mut u8,
     viewports: *mut u8,
@@ -20683,7 +20764,9 @@ pub unsafe extern "system" fn device_context_rs_get_viewports<V: direct3d_11::De
     unsafe_code,
     reason = "ID3D11DeviceContext::RSGetScissorRects, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_rs_get_scissor_rects<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_rs_get_scissor_rects<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     num_rects: *mut u8,
     rects: *mut u8,
@@ -20766,7 +20849,7 @@ pub unsafe extern "system" fn device_context_rs_get_scissor_rects<V: direct3d_11
     unsafe_code,
     reason = "ID3D11DeviceContext::HSGetShaderResources, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_hs_get_shader_resources<
+pub(crate) unsafe extern "system" fn device_context_hs_get_shader_resources<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -20853,7 +20936,9 @@ pub unsafe extern "system" fn device_context_hs_get_shader_resources<
     unsafe_code,
     reason = "ID3D11DeviceContext::HSGetSamplers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_hs_get_samplers<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_hs_get_samplers<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     start_slot: u32,
     num_samplers: u32,
@@ -20929,7 +21014,7 @@ pub unsafe extern "system" fn device_context_hs_get_samplers<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::HSGetConstantBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_hs_get_constant_buffers<
+pub(crate) unsafe extern "system" fn device_context_hs_get_constant_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -21011,7 +21096,7 @@ pub unsafe extern "system" fn device_context_hs_get_constant_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::DSGetShaderResources, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ds_get_shader_resources<
+pub(crate) unsafe extern "system" fn device_context_ds_get_shader_resources<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -21098,7 +21183,9 @@ pub unsafe extern "system" fn device_context_ds_get_shader_resources<
     unsafe_code,
     reason = "ID3D11DeviceContext::DSGetSamplers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ds_get_samplers<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_ds_get_samplers<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     start_slot: u32,
     num_samplers: u32,
@@ -21174,7 +21261,7 @@ pub unsafe extern "system" fn device_context_ds_get_samplers<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::DSGetConstantBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_ds_get_constant_buffers<
+pub(crate) unsafe extern "system" fn device_context_ds_get_constant_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -21256,7 +21343,7 @@ pub unsafe extern "system" fn device_context_ds_get_constant_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::CSGetShaderResources, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_cs_get_shader_resources<
+pub(crate) unsafe extern "system" fn device_context_cs_get_shader_resources<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -21343,7 +21430,7 @@ pub unsafe extern "system" fn device_context_cs_get_shader_resources<
     unsafe_code,
     reason = "ID3D11DeviceContext::CSGetUnorderedAccessViews, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_cs_get_unordered_access_views<
+pub(crate) unsafe extern "system" fn device_context_cs_get_unordered_access_views<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -21431,7 +21518,9 @@ pub unsafe extern "system" fn device_context_cs_get_unordered_access_views<
     unsafe_code,
     reason = "ID3D11DeviceContext::CSGetSamplers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_cs_get_samplers<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_cs_get_samplers<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     start_slot: u32,
     num_samplers: u32,
@@ -21507,7 +21596,7 @@ pub unsafe extern "system" fn device_context_cs_get_samplers<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext::CSGetConstantBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_cs_get_constant_buffers<
+pub(crate) unsafe extern "system" fn device_context_cs_get_constant_buffers<
     V: direct3d_11::DeviceContext,
 >(
     this: Raw,
@@ -21589,7 +21678,9 @@ pub unsafe extern "system" fn device_context_cs_get_constant_buffers<
     unsafe_code,
     reason = "ID3D11DeviceContext::ClearState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_clear_state<V: direct3d_11::DeviceContext>(this: Raw) {
+pub(crate) unsafe extern "system" fn device_context_clear_state<V: direct3d_11::DeviceContext>(
+    this: Raw,
+) {
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
@@ -21611,7 +21702,9 @@ pub unsafe extern "system" fn device_context_clear_state<V: direct3d_11::DeviceC
     unsafe_code,
     reason = "ID3D11DeviceContext::Flush, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_flush<V: direct3d_11::DeviceContext>(this: Raw) {
+pub(crate) unsafe extern "system" fn device_context_flush<V: direct3d_11::DeviceContext>(
+    this: Raw,
+) {
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
@@ -21633,7 +21726,7 @@ pub unsafe extern "system" fn device_context_flush<V: direct3d_11::DeviceContext
     unsafe_code,
     reason = "ID3D11DeviceContext::GetType, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_get_type<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_get_type<V: direct3d_11::DeviceContext>(
     this: Raw,
 ) -> i32 {
     #[deny(unsafe_code)]
@@ -21657,7 +21750,9 @@ pub unsafe extern "system" fn device_context_get_type<V: direct3d_11::DeviceCont
     unsafe_code,
     reason = "ID3D11DeviceContext::GetContextFlags, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_get_context_flags<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_get_context_flags<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
 ) -> u32 {
     #[deny(unsafe_code)]
@@ -21681,7 +21776,9 @@ pub unsafe extern "system" fn device_context_get_context_flags<V: direct3d_11::D
     unsafe_code,
     reason = "ID3D11DeviceContext::FinishCommandList, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context_finish_command_list<V: direct3d_11::DeviceContext>(
+pub(crate) unsafe extern "system" fn device_context_finish_command_list<
+    V: direct3d_11::DeviceContext,
+>(
     this: Raw,
     restore_deferred_context_state: i32,
     command_list: *mut Raw,
@@ -21880,7 +21977,7 @@ pub(crate) unsafe extern "system" fn device_context_cs_get_shader_refused(
     unsafe_code,
     reason = "ID3D11DeviceContext1::CopySubresourceRegion1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_copy_subresource_region1<
+pub(crate) unsafe extern "system" fn device_context1_copy_subresource_region1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -21943,7 +22040,7 @@ pub unsafe extern "system" fn device_context1_copy_subresource_region1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::UpdateSubresource1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_update_subresource1<
+pub(crate) unsafe extern "system" fn device_context1_update_subresource1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -22013,7 +22110,9 @@ pub unsafe extern "system" fn device_context1_update_subresource1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::DiscardResource, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_discard_resource<V: direct3d_11::DeviceContext1>(
+pub(crate) unsafe extern "system" fn device_context1_discard_resource<
+    V: direct3d_11::DeviceContext1,
+>(
     this: Raw,
     resource: Raw,
 ) {
@@ -22039,7 +22138,9 @@ pub unsafe extern "system" fn device_context1_discard_resource<V: direct3d_11::D
     unsafe_code,
     reason = "ID3D11DeviceContext1::DiscardView, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_discard_view<V: direct3d_11::DeviceContext1>(
+pub(crate) unsafe extern "system" fn device_context1_discard_view<
+    V: direct3d_11::DeviceContext1,
+>(
     this: Raw,
     resource_view: Raw,
 ) {
@@ -22065,7 +22166,7 @@ pub unsafe extern "system" fn device_context1_discard_view<V: direct3d_11::Devic
     unsafe_code,
     reason = "ID3D11DeviceContext1::VSSetConstantBuffers1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_vs_set_constant_buffers1<
+pub(crate) unsafe extern "system" fn device_context1_vs_set_constant_buffers1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -22180,7 +22281,7 @@ pub unsafe extern "system" fn device_context1_vs_set_constant_buffers1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::HSSetConstantBuffers1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_hs_set_constant_buffers1<
+pub(crate) unsafe extern "system" fn device_context1_hs_set_constant_buffers1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -22295,7 +22396,7 @@ pub unsafe extern "system" fn device_context1_hs_set_constant_buffers1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::DSSetConstantBuffers1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_ds_set_constant_buffers1<
+pub(crate) unsafe extern "system" fn device_context1_ds_set_constant_buffers1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -22410,7 +22511,7 @@ pub unsafe extern "system" fn device_context1_ds_set_constant_buffers1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::GSSetConstantBuffers1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_gs_set_constant_buffers1<
+pub(crate) unsafe extern "system" fn device_context1_gs_set_constant_buffers1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -22525,7 +22626,7 @@ pub unsafe extern "system" fn device_context1_gs_set_constant_buffers1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::PSSetConstantBuffers1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_ps_set_constant_buffers1<
+pub(crate) unsafe extern "system" fn device_context1_ps_set_constant_buffers1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -22640,7 +22741,7 @@ pub unsafe extern "system" fn device_context1_ps_set_constant_buffers1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::CSSetConstantBuffers1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_cs_set_constant_buffers1<
+pub(crate) unsafe extern "system" fn device_context1_cs_set_constant_buffers1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -22755,7 +22856,7 @@ pub unsafe extern "system" fn device_context1_cs_set_constant_buffers1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::VSGetConstantBuffers1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_vs_get_constant_buffers1<
+pub(crate) unsafe extern "system" fn device_context1_vs_get_constant_buffers1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -22887,7 +22988,7 @@ pub unsafe extern "system" fn device_context1_vs_get_constant_buffers1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::HSGetConstantBuffers1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_hs_get_constant_buffers1<
+pub(crate) unsafe extern "system" fn device_context1_hs_get_constant_buffers1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -23019,7 +23120,7 @@ pub unsafe extern "system" fn device_context1_hs_get_constant_buffers1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::DSGetConstantBuffers1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_ds_get_constant_buffers1<
+pub(crate) unsafe extern "system" fn device_context1_ds_get_constant_buffers1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -23151,7 +23252,7 @@ pub unsafe extern "system" fn device_context1_ds_get_constant_buffers1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::GSGetConstantBuffers1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_gs_get_constant_buffers1<
+pub(crate) unsafe extern "system" fn device_context1_gs_get_constant_buffers1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -23283,7 +23384,7 @@ pub unsafe extern "system" fn device_context1_gs_get_constant_buffers1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::PSGetConstantBuffers1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_ps_get_constant_buffers1<
+pub(crate) unsafe extern "system" fn device_context1_ps_get_constant_buffers1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -23415,7 +23516,7 @@ pub unsafe extern "system" fn device_context1_ps_get_constant_buffers1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::CSGetConstantBuffers1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_cs_get_constant_buffers1<
+pub(crate) unsafe extern "system" fn device_context1_cs_get_constant_buffers1<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -23547,7 +23648,7 @@ pub unsafe extern "system" fn device_context1_cs_get_constant_buffers1<
     unsafe_code,
     reason = "ID3D11DeviceContext1::SwapDeviceContextState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_swap_device_context_state<
+pub(crate) unsafe extern "system" fn device_context1_swap_device_context_state<
     V: direct3d_11::DeviceContext1,
 >(
     this: Raw,
@@ -23606,7 +23707,7 @@ pub unsafe extern "system" fn device_context1_swap_device_context_state<
     unsafe_code,
     reason = "ID3D11DeviceContext1::ClearView, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_clear_view<V: direct3d_11::DeviceContext1>(
+pub(crate) unsafe extern "system" fn device_context1_clear_view<V: direct3d_11::DeviceContext1>(
     this: Raw,
     view: Raw,
     color: *const u8,
@@ -23672,7 +23773,9 @@ pub unsafe extern "system" fn device_context1_clear_view<V: direct3d_11::DeviceC
     unsafe_code,
     reason = "ID3D11DeviceContext1::DiscardView1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context1_discard_view1<V: direct3d_11::DeviceContext1>(
+pub(crate) unsafe extern "system" fn device_context1_discard_view1<
+    V: direct3d_11::DeviceContext1,
+>(
     this: Raw,
     resource_view: Raw,
     rects: *const u8,
@@ -23727,7 +23830,7 @@ pub unsafe extern "system" fn device_context1_discard_view1<V: direct3d_11::Devi
     unsafe_code,
     reason = "ID3D11DeviceContext2::UpdateTileMappings, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context2_update_tile_mappings<
+pub(crate) unsafe extern "system" fn device_context2_update_tile_mappings<
     V: direct3d_11::DeviceContext2,
 >(
     this: Raw,
@@ -23912,7 +24015,9 @@ pub unsafe extern "system" fn device_context2_update_tile_mappings<
     unsafe_code,
     reason = "ID3D11DeviceContext2::CopyTileMappings, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context2_copy_tile_mappings<V: direct3d_11::DeviceContext2>(
+pub(crate) unsafe extern "system" fn device_context2_copy_tile_mappings<
+    V: direct3d_11::DeviceContext2,
+>(
     this: Raw,
     dest_tiled_resource: Raw,
     dest_region_start_coordinate: *const u8,
@@ -24009,7 +24114,7 @@ pub unsafe extern "system" fn device_context2_copy_tile_mappings<V: direct3d_11:
     unsafe_code,
     reason = "ID3D11DeviceContext2::CopyTiles, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context2_copy_tiles<V: direct3d_11::DeviceContext2>(
+pub(crate) unsafe extern "system" fn device_context2_copy_tiles<V: direct3d_11::DeviceContext2>(
     this: Raw,
     tiled_resource: Raw,
     tile_region_start_coordinate: *const u8,
@@ -24085,7 +24190,9 @@ pub unsafe extern "system" fn device_context2_copy_tiles<V: direct3d_11::DeviceC
     unsafe_code,
     reason = "ID3D11DeviceContext2::ResizeTilePool, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context2_resize_tile_pool<V: direct3d_11::DeviceContext2>(
+pub(crate) unsafe extern "system" fn device_context2_resize_tile_pool<
+    V: direct3d_11::DeviceContext2,
+>(
     this: Raw,
     tile_pool: Raw,
     new_size_in_bytes: u64,
@@ -24117,7 +24224,7 @@ pub unsafe extern "system" fn device_context2_resize_tile_pool<V: direct3d_11::D
     unsafe_code,
     reason = "ID3D11DeviceContext2::TiledResourceBarrier, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context2_tiled_resource_barrier<
+pub(crate) unsafe extern "system" fn device_context2_tiled_resource_barrier<
     V: direct3d_11::DeviceContext2,
 >(
     this: Raw,
@@ -24168,7 +24275,7 @@ pub unsafe extern "system" fn device_context2_tiled_resource_barrier<
     unsafe_code,
     reason = "ID3D11DeviceContext2::IsAnnotationEnabled, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context2_is_annotation_enabled<
+pub(crate) unsafe extern "system" fn device_context2_is_annotation_enabled<
     V: direct3d_11::DeviceContext2,
 >(
     this: Raw,
@@ -24194,7 +24301,9 @@ pub unsafe extern "system" fn device_context2_is_annotation_enabled<
     unsafe_code,
     reason = "ID3D11DeviceContext2::SetMarkerInt, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context2_set_marker_int<V: direct3d_11::DeviceContext2>(
+pub(crate) unsafe extern "system" fn device_context2_set_marker_int<
+    V: direct3d_11::DeviceContext2,
+>(
     this: Raw,
     label: *const u8,
     data: i32,
@@ -24234,7 +24343,9 @@ pub unsafe extern "system" fn device_context2_set_marker_int<V: direct3d_11::Dev
     unsafe_code,
     reason = "ID3D11DeviceContext2::BeginEventInt, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context2_begin_event_int<V: direct3d_11::DeviceContext2>(
+pub(crate) unsafe extern "system" fn device_context2_begin_event_int<
+    V: direct3d_11::DeviceContext2,
+>(
     this: Raw,
     label: *const u8,
     data: i32,
@@ -24274,7 +24385,9 @@ pub unsafe extern "system" fn device_context2_begin_event_int<V: direct3d_11::De
     unsafe_code,
     reason = "ID3D11DeviceContext2::EndEvent, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context2_end_event<V: direct3d_11::DeviceContext2>(this: Raw) {
+pub(crate) unsafe extern "system" fn device_context2_end_event<V: direct3d_11::DeviceContext2>(
+    this: Raw,
+) {
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
@@ -24309,7 +24422,7 @@ pub(crate) extern "system" fn device_context2_update_tiles_refused(
     unsafe_code,
     reason = "ID3D11DeviceContext3::Flush1, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context3_flush1<V: direct3d_11::DeviceContext3>(
+pub(crate) unsafe extern "system" fn device_context3_flush1<V: direct3d_11::DeviceContext3>(
     this: Raw,
     context_type: i32,
     h_event: usize,
@@ -24337,7 +24450,7 @@ pub unsafe extern "system" fn device_context3_flush1<V: direct3d_11::DeviceConte
     unsafe_code,
     reason = "ID3D11DeviceContext3::SetHardwareProtectionState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context3_set_hardware_protection_state<
+pub(crate) unsafe extern "system" fn device_context3_set_hardware_protection_state<
     V: direct3d_11::DeviceContext3,
 >(
     this: Raw,
@@ -24367,7 +24480,7 @@ pub unsafe extern "system" fn device_context3_set_hardware_protection_state<
     unsafe_code,
     reason = "ID3D11DeviceContext3::GetHardwareProtectionState, which the C side calls"
 )]
-pub unsafe extern "system" fn device_context3_get_hardware_protection_state<
+pub(crate) unsafe extern "system" fn device_context3_get_hardware_protection_state<
     V: direct3d_11::DeviceContext3,
 >(
     this: Raw,
@@ -25482,7 +25595,10 @@ pub(crate) unsafe extern "system" fn multithread_get_multithread_protected<
 /// # Safety
 /// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
 #[expect(unsafe_code, reason = "ID3D11Query::GetDesc, which the C side calls")]
-pub unsafe extern "system" fn query_get_desc<V: direct3d_11::Query>(this: Raw, desc: *mut u8) {
+pub(crate) unsafe extern "system" fn query_get_desc<V: direct3d_11::Query>(
+    this: Raw,
+    desc: *mut u8,
+) {
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
@@ -25569,7 +25685,7 @@ pub(crate) unsafe extern "system" fn query1_get_desc1<V: direct3d_11::Query1>(
     unsafe_code,
     reason = "ID3D11RasterizerState::GetDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn rasterizer_state_get_desc<V: direct3d_11::RasterizerState>(
+pub(crate) unsafe extern "system" fn rasterizer_state_get_desc<V: direct3d_11::RasterizerState>(
     this: Raw,
     desc: *mut u8,
 ) {
@@ -25610,7 +25726,9 @@ pub unsafe extern "system" fn rasterizer_state_get_desc<V: direct3d_11::Rasteriz
     unsafe_code,
     reason = "ID3D11RasterizerState1::GetDesc1, which the C side calls"
 )]
-pub unsafe extern "system" fn rasterizer_state1_get_desc1<V: direct3d_11::RasterizerState1>(
+pub(crate) unsafe extern "system" fn rasterizer_state1_get_desc1<
+    V: direct3d_11::RasterizerState1,
+>(
     this: Raw,
     desc: *mut u8,
 ) {
@@ -25754,7 +25872,9 @@ pub(crate) unsafe extern "system" fn ref_tracking_options_set_tracking_options<
     unsafe_code,
     reason = "ID3D11RenderTargetView::GetDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn render_target_view_get_desc<V: direct3d_11::RenderTargetView>(
+pub(crate) unsafe extern "system" fn render_target_view_get_desc<
+    V: direct3d_11::RenderTargetView,
+>(
     this: Raw,
     desc: *mut u8,
 ) {
@@ -25838,7 +25958,7 @@ pub(crate) unsafe extern "system" fn render_target_view1_get_desc1<
     unsafe_code,
     reason = "ID3D11Resource::GetType, which the C side calls"
 )]
-pub unsafe extern "system" fn resource_get_type<V: direct3d_11::Resource>(
+pub(crate) unsafe extern "system" fn resource_get_type<V: direct3d_11::Resource>(
     this: Raw,
     resource_dimension: *mut u8,
 ) {
@@ -25904,7 +26024,7 @@ pub unsafe extern "system" fn resource_get_type<V: direct3d_11::Resource>(
     unsafe_code,
     reason = "ID3D11Resource::SetEvictionPriority, which the C side calls"
 )]
-pub unsafe extern "system" fn resource_set_eviction_priority<V: direct3d_11::Resource>(
+pub(crate) unsafe extern "system" fn resource_set_eviction_priority<V: direct3d_11::Resource>(
     this: Raw,
     eviction_priority: u32,
 ) {
@@ -25930,7 +26050,7 @@ pub unsafe extern "system" fn resource_set_eviction_priority<V: direct3d_11::Res
     unsafe_code,
     reason = "ID3D11Resource::GetEvictionPriority, which the C side calls"
 )]
-pub unsafe extern "system" fn resource_get_eviction_priority<V: direct3d_11::Resource>(
+pub(crate) unsafe extern "system" fn resource_get_eviction_priority<V: direct3d_11::Resource>(
     this: Raw,
 ) -> u32 {
     #[deny(unsafe_code)]
@@ -25995,7 +26115,9 @@ pub(crate) unsafe extern "system" fn sampler_state_get_desc<V: direct3d_11::Samp
     unsafe_code,
     reason = "ID3D11ShaderResourceView::GetDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn shader_resource_view_get_desc<V: direct3d_11::ShaderResourceView>(
+pub(crate) unsafe extern "system" fn shader_resource_view_get_desc<
+    V: direct3d_11::ShaderResourceView,
+>(
     this: Raw,
     desc: *mut u8,
 ) {
@@ -26636,7 +26758,7 @@ pub(crate) unsafe extern "system" fn texture_1d_get_desc<V: direct3d_11::Texture
     unsafe_code,
     reason = "ID3D11Texture2D::GetDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn texture_2d_get_desc<V: direct3d_11::Texture2D>(
+pub(crate) unsafe extern "system" fn texture_2d_get_desc<V: direct3d_11::Texture2D>(
     this: Raw,
     desc: *mut u8,
 ) {
@@ -26729,7 +26851,7 @@ pub(crate) unsafe extern "system" fn texture_2d1_get_desc1<V: direct3d_11::Textu
     unsafe_code,
     reason = "ID3D11Texture3D::GetDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn texture_3d_get_desc<V: direct3d_11::Texture3D>(
+pub(crate) unsafe extern "system" fn texture_3d_get_desc<V: direct3d_11::Texture3D>(
     this: Raw,
     desc: *mut u8,
 ) {
@@ -26892,7 +27014,7 @@ pub(crate) unsafe extern "system" fn tracing_device_set_shader_tracking_options<
     unsafe_code,
     reason = "ID3D11UnorderedAccessView::GetDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn unordered_access_view_get_desc<
+pub(crate) unsafe extern "system" fn unordered_access_view_get_desc<
     V: direct3d_11::UnorderedAccessView,
 >(
     this: Raw,
@@ -26980,7 +27102,9 @@ pub(crate) unsafe extern "system" fn unordered_access_view1_get_desc1<
     unsafe_code,
     reason = "ID3D11VideoContext::ReleaseDecoderBuffer, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_release_decoder_buffer<V: direct3d_11::VideoContext>(
+pub(crate) unsafe extern "system" fn video_context_release_decoder_buffer<
+    V: direct3d_11::VideoContext,
+>(
     this: Raw,
     decoder: Raw,
     type_: i32,
@@ -27012,7 +27136,9 @@ pub unsafe extern "system" fn video_context_release_decoder_buffer<V: direct3d_1
     unsafe_code,
     reason = "ID3D11VideoContext::DecoderBeginFrame, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_decoder_begin_frame<V: direct3d_11::VideoContext>(
+pub(crate) unsafe extern "system" fn video_context_decoder_begin_frame<
+    V: direct3d_11::VideoContext,
+>(
     this: Raw,
     decoder: Raw,
     view: Raw,
@@ -27077,7 +27203,9 @@ pub unsafe extern "system" fn video_context_decoder_begin_frame<V: direct3d_11::
     unsafe_code,
     reason = "ID3D11VideoContext::DecoderEndFrame, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_decoder_end_frame<V: direct3d_11::VideoContext>(
+pub(crate) unsafe extern "system" fn video_context_decoder_end_frame<
+    V: direct3d_11::VideoContext,
+>(
     this: Raw,
     decoder: Raw,
 ) -> i32 {
@@ -27105,7 +27233,7 @@ pub unsafe extern "system" fn video_context_decoder_end_frame<V: direct3d_11::Vi
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetOutputTargetRect, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_output_target_rect<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_output_target_rect<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27150,7 +27278,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_output_target_re
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetOutputBackgroundColor, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_output_background_color<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_output_background_color<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27199,7 +27327,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_output_backgroun
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetOutputColorSpace, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_output_color_space<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_output_color_space<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27247,7 +27375,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_output_color_spa
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetOutputAlphaFillMode, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_output_alpha_fill_mode<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_output_alpha_fill_mode<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27286,7 +27414,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_output_alpha_fil
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetOutputStereoMode, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_output_stereo_mode<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_output_stereo_mode<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27320,7 +27448,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_output_stereo_mo
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetOutputTargetRect, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_output_target_rect<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_output_target_rect<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27378,7 +27506,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_output_target_re
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetOutputBackgroundColor, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_output_background_color<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_output_background_color<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27440,7 +27568,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_output_backgroun
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetOutputColorSpace, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_output_color_space<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_output_color_space<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27490,7 +27618,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_output_color_spa
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetOutputAlphaFillMode, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_output_alpha_fill_mode<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_output_alpha_fill_mode<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27552,7 +27680,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_output_alpha_fil
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetOutputConstriction, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_output_constriction<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_output_constriction<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27610,7 +27738,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_output_constrict
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetOutputStereoMode, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_output_stereo_mode<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_output_stereo_mode<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27655,7 +27783,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_output_stereo_mo
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetOutputExtension, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_output_extension<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_output_extension<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27710,7 +27838,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_output_extension
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamFrameFormat, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_frame_format<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_frame_format<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27748,7 +27876,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_frame_for
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamColorSpace, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_color_space<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_color_space<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27799,7 +27927,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_color_spa
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamOutputRate, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_output_rate<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_output_rate<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27853,7 +27981,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_output_ra
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamSourceRect, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_source_rect<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_source_rect<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27901,7 +28029,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_source_re
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamDestRect, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_dest_rect<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_dest_rect<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27949,7 +28077,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_dest_rect
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamAlpha, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_alpha<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_alpha<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -27990,7 +28118,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_alpha<
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamPalette, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_palette<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_palette<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28050,7 +28178,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_palette<
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamPixelAspectRatio, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_pixel_aspect_ratio<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_pixel_aspect_ratio<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28122,7 +28250,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_pixel_asp
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamLumaKey, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_luma_key<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_luma_key<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28166,7 +28294,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_luma_key<
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamStereoFormat, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_stereo_format<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_stereo_format<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28219,7 +28347,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_stereo_fo
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamAutoProcessingMode, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_auto_processing_mode<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_auto_processing_mode<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28259,7 +28387,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_auto_proc
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_filter<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_filter<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28303,7 +28431,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_filter<
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamFrameFormat, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_frame_format<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_frame_format<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28351,7 +28479,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_frame_for
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamColorSpace, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_color_space<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_color_space<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28404,7 +28532,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_color_spa
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamOutputRate, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_output_rate<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_output_rate<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28487,7 +28615,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_output_ra
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamSourceRect, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_source_rect<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_source_rect<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28548,7 +28676,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_source_re
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamDestRect, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_dest_rect<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_dest_rect<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28608,7 +28736,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_dest_rect
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamAlpha, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_alpha<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_alpha<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28668,7 +28796,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_alpha<
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamPalette, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_palette<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_palette<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28732,7 +28860,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_palette<
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamPixelAspectRatio, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_pixel_aspect_ratio<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_pixel_aspect_ratio<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28829,7 +28957,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_pixel_asp
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamLumaKey, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_luma_key<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_luma_key<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -28902,7 +29030,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_luma_key<
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamStereoFormat, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_stereo_format<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_stereo_format<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -29037,7 +29165,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_stereo_fo
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamAutoProcessingMode, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_auto_processing_mode<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_auto_processing_mode<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -29087,7 +29215,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_auto_proc
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_filter<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_filter<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -29151,7 +29279,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_filter<
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamExtension, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_extension<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_extension<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -29209,7 +29337,7 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_extension
     unsafe_code,
     reason = "ID3D11VideoContext::NegotiateCryptoSessionKeyExchange, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_negotiate_crypto_session_key_exchange<
+pub(crate) unsafe extern "system" fn video_context_negotiate_crypto_session_key_exchange<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -29254,7 +29382,7 @@ pub unsafe extern "system" fn video_context_negotiate_crypto_session_key_exchang
     unsafe_code,
     reason = "ID3D11VideoContext::EncryptionBlt, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_encryption_blt<V: direct3d_11::VideoContext>(
+pub(crate) unsafe extern "system" fn video_context_encryption_blt<V: direct3d_11::VideoContext>(
     this: Raw,
     crypto_session: Raw,
     src_surface: Raw,
@@ -29303,7 +29431,7 @@ pub unsafe extern "system" fn video_context_encryption_blt<V: direct3d_11::Video
     unsafe_code,
     reason = "ID3D11VideoContext::DecryptionBlt, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_decryption_blt<V: direct3d_11::VideoContext>(
+pub(crate) unsafe extern "system" fn video_context_decryption_blt<V: direct3d_11::VideoContext>(
     this: Raw,
     crypto_session: Raw,
     src_surface: Raw,
@@ -29394,7 +29522,7 @@ pub unsafe extern "system" fn video_context_decryption_blt<V: direct3d_11::Video
     unsafe_code,
     reason = "ID3D11VideoContext::StartSessionKeyRefresh, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_start_session_key_refresh<
+pub(crate) unsafe extern "system" fn video_context_start_session_key_refresh<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -29437,7 +29565,7 @@ pub unsafe extern "system" fn video_context_start_session_key_refresh<
     unsafe_code,
     reason = "ID3D11VideoContext::FinishSessionKeyRefresh, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_finish_session_key_refresh<
+pub(crate) unsafe extern "system" fn video_context_finish_session_key_refresh<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -29470,7 +29598,9 @@ pub unsafe extern "system" fn video_context_finish_session_key_refresh<
     unsafe_code,
     reason = "ID3D11VideoContext::GetEncryptionBltKey, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_get_encryption_blt_key<V: direct3d_11::VideoContext>(
+pub(crate) unsafe extern "system" fn video_context_get_encryption_blt_key<
+    V: direct3d_11::VideoContext,
+>(
     this: Raw,
     crypto_session: Raw,
     key_size: u32,
@@ -29513,7 +29643,7 @@ pub unsafe extern "system" fn video_context_get_encryption_blt_key<V: direct3d_1
     unsafe_code,
     reason = "ID3D11VideoContext::NegotiateAuthenticatedChannelKeyExchange, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_negotiate_authenticated_channel_key_exchange<
+pub(crate) unsafe extern "system" fn video_context_negotiate_authenticated_channel_key_exchange<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -29558,7 +29688,7 @@ pub unsafe extern "system" fn video_context_negotiate_authenticated_channel_key_
     unsafe_code,
     reason = "ID3D11VideoContext::QueryAuthenticatedChannel, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_query_authenticated_channel<
+pub(crate) unsafe extern "system" fn video_context_query_authenticated_channel<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -29631,7 +29761,7 @@ pub unsafe extern "system" fn video_context_query_authenticated_channel<
     unsafe_code,
     reason = "ID3D11VideoContext::ConfigureAuthenticatedChannel, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_configure_authenticated_channel<
+pub(crate) unsafe extern "system" fn video_context_configure_authenticated_channel<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -29713,7 +29843,7 @@ pub unsafe extern "system" fn video_context_configure_authenticated_channel<
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorSetStreamRotation, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_set_stream_rotation<
+pub(crate) unsafe extern "system" fn video_context_video_processor_set_stream_rotation<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -29754,7 +29884,7 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_rotation<
     unsafe_code,
     reason = "ID3D11VideoContext::VideoProcessorGetStreamRotation, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context_video_processor_get_stream_rotation<
+pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_rotation<
     V: direct3d_11::VideoContext,
 >(
     this: Raw,
@@ -29921,7 +30051,7 @@ pub(crate) extern "system" fn video_context_video_processor_blt_refused(
     unsafe_code,
     reason = "ID3D11VideoContext1::GetDataForNewHardwareKey, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_get_data_for_new_hardware_key<
+pub(crate) unsafe extern "system" fn video_context1_get_data_for_new_hardware_key<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30007,7 +30137,7 @@ pub unsafe extern "system" fn video_context1_get_data_for_new_hardware_key<
     unsafe_code,
     reason = "ID3D11VideoContext1::CheckCryptoSessionStatus, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_check_crypto_session_status<
+pub(crate) unsafe extern "system" fn video_context1_check_crypto_session_status<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30057,7 +30187,7 @@ pub unsafe extern "system" fn video_context1_check_crypto_session_status<
     unsafe_code,
     reason = "ID3D11VideoContext1::DecoderEnableDownsampling, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_decoder_enable_downsampling<
+pub(crate) unsafe extern "system" fn video_context1_decoder_enable_downsampling<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30112,7 +30242,7 @@ pub unsafe extern "system" fn video_context1_decoder_enable_downsampling<
     unsafe_code,
     reason = "ID3D11VideoContext1::DecoderUpdateDownsampling, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_decoder_update_downsampling<
+pub(crate) unsafe extern "system" fn video_context1_decoder_update_downsampling<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30159,7 +30289,7 @@ pub unsafe extern "system" fn video_context1_decoder_update_downsampling<
     unsafe_code,
     reason = "ID3D11VideoContext1::VideoProcessorSetOutputColorSpace1, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_video_processor_set_output_color_space1<
+pub(crate) unsafe extern "system" fn video_context1_video_processor_set_output_color_space1<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30195,7 +30325,7 @@ pub unsafe extern "system" fn video_context1_video_processor_set_output_color_sp
     unsafe_code,
     reason = "ID3D11VideoContext1::VideoProcessorSetOutputShaderUsage, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_video_processor_set_output_shader_usage<
+pub(crate) unsafe extern "system" fn video_context1_video_processor_set_output_shader_usage<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30230,7 +30360,7 @@ pub unsafe extern "system" fn video_context1_video_processor_set_output_shader_u
     unsafe_code,
     reason = "ID3D11VideoContext1::VideoProcessorGetOutputColorSpace1, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_video_processor_get_output_color_space1<
+pub(crate) unsafe extern "system" fn video_context1_video_processor_get_output_color_space1<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30275,7 +30405,7 @@ pub unsafe extern "system" fn video_context1_video_processor_get_output_color_sp
     unsafe_code,
     reason = "ID3D11VideoContext1::VideoProcessorGetOutputShaderUsage, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_video_processor_get_output_shader_usage<
+pub(crate) unsafe extern "system" fn video_context1_video_processor_get_output_shader_usage<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30324,7 +30454,7 @@ pub unsafe extern "system" fn video_context1_video_processor_get_output_shader_u
     unsafe_code,
     reason = "ID3D11VideoContext1::VideoProcessorSetStreamColorSpace1, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_video_processor_set_stream_color_space1<
+pub(crate) unsafe extern "system" fn video_context1_video_processor_set_stream_color_space1<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30363,7 +30493,7 @@ pub unsafe extern "system" fn video_context1_video_processor_set_stream_color_sp
     unsafe_code,
     reason = "ID3D11VideoContext1::VideoProcessorSetStreamMirror, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_video_processor_set_stream_mirror<
+pub(crate) unsafe extern "system" fn video_context1_video_processor_set_stream_mirror<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30407,7 +30537,7 @@ pub unsafe extern "system" fn video_context1_video_processor_set_stream_mirror<
     unsafe_code,
     reason = "ID3D11VideoContext1::VideoProcessorGetStreamColorSpace1, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_video_processor_get_stream_color_space1<
+pub(crate) unsafe extern "system" fn video_context1_video_processor_get_stream_color_space1<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30455,7 +30585,7 @@ pub unsafe extern "system" fn video_context1_video_processor_get_stream_color_sp
     unsafe_code,
     reason = "ID3D11VideoContext1::VideoProcessorGetStreamMirror, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_video_processor_get_stream_mirror<
+pub(crate) unsafe extern "system" fn video_context1_video_processor_get_stream_mirror<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30536,7 +30666,7 @@ pub unsafe extern "system" fn video_context1_video_processor_get_stream_mirror<
     unsafe_code,
     reason = "ID3D11VideoContext1::VideoProcessorGetBehaviorHints, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context1_video_processor_get_behavior_hints<
+pub(crate) unsafe extern "system" fn video_context1_video_processor_get_behavior_hints<
     V: direct3d_11::VideoContext1,
 >(
     this: Raw,
@@ -30630,7 +30760,7 @@ pub(crate) extern "system" fn video_context1_submit_decoder_buffers1_refused(
     unsafe_code,
     reason = "ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context2_video_processor_set_output_hdr_meta_data<
+pub(crate) unsafe extern "system" fn video_context2_video_processor_set_output_hdr_meta_data<
     V: direct3d_11::VideoContext2,
 >(
     this: Raw,
@@ -30691,7 +30821,7 @@ pub unsafe extern "system" fn video_context2_video_processor_set_output_hdr_meta
     unsafe_code,
     reason = "ID3D11VideoContext2::VideoProcessorGetOutputHDRMetaData, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context2_video_processor_get_output_hdr_meta_data<
+pub(crate) unsafe extern "system" fn video_context2_video_processor_get_output_hdr_meta_data<
     V: direct3d_11::VideoContext2,
 >(
     this: Raw,
@@ -30746,7 +30876,7 @@ pub unsafe extern "system" fn video_context2_video_processor_get_output_hdr_meta
     unsafe_code,
     reason = "ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context2_video_processor_set_stream_hdr_meta_data<
+pub(crate) unsafe extern "system" fn video_context2_video_processor_set_stream_hdr_meta_data<
     V: direct3d_11::VideoContext2,
 >(
     this: Raw,
@@ -30810,7 +30940,7 @@ pub unsafe extern "system" fn video_context2_video_processor_set_stream_hdr_meta
     unsafe_code,
     reason = "ID3D11VideoContext2::VideoProcessorGetStreamHDRMetaData, which the C side calls"
 )]
-pub unsafe extern "system" fn video_context2_video_processor_get_stream_hdr_meta_data<
+pub(crate) unsafe extern "system" fn video_context2_video_processor_get_stream_hdr_meta_data<
     V: direct3d_11::VideoContext2,
 >(
     this: Raw,
@@ -31172,7 +31302,9 @@ pub(crate) unsafe extern "system" fn video_decoder_output_view_get_desc<
     unsafe_code,
     reason = "ID3D11VideoDevice::CreateVideoDecoder, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_create_video_decoder<V: direct3d_11::VideoDevice>(
+pub(crate) unsafe extern "system" fn video_device_create_video_decoder<
+    V: direct3d_11::VideoDevice,
+>(
     this: Raw,
     video_desc: *const u8,
     config: *const u8,
@@ -31249,7 +31381,9 @@ pub unsafe extern "system" fn video_device_create_video_decoder<V: direct3d_11::
     unsafe_code,
     reason = "ID3D11VideoDevice::CreateVideoProcessor, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_create_video_processor<V: direct3d_11::VideoDevice>(
+pub(crate) unsafe extern "system" fn video_device_create_video_processor<
+    V: direct3d_11::VideoDevice,
+>(
     this: Raw,
     enum_: Raw,
     rate_conversion_index: u32,
@@ -31309,7 +31443,7 @@ pub unsafe extern "system" fn video_device_create_video_processor<V: direct3d_11
     unsafe_code,
     reason = "ID3D11VideoDevice::CreateAuthenticatedChannel, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_create_authenticated_channel<
+pub(crate) unsafe extern "system" fn video_device_create_authenticated_channel<
     V: direct3d_11::VideoDevice,
 >(
     this: Raw,
@@ -31373,7 +31507,9 @@ pub unsafe extern "system" fn video_device_create_authenticated_channel<
     unsafe_code,
     reason = "ID3D11VideoDevice::CreateCryptoSession, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_create_crypto_session<V: direct3d_11::VideoDevice>(
+pub(crate) unsafe extern "system" fn video_device_create_crypto_session<
+    V: direct3d_11::VideoDevice,
+>(
     this: Raw,
     crypto_type: *const u8,
     decoder_profile: *const u8,
@@ -31458,7 +31594,7 @@ pub unsafe extern "system" fn video_device_create_crypto_session<V: direct3d_11:
     unsafe_code,
     reason = "ID3D11VideoDevice::CreateVideoDecoderOutputView, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_create_video_decoder_output_view<
+pub(crate) unsafe extern "system" fn video_device_create_video_decoder_output_view<
     V: direct3d_11::VideoDevice,
 >(
     this: Raw,
@@ -31533,7 +31669,7 @@ pub unsafe extern "system" fn video_device_create_video_decoder_output_view<
     unsafe_code,
     reason = "ID3D11VideoDevice::CreateVideoProcessorInputView, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_create_video_processor_input_view<
+pub(crate) unsafe extern "system" fn video_device_create_video_processor_input_view<
     V: direct3d_11::VideoDevice,
 >(
     this: Raw,
@@ -31617,7 +31753,7 @@ pub unsafe extern "system" fn video_device_create_video_processor_input_view<
     unsafe_code,
     reason = "ID3D11VideoDevice::CreateVideoProcessorOutputView, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_create_video_processor_output_view<
+pub(crate) unsafe extern "system" fn video_device_create_video_processor_output_view<
     V: direct3d_11::VideoDevice,
 >(
     this: Raw,
@@ -31701,7 +31837,7 @@ pub unsafe extern "system" fn video_device_create_video_processor_output_view<
     unsafe_code,
     reason = "ID3D11VideoDevice::CreateVideoProcessorEnumerator, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_create_video_processor_enumerator<
+pub(crate) unsafe extern "system" fn video_device_create_video_processor_enumerator<
     V: direct3d_11::VideoDevice,
 >(
     this: Raw,
@@ -31769,7 +31905,7 @@ pub unsafe extern "system" fn video_device_create_video_processor_enumerator<
     unsafe_code,
     reason = "ID3D11VideoDevice::GetVideoDecoderProfileCount, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_get_video_decoder_profile_count<
+pub(crate) unsafe extern "system" fn video_device_get_video_decoder_profile_count<
     V: direct3d_11::VideoDevice,
 >(
     this: Raw,
@@ -31795,7 +31931,7 @@ pub unsafe extern "system" fn video_device_get_video_decoder_profile_count<
     unsafe_code,
     reason = "ID3D11VideoDevice::GetVideoDecoderProfile, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_get_video_decoder_profile<
+pub(crate) unsafe extern "system" fn video_device_get_video_decoder_profile<
     V: direct3d_11::VideoDevice,
 >(
     this: Raw,
@@ -31839,7 +31975,7 @@ pub unsafe extern "system" fn video_device_get_video_decoder_profile<
     unsafe_code,
     reason = "ID3D11VideoDevice::CheckVideoDecoderFormat, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_check_video_decoder_format<
+pub(crate) unsafe extern "system" fn video_device_check_video_decoder_format<
     V: direct3d_11::VideoDevice,
 >(
     this: Raw,
@@ -31896,7 +32032,7 @@ pub unsafe extern "system" fn video_device_check_video_decoder_format<
     unsafe_code,
     reason = "ID3D11VideoDevice::GetVideoDecoderConfigCount, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_get_video_decoder_config_count<
+pub(crate) unsafe extern "system" fn video_device_get_video_decoder_config_count<
     V: direct3d_11::VideoDevice,
 >(
     this: Raw,
@@ -31951,7 +32087,9 @@ pub unsafe extern "system" fn video_device_get_video_decoder_config_count<
     unsafe_code,
     reason = "ID3D11VideoDevice::GetVideoDecoderConfig, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_get_video_decoder_config<V: direct3d_11::VideoDevice>(
+pub(crate) unsafe extern "system" fn video_device_get_video_decoder_config<
+    V: direct3d_11::VideoDevice,
+>(
     this: Raw,
     desc: *const u8,
     index: u32,
@@ -32010,7 +32148,7 @@ pub unsafe extern "system" fn video_device_get_video_decoder_config<V: direct3d_
     unsafe_code,
     reason = "ID3D11VideoDevice::GetContentProtectionCaps, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_get_content_protection_caps<
+pub(crate) unsafe extern "system" fn video_device_get_content_protection_caps<
     V: direct3d_11::VideoDevice,
 >(
     this: Raw,
@@ -32078,7 +32216,7 @@ pub unsafe extern "system" fn video_device_get_content_protection_caps<
     unsafe_code,
     reason = "ID3D11VideoDevice::CheckCryptoKeyExchange, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_check_crypto_key_exchange<
+pub(crate) unsafe extern "system" fn video_device_check_crypto_key_exchange<
     V: direct3d_11::VideoDevice,
 >(
     this: Raw,
@@ -32146,7 +32284,7 @@ pub unsafe extern "system" fn video_device_check_crypto_key_exchange<
     unsafe_code,
     reason = "ID3D11VideoDevice::SetPrivateData, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_set_private_data<V: direct3d_11::VideoDevice>(
+pub(crate) unsafe extern "system" fn video_device_set_private_data<V: direct3d_11::VideoDevice>(
     this: Raw,
     guid: *const u8,
     data_size: u32,
@@ -32209,7 +32347,7 @@ pub unsafe extern "system" fn video_device_set_private_data<V: direct3d_11::Vide
     unsafe_code,
     reason = "ID3D11VideoDevice::SetPrivateDataInterface, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device_set_private_data_interface<
+pub(crate) unsafe extern "system" fn video_device_set_private_data_interface<
     V: direct3d_11::VideoDevice,
 >(
     this: Raw,
@@ -32254,7 +32392,7 @@ pub unsafe extern "system" fn video_device_set_private_data_interface<
     unsafe_code,
     reason = "ID3D11VideoDevice1::GetCryptoSessionPrivateDataSize, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device1_get_crypto_session_private_data_size<
+pub(crate) unsafe extern "system" fn video_device1_get_crypto_session_private_data_size<
     V: direct3d_11::VideoDevice1,
 >(
     this: Raw,
@@ -32363,7 +32501,9 @@ pub unsafe extern "system" fn video_device1_get_crypto_session_private_data_size
     unsafe_code,
     reason = "ID3D11VideoDevice1::GetVideoDecoderCaps, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device1_get_video_decoder_caps<V: direct3d_11::VideoDevice1>(
+pub(crate) unsafe extern "system" fn video_device1_get_video_decoder_caps<
+    V: direct3d_11::VideoDevice1,
+>(
     this: Raw,
     decoder_profile: *const u8,
     sample_width: u32,
@@ -32449,7 +32589,7 @@ pub unsafe extern "system" fn video_device1_get_video_decoder_caps<V: direct3d_1
     unsafe_code,
     reason = "ID3D11VideoDevice1::CheckVideoDecoderDownsampling, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device1_check_video_decoder_downsampling<
+pub(crate) unsafe extern "system" fn video_device1_check_video_decoder_downsampling<
     V: direct3d_11::VideoDevice1,
 >(
     this: Raw,
@@ -32579,7 +32719,7 @@ pub unsafe extern "system" fn video_device1_check_video_decoder_downsampling<
     unsafe_code,
     reason = "ID3D11VideoDevice1::RecommendVideoDecoderDownsampleParameters, which the C side calls"
 )]
-pub unsafe extern "system" fn video_device1_recommend_video_decoder_downsample_parameters<
+pub(crate) unsafe extern "system" fn video_device1_recommend_video_decoder_downsample_parameters<
     V: direct3d_11::VideoDevice1,
 >(
     this: Raw,
@@ -32867,7 +33007,7 @@ pub(crate) unsafe extern "system" fn video_processor_get_rate_conversion_caps<
     unsafe_code,
     reason = "ID3D11VideoProcessorEnumerator::GetVideoProcessorContentDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn video_processor_enumerator_get_video_processor_content_desc<
+pub(crate) unsafe extern "system" fn video_processor_enumerator_get_video_processor_content_desc<
     V: direct3d_11::VideoProcessorEnumerator,
 >(
     this: Raw,
@@ -32914,7 +33054,7 @@ pub unsafe extern "system" fn video_processor_enumerator_get_video_processor_con
     unsafe_code,
     reason = "ID3D11VideoProcessorEnumerator::CheckVideoProcessorFormat, which the C side calls"
 )]
-pub unsafe extern "system" fn video_processor_enumerator_check_video_processor_format<
+pub(crate) unsafe extern "system" fn video_processor_enumerator_check_video_processor_format<
     V: direct3d_11::VideoProcessorEnumerator,
 >(
     this: Raw,
@@ -32958,7 +33098,7 @@ pub unsafe extern "system" fn video_processor_enumerator_check_video_processor_f
     unsafe_code,
     reason = "ID3D11VideoProcessorEnumerator::GetVideoProcessorCaps, which the C side calls"
 )]
-pub unsafe extern "system" fn video_processor_enumerator_get_video_processor_caps<
+pub(crate) unsafe extern "system" fn video_processor_enumerator_get_video_processor_caps<
     V: direct3d_11::VideoProcessorEnumerator,
 >(
     this: Raw,
@@ -33004,7 +33144,7 @@ pub unsafe extern "system" fn video_processor_enumerator_get_video_processor_cap
     unsafe_code,
     reason = "ID3D11VideoProcessorEnumerator::GetVideoProcessorRateConversionCaps, which the C side calls"
 )]
-pub unsafe extern "system" fn video_processor_enumerator_get_video_processor_rate_conversion_caps<
+pub(crate) unsafe extern "system" fn video_processor_enumerator_get_video_processor_rate_conversion_caps<
     V: direct3d_11::VideoProcessorEnumerator,
 >(
     this: Raw,
@@ -33059,7 +33199,7 @@ pub unsafe extern "system" fn video_processor_enumerator_get_video_processor_rat
     unsafe_code,
     reason = "ID3D11VideoProcessorEnumerator::GetVideoProcessorCustomRate, which the C side calls"
 )]
-pub unsafe extern "system" fn video_processor_enumerator_get_video_processor_custom_rate<
+pub(crate) unsafe extern "system" fn video_processor_enumerator_get_video_processor_custom_rate<
     V: direct3d_11::VideoProcessorEnumerator,
 >(
     this: Raw,
@@ -33112,7 +33252,7 @@ pub unsafe extern "system" fn video_processor_enumerator_get_video_processor_cus
     unsafe_code,
     reason = "ID3D11VideoProcessorEnumerator::GetVideoProcessorFilterRange, which the C side calls"
 )]
-pub unsafe extern "system" fn video_processor_enumerator_get_video_processor_filter_range<
+pub(crate) unsafe extern "system" fn video_processor_enumerator_get_video_processor_filter_range<
     V: direct3d_11::VideoProcessorEnumerator,
 >(
     this: Raw,

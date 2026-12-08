@@ -62,7 +62,7 @@ impl<V: direct3d_12::CommandAllocator> Tables<V> {
 )]
 impl<V: direct3d_12::CommandList> Tables<V> {
     /// `ID3D12CommandList`'s table for objects of type `V`.
-    pub const COMMAND_LIST: &'static CommandListTable = &CommandListTable {
+    pub(crate) const COMMAND_LIST: &'static CommandListTable = &CommandListTable {
         unknown: unknown_table::<V>(),
         object_get_private_data: object_get_private_data_refused,
         object_set_private_data: object_set_private_data_refused,
@@ -180,7 +180,7 @@ impl<V: direct3d_12::Device> Tables<V> {
 )]
 impl<V: direct3d_12::DeviceChild> Tables<V> {
     /// `ID3D12DeviceChild`'s table for objects of type `V`.
-    pub const DEVICE_CHILD: &'static DeviceChildTable = &DeviceChildTable {
+    pub(crate) const DEVICE_CHILD: &'static DeviceChildTable = &DeviceChildTable {
         unknown: unknown_table::<V>(),
         object_get_private_data: object_get_private_data_refused,
         object_set_private_data: object_set_private_data_refused,
@@ -312,7 +312,7 @@ impl<V: direct3d_12::GraphicsCommandList> Tables<V> {
 )]
 impl<V: direct3d_12::Object> Tables<V> {
     /// `ID3D12Object`'s table for objects of type `V`.
-    pub const OBJECT: &'static ObjectTable = &ObjectTable {
+    pub(crate) const OBJECT: &'static ObjectTable = &ObjectTable {
         unknown: unknown_table::<V>(),
         object_get_private_data: object_get_private_data_refused,
         object_set_private_data: object_set_private_data_refused,
@@ -327,7 +327,7 @@ impl<V: direct3d_12::Object> Tables<V> {
 )]
 impl<V: direct3d_12::Pageable> Tables<V> {
     /// `ID3D12Pageable`'s table for objects of type `V`.
-    pub const PAGEABLE: &'static PageableTable = &PageableTable {
+    pub(crate) const PAGEABLE: &'static PageableTable = &PageableTable {
         unknown: unknown_table::<V>(),
         object_get_private_data: object_get_private_data_refused,
         object_set_private_data: object_set_private_data_refused,

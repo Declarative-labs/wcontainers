@@ -4,7 +4,7 @@
 //! calling glue (the C side's objects as an implementation of the traits). Every `unsafe` of the API is here, each marked.
 
 #[path = "abi.rs"]
-pub mod abi;
+mod abi;
 #[path = "addresses.rs"]
 mod addresses;
 #[path = "buffers.rs"]

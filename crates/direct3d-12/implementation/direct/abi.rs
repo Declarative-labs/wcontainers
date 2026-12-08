@@ -33,14 +33,17 @@ unsafe impl Interface for CommandAllocatorTable {
 
 /// `ID3D12CommandList`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct CommandListTable {
-    pub unknown: UnknownTable,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *mut u8, u32, *mut u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *mut u8, Raw) -> i32,
-    pub object_set_name: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut u8, *mut u8) -> i32,
-    pub command_list_get_type: unsafe extern "system" fn(Raw) -> i32,
+pub(crate) struct CommandListTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, u32, *mut u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *mut u8, Raw) -> i32,
+    pub(crate) object_set_name: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut u8, *mut u8) -> i32,
+    pub(crate) command_list_get_type: unsafe extern "system" fn(Raw) -> i32,
 }
 
 // SAFETY: `CommandListTable` lays out `ID3D12CommandList` as the metadata orders its methods, after IUnknown's three; its objects
@@ -245,13 +248,16 @@ unsafe impl Interface for DeviceTable {
 
 /// `ID3D12DeviceChild`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct DeviceChildTable {
-    pub unknown: UnknownTable,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *mut u8, u32, *mut u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *mut u8, Raw) -> i32,
-    pub object_set_name: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut u8, *mut u8) -> i32,
+pub(crate) struct DeviceChildTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, u32, *mut u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *mut u8, Raw) -> i32,
+    pub(crate) object_set_name: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut u8, *mut u8) -> i32,
 }
 
 // SAFETY: `DeviceChildTable` lays out `ID3D12DeviceChild` as the metadata orders its methods, after IUnknown's three; its objects
@@ -407,12 +413,15 @@ unsafe impl Interface for GraphicsCommandListTable {
 
 /// `ID3D12Object`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct ObjectTable {
-    pub unknown: UnknownTable,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *mut u8, u32, *mut u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *mut u8, Raw) -> i32,
-    pub object_set_name: unsafe extern "system" fn(Raw, *const u8) -> i32,
+pub(crate) struct ObjectTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, u32, *mut u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *mut u8, Raw) -> i32,
+    pub(crate) object_set_name: unsafe extern "system" fn(Raw, *const u8) -> i32,
 }
 
 // SAFETY: `ObjectTable` lays out `ID3D12Object` as the metadata orders its methods, after IUnknown's three; its objects
@@ -429,13 +438,16 @@ unsafe impl Interface for ObjectTable {
 
 /// `ID3D12Pageable`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct PageableTable {
-    pub unknown: UnknownTable,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *mut u8, u32, *mut u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *mut u8, Raw) -> i32,
-    pub object_set_name: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut u8, *mut u8) -> i32,
+pub(crate) struct PageableTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, u32, *mut u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *mut u8, Raw) -> i32,
+    pub(crate) object_set_name: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut u8, *mut u8) -> i32,
 }
 
 // SAFETY: `PageableTable` lays out `ID3D12Pageable` as the metadata orders its methods, after IUnknown's three; its objects

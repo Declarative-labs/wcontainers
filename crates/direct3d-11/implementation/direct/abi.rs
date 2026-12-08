@@ -6,16 +6,16 @@ use wcontainers_component_object_model_direct::{Interface, Raw, UnknownTable};
 
 /// `ID3D11Asynchronous`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct AsynchronousTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct AsynchronousTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub asynchronous_get_data_size: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) asynchronous_get_data_size: unsafe extern "system" fn(Raw) -> u32,
 }
 
 // SAFETY: `AsynchronousTable` lays out `ID3D11Asynchronous` as the metadata orders its methods, after IUnknown's three; its objects
@@ -62,16 +62,16 @@ unsafe impl Interface for AuthenticatedChannelTable {
 
 /// `ID3D11BlendState`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct BlendStateTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct BlendStateTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub blend_state_get_desc: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) blend_state_get_desc: unsafe extern "system" fn(Raw, *mut u8),
 }
 
 // SAFETY: `BlendStateTable` lays out `ID3D11BlendState` as the metadata orders its methods, after IUnknown's three; its objects
@@ -390,30 +390,31 @@ unsafe impl Interface for DepthStencilViewTable {
 
 /// `ID3D11Device`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct DeviceTable {
-    pub unknown: UnknownTable,
-    pub device_create_buffer: unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_texture_1d:
+pub(crate) struct DeviceTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_create_buffer:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_texture_2d:
+    pub(crate) device_create_texture_1d:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_texture_3d:
+    pub(crate) device_create_texture_2d:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_shader_resource_view:
+    pub(crate) device_create_texture_3d:
+        unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_shader_resource_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_unordered_access_view:
+    pub(crate) device_create_unordered_access_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_render_target_view:
+    pub(crate) device_create_render_target_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_depth_stencil_view:
+    pub(crate) device_create_depth_stencil_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_input_layout:
+    pub(crate) device_create_input_layout:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8, usize, *mut Raw) -> i32,
-    pub device_create_vertex_shader:
+    pub(crate) device_create_vertex_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_geometry_shader:
+    pub(crate) device_create_geometry_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_geometry_shader_with_stream_output: unsafe extern "system" fn(
+    pub(crate) device_create_geometry_shader_with_stream_output: unsafe extern "system" fn(
         Raw,
         *const u8,
         usize,
@@ -424,32 +425,36 @@ pub struct DeviceTable {
         u32,
         Raw,
         *mut Raw,
-    ) -> i32,
-    pub device_create_pixel_shader:
+    )
+        -> i32,
+    pub(crate) device_create_pixel_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_hull_shader:
+    pub(crate) device_create_hull_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_domain_shader:
+    pub(crate) device_create_domain_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_compute_shader:
+    pub(crate) device_create_compute_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_class_linkage: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub device_create_blend_state: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_depth_stencil_state:
+    pub(crate) device_create_class_linkage: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) device_create_blend_state:
         unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_rasterizer_state: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_sampler_state: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_query: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_predicate: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_counter: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_deferred_context: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub device_open_shared_resource:
+    pub(crate) device_create_depth_stencil_state:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_rasterizer_state:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_sampler_state:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_query: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_predicate: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_counter: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_deferred_context: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) device_open_shared_resource:
         unsafe extern "system" fn(Raw, usize, *const u8, *mut Raw) -> i32,
-    pub device_check_format_support: unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
-    pub device_check_multisample_quality_levels:
+    pub(crate) device_check_format_support: unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
+    pub(crate) device_check_multisample_quality_levels:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8) -> i32,
-    pub device_check_counter_info: unsafe extern "system" fn(Raw, *mut u8),
-    pub device_check_counter: unsafe extern "system" fn(
+    pub(crate) device_check_counter_info: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) device_check_counter: unsafe extern "system" fn(
         Raw,
         *mut u8,
         *mut u8,
@@ -461,16 +466,20 @@ pub struct DeviceTable {
         *const u8,
         *mut u8,
     ) -> i32,
-    pub device_check_feature_support: unsafe extern "system" fn(Raw, i32, *mut u8, u32) -> i32,
-    pub device_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub device_get_feature_level: unsafe extern "system" fn(Raw) -> i32,
-    pub device_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
-    pub device_get_device_removed_reason: unsafe extern "system" fn(Raw) -> i32,
-    pub device_get_immediate_context: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_set_exception_mode: unsafe extern "system" fn(Raw, u32) -> i32,
-    pub device_get_exception_mode: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) device_check_feature_support:
+        unsafe extern "system" fn(Raw, i32, *mut u8, u32) -> i32,
+    pub(crate) device_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) device_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) device_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) device_get_feature_level: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) device_get_device_removed_reason: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_get_immediate_context: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_set_exception_mode: unsafe extern "system" fn(Raw, u32) -> i32,
+    pub(crate) device_get_exception_mode: unsafe extern "system" fn(Raw) -> u32,
 }
 
 // SAFETY: `DeviceTable` lays out `ID3D11Device` as the metadata orders its methods, after IUnknown's three; its objects
@@ -487,30 +496,31 @@ unsafe impl Interface for DeviceTable {
 
 /// `ID3D11Device1`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Device1Table {
-    pub unknown: UnknownTable,
-    pub device_create_buffer: unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_texture_1d:
+pub(crate) struct Device1Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_create_buffer:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_texture_2d:
+    pub(crate) device_create_texture_1d:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_texture_3d:
+    pub(crate) device_create_texture_2d:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_shader_resource_view:
+    pub(crate) device_create_texture_3d:
+        unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_shader_resource_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_unordered_access_view:
+    pub(crate) device_create_unordered_access_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_render_target_view:
+    pub(crate) device_create_render_target_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_depth_stencil_view:
+    pub(crate) device_create_depth_stencil_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_input_layout:
+    pub(crate) device_create_input_layout:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8, usize, *mut Raw) -> i32,
-    pub device_create_vertex_shader:
+    pub(crate) device_create_vertex_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_geometry_shader:
+    pub(crate) device_create_geometry_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_geometry_shader_with_stream_output: unsafe extern "system" fn(
+    pub(crate) device_create_geometry_shader_with_stream_output: unsafe extern "system" fn(
         Raw,
         *const u8,
         usize,
@@ -521,32 +531,36 @@ pub struct Device1Table {
         u32,
         Raw,
         *mut Raw,
-    ) -> i32,
-    pub device_create_pixel_shader:
+    )
+        -> i32,
+    pub(crate) device_create_pixel_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_hull_shader:
+    pub(crate) device_create_hull_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_domain_shader:
+    pub(crate) device_create_domain_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_compute_shader:
+    pub(crate) device_create_compute_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_class_linkage: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub device_create_blend_state: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_depth_stencil_state:
+    pub(crate) device_create_class_linkage: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) device_create_blend_state:
         unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_rasterizer_state: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_sampler_state: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_query: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_predicate: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_counter: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_deferred_context: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub device_open_shared_resource:
+    pub(crate) device_create_depth_stencil_state:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_rasterizer_state:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_sampler_state:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_query: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_predicate: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_counter: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_deferred_context: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) device_open_shared_resource:
         unsafe extern "system" fn(Raw, usize, *const u8, *mut Raw) -> i32,
-    pub device_check_format_support: unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
-    pub device_check_multisample_quality_levels:
+    pub(crate) device_check_format_support: unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
+    pub(crate) device_check_multisample_quality_levels:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8) -> i32,
-    pub device_check_counter_info: unsafe extern "system" fn(Raw, *mut u8),
-    pub device_check_counter: unsafe extern "system" fn(
+    pub(crate) device_check_counter_info: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) device_check_counter: unsafe extern "system" fn(
         Raw,
         *mut u8,
         *mut u8,
@@ -558,22 +572,28 @@ pub struct Device1Table {
         *const u8,
         *mut u8,
     ) -> i32,
-    pub device_check_feature_support: unsafe extern "system" fn(Raw, i32, *mut u8, u32) -> i32,
-    pub device_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub device_get_feature_level: unsafe extern "system" fn(Raw) -> i32,
-    pub device_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
-    pub device_get_device_removed_reason: unsafe extern "system" fn(Raw) -> i32,
-    pub device_get_immediate_context: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_set_exception_mode: unsafe extern "system" fn(Raw, u32) -> i32,
-    pub device_get_exception_mode: unsafe extern "system" fn(Raw) -> u32,
-    pub device1_get_immediate_context1: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device1_create_deferred_context1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub device1_create_blend_state1: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device1_create_rasterizer_state1:
+    pub(crate) device_check_feature_support:
+        unsafe extern "system" fn(Raw, i32, *mut u8, u32) -> i32,
+    pub(crate) device_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) device_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) device_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) device_get_feature_level: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) device_get_device_removed_reason: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_get_immediate_context: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_set_exception_mode: unsafe extern "system" fn(Raw, u32) -> i32,
+    pub(crate) device_get_exception_mode: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) device1_get_immediate_context1: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device1_create_deferred_context1:
+        unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) device1_create_blend_state1:
         unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device1_create_device_context_state: unsafe extern "system" fn(
+    pub(crate) device1_create_rasterizer_state1:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device1_create_device_context_state: unsafe extern "system" fn(
         Raw,
         u32,
         *const u8,
@@ -583,9 +603,9 @@ pub struct Device1Table {
         *mut u8,
         *mut Raw,
     ) -> i32,
-    pub device1_open_shared_resource1:
+    pub(crate) device1_open_shared_resource1:
         unsafe extern "system" fn(Raw, usize, *const u8, *mut Raw) -> i32,
-    pub device1_open_shared_resource_by_name:
+    pub(crate) device1_open_shared_resource_by_name:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8, *mut Raw) -> i32,
 }
 
@@ -603,30 +623,31 @@ unsafe impl Interface for Device1Table {
 
 /// `ID3D11Device2`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Device2Table {
-    pub unknown: UnknownTable,
-    pub device_create_buffer: unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_texture_1d:
+pub(crate) struct Device2Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_create_buffer:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_texture_2d:
+    pub(crate) device_create_texture_1d:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_texture_3d:
+    pub(crate) device_create_texture_2d:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_shader_resource_view:
+    pub(crate) device_create_texture_3d:
+        unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_shader_resource_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_unordered_access_view:
+    pub(crate) device_create_unordered_access_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_render_target_view:
+    pub(crate) device_create_render_target_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_depth_stencil_view:
+    pub(crate) device_create_depth_stencil_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_input_layout:
+    pub(crate) device_create_input_layout:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8, usize, *mut Raw) -> i32,
-    pub device_create_vertex_shader:
+    pub(crate) device_create_vertex_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_geometry_shader:
+    pub(crate) device_create_geometry_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_geometry_shader_with_stream_output: unsafe extern "system" fn(
+    pub(crate) device_create_geometry_shader_with_stream_output: unsafe extern "system" fn(
         Raw,
         *const u8,
         usize,
@@ -637,32 +658,36 @@ pub struct Device2Table {
         u32,
         Raw,
         *mut Raw,
-    ) -> i32,
-    pub device_create_pixel_shader:
+    )
+        -> i32,
+    pub(crate) device_create_pixel_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_hull_shader:
+    pub(crate) device_create_hull_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_domain_shader:
+    pub(crate) device_create_domain_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_compute_shader:
+    pub(crate) device_create_compute_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_class_linkage: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub device_create_blend_state: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_depth_stencil_state:
+    pub(crate) device_create_class_linkage: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) device_create_blend_state:
         unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_rasterizer_state: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_sampler_state: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_query: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_predicate: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_counter: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_deferred_context: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub device_open_shared_resource:
+    pub(crate) device_create_depth_stencil_state:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_rasterizer_state:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_sampler_state:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_query: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_predicate: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_counter: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_deferred_context: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) device_open_shared_resource:
         unsafe extern "system" fn(Raw, usize, *const u8, *mut Raw) -> i32,
-    pub device_check_format_support: unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
-    pub device_check_multisample_quality_levels:
+    pub(crate) device_check_format_support: unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
+    pub(crate) device_check_multisample_quality_levels:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8) -> i32,
-    pub device_check_counter_info: unsafe extern "system" fn(Raw, *mut u8),
-    pub device_check_counter: unsafe extern "system" fn(
+    pub(crate) device_check_counter_info: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) device_check_counter: unsafe extern "system" fn(
         Raw,
         *mut u8,
         *mut u8,
@@ -674,22 +699,28 @@ pub struct Device2Table {
         *const u8,
         *mut u8,
     ) -> i32,
-    pub device_check_feature_support: unsafe extern "system" fn(Raw, i32, *mut u8, u32) -> i32,
-    pub device_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub device_get_feature_level: unsafe extern "system" fn(Raw) -> i32,
-    pub device_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
-    pub device_get_device_removed_reason: unsafe extern "system" fn(Raw) -> i32,
-    pub device_get_immediate_context: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_set_exception_mode: unsafe extern "system" fn(Raw, u32) -> i32,
-    pub device_get_exception_mode: unsafe extern "system" fn(Raw) -> u32,
-    pub device1_get_immediate_context1: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device1_create_deferred_context1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub device1_create_blend_state1: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device1_create_rasterizer_state1:
+    pub(crate) device_check_feature_support:
+        unsafe extern "system" fn(Raw, i32, *mut u8, u32) -> i32,
+    pub(crate) device_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) device_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) device_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) device_get_feature_level: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) device_get_device_removed_reason: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_get_immediate_context: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_set_exception_mode: unsafe extern "system" fn(Raw, u32) -> i32,
+    pub(crate) device_get_exception_mode: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) device1_get_immediate_context1: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device1_create_deferred_context1:
+        unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) device1_create_blend_state1:
         unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device1_create_device_context_state: unsafe extern "system" fn(
+    pub(crate) device1_create_rasterizer_state1:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device1_create_device_context_state: unsafe extern "system" fn(
         Raw,
         u32,
         *const u8,
@@ -699,15 +730,16 @@ pub struct Device2Table {
         *mut u8,
         *mut Raw,
     ) -> i32,
-    pub device1_open_shared_resource1:
+    pub(crate) device1_open_shared_resource1:
         unsafe extern "system" fn(Raw, usize, *const u8, *mut Raw) -> i32,
-    pub device1_open_shared_resource_by_name:
+    pub(crate) device1_open_shared_resource_by_name:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8, *mut Raw) -> i32,
-    pub device2_get_immediate_context2: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device2_create_deferred_context2: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub device2_get_resource_tiling:
+    pub(crate) device2_get_immediate_context2: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device2_create_deferred_context2:
+        unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) device2_get_resource_tiling:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8, *mut u8, *mut u8, u32, *mut u8),
-    pub device2_check_multisample_quality_levels1:
+    pub(crate) device2_check_multisample_quality_levels1:
         unsafe extern "system" fn(Raw, i32, u32, u32, *mut u8) -> i32,
 }
 
@@ -725,30 +757,31 @@ unsafe impl Interface for Device2Table {
 
 /// `ID3D11Device3`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Device3Table {
-    pub unknown: UnknownTable,
-    pub device_create_buffer: unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_texture_1d:
+pub(crate) struct Device3Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_create_buffer:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_texture_2d:
+    pub(crate) device_create_texture_1d:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_texture_3d:
+    pub(crate) device_create_texture_2d:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub device_create_shader_resource_view:
+    pub(crate) device_create_texture_3d:
+        unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_shader_resource_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_unordered_access_view:
+    pub(crate) device_create_unordered_access_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_render_target_view:
+    pub(crate) device_create_render_target_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_depth_stencil_view:
+    pub(crate) device_create_depth_stencil_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_input_layout:
+    pub(crate) device_create_input_layout:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8, usize, *mut Raw) -> i32,
-    pub device_create_vertex_shader:
+    pub(crate) device_create_vertex_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_geometry_shader:
+    pub(crate) device_create_geometry_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_geometry_shader_with_stream_output: unsafe extern "system" fn(
+    pub(crate) device_create_geometry_shader_with_stream_output: unsafe extern "system" fn(
         Raw,
         *const u8,
         usize,
@@ -759,32 +792,36 @@ pub struct Device3Table {
         u32,
         Raw,
         *mut Raw,
-    ) -> i32,
-    pub device_create_pixel_shader:
+    )
+        -> i32,
+    pub(crate) device_create_pixel_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_hull_shader:
+    pub(crate) device_create_hull_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_domain_shader:
+    pub(crate) device_create_domain_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_compute_shader:
+    pub(crate) device_create_compute_shader:
         unsafe extern "system" fn(Raw, *const u8, usize, Raw, *mut Raw) -> i32,
-    pub device_create_class_linkage: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub device_create_blend_state: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_depth_stencil_state:
+    pub(crate) device_create_class_linkage: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) device_create_blend_state:
         unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_rasterizer_state: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_sampler_state: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_query: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_predicate: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_counter: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_create_deferred_context: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub device_open_shared_resource:
+    pub(crate) device_create_depth_stencil_state:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_rasterizer_state:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_sampler_state:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_query: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_predicate: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_counter: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_create_deferred_context: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) device_open_shared_resource:
         unsafe extern "system" fn(Raw, usize, *const u8, *mut Raw) -> i32,
-    pub device_check_format_support: unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
-    pub device_check_multisample_quality_levels:
+    pub(crate) device_check_format_support: unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
+    pub(crate) device_check_multisample_quality_levels:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8) -> i32,
-    pub device_check_counter_info: unsafe extern "system" fn(Raw, *mut u8),
-    pub device_check_counter: unsafe extern "system" fn(
+    pub(crate) device_check_counter_info: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) device_check_counter: unsafe extern "system" fn(
         Raw,
         *mut u8,
         *mut u8,
@@ -796,22 +833,28 @@ pub struct Device3Table {
         *const u8,
         *mut u8,
     ) -> i32,
-    pub device_check_feature_support: unsafe extern "system" fn(Raw, i32, *mut u8, u32) -> i32,
-    pub device_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub device_get_feature_level: unsafe extern "system" fn(Raw) -> i32,
-    pub device_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
-    pub device_get_device_removed_reason: unsafe extern "system" fn(Raw) -> i32,
-    pub device_get_immediate_context: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_set_exception_mode: unsafe extern "system" fn(Raw, u32) -> i32,
-    pub device_get_exception_mode: unsafe extern "system" fn(Raw) -> u32,
-    pub device1_get_immediate_context1: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device1_create_deferred_context1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub device1_create_blend_state1: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device1_create_rasterizer_state1:
+    pub(crate) device_check_feature_support:
+        unsafe extern "system" fn(Raw, i32, *mut u8, u32) -> i32,
+    pub(crate) device_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) device_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) device_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) device_get_feature_level: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) device_get_device_removed_reason: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_get_immediate_context: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_set_exception_mode: unsafe extern "system" fn(Raw, u32) -> i32,
+    pub(crate) device_get_exception_mode: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) device1_get_immediate_context1: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device1_create_deferred_context1:
+        unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) device1_create_blend_state1:
         unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device1_create_device_context_state: unsafe extern "system" fn(
+    pub(crate) device1_create_rasterizer_state1:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device1_create_device_context_state: unsafe extern "system" fn(
         Raw,
         u32,
         *const u8,
@@ -821,34 +864,36 @@ pub struct Device3Table {
         *mut u8,
         *mut Raw,
     ) -> i32,
-    pub device1_open_shared_resource1:
+    pub(crate) device1_open_shared_resource1:
         unsafe extern "system" fn(Raw, usize, *const u8, *mut Raw) -> i32,
-    pub device1_open_shared_resource_by_name:
+    pub(crate) device1_open_shared_resource_by_name:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8, *mut Raw) -> i32,
-    pub device2_get_immediate_context2: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device2_create_deferred_context2: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub device2_get_resource_tiling:
+    pub(crate) device2_get_immediate_context2: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device2_create_deferred_context2:
+        unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) device2_get_resource_tiling:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8, *mut u8, *mut u8, u32, *mut u8),
-    pub device2_check_multisample_quality_levels1:
+    pub(crate) device2_check_multisample_quality_levels1:
         unsafe extern "system" fn(Raw, i32, u32, u32, *mut u8) -> i32,
-    pub device3_create_texture_2d1:
+    pub(crate) device3_create_texture_2d1:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device3_create_texture_3d1:
+    pub(crate) device3_create_texture_3d1:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device3_create_rasterizer_state2:
+    pub(crate) device3_create_rasterizer_state2:
         unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device3_create_shader_resource_view1:
+    pub(crate) device3_create_shader_resource_view1:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device3_create_unordered_access_view1:
+    pub(crate) device3_create_unordered_access_view1:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device3_create_render_target_view1:
+    pub(crate) device3_create_render_target_view1:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub device3_create_query1: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device3_get_immediate_context3: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device3_create_deferred_context3: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub device3_write_to_subresource:
+    pub(crate) device3_create_query1: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device3_get_immediate_context3: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device3_create_deferred_context3:
+        unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) device3_write_to_subresource:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8, u32, u32),
-    pub device3_read_from_subresource:
+    pub(crate) device3_read_from_subresource:
         unsafe extern "system" fn(Raw, *mut u8, u32, u32, Raw, u32, *mut u8),
 }
 
@@ -1184,14 +1229,14 @@ unsafe impl Interface for Device5Table {
 
 /// `ID3D11DeviceChild`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct DeviceChildTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct DeviceChildTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
 }
 
@@ -1209,150 +1254,179 @@ unsafe impl Interface for DeviceChildTable {
 
 /// `ID3D11DeviceContext`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct DeviceContextTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct DeviceContextTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub device_context_vs_set_constant_buffers:
+    pub(crate) device_context_vs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ps_set_shader_resources:
+    pub(crate) device_context_ps_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ps_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_ps_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_vs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_draw_indexed: unsafe extern "system" fn(Raw, u32, u32, i32),
-    pub device_context_draw: unsafe extern "system" fn(Raw, u32, u32),
-    pub device_context_map: unsafe extern "system" fn(Raw, Raw, u32, i32, u32, *mut u8) -> i32,
-    pub device_context_unmap: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_ps_set_constant_buffers:
+    pub(crate) device_context_ps_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_ps_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_vs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_draw_indexed: unsafe extern "system" fn(Raw, u32, u32, i32),
+    pub(crate) device_context_draw: unsafe extern "system" fn(Raw, u32, u32),
+    pub(crate) device_context_map:
+        unsafe extern "system" fn(Raw, Raw, u32, i32, u32, *mut u8) -> i32,
+    pub(crate) device_context_unmap: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_ps_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ia_set_input_layout: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_ia_set_vertex_buffers:
+    pub(crate) device_context_ia_set_input_layout: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_ia_set_vertex_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context_ia_set_index_buffer: unsafe extern "system" fn(Raw, Raw, i32, u32),
-    pub device_context_draw_indexed_instanced:
+    pub(crate) device_context_ia_set_index_buffer: unsafe extern "system" fn(Raw, Raw, i32, u32),
+    pub(crate) device_context_draw_indexed_instanced:
         unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32),
-    pub device_context_draw_instanced: unsafe extern "system" fn(Raw, u32, u32, u32, u32),
-    pub device_context_gs_set_constant_buffers:
+    pub(crate) device_context_draw_instanced: unsafe extern "system" fn(Raw, u32, u32, u32, u32),
+    pub(crate) device_context_gs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_gs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_ia_set_primitive_topology: unsafe extern "system" fn(Raw, i32),
-    pub device_context_vs_set_shader_resources:
+    pub(crate) device_context_gs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_ia_set_primitive_topology: unsafe extern "system" fn(Raw, i32),
+    pub(crate) device_context_vs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_vs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_begin: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_end: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_get_data: unsafe extern "system" fn(Raw, Raw, *mut u8, u32, u32) -> i32,
-    pub device_context_set_predication: unsafe extern "system" fn(Raw, Raw, i32),
-    pub device_context_gs_set_shader_resources:
+    pub(crate) device_context_vs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_begin: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_end: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_get_data:
+        unsafe extern "system" fn(Raw, Raw, *mut u8, u32, u32) -> i32,
+    pub(crate) device_context_set_predication: unsafe extern "system" fn(Raw, Raw, i32),
+    pub(crate) device_context_gs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_gs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_om_set_render_targets: unsafe extern "system" fn(Raw, u32, *const Raw, Raw),
-    pub device_context_om_set_render_targets_and_unordered_access_views:
+    pub(crate) device_context_gs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_om_set_render_targets:
+        unsafe extern "system" fn(Raw, u32, *const Raw, Raw),
+    pub(crate) device_context_om_set_render_targets_and_unordered_access_views:
         unsafe extern "system" fn(Raw, u32, *const Raw, Raw, u32, u32, *const Raw, *const u8),
-    pub device_context_om_set_blend_state: unsafe extern "system" fn(Raw, Raw, *const u8, u32),
-    pub device_context_om_set_depth_stencil_state: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_so_set_targets: unsafe extern "system" fn(Raw, u32, *const Raw, *const u8),
-    pub device_context_draw_auto: unsafe extern "system" fn(Raw),
-    pub device_context_draw_indexed_instanced_indirect: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_draw_instanced_indirect: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_dispatch: unsafe extern "system" fn(Raw, u32, u32, u32),
-    pub device_context_dispatch_indirect: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_rs_set_state: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_rs_set_viewports: unsafe extern "system" fn(Raw, u32, *const u8),
-    pub device_context_rs_set_scissor_rects: unsafe extern "system" fn(Raw, u32, *const u8),
-    pub device_context_copy_subresource_region:
+    pub(crate) device_context_om_set_blend_state:
+        unsafe extern "system" fn(Raw, Raw, *const u8, u32),
+    pub(crate) device_context_om_set_depth_stencil_state: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_so_set_targets:
+        unsafe extern "system" fn(Raw, u32, *const Raw, *const u8),
+    pub(crate) device_context_draw_auto: unsafe extern "system" fn(Raw),
+    pub(crate) device_context_draw_indexed_instanced_indirect:
+        unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_draw_instanced_indirect: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_dispatch: unsafe extern "system" fn(Raw, u32, u32, u32),
+    pub(crate) device_context_dispatch_indirect: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_rs_set_state: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_rs_set_viewports: unsafe extern "system" fn(Raw, u32, *const u8),
+    pub(crate) device_context_rs_set_scissor_rects: unsafe extern "system" fn(Raw, u32, *const u8),
+    pub(crate) device_context_copy_subresource_region:
         unsafe extern "system" fn(Raw, Raw, u32, u32, u32, u32, Raw, u32, *const u8),
-    pub device_context_copy_resource: unsafe extern "system" fn(Raw, Raw, Raw),
-    pub device_context_update_subresource:
+    pub(crate) device_context_copy_resource: unsafe extern "system" fn(Raw, Raw, Raw),
+    pub(crate) device_context_update_subresource:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8, *const u8, u32, u32),
-    pub device_context_copy_structure_count: unsafe extern "system" fn(Raw, Raw, u32, Raw),
-    pub device_context_clear_render_target_view: unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub device_context_clear_unordered_access_view_uint:
+    pub(crate) device_context_copy_structure_count: unsafe extern "system" fn(Raw, Raw, u32, Raw),
+    pub(crate) device_context_clear_render_target_view:
         unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub device_context_clear_unordered_access_view_float:
+    pub(crate) device_context_clear_unordered_access_view_uint:
         unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub device_context_clear_depth_stencil_view: unsafe extern "system" fn(Raw, Raw, u32, f32, u8),
-    pub device_context_generate_mips: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_set_resource_min_lod: unsafe extern "system" fn(Raw, Raw, f32),
-    pub device_context_get_resource_min_lod: unsafe extern "system" fn(Raw, Raw) -> f32,
-    pub device_context_resolve_subresource: unsafe extern "system" fn(Raw, Raw, u32, Raw, u32, i32),
-    pub device_context_execute_command_list: unsafe extern "system" fn(Raw, Raw, i32),
-    pub device_context_hs_set_shader_resources:
+    pub(crate) device_context_clear_unordered_access_view_float:
+        unsafe extern "system" fn(Raw, Raw, *const u8),
+    pub(crate) device_context_clear_depth_stencil_view:
+        unsafe extern "system" fn(Raw, Raw, u32, f32, u8),
+    pub(crate) device_context_generate_mips: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_set_resource_min_lod: unsafe extern "system" fn(Raw, Raw, f32),
+    pub(crate) device_context_get_resource_min_lod: unsafe extern "system" fn(Raw, Raw) -> f32,
+    pub(crate) device_context_resolve_subresource:
+        unsafe extern "system" fn(Raw, Raw, u32, Raw, u32, i32),
+    pub(crate) device_context_execute_command_list: unsafe extern "system" fn(Raw, Raw, i32),
+    pub(crate) device_context_hs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_hs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_hs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_hs_set_constant_buffers:
+    pub(crate) device_context_hs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_hs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_hs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ds_set_shader_resources:
+    pub(crate) device_context_ds_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ds_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_ds_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ds_set_constant_buffers:
+    pub(crate) device_context_ds_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_ds_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_ds_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_cs_set_shader_resources:
+    pub(crate) device_context_cs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_cs_set_unordered_access_views:
+    pub(crate) device_context_cs_set_unordered_access_views:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8),
-    pub device_context_cs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_cs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_cs_set_constant_buffers:
+    pub(crate) device_context_cs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_cs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_cs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_vs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ps_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ps_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ps_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_vs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ps_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ia_get_input_layout: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_context_ia_get_vertex_buffers:
-        unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context_ia_get_index_buffer:
-        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
-    pub device_context_gs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_gs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ia_get_primitive_topology: unsafe extern "system" fn(Raw, *mut u8),
-    pub device_context_vs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_vs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_get_predication: unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
-    pub device_context_gs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_gs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_om_get_render_targets:
-        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw),
-    pub device_context_om_get_render_targets_and_unordered_access_views:
-        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw, u32, u32, *mut Raw),
-    pub device_context_om_get_blend_state:
-        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
-    pub device_context_om_get_depth_stencil_state:
-        unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
-    pub device_context_so_get_targets: unsafe extern "system" fn(Raw, u32, *mut Raw),
-    pub device_context_rs_get_state: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_context_rs_get_viewports: unsafe extern "system" fn(Raw, *mut u8, *mut u8),
-    pub device_context_rs_get_scissor_rects: unsafe extern "system" fn(Raw, *mut u8, *mut u8),
-    pub device_context_hs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_hs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_hs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_hs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ds_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ds_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ds_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ds_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_unordered_access_views:
+    pub(crate) device_context_vs_get_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_cs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_clear_state: unsafe extern "system" fn(Raw),
-    pub device_context_flush: unsafe extern "system" fn(Raw),
-    pub device_context_get_type: unsafe extern "system" fn(Raw) -> i32,
-    pub device_context_get_context_flags: unsafe extern "system" fn(Raw) -> u32,
-    pub device_context_finish_command_list: unsafe extern "system" fn(Raw, i32, *mut Raw) -> i32,
+    pub(crate) device_context_ps_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ps_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ps_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_vs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ps_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ia_get_input_layout: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_context_ia_get_vertex_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
+    pub(crate) device_context_ia_get_index_buffer:
+        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
+    pub(crate) device_context_gs_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_gs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ia_get_primitive_topology: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) device_context_vs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_vs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_get_predication: unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
+    pub(crate) device_context_gs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_gs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_om_get_render_targets:
+        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw),
+    pub(crate) device_context_om_get_render_targets_and_unordered_access_views:
+        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_om_get_blend_state:
+        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
+    pub(crate) device_context_om_get_depth_stencil_state:
+        unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
+    pub(crate) device_context_so_get_targets: unsafe extern "system" fn(Raw, u32, *mut Raw),
+    pub(crate) device_context_rs_get_state: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_context_rs_get_viewports: unsafe extern "system" fn(Raw, *mut u8, *mut u8),
+    pub(crate) device_context_rs_get_scissor_rects:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8),
+    pub(crate) device_context_hs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_hs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_hs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_hs_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ds_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ds_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ds_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ds_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_unordered_access_views:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_cs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_clear_state: unsafe extern "system" fn(Raw),
+    pub(crate) device_context_flush: unsafe extern "system" fn(Raw),
+    pub(crate) device_context_get_type: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_context_get_context_flags: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) device_context_finish_command_list:
+        unsafe extern "system" fn(Raw, i32, *mut Raw) -> i32,
 }
 
 // SAFETY: `DeviceContextTable` lays out `ID3D11DeviceContext` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1369,183 +1443,214 @@ unsafe impl Interface for DeviceContextTable {
 
 /// `ID3D11DeviceContext1`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct DeviceContext1Table {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct DeviceContext1Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub device_context_vs_set_constant_buffers:
+    pub(crate) device_context_vs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ps_set_shader_resources:
+    pub(crate) device_context_ps_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ps_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_ps_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_vs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_draw_indexed: unsafe extern "system" fn(Raw, u32, u32, i32),
-    pub device_context_draw: unsafe extern "system" fn(Raw, u32, u32),
-    pub device_context_map: unsafe extern "system" fn(Raw, Raw, u32, i32, u32, *mut u8) -> i32,
-    pub device_context_unmap: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_ps_set_constant_buffers:
+    pub(crate) device_context_ps_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_ps_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_vs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_draw_indexed: unsafe extern "system" fn(Raw, u32, u32, i32),
+    pub(crate) device_context_draw: unsafe extern "system" fn(Raw, u32, u32),
+    pub(crate) device_context_map:
+        unsafe extern "system" fn(Raw, Raw, u32, i32, u32, *mut u8) -> i32,
+    pub(crate) device_context_unmap: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_ps_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ia_set_input_layout: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_ia_set_vertex_buffers:
+    pub(crate) device_context_ia_set_input_layout: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_ia_set_vertex_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context_ia_set_index_buffer: unsafe extern "system" fn(Raw, Raw, i32, u32),
-    pub device_context_draw_indexed_instanced:
+    pub(crate) device_context_ia_set_index_buffer: unsafe extern "system" fn(Raw, Raw, i32, u32),
+    pub(crate) device_context_draw_indexed_instanced:
         unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32),
-    pub device_context_draw_instanced: unsafe extern "system" fn(Raw, u32, u32, u32, u32),
-    pub device_context_gs_set_constant_buffers:
+    pub(crate) device_context_draw_instanced: unsafe extern "system" fn(Raw, u32, u32, u32, u32),
+    pub(crate) device_context_gs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_gs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_ia_set_primitive_topology: unsafe extern "system" fn(Raw, i32),
-    pub device_context_vs_set_shader_resources:
+    pub(crate) device_context_gs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_ia_set_primitive_topology: unsafe extern "system" fn(Raw, i32),
+    pub(crate) device_context_vs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_vs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_begin: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_end: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_get_data: unsafe extern "system" fn(Raw, Raw, *mut u8, u32, u32) -> i32,
-    pub device_context_set_predication: unsafe extern "system" fn(Raw, Raw, i32),
-    pub device_context_gs_set_shader_resources:
+    pub(crate) device_context_vs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_begin: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_end: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_get_data:
+        unsafe extern "system" fn(Raw, Raw, *mut u8, u32, u32) -> i32,
+    pub(crate) device_context_set_predication: unsafe extern "system" fn(Raw, Raw, i32),
+    pub(crate) device_context_gs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_gs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_om_set_render_targets: unsafe extern "system" fn(Raw, u32, *const Raw, Raw),
-    pub device_context_om_set_render_targets_and_unordered_access_views:
+    pub(crate) device_context_gs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_om_set_render_targets:
+        unsafe extern "system" fn(Raw, u32, *const Raw, Raw),
+    pub(crate) device_context_om_set_render_targets_and_unordered_access_views:
         unsafe extern "system" fn(Raw, u32, *const Raw, Raw, u32, u32, *const Raw, *const u8),
-    pub device_context_om_set_blend_state: unsafe extern "system" fn(Raw, Raw, *const u8, u32),
-    pub device_context_om_set_depth_stencil_state: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_so_set_targets: unsafe extern "system" fn(Raw, u32, *const Raw, *const u8),
-    pub device_context_draw_auto: unsafe extern "system" fn(Raw),
-    pub device_context_draw_indexed_instanced_indirect: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_draw_instanced_indirect: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_dispatch: unsafe extern "system" fn(Raw, u32, u32, u32),
-    pub device_context_dispatch_indirect: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_rs_set_state: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_rs_set_viewports: unsafe extern "system" fn(Raw, u32, *const u8),
-    pub device_context_rs_set_scissor_rects: unsafe extern "system" fn(Raw, u32, *const u8),
-    pub device_context_copy_subresource_region:
+    pub(crate) device_context_om_set_blend_state:
+        unsafe extern "system" fn(Raw, Raw, *const u8, u32),
+    pub(crate) device_context_om_set_depth_stencil_state: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_so_set_targets:
+        unsafe extern "system" fn(Raw, u32, *const Raw, *const u8),
+    pub(crate) device_context_draw_auto: unsafe extern "system" fn(Raw),
+    pub(crate) device_context_draw_indexed_instanced_indirect:
+        unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_draw_instanced_indirect: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_dispatch: unsafe extern "system" fn(Raw, u32, u32, u32),
+    pub(crate) device_context_dispatch_indirect: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_rs_set_state: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_rs_set_viewports: unsafe extern "system" fn(Raw, u32, *const u8),
+    pub(crate) device_context_rs_set_scissor_rects: unsafe extern "system" fn(Raw, u32, *const u8),
+    pub(crate) device_context_copy_subresource_region:
         unsafe extern "system" fn(Raw, Raw, u32, u32, u32, u32, Raw, u32, *const u8),
-    pub device_context_copy_resource: unsafe extern "system" fn(Raw, Raw, Raw),
-    pub device_context_update_subresource:
+    pub(crate) device_context_copy_resource: unsafe extern "system" fn(Raw, Raw, Raw),
+    pub(crate) device_context_update_subresource:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8, *const u8, u32, u32),
-    pub device_context_copy_structure_count: unsafe extern "system" fn(Raw, Raw, u32, Raw),
-    pub device_context_clear_render_target_view: unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub device_context_clear_unordered_access_view_uint:
+    pub(crate) device_context_copy_structure_count: unsafe extern "system" fn(Raw, Raw, u32, Raw),
+    pub(crate) device_context_clear_render_target_view:
         unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub device_context_clear_unordered_access_view_float:
+    pub(crate) device_context_clear_unordered_access_view_uint:
         unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub device_context_clear_depth_stencil_view: unsafe extern "system" fn(Raw, Raw, u32, f32, u8),
-    pub device_context_generate_mips: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_set_resource_min_lod: unsafe extern "system" fn(Raw, Raw, f32),
-    pub device_context_get_resource_min_lod: unsafe extern "system" fn(Raw, Raw) -> f32,
-    pub device_context_resolve_subresource: unsafe extern "system" fn(Raw, Raw, u32, Raw, u32, i32),
-    pub device_context_execute_command_list: unsafe extern "system" fn(Raw, Raw, i32),
-    pub device_context_hs_set_shader_resources:
+    pub(crate) device_context_clear_unordered_access_view_float:
+        unsafe extern "system" fn(Raw, Raw, *const u8),
+    pub(crate) device_context_clear_depth_stencil_view:
+        unsafe extern "system" fn(Raw, Raw, u32, f32, u8),
+    pub(crate) device_context_generate_mips: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_set_resource_min_lod: unsafe extern "system" fn(Raw, Raw, f32),
+    pub(crate) device_context_get_resource_min_lod: unsafe extern "system" fn(Raw, Raw) -> f32,
+    pub(crate) device_context_resolve_subresource:
+        unsafe extern "system" fn(Raw, Raw, u32, Raw, u32, i32),
+    pub(crate) device_context_execute_command_list: unsafe extern "system" fn(Raw, Raw, i32),
+    pub(crate) device_context_hs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_hs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_hs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_hs_set_constant_buffers:
+    pub(crate) device_context_hs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_hs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_hs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ds_set_shader_resources:
+    pub(crate) device_context_ds_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ds_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_ds_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ds_set_constant_buffers:
+    pub(crate) device_context_ds_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_ds_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_ds_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_cs_set_shader_resources:
+    pub(crate) device_context_cs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_cs_set_unordered_access_views:
+    pub(crate) device_context_cs_set_unordered_access_views:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8),
-    pub device_context_cs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_cs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_cs_set_constant_buffers:
+    pub(crate) device_context_cs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_cs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_cs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_vs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ps_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ps_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ps_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_vs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ps_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ia_get_input_layout: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_context_ia_get_vertex_buffers:
-        unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context_ia_get_index_buffer:
-        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
-    pub device_context_gs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_gs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ia_get_primitive_topology: unsafe extern "system" fn(Raw, *mut u8),
-    pub device_context_vs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_vs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_get_predication: unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
-    pub device_context_gs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_gs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_om_get_render_targets:
-        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw),
-    pub device_context_om_get_render_targets_and_unordered_access_views:
-        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw, u32, u32, *mut Raw),
-    pub device_context_om_get_blend_state:
-        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
-    pub device_context_om_get_depth_stencil_state:
-        unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
-    pub device_context_so_get_targets: unsafe extern "system" fn(Raw, u32, *mut Raw),
-    pub device_context_rs_get_state: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_context_rs_get_viewports: unsafe extern "system" fn(Raw, *mut u8, *mut u8),
-    pub device_context_rs_get_scissor_rects: unsafe extern "system" fn(Raw, *mut u8, *mut u8),
-    pub device_context_hs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_hs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_hs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_hs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ds_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ds_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ds_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ds_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_unordered_access_views:
+    pub(crate) device_context_vs_get_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_cs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_clear_state: unsafe extern "system" fn(Raw),
-    pub device_context_flush: unsafe extern "system" fn(Raw),
-    pub device_context_get_type: unsafe extern "system" fn(Raw) -> i32,
-    pub device_context_get_context_flags: unsafe extern "system" fn(Raw) -> u32,
-    pub device_context_finish_command_list: unsafe extern "system" fn(Raw, i32, *mut Raw) -> i32,
-    pub device_context1_copy_subresource_region1:
+    pub(crate) device_context_ps_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ps_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ps_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_vs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ps_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ia_get_input_layout: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_context_ia_get_vertex_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
+    pub(crate) device_context_ia_get_index_buffer:
+        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
+    pub(crate) device_context_gs_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_gs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ia_get_primitive_topology: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) device_context_vs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_vs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_get_predication: unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
+    pub(crate) device_context_gs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_gs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_om_get_render_targets:
+        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw),
+    pub(crate) device_context_om_get_render_targets_and_unordered_access_views:
+        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_om_get_blend_state:
+        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
+    pub(crate) device_context_om_get_depth_stencil_state:
+        unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
+    pub(crate) device_context_so_get_targets: unsafe extern "system" fn(Raw, u32, *mut Raw),
+    pub(crate) device_context_rs_get_state: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_context_rs_get_viewports: unsafe extern "system" fn(Raw, *mut u8, *mut u8),
+    pub(crate) device_context_rs_get_scissor_rects:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8),
+    pub(crate) device_context_hs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_hs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_hs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_hs_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ds_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ds_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ds_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ds_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_unordered_access_views:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_cs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_clear_state: unsafe extern "system" fn(Raw),
+    pub(crate) device_context_flush: unsafe extern "system" fn(Raw),
+    pub(crate) device_context_get_type: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_context_get_context_flags: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) device_context_finish_command_list:
+        unsafe extern "system" fn(Raw, i32, *mut Raw) -> i32,
+    pub(crate) device_context1_copy_subresource_region1:
         unsafe extern "system" fn(Raw, Raw, u32, u32, u32, u32, Raw, u32, *const u8, u32),
-    pub device_context1_update_subresource1:
+    pub(crate) device_context1_update_subresource1:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8, *const u8, u32, u32, u32),
-    pub device_context1_discard_resource: unsafe extern "system" fn(Raw, Raw),
-    pub device_context1_discard_view: unsafe extern "system" fn(Raw, Raw),
-    pub device_context1_vs_set_constant_buffers1:
+    pub(crate) device_context1_discard_resource: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context1_discard_view: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context1_vs_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_hs_set_constant_buffers1:
+    pub(crate) device_context1_hs_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_ds_set_constant_buffers1:
+    pub(crate) device_context1_ds_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_gs_set_constant_buffers1:
+    pub(crate) device_context1_gs_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_ps_set_constant_buffers1:
+    pub(crate) device_context1_ps_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_cs_set_constant_buffers1:
+    pub(crate) device_context1_cs_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_vs_get_constant_buffers1:
+    pub(crate) device_context1_vs_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_hs_get_constant_buffers1:
+    pub(crate) device_context1_hs_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_ds_get_constant_buffers1:
+    pub(crate) device_context1_ds_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_gs_get_constant_buffers1:
+    pub(crate) device_context1_gs_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_ps_get_constant_buffers1:
+    pub(crate) device_context1_ps_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_cs_get_constant_buffers1:
+    pub(crate) device_context1_cs_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_swap_device_context_state: unsafe extern "system" fn(Raw, Raw, *mut Raw),
-    pub device_context1_clear_view: unsafe extern "system" fn(Raw, Raw, *const u8, *const u8, u32),
-    pub device_context1_discard_view1: unsafe extern "system" fn(Raw, Raw, *const u8, u32),
+    pub(crate) device_context1_swap_device_context_state:
+        unsafe extern "system" fn(Raw, Raw, *mut Raw),
+    pub(crate) device_context1_clear_view:
+        unsafe extern "system" fn(Raw, Raw, *const u8, *const u8, u32),
+    pub(crate) device_context1_discard_view1: unsafe extern "system" fn(Raw, Raw, *const u8, u32),
 }
 
 // SAFETY: `DeviceContext1Table` lays out `ID3D11DeviceContext1` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1562,184 +1667,215 @@ unsafe impl Interface for DeviceContext1Table {
 
 /// `ID3D11DeviceContext2`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct DeviceContext2Table {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct DeviceContext2Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub device_context_vs_set_constant_buffers:
+    pub(crate) device_context_vs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ps_set_shader_resources:
+    pub(crate) device_context_ps_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ps_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_ps_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_vs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_draw_indexed: unsafe extern "system" fn(Raw, u32, u32, i32),
-    pub device_context_draw: unsafe extern "system" fn(Raw, u32, u32),
-    pub device_context_map: unsafe extern "system" fn(Raw, Raw, u32, i32, u32, *mut u8) -> i32,
-    pub device_context_unmap: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_ps_set_constant_buffers:
+    pub(crate) device_context_ps_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_ps_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_vs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_draw_indexed: unsafe extern "system" fn(Raw, u32, u32, i32),
+    pub(crate) device_context_draw: unsafe extern "system" fn(Raw, u32, u32),
+    pub(crate) device_context_map:
+        unsafe extern "system" fn(Raw, Raw, u32, i32, u32, *mut u8) -> i32,
+    pub(crate) device_context_unmap: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_ps_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ia_set_input_layout: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_ia_set_vertex_buffers:
+    pub(crate) device_context_ia_set_input_layout: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_ia_set_vertex_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context_ia_set_index_buffer: unsafe extern "system" fn(Raw, Raw, i32, u32),
-    pub device_context_draw_indexed_instanced:
+    pub(crate) device_context_ia_set_index_buffer: unsafe extern "system" fn(Raw, Raw, i32, u32),
+    pub(crate) device_context_draw_indexed_instanced:
         unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32),
-    pub device_context_draw_instanced: unsafe extern "system" fn(Raw, u32, u32, u32, u32),
-    pub device_context_gs_set_constant_buffers:
+    pub(crate) device_context_draw_instanced: unsafe extern "system" fn(Raw, u32, u32, u32, u32),
+    pub(crate) device_context_gs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_gs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_ia_set_primitive_topology: unsafe extern "system" fn(Raw, i32),
-    pub device_context_vs_set_shader_resources:
+    pub(crate) device_context_gs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_ia_set_primitive_topology: unsafe extern "system" fn(Raw, i32),
+    pub(crate) device_context_vs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_vs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_begin: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_end: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_get_data: unsafe extern "system" fn(Raw, Raw, *mut u8, u32, u32) -> i32,
-    pub device_context_set_predication: unsafe extern "system" fn(Raw, Raw, i32),
-    pub device_context_gs_set_shader_resources:
+    pub(crate) device_context_vs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_begin: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_end: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_get_data:
+        unsafe extern "system" fn(Raw, Raw, *mut u8, u32, u32) -> i32,
+    pub(crate) device_context_set_predication: unsafe extern "system" fn(Raw, Raw, i32),
+    pub(crate) device_context_gs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_gs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_om_set_render_targets: unsafe extern "system" fn(Raw, u32, *const Raw, Raw),
-    pub device_context_om_set_render_targets_and_unordered_access_views:
+    pub(crate) device_context_gs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_om_set_render_targets:
+        unsafe extern "system" fn(Raw, u32, *const Raw, Raw),
+    pub(crate) device_context_om_set_render_targets_and_unordered_access_views:
         unsafe extern "system" fn(Raw, u32, *const Raw, Raw, u32, u32, *const Raw, *const u8),
-    pub device_context_om_set_blend_state: unsafe extern "system" fn(Raw, Raw, *const u8, u32),
-    pub device_context_om_set_depth_stencil_state: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_so_set_targets: unsafe extern "system" fn(Raw, u32, *const Raw, *const u8),
-    pub device_context_draw_auto: unsafe extern "system" fn(Raw),
-    pub device_context_draw_indexed_instanced_indirect: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_draw_instanced_indirect: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_dispatch: unsafe extern "system" fn(Raw, u32, u32, u32),
-    pub device_context_dispatch_indirect: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_rs_set_state: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_rs_set_viewports: unsafe extern "system" fn(Raw, u32, *const u8),
-    pub device_context_rs_set_scissor_rects: unsafe extern "system" fn(Raw, u32, *const u8),
-    pub device_context_copy_subresource_region:
+    pub(crate) device_context_om_set_blend_state:
+        unsafe extern "system" fn(Raw, Raw, *const u8, u32),
+    pub(crate) device_context_om_set_depth_stencil_state: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_so_set_targets:
+        unsafe extern "system" fn(Raw, u32, *const Raw, *const u8),
+    pub(crate) device_context_draw_auto: unsafe extern "system" fn(Raw),
+    pub(crate) device_context_draw_indexed_instanced_indirect:
+        unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_draw_instanced_indirect: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_dispatch: unsafe extern "system" fn(Raw, u32, u32, u32),
+    pub(crate) device_context_dispatch_indirect: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_rs_set_state: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_rs_set_viewports: unsafe extern "system" fn(Raw, u32, *const u8),
+    pub(crate) device_context_rs_set_scissor_rects: unsafe extern "system" fn(Raw, u32, *const u8),
+    pub(crate) device_context_copy_subresource_region:
         unsafe extern "system" fn(Raw, Raw, u32, u32, u32, u32, Raw, u32, *const u8),
-    pub device_context_copy_resource: unsafe extern "system" fn(Raw, Raw, Raw),
-    pub device_context_update_subresource:
+    pub(crate) device_context_copy_resource: unsafe extern "system" fn(Raw, Raw, Raw),
+    pub(crate) device_context_update_subresource:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8, *const u8, u32, u32),
-    pub device_context_copy_structure_count: unsafe extern "system" fn(Raw, Raw, u32, Raw),
-    pub device_context_clear_render_target_view: unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub device_context_clear_unordered_access_view_uint:
+    pub(crate) device_context_copy_structure_count: unsafe extern "system" fn(Raw, Raw, u32, Raw),
+    pub(crate) device_context_clear_render_target_view:
         unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub device_context_clear_unordered_access_view_float:
+    pub(crate) device_context_clear_unordered_access_view_uint:
         unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub device_context_clear_depth_stencil_view: unsafe extern "system" fn(Raw, Raw, u32, f32, u8),
-    pub device_context_generate_mips: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_set_resource_min_lod: unsafe extern "system" fn(Raw, Raw, f32),
-    pub device_context_get_resource_min_lod: unsafe extern "system" fn(Raw, Raw) -> f32,
-    pub device_context_resolve_subresource: unsafe extern "system" fn(Raw, Raw, u32, Raw, u32, i32),
-    pub device_context_execute_command_list: unsafe extern "system" fn(Raw, Raw, i32),
-    pub device_context_hs_set_shader_resources:
+    pub(crate) device_context_clear_unordered_access_view_float:
+        unsafe extern "system" fn(Raw, Raw, *const u8),
+    pub(crate) device_context_clear_depth_stencil_view:
+        unsafe extern "system" fn(Raw, Raw, u32, f32, u8),
+    pub(crate) device_context_generate_mips: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_set_resource_min_lod: unsafe extern "system" fn(Raw, Raw, f32),
+    pub(crate) device_context_get_resource_min_lod: unsafe extern "system" fn(Raw, Raw) -> f32,
+    pub(crate) device_context_resolve_subresource:
+        unsafe extern "system" fn(Raw, Raw, u32, Raw, u32, i32),
+    pub(crate) device_context_execute_command_list: unsafe extern "system" fn(Raw, Raw, i32),
+    pub(crate) device_context_hs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_hs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_hs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_hs_set_constant_buffers:
+    pub(crate) device_context_hs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_hs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_hs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ds_set_shader_resources:
+    pub(crate) device_context_ds_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ds_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_ds_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ds_set_constant_buffers:
+    pub(crate) device_context_ds_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_ds_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_ds_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_cs_set_shader_resources:
+    pub(crate) device_context_cs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_cs_set_unordered_access_views:
+    pub(crate) device_context_cs_set_unordered_access_views:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8),
-    pub device_context_cs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_cs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_cs_set_constant_buffers:
+    pub(crate) device_context_cs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_cs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_cs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_vs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ps_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ps_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ps_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_vs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ps_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ia_get_input_layout: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_context_ia_get_vertex_buffers:
-        unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context_ia_get_index_buffer:
-        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
-    pub device_context_gs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_gs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ia_get_primitive_topology: unsafe extern "system" fn(Raw, *mut u8),
-    pub device_context_vs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_vs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_get_predication: unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
-    pub device_context_gs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_gs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_om_get_render_targets:
-        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw),
-    pub device_context_om_get_render_targets_and_unordered_access_views:
-        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw, u32, u32, *mut Raw),
-    pub device_context_om_get_blend_state:
-        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
-    pub device_context_om_get_depth_stencil_state:
-        unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
-    pub device_context_so_get_targets: unsafe extern "system" fn(Raw, u32, *mut Raw),
-    pub device_context_rs_get_state: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_context_rs_get_viewports: unsafe extern "system" fn(Raw, *mut u8, *mut u8),
-    pub device_context_rs_get_scissor_rects: unsafe extern "system" fn(Raw, *mut u8, *mut u8),
-    pub device_context_hs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_hs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_hs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_hs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ds_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ds_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ds_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ds_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_unordered_access_views:
+    pub(crate) device_context_vs_get_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_cs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_clear_state: unsafe extern "system" fn(Raw),
-    pub device_context_flush: unsafe extern "system" fn(Raw),
-    pub device_context_get_type: unsafe extern "system" fn(Raw) -> i32,
-    pub device_context_get_context_flags: unsafe extern "system" fn(Raw) -> u32,
-    pub device_context_finish_command_list: unsafe extern "system" fn(Raw, i32, *mut Raw) -> i32,
-    pub device_context1_copy_subresource_region1:
+    pub(crate) device_context_ps_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ps_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ps_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_vs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ps_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ia_get_input_layout: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_context_ia_get_vertex_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
+    pub(crate) device_context_ia_get_index_buffer:
+        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
+    pub(crate) device_context_gs_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_gs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ia_get_primitive_topology: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) device_context_vs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_vs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_get_predication: unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
+    pub(crate) device_context_gs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_gs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_om_get_render_targets:
+        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw),
+    pub(crate) device_context_om_get_render_targets_and_unordered_access_views:
+        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_om_get_blend_state:
+        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
+    pub(crate) device_context_om_get_depth_stencil_state:
+        unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
+    pub(crate) device_context_so_get_targets: unsafe extern "system" fn(Raw, u32, *mut Raw),
+    pub(crate) device_context_rs_get_state: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_context_rs_get_viewports: unsafe extern "system" fn(Raw, *mut u8, *mut u8),
+    pub(crate) device_context_rs_get_scissor_rects:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8),
+    pub(crate) device_context_hs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_hs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_hs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_hs_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ds_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ds_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ds_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ds_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_unordered_access_views:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_cs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_clear_state: unsafe extern "system" fn(Raw),
+    pub(crate) device_context_flush: unsafe extern "system" fn(Raw),
+    pub(crate) device_context_get_type: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_context_get_context_flags: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) device_context_finish_command_list:
+        unsafe extern "system" fn(Raw, i32, *mut Raw) -> i32,
+    pub(crate) device_context1_copy_subresource_region1:
         unsafe extern "system" fn(Raw, Raw, u32, u32, u32, u32, Raw, u32, *const u8, u32),
-    pub device_context1_update_subresource1:
+    pub(crate) device_context1_update_subresource1:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8, *const u8, u32, u32, u32),
-    pub device_context1_discard_resource: unsafe extern "system" fn(Raw, Raw),
-    pub device_context1_discard_view: unsafe extern "system" fn(Raw, Raw),
-    pub device_context1_vs_set_constant_buffers1:
+    pub(crate) device_context1_discard_resource: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context1_discard_view: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context1_vs_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_hs_set_constant_buffers1:
+    pub(crate) device_context1_hs_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_ds_set_constant_buffers1:
+    pub(crate) device_context1_ds_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_gs_set_constant_buffers1:
+    pub(crate) device_context1_gs_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_ps_set_constant_buffers1:
+    pub(crate) device_context1_ps_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_cs_set_constant_buffers1:
+    pub(crate) device_context1_cs_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_vs_get_constant_buffers1:
+    pub(crate) device_context1_vs_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_hs_get_constant_buffers1:
+    pub(crate) device_context1_hs_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_ds_get_constant_buffers1:
+    pub(crate) device_context1_ds_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_gs_get_constant_buffers1:
+    pub(crate) device_context1_gs_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_ps_get_constant_buffers1:
+    pub(crate) device_context1_ps_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_cs_get_constant_buffers1:
+    pub(crate) device_context1_cs_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_swap_device_context_state: unsafe extern "system" fn(Raw, Raw, *mut Raw),
-    pub device_context1_clear_view: unsafe extern "system" fn(Raw, Raw, *const u8, *const u8, u32),
-    pub device_context1_discard_view1: unsafe extern "system" fn(Raw, Raw, *const u8, u32),
-    pub device_context2_update_tile_mappings: unsafe extern "system" fn(
+    pub(crate) device_context1_swap_device_context_state:
+        unsafe extern "system" fn(Raw, Raw, *mut Raw),
+    pub(crate) device_context1_clear_view:
+        unsafe extern "system" fn(Raw, Raw, *const u8, *const u8, u32),
+    pub(crate) device_context1_discard_view1: unsafe extern "system" fn(Raw, Raw, *const u8, u32),
+    pub(crate) device_context2_update_tile_mappings: unsafe extern "system" fn(
         Raw,
         Raw,
         u32,
@@ -1752,18 +1888,18 @@ pub struct DeviceContext2Table {
         *const u8,
         u32,
     ) -> i32,
-    pub device_context2_copy_tile_mappings:
+    pub(crate) device_context2_copy_tile_mappings:
         unsafe extern "system" fn(Raw, Raw, *const u8, Raw, *const u8, *const u8, u32) -> i32,
-    pub device_context2_copy_tiles:
+    pub(crate) device_context2_copy_tiles:
         unsafe extern "system" fn(Raw, Raw, *const u8, *const u8, Raw, u64, u32),
-    pub device_context2_update_tiles:
+    pub(crate) device_context2_update_tiles:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8, *mut u8, u32),
-    pub device_context2_resize_tile_pool: unsafe extern "system" fn(Raw, Raw, u64) -> i32,
-    pub device_context2_tiled_resource_barrier: unsafe extern "system" fn(Raw, Raw, Raw),
-    pub device_context2_is_annotation_enabled: unsafe extern "system" fn(Raw) -> i32,
-    pub device_context2_set_marker_int: unsafe extern "system" fn(Raw, *const u8, i32),
-    pub device_context2_begin_event_int: unsafe extern "system" fn(Raw, *const u8, i32),
-    pub device_context2_end_event: unsafe extern "system" fn(Raw),
+    pub(crate) device_context2_resize_tile_pool: unsafe extern "system" fn(Raw, Raw, u64) -> i32,
+    pub(crate) device_context2_tiled_resource_barrier: unsafe extern "system" fn(Raw, Raw, Raw),
+    pub(crate) device_context2_is_annotation_enabled: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_context2_set_marker_int: unsafe extern "system" fn(Raw, *const u8, i32),
+    pub(crate) device_context2_begin_event_int: unsafe extern "system" fn(Raw, *const u8, i32),
+    pub(crate) device_context2_end_event: unsafe extern "system" fn(Raw),
 }
 
 // SAFETY: `DeviceContext2Table` lays out `ID3D11DeviceContext2` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1780,184 +1916,215 @@ unsafe impl Interface for DeviceContext2Table {
 
 /// `ID3D11DeviceContext3`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct DeviceContext3Table {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct DeviceContext3Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub device_context_vs_set_constant_buffers:
+    pub(crate) device_context_vs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ps_set_shader_resources:
+    pub(crate) device_context_ps_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ps_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_ps_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_vs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_draw_indexed: unsafe extern "system" fn(Raw, u32, u32, i32),
-    pub device_context_draw: unsafe extern "system" fn(Raw, u32, u32),
-    pub device_context_map: unsafe extern "system" fn(Raw, Raw, u32, i32, u32, *mut u8) -> i32,
-    pub device_context_unmap: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_ps_set_constant_buffers:
+    pub(crate) device_context_ps_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_ps_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_vs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_draw_indexed: unsafe extern "system" fn(Raw, u32, u32, i32),
+    pub(crate) device_context_draw: unsafe extern "system" fn(Raw, u32, u32),
+    pub(crate) device_context_map:
+        unsafe extern "system" fn(Raw, Raw, u32, i32, u32, *mut u8) -> i32,
+    pub(crate) device_context_unmap: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_ps_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ia_set_input_layout: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_ia_set_vertex_buffers:
+    pub(crate) device_context_ia_set_input_layout: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_ia_set_vertex_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context_ia_set_index_buffer: unsafe extern "system" fn(Raw, Raw, i32, u32),
-    pub device_context_draw_indexed_instanced:
+    pub(crate) device_context_ia_set_index_buffer: unsafe extern "system" fn(Raw, Raw, i32, u32),
+    pub(crate) device_context_draw_indexed_instanced:
         unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32),
-    pub device_context_draw_instanced: unsafe extern "system" fn(Raw, u32, u32, u32, u32),
-    pub device_context_gs_set_constant_buffers:
+    pub(crate) device_context_draw_instanced: unsafe extern "system" fn(Raw, u32, u32, u32, u32),
+    pub(crate) device_context_gs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_gs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_ia_set_primitive_topology: unsafe extern "system" fn(Raw, i32),
-    pub device_context_vs_set_shader_resources:
+    pub(crate) device_context_gs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_ia_set_primitive_topology: unsafe extern "system" fn(Raw, i32),
+    pub(crate) device_context_vs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_vs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_begin: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_end: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_get_data: unsafe extern "system" fn(Raw, Raw, *mut u8, u32, u32) -> i32,
-    pub device_context_set_predication: unsafe extern "system" fn(Raw, Raw, i32),
-    pub device_context_gs_set_shader_resources:
+    pub(crate) device_context_vs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_begin: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_end: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_get_data:
+        unsafe extern "system" fn(Raw, Raw, *mut u8, u32, u32) -> i32,
+    pub(crate) device_context_set_predication: unsafe extern "system" fn(Raw, Raw, i32),
+    pub(crate) device_context_gs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_gs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_om_set_render_targets: unsafe extern "system" fn(Raw, u32, *const Raw, Raw),
-    pub device_context_om_set_render_targets_and_unordered_access_views:
+    pub(crate) device_context_gs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_om_set_render_targets:
+        unsafe extern "system" fn(Raw, u32, *const Raw, Raw),
+    pub(crate) device_context_om_set_render_targets_and_unordered_access_views:
         unsafe extern "system" fn(Raw, u32, *const Raw, Raw, u32, u32, *const Raw, *const u8),
-    pub device_context_om_set_blend_state: unsafe extern "system" fn(Raw, Raw, *const u8, u32),
-    pub device_context_om_set_depth_stencil_state: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_so_set_targets: unsafe extern "system" fn(Raw, u32, *const Raw, *const u8),
-    pub device_context_draw_auto: unsafe extern "system" fn(Raw),
-    pub device_context_draw_indexed_instanced_indirect: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_draw_instanced_indirect: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_dispatch: unsafe extern "system" fn(Raw, u32, u32, u32),
-    pub device_context_dispatch_indirect: unsafe extern "system" fn(Raw, Raw, u32),
-    pub device_context_rs_set_state: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_rs_set_viewports: unsafe extern "system" fn(Raw, u32, *const u8),
-    pub device_context_rs_set_scissor_rects: unsafe extern "system" fn(Raw, u32, *const u8),
-    pub device_context_copy_subresource_region:
+    pub(crate) device_context_om_set_blend_state:
+        unsafe extern "system" fn(Raw, Raw, *const u8, u32),
+    pub(crate) device_context_om_set_depth_stencil_state: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_so_set_targets:
+        unsafe extern "system" fn(Raw, u32, *const Raw, *const u8),
+    pub(crate) device_context_draw_auto: unsafe extern "system" fn(Raw),
+    pub(crate) device_context_draw_indexed_instanced_indirect:
+        unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_draw_instanced_indirect: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_dispatch: unsafe extern "system" fn(Raw, u32, u32, u32),
+    pub(crate) device_context_dispatch_indirect: unsafe extern "system" fn(Raw, Raw, u32),
+    pub(crate) device_context_rs_set_state: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_rs_set_viewports: unsafe extern "system" fn(Raw, u32, *const u8),
+    pub(crate) device_context_rs_set_scissor_rects: unsafe extern "system" fn(Raw, u32, *const u8),
+    pub(crate) device_context_copy_subresource_region:
         unsafe extern "system" fn(Raw, Raw, u32, u32, u32, u32, Raw, u32, *const u8),
-    pub device_context_copy_resource: unsafe extern "system" fn(Raw, Raw, Raw),
-    pub device_context_update_subresource:
+    pub(crate) device_context_copy_resource: unsafe extern "system" fn(Raw, Raw, Raw),
+    pub(crate) device_context_update_subresource:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8, *const u8, u32, u32),
-    pub device_context_copy_structure_count: unsafe extern "system" fn(Raw, Raw, u32, Raw),
-    pub device_context_clear_render_target_view: unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub device_context_clear_unordered_access_view_uint:
+    pub(crate) device_context_copy_structure_count: unsafe extern "system" fn(Raw, Raw, u32, Raw),
+    pub(crate) device_context_clear_render_target_view:
         unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub device_context_clear_unordered_access_view_float:
+    pub(crate) device_context_clear_unordered_access_view_uint:
         unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub device_context_clear_depth_stencil_view: unsafe extern "system" fn(Raw, Raw, u32, f32, u8),
-    pub device_context_generate_mips: unsafe extern "system" fn(Raw, Raw),
-    pub device_context_set_resource_min_lod: unsafe extern "system" fn(Raw, Raw, f32),
-    pub device_context_get_resource_min_lod: unsafe extern "system" fn(Raw, Raw) -> f32,
-    pub device_context_resolve_subresource: unsafe extern "system" fn(Raw, Raw, u32, Raw, u32, i32),
-    pub device_context_execute_command_list: unsafe extern "system" fn(Raw, Raw, i32),
-    pub device_context_hs_set_shader_resources:
+    pub(crate) device_context_clear_unordered_access_view_float:
+        unsafe extern "system" fn(Raw, Raw, *const u8),
+    pub(crate) device_context_clear_depth_stencil_view:
+        unsafe extern "system" fn(Raw, Raw, u32, f32, u8),
+    pub(crate) device_context_generate_mips: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context_set_resource_min_lod: unsafe extern "system" fn(Raw, Raw, f32),
+    pub(crate) device_context_get_resource_min_lod: unsafe extern "system" fn(Raw, Raw) -> f32,
+    pub(crate) device_context_resolve_subresource:
+        unsafe extern "system" fn(Raw, Raw, u32, Raw, u32, i32),
+    pub(crate) device_context_execute_command_list: unsafe extern "system" fn(Raw, Raw, i32),
+    pub(crate) device_context_hs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_hs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_hs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_hs_set_constant_buffers:
+    pub(crate) device_context_hs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_hs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_hs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ds_set_shader_resources:
+    pub(crate) device_context_ds_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ds_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_ds_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_ds_set_constant_buffers:
+    pub(crate) device_context_ds_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_ds_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_ds_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_cs_set_shader_resources:
+    pub(crate) device_context_cs_set_shader_resources:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_cs_set_unordered_access_views:
+    pub(crate) device_context_cs_set_unordered_access_views:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8),
-    pub device_context_cs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
-    pub device_context_cs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_cs_set_constant_buffers:
+    pub(crate) device_context_cs_set_shader: unsafe extern "system" fn(Raw, Raw, *const Raw, u32),
+    pub(crate) device_context_cs_set_samplers: unsafe extern "system" fn(Raw, u32, u32, *const Raw),
+    pub(crate) device_context_cs_set_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw),
-    pub device_context_vs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ps_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ps_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ps_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_vs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ps_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ia_get_input_layout: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_context_ia_get_vertex_buffers:
-        unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context_ia_get_index_buffer:
-        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
-    pub device_context_gs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_gs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ia_get_primitive_topology: unsafe extern "system" fn(Raw, *mut u8),
-    pub device_context_vs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_vs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_get_predication: unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
-    pub device_context_gs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_gs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_om_get_render_targets:
-        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw),
-    pub device_context_om_get_render_targets_and_unordered_access_views:
-        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw, u32, u32, *mut Raw),
-    pub device_context_om_get_blend_state:
-        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
-    pub device_context_om_get_depth_stencil_state:
-        unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
-    pub device_context_so_get_targets: unsafe extern "system" fn(Raw, u32, *mut Raw),
-    pub device_context_rs_get_state: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_context_rs_get_viewports: unsafe extern "system" fn(Raw, *mut u8, *mut u8),
-    pub device_context_rs_get_scissor_rects: unsafe extern "system" fn(Raw, *mut u8, *mut u8),
-    pub device_context_hs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_hs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_hs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_hs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ds_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ds_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_ds_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_ds_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_shader_resources: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_unordered_access_views:
+    pub(crate) device_context_vs_get_constant_buffers:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_shader: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
-    pub device_context_cs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_cs_get_constant_buffers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
-    pub device_context_clear_state: unsafe extern "system" fn(Raw),
-    pub device_context_flush: unsafe extern "system" fn(Raw),
-    pub device_context_get_type: unsafe extern "system" fn(Raw) -> i32,
-    pub device_context_get_context_flags: unsafe extern "system" fn(Raw) -> u32,
-    pub device_context_finish_command_list: unsafe extern "system" fn(Raw, i32, *mut Raw) -> i32,
-    pub device_context1_copy_subresource_region1:
+    pub(crate) device_context_ps_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ps_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ps_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_vs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ps_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ia_get_input_layout: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_context_ia_get_vertex_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
+    pub(crate) device_context_ia_get_index_buffer:
+        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
+    pub(crate) device_context_gs_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_gs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ia_get_primitive_topology: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) device_context_vs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_vs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_get_predication: unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
+    pub(crate) device_context_gs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_gs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_om_get_render_targets:
+        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw),
+    pub(crate) device_context_om_get_render_targets_and_unordered_access_views:
+        unsafe extern "system" fn(Raw, u32, *mut Raw, *mut Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_om_get_blend_state:
+        unsafe extern "system" fn(Raw, *mut Raw, *mut u8, *mut u8),
+    pub(crate) device_context_om_get_depth_stencil_state:
+        unsafe extern "system" fn(Raw, *mut Raw, *mut u8),
+    pub(crate) device_context_so_get_targets: unsafe extern "system" fn(Raw, u32, *mut Raw),
+    pub(crate) device_context_rs_get_state: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_context_rs_get_viewports: unsafe extern "system" fn(Raw, *mut u8, *mut u8),
+    pub(crate) device_context_rs_get_scissor_rects:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8),
+    pub(crate) device_context_hs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_hs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_hs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_hs_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ds_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ds_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_ds_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_ds_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_shader_resources:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_unordered_access_views:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_shader:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8),
+    pub(crate) device_context_cs_get_samplers: unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_cs_get_constant_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, *mut Raw),
+    pub(crate) device_context_clear_state: unsafe extern "system" fn(Raw),
+    pub(crate) device_context_flush: unsafe extern "system" fn(Raw),
+    pub(crate) device_context_get_type: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_context_get_context_flags: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) device_context_finish_command_list:
+        unsafe extern "system" fn(Raw, i32, *mut Raw) -> i32,
+    pub(crate) device_context1_copy_subresource_region1:
         unsafe extern "system" fn(Raw, Raw, u32, u32, u32, u32, Raw, u32, *const u8, u32),
-    pub device_context1_update_subresource1:
+    pub(crate) device_context1_update_subresource1:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8, *const u8, u32, u32, u32),
-    pub device_context1_discard_resource: unsafe extern "system" fn(Raw, Raw),
-    pub device_context1_discard_view: unsafe extern "system" fn(Raw, Raw),
-    pub device_context1_vs_set_constant_buffers1:
+    pub(crate) device_context1_discard_resource: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context1_discard_view: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) device_context1_vs_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_hs_set_constant_buffers1:
+    pub(crate) device_context1_hs_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_ds_set_constant_buffers1:
+    pub(crate) device_context1_ds_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_gs_set_constant_buffers1:
+    pub(crate) device_context1_gs_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_ps_set_constant_buffers1:
+    pub(crate) device_context1_ps_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_cs_set_constant_buffers1:
+    pub(crate) device_context1_cs_set_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *const Raw, *const u8, *const u8),
-    pub device_context1_vs_get_constant_buffers1:
+    pub(crate) device_context1_vs_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_hs_get_constant_buffers1:
+    pub(crate) device_context1_hs_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_ds_get_constant_buffers1:
+    pub(crate) device_context1_ds_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_gs_get_constant_buffers1:
+    pub(crate) device_context1_gs_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_ps_get_constant_buffers1:
+    pub(crate) device_context1_ps_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_cs_get_constant_buffers1:
+    pub(crate) device_context1_cs_get_constant_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, *mut Raw, *mut u8, *mut u8),
-    pub device_context1_swap_device_context_state: unsafe extern "system" fn(Raw, Raw, *mut Raw),
-    pub device_context1_clear_view: unsafe extern "system" fn(Raw, Raw, *const u8, *const u8, u32),
-    pub device_context1_discard_view1: unsafe extern "system" fn(Raw, Raw, *const u8, u32),
-    pub device_context2_update_tile_mappings: unsafe extern "system" fn(
+    pub(crate) device_context1_swap_device_context_state:
+        unsafe extern "system" fn(Raw, Raw, *mut Raw),
+    pub(crate) device_context1_clear_view:
+        unsafe extern "system" fn(Raw, Raw, *const u8, *const u8, u32),
+    pub(crate) device_context1_discard_view1: unsafe extern "system" fn(Raw, Raw, *const u8, u32),
+    pub(crate) device_context2_update_tile_mappings: unsafe extern "system" fn(
         Raw,
         Raw,
         u32,
@@ -1970,21 +2137,22 @@ pub struct DeviceContext3Table {
         *const u8,
         u32,
     ) -> i32,
-    pub device_context2_copy_tile_mappings:
+    pub(crate) device_context2_copy_tile_mappings:
         unsafe extern "system" fn(Raw, Raw, *const u8, Raw, *const u8, *const u8, u32) -> i32,
-    pub device_context2_copy_tiles:
+    pub(crate) device_context2_copy_tiles:
         unsafe extern "system" fn(Raw, Raw, *const u8, *const u8, Raw, u64, u32),
-    pub device_context2_update_tiles:
+    pub(crate) device_context2_update_tiles:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8, *mut u8, u32),
-    pub device_context2_resize_tile_pool: unsafe extern "system" fn(Raw, Raw, u64) -> i32,
-    pub device_context2_tiled_resource_barrier: unsafe extern "system" fn(Raw, Raw, Raw),
-    pub device_context2_is_annotation_enabled: unsafe extern "system" fn(Raw) -> i32,
-    pub device_context2_set_marker_int: unsafe extern "system" fn(Raw, *const u8, i32),
-    pub device_context2_begin_event_int: unsafe extern "system" fn(Raw, *const u8, i32),
-    pub device_context2_end_event: unsafe extern "system" fn(Raw),
-    pub device_context3_flush1: unsafe extern "system" fn(Raw, i32, usize),
-    pub device_context3_set_hardware_protection_state: unsafe extern "system" fn(Raw, i32),
-    pub device_context3_get_hardware_protection_state: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) device_context2_resize_tile_pool: unsafe extern "system" fn(Raw, Raw, u64) -> i32,
+    pub(crate) device_context2_tiled_resource_barrier: unsafe extern "system" fn(Raw, Raw, Raw),
+    pub(crate) device_context2_is_annotation_enabled: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) device_context2_set_marker_int: unsafe extern "system" fn(Raw, *const u8, i32),
+    pub(crate) device_context2_begin_event_int: unsafe extern "system" fn(Raw, *const u8, i32),
+    pub(crate) device_context2_end_event: unsafe extern "system" fn(Raw),
+    pub(crate) device_context3_flush1: unsafe extern "system" fn(Raw, i32, usize),
+    pub(crate) device_context3_set_hardware_protection_state: unsafe extern "system" fn(Raw, i32),
+    pub(crate) device_context3_get_hardware_protection_state:
+        unsafe extern "system" fn(Raw, *mut u8),
 }
 
 // SAFETY: `DeviceContext3Table` lays out `ID3D11DeviceContext3` as the metadata orders its methods, after IUnknown's three; its objects
@@ -2522,17 +2690,17 @@ unsafe impl Interface for PredicateTable {
 
 /// `ID3D11Query`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct QueryTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct QueryTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub asynchronous_get_data_size: unsafe extern "system" fn(Raw) -> u32,
-    pub query_get_desc: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) asynchronous_get_data_size: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) query_get_desc: unsafe extern "system" fn(Raw, *mut u8),
 }
 
 // SAFETY: `QueryTable` lays out `ID3D11Query` as the metadata orders its methods, after IUnknown's three; its objects
@@ -2577,16 +2745,16 @@ unsafe impl Interface for Query1Table {
 
 /// `ID3D11RasterizerState`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct RasterizerStateTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct RasterizerStateTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub rasterizer_state_get_desc: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) rasterizer_state_get_desc: unsafe extern "system" fn(Raw, *mut u8),
 }
 
 // SAFETY: `RasterizerStateTable` lays out `ID3D11RasterizerState` as the metadata orders its methods, after IUnknown's three; its objects
@@ -2603,17 +2771,17 @@ unsafe impl Interface for RasterizerStateTable {
 
 /// `ID3D11RasterizerState1`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct RasterizerState1Table {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct RasterizerState1Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub rasterizer_state_get_desc: unsafe extern "system" fn(Raw, *mut u8),
-    pub rasterizer_state1_get_desc1: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) rasterizer_state_get_desc: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) rasterizer_state1_get_desc1: unsafe extern "system" fn(Raw, *mut u8),
 }
 
 // SAFETY: `RasterizerState1Table` lays out `ID3D11RasterizerState1` as the metadata orders its methods, after IUnknown's three; its objects
@@ -2698,17 +2866,17 @@ unsafe impl Interface for RefTrackingOptionsTable {
 
 /// `ID3D11RenderTargetView`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct RenderTargetViewTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct RenderTargetViewTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub view_get_resource: unsafe extern "system" fn(Raw, *mut u8),
-    pub render_target_view_get_desc: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) view_get_resource: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) render_target_view_get_desc: unsafe extern "system" fn(Raw, *mut u8),
 }
 
 // SAFETY: `RenderTargetViewTable` lays out `ID3D11RenderTargetView` as the metadata orders its methods, after IUnknown's three; its objects
@@ -2753,18 +2921,18 @@ unsafe impl Interface for RenderTargetView1Table {
 
 /// `ID3D11Resource`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct ResourceTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct ResourceTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub resource_get_type: unsafe extern "system" fn(Raw, *mut u8),
-    pub resource_set_eviction_priority: unsafe extern "system" fn(Raw, u32),
-    pub resource_get_eviction_priority: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) resource_get_type: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) resource_set_eviction_priority: unsafe extern "system" fn(Raw, u32),
+    pub(crate) resource_get_eviction_priority: unsafe extern "system" fn(Raw) -> u32,
 }
 
 // SAFETY: `ResourceTable` lays out `ID3D11Resource` as the metadata orders its methods, after IUnknown's three; its objects
@@ -2807,17 +2975,17 @@ unsafe impl Interface for SamplerStateTable {
 
 /// `ID3D11ShaderResourceView`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct ShaderResourceViewTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct ShaderResourceViewTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub view_get_resource: unsafe extern "system" fn(Raw, *mut u8),
-    pub shader_resource_view_get_desc: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) view_get_resource: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) shader_resource_view_get_desc: unsafe extern "system" fn(Raw, *mut u8),
 }
 
 // SAFETY: `ShaderResourceViewTable` lays out `ID3D11ShaderResourceView` as the metadata orders its methods, after IUnknown's three; its objects
@@ -2960,19 +3128,19 @@ unsafe impl Interface for Texture1DTable {
 
 /// `ID3D11Texture2D`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Texture2DTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct Texture2DTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub resource_get_type: unsafe extern "system" fn(Raw, *mut u8),
-    pub resource_set_eviction_priority: unsafe extern "system" fn(Raw, u32),
-    pub resource_get_eviction_priority: unsafe extern "system" fn(Raw) -> u32,
-    pub texture_2d_get_desc: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) resource_get_type: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) resource_set_eviction_priority: unsafe extern "system" fn(Raw, u32),
+    pub(crate) resource_get_eviction_priority: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) texture_2d_get_desc: unsafe extern "system" fn(Raw, *mut u8),
 }
 
 // SAFETY: `Texture2DTable` lays out `ID3D11Texture2D` as the metadata orders its methods, after IUnknown's three; its objects
@@ -3019,19 +3187,19 @@ unsafe impl Interface for Texture2D1Table {
 
 /// `ID3D11Texture3D`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Texture3DTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct Texture3DTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub resource_get_type: unsafe extern "system" fn(Raw, *mut u8),
-    pub resource_set_eviction_priority: unsafe extern "system" fn(Raw, u32),
-    pub resource_get_eviction_priority: unsafe extern "system" fn(Raw) -> u32,
-    pub texture_3d_get_desc: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) resource_get_type: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) resource_set_eviction_priority: unsafe extern "system" fn(Raw, u32),
+    pub(crate) resource_get_eviction_priority: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) texture_3d_get_desc: unsafe extern "system" fn(Raw, *mut u8),
 }
 
 // SAFETY: `Texture3DTable` lays out `ID3D11Texture3D` as the metadata orders its methods, after IUnknown's three; its objects
@@ -3100,17 +3268,17 @@ unsafe impl Interface for TracingDeviceTable {
 
 /// `ID3D11UnorderedAccessView`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct UnorderedAccessViewTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct UnorderedAccessViewTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub view_get_resource: unsafe extern "system" fn(Raw, *mut u8),
-    pub unordered_access_view_get_desc: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) view_get_resource: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) unordered_access_view_get_desc: unsafe extern "system" fn(Raw, *mut u8),
 }
 
 // SAFETY: `UnorderedAccessViewTable` lays out `ID3D11UnorderedAccessView` as the metadata orders its methods, after IUnknown's three; its objects
@@ -3180,133 +3348,137 @@ unsafe impl Interface for VertexShaderTable {
 
 /// `ID3D11VideoContext`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct VideoContextTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct VideoContextTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub video_context_get_decoder_buffer:
+    pub(crate) video_context_get_decoder_buffer:
         unsafe extern "system" fn(Raw, Raw, i32, *mut u8, *mut u8) -> i32,
-    pub video_context_release_decoder_buffer: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
-    pub video_context_decoder_begin_frame:
+    pub(crate) video_context_release_decoder_buffer:
+        unsafe extern "system" fn(Raw, Raw, i32) -> i32,
+    pub(crate) video_context_decoder_begin_frame:
         unsafe extern "system" fn(Raw, Raw, Raw, u32, *const u8) -> i32,
-    pub video_context_decoder_end_frame: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub video_context_submit_decoder_buffers:
+    pub(crate) video_context_decoder_end_frame: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) video_context_submit_decoder_buffers:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context_decoder_extension: unsafe extern "system" fn(Raw, Raw, *mut u8) -> i32,
-    pub video_context_video_processor_set_output_target_rect:
+    pub(crate) video_context_decoder_extension: unsafe extern "system" fn(Raw, Raw, *mut u8) -> i32,
+    pub(crate) video_context_video_processor_set_output_target_rect:
         unsafe extern "system" fn(Raw, Raw, i32, *const u8),
-    pub video_context_video_processor_set_output_background_color:
+    pub(crate) video_context_video_processor_set_output_background_color:
         unsafe extern "system" fn(Raw, Raw, i32, *const u8),
-    pub video_context_video_processor_set_output_color_space:
+    pub(crate) video_context_video_processor_set_output_color_space:
         unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub video_context_video_processor_set_output_alpha_fill_mode:
+    pub(crate) video_context_video_processor_set_output_alpha_fill_mode:
         unsafe extern "system" fn(Raw, Raw, i32, u32),
-    pub video_context_video_processor_set_output_constriction:
+    pub(crate) video_context_video_processor_set_output_constriction:
         unsafe extern "system" fn(Raw, Raw, i32, u64),
-    pub video_context_video_processor_set_output_stereo_mode:
+    pub(crate) video_context_video_processor_set_output_stereo_mode:
         unsafe extern "system" fn(Raw, Raw, i32),
-    pub video_context_video_processor_set_output_extension:
+    pub(crate) video_context_video_processor_set_output_extension:
         unsafe extern "system" fn(Raw, Raw, *mut u8, u32, *mut u8) -> i32,
-    pub video_context_video_processor_get_output_target_rect:
+    pub(crate) video_context_video_processor_get_output_target_rect:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8),
-    pub video_context_video_processor_get_output_background_color:
+    pub(crate) video_context_video_processor_get_output_background_color:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8),
-    pub video_context_video_processor_get_output_color_space:
+    pub(crate) video_context_video_processor_get_output_color_space:
         unsafe extern "system" fn(Raw, Raw, *mut u8),
-    pub video_context_video_processor_get_output_alpha_fill_mode:
+    pub(crate) video_context_video_processor_get_output_alpha_fill_mode:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8),
-    pub video_context_video_processor_get_output_constriction:
+    pub(crate) video_context_video_processor_get_output_constriction:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8),
-    pub video_context_video_processor_get_output_stereo_mode:
+    pub(crate) video_context_video_processor_get_output_stereo_mode:
         unsafe extern "system" fn(Raw, Raw, *mut u8),
-    pub video_context_video_processor_get_output_extension:
+    pub(crate) video_context_video_processor_get_output_extension:
         unsafe extern "system" fn(Raw, Raw, *const u8, u32, *mut u8) -> i32,
-    pub video_context_video_processor_set_stream_frame_format:
+    pub(crate) video_context_video_processor_set_stream_frame_format:
         unsafe extern "system" fn(Raw, Raw, u32, i32),
-    pub video_context_video_processor_set_stream_color_space:
+    pub(crate) video_context_video_processor_set_stream_color_space:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8),
-    pub video_context_video_processor_set_stream_output_rate:
+    pub(crate) video_context_video_processor_set_stream_output_rate:
         unsafe extern "system" fn(Raw, Raw, u32, i32, i32, *const u8),
-    pub video_context_video_processor_set_stream_source_rect:
+    pub(crate) video_context_video_processor_set_stream_source_rect:
         unsafe extern "system" fn(Raw, Raw, u32, i32, *const u8),
-    pub video_context_video_processor_set_stream_dest_rect:
+    pub(crate) video_context_video_processor_set_stream_dest_rect:
         unsafe extern "system" fn(Raw, Raw, u32, i32, *const u8),
-    pub video_context_video_processor_set_stream_alpha:
+    pub(crate) video_context_video_processor_set_stream_alpha:
         unsafe extern "system" fn(Raw, Raw, u32, i32, f32),
-    pub video_context_video_processor_set_stream_palette:
+    pub(crate) video_context_video_processor_set_stream_palette:
         unsafe extern "system" fn(Raw, Raw, u32, u32, *const u8),
-    pub video_context_video_processor_set_stream_pixel_aspect_ratio:
+    pub(crate) video_context_video_processor_set_stream_pixel_aspect_ratio:
         unsafe extern "system" fn(Raw, Raw, u32, i32, *const u8, *const u8),
-    pub video_context_video_processor_set_stream_luma_key:
+    pub(crate) video_context_video_processor_set_stream_luma_key:
         unsafe extern "system" fn(Raw, Raw, u32, i32, f32, f32),
-    pub video_context_video_processor_set_stream_stereo_format:
+    pub(crate) video_context_video_processor_set_stream_stereo_format:
         unsafe extern "system" fn(Raw, Raw, u32, i32, i32, i32, i32, i32, i32),
-    pub video_context_video_processor_set_stream_auto_processing_mode:
+    pub(crate) video_context_video_processor_set_stream_auto_processing_mode:
         unsafe extern "system" fn(Raw, Raw, u32, i32),
-    pub video_context_video_processor_set_stream_filter:
+    pub(crate) video_context_video_processor_set_stream_filter:
         unsafe extern "system" fn(Raw, Raw, u32, i32, i32, i32),
-    pub video_context_video_processor_set_stream_extension:
+    pub(crate) video_context_video_processor_set_stream_extension:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, u32, *mut u8) -> i32,
-    pub video_context_video_processor_get_stream_frame_format:
+    pub(crate) video_context_video_processor_get_stream_frame_format:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context_video_processor_get_stream_color_space:
+    pub(crate) video_context_video_processor_get_stream_color_space:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context_video_processor_get_stream_output_rate:
+    pub(crate) video_context_video_processor_get_stream_output_rate:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_source_rect:
+    pub(crate) video_context_video_processor_get_stream_source_rect:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_dest_rect:
+    pub(crate) video_context_video_processor_get_stream_dest_rect:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_alpha:
+    pub(crate) video_context_video_processor_get_stream_alpha:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_palette:
+    pub(crate) video_context_video_processor_get_stream_palette:
         unsafe extern "system" fn(Raw, Raw, u32, u32, *mut u8),
-    pub video_context_video_processor_get_stream_pixel_aspect_ratio:
+    pub(crate) video_context_video_processor_get_stream_pixel_aspect_ratio:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_luma_key:
+    pub(crate) video_context_video_processor_get_stream_luma_key:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_stereo_format: unsafe extern "system" fn(
-        Raw,
-        Raw,
-        u32,
-        *mut u8,
-        *mut u8,
-        *mut u8,
-        *mut u8,
-        *mut u8,
-        *mut u8,
-    ),
-    pub video_context_video_processor_get_stream_auto_processing_mode:
+    pub(crate) video_context_video_processor_get_stream_stereo_format:
+        unsafe extern "system" fn(
+            Raw,
+            Raw,
+            u32,
+            *mut u8,
+            *mut u8,
+            *mut u8,
+            *mut u8,
+            *mut u8,
+            *mut u8,
+        ),
+    pub(crate) video_context_video_processor_get_stream_auto_processing_mode:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context_video_processor_get_stream_filter:
+    pub(crate) video_context_video_processor_get_stream_filter:
         unsafe extern "system" fn(Raw, Raw, u32, i32, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_extension:
+    pub(crate) video_context_video_processor_get_stream_extension:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8, u32, *mut u8) -> i32,
-    pub video_context_video_processor_blt:
+    pub(crate) video_context_video_processor_blt:
         unsafe extern "system" fn(Raw, Raw, Raw, u32, u32, *mut u8) -> i32,
-    pub video_context_negotiate_crypto_session_key_exchange:
+    pub(crate) video_context_negotiate_crypto_session_key_exchange:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context_encryption_blt: unsafe extern "system" fn(Raw, Raw, Raw, Raw, u32, *mut u8),
-    pub video_context_decryption_blt:
+    pub(crate) video_context_encryption_blt:
+        unsafe extern "system" fn(Raw, Raw, Raw, Raw, u32, *mut u8),
+    pub(crate) video_context_decryption_blt:
         unsafe extern "system" fn(Raw, Raw, Raw, Raw, *const u8, u32, *const u8, u32, *mut u8),
-    pub video_context_start_session_key_refresh: unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context_finish_session_key_refresh: unsafe extern "system" fn(Raw, Raw),
-    pub video_context_get_encryption_blt_key:
+    pub(crate) video_context_start_session_key_refresh:
+        unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
+    pub(crate) video_context_finish_session_key_refresh: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) video_context_get_encryption_blt_key:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context_negotiate_authenticated_channel_key_exchange:
+    pub(crate) video_context_negotiate_authenticated_channel_key_exchange:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context_query_authenticated_channel:
+    pub(crate) video_context_query_authenticated_channel:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8, u32, *mut u8) -> i32,
-    pub video_context_configure_authenticated_channel:
+    pub(crate) video_context_configure_authenticated_channel:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8, *mut u8) -> i32,
-    pub video_context_video_processor_set_stream_rotation:
+    pub(crate) video_context_video_processor_set_stream_rotation:
         unsafe extern "system" fn(Raw, Raw, u32, i32, i32),
-    pub video_context_video_processor_get_stream_rotation:
+    pub(crate) video_context_video_processor_get_stream_rotation:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
 }
 
@@ -3324,161 +3496,165 @@ unsafe impl Interface for VideoContextTable {
 
 /// `ID3D11VideoContext1`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct VideoContext1Table {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct VideoContext1Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub video_context_get_decoder_buffer:
+    pub(crate) video_context_get_decoder_buffer:
         unsafe extern "system" fn(Raw, Raw, i32, *mut u8, *mut u8) -> i32,
-    pub video_context_release_decoder_buffer: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
-    pub video_context_decoder_begin_frame:
+    pub(crate) video_context_release_decoder_buffer:
+        unsafe extern "system" fn(Raw, Raw, i32) -> i32,
+    pub(crate) video_context_decoder_begin_frame:
         unsafe extern "system" fn(Raw, Raw, Raw, u32, *const u8) -> i32,
-    pub video_context_decoder_end_frame: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub video_context_submit_decoder_buffers:
+    pub(crate) video_context_decoder_end_frame: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) video_context_submit_decoder_buffers:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context_decoder_extension: unsafe extern "system" fn(Raw, Raw, *mut u8) -> i32,
-    pub video_context_video_processor_set_output_target_rect:
+    pub(crate) video_context_decoder_extension: unsafe extern "system" fn(Raw, Raw, *mut u8) -> i32,
+    pub(crate) video_context_video_processor_set_output_target_rect:
         unsafe extern "system" fn(Raw, Raw, i32, *const u8),
-    pub video_context_video_processor_set_output_background_color:
+    pub(crate) video_context_video_processor_set_output_background_color:
         unsafe extern "system" fn(Raw, Raw, i32, *const u8),
-    pub video_context_video_processor_set_output_color_space:
+    pub(crate) video_context_video_processor_set_output_color_space:
         unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub video_context_video_processor_set_output_alpha_fill_mode:
+    pub(crate) video_context_video_processor_set_output_alpha_fill_mode:
         unsafe extern "system" fn(Raw, Raw, i32, u32),
-    pub video_context_video_processor_set_output_constriction:
+    pub(crate) video_context_video_processor_set_output_constriction:
         unsafe extern "system" fn(Raw, Raw, i32, u64),
-    pub video_context_video_processor_set_output_stereo_mode:
+    pub(crate) video_context_video_processor_set_output_stereo_mode:
         unsafe extern "system" fn(Raw, Raw, i32),
-    pub video_context_video_processor_set_output_extension:
+    pub(crate) video_context_video_processor_set_output_extension:
         unsafe extern "system" fn(Raw, Raw, *mut u8, u32, *mut u8) -> i32,
-    pub video_context_video_processor_get_output_target_rect:
+    pub(crate) video_context_video_processor_get_output_target_rect:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8),
-    pub video_context_video_processor_get_output_background_color:
+    pub(crate) video_context_video_processor_get_output_background_color:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8),
-    pub video_context_video_processor_get_output_color_space:
+    pub(crate) video_context_video_processor_get_output_color_space:
         unsafe extern "system" fn(Raw, Raw, *mut u8),
-    pub video_context_video_processor_get_output_alpha_fill_mode:
+    pub(crate) video_context_video_processor_get_output_alpha_fill_mode:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8),
-    pub video_context_video_processor_get_output_constriction:
+    pub(crate) video_context_video_processor_get_output_constriction:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8),
-    pub video_context_video_processor_get_output_stereo_mode:
+    pub(crate) video_context_video_processor_get_output_stereo_mode:
         unsafe extern "system" fn(Raw, Raw, *mut u8),
-    pub video_context_video_processor_get_output_extension:
+    pub(crate) video_context_video_processor_get_output_extension:
         unsafe extern "system" fn(Raw, Raw, *const u8, u32, *mut u8) -> i32,
-    pub video_context_video_processor_set_stream_frame_format:
+    pub(crate) video_context_video_processor_set_stream_frame_format:
         unsafe extern "system" fn(Raw, Raw, u32, i32),
-    pub video_context_video_processor_set_stream_color_space:
+    pub(crate) video_context_video_processor_set_stream_color_space:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8),
-    pub video_context_video_processor_set_stream_output_rate:
+    pub(crate) video_context_video_processor_set_stream_output_rate:
         unsafe extern "system" fn(Raw, Raw, u32, i32, i32, *const u8),
-    pub video_context_video_processor_set_stream_source_rect:
+    pub(crate) video_context_video_processor_set_stream_source_rect:
         unsafe extern "system" fn(Raw, Raw, u32, i32, *const u8),
-    pub video_context_video_processor_set_stream_dest_rect:
+    pub(crate) video_context_video_processor_set_stream_dest_rect:
         unsafe extern "system" fn(Raw, Raw, u32, i32, *const u8),
-    pub video_context_video_processor_set_stream_alpha:
+    pub(crate) video_context_video_processor_set_stream_alpha:
         unsafe extern "system" fn(Raw, Raw, u32, i32, f32),
-    pub video_context_video_processor_set_stream_palette:
+    pub(crate) video_context_video_processor_set_stream_palette:
         unsafe extern "system" fn(Raw, Raw, u32, u32, *const u8),
-    pub video_context_video_processor_set_stream_pixel_aspect_ratio:
+    pub(crate) video_context_video_processor_set_stream_pixel_aspect_ratio:
         unsafe extern "system" fn(Raw, Raw, u32, i32, *const u8, *const u8),
-    pub video_context_video_processor_set_stream_luma_key:
+    pub(crate) video_context_video_processor_set_stream_luma_key:
         unsafe extern "system" fn(Raw, Raw, u32, i32, f32, f32),
-    pub video_context_video_processor_set_stream_stereo_format:
+    pub(crate) video_context_video_processor_set_stream_stereo_format:
         unsafe extern "system" fn(Raw, Raw, u32, i32, i32, i32, i32, i32, i32),
-    pub video_context_video_processor_set_stream_auto_processing_mode:
+    pub(crate) video_context_video_processor_set_stream_auto_processing_mode:
         unsafe extern "system" fn(Raw, Raw, u32, i32),
-    pub video_context_video_processor_set_stream_filter:
+    pub(crate) video_context_video_processor_set_stream_filter:
         unsafe extern "system" fn(Raw, Raw, u32, i32, i32, i32),
-    pub video_context_video_processor_set_stream_extension:
+    pub(crate) video_context_video_processor_set_stream_extension:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, u32, *mut u8) -> i32,
-    pub video_context_video_processor_get_stream_frame_format:
+    pub(crate) video_context_video_processor_get_stream_frame_format:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context_video_processor_get_stream_color_space:
+    pub(crate) video_context_video_processor_get_stream_color_space:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context_video_processor_get_stream_output_rate:
+    pub(crate) video_context_video_processor_get_stream_output_rate:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_source_rect:
+    pub(crate) video_context_video_processor_get_stream_source_rect:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_dest_rect:
+    pub(crate) video_context_video_processor_get_stream_dest_rect:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_alpha:
+    pub(crate) video_context_video_processor_get_stream_alpha:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_palette:
+    pub(crate) video_context_video_processor_get_stream_palette:
         unsafe extern "system" fn(Raw, Raw, u32, u32, *mut u8),
-    pub video_context_video_processor_get_stream_pixel_aspect_ratio:
+    pub(crate) video_context_video_processor_get_stream_pixel_aspect_ratio:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_luma_key:
+    pub(crate) video_context_video_processor_get_stream_luma_key:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_stereo_format: unsafe extern "system" fn(
-        Raw,
-        Raw,
-        u32,
-        *mut u8,
-        *mut u8,
-        *mut u8,
-        *mut u8,
-        *mut u8,
-        *mut u8,
-    ),
-    pub video_context_video_processor_get_stream_auto_processing_mode:
+    pub(crate) video_context_video_processor_get_stream_stereo_format:
+        unsafe extern "system" fn(
+            Raw,
+            Raw,
+            u32,
+            *mut u8,
+            *mut u8,
+            *mut u8,
+            *mut u8,
+            *mut u8,
+            *mut u8,
+        ),
+    pub(crate) video_context_video_processor_get_stream_auto_processing_mode:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context_video_processor_get_stream_filter:
+    pub(crate) video_context_video_processor_get_stream_filter:
         unsafe extern "system" fn(Raw, Raw, u32, i32, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_extension:
+    pub(crate) video_context_video_processor_get_stream_extension:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8, u32, *mut u8) -> i32,
-    pub video_context_video_processor_blt:
+    pub(crate) video_context_video_processor_blt:
         unsafe extern "system" fn(Raw, Raw, Raw, u32, u32, *mut u8) -> i32,
-    pub video_context_negotiate_crypto_session_key_exchange:
+    pub(crate) video_context_negotiate_crypto_session_key_exchange:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context_encryption_blt: unsafe extern "system" fn(Raw, Raw, Raw, Raw, u32, *mut u8),
-    pub video_context_decryption_blt:
+    pub(crate) video_context_encryption_blt:
+        unsafe extern "system" fn(Raw, Raw, Raw, Raw, u32, *mut u8),
+    pub(crate) video_context_decryption_blt:
         unsafe extern "system" fn(Raw, Raw, Raw, Raw, *const u8, u32, *const u8, u32, *mut u8),
-    pub video_context_start_session_key_refresh: unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context_finish_session_key_refresh: unsafe extern "system" fn(Raw, Raw),
-    pub video_context_get_encryption_blt_key:
-        unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context_negotiate_authenticated_channel_key_exchange:
-        unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context_query_authenticated_channel:
-        unsafe extern "system" fn(Raw, Raw, u32, *const u8, u32, *mut u8) -> i32,
-    pub video_context_configure_authenticated_channel:
-        unsafe extern "system" fn(Raw, Raw, u32, *const u8, *mut u8) -> i32,
-    pub video_context_video_processor_set_stream_rotation:
-        unsafe extern "system" fn(Raw, Raw, u32, i32, i32),
-    pub video_context_video_processor_get_stream_rotation:
-        unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
-    pub video_context1_submit_decoder_buffers1:
-        unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context1_get_data_for_new_hardware_key:
-        unsafe extern "system" fn(Raw, Raw, u32, *const u8, *mut u8) -> i32,
-    pub video_context1_check_crypto_session_status:
-        unsafe extern "system" fn(Raw, Raw, *mut u8) -> i32,
-    pub video_context1_decoder_enable_downsampling:
-        unsafe extern "system" fn(Raw, Raw, i32, *const u8, u32) -> i32,
-    pub video_context1_decoder_update_downsampling:
-        unsafe extern "system" fn(Raw, Raw, *const u8) -> i32,
-    pub video_context1_video_processor_set_output_color_space1:
-        unsafe extern "system" fn(Raw, Raw, i32),
-    pub video_context1_video_processor_set_output_shader_usage:
-        unsafe extern "system" fn(Raw, Raw, i32),
-    pub video_context1_video_processor_get_output_color_space1:
-        unsafe extern "system" fn(Raw, Raw, *mut u8),
-    pub video_context1_video_processor_get_output_shader_usage:
-        unsafe extern "system" fn(Raw, Raw, *mut u8),
-    pub video_context1_video_processor_set_stream_color_space1:
-        unsafe extern "system" fn(Raw, Raw, u32, i32),
-    pub video_context1_video_processor_set_stream_mirror:
-        unsafe extern "system" fn(Raw, Raw, u32, i32, i32, i32),
-    pub video_context1_video_processor_get_stream_color_space1:
+    pub(crate) video_context_start_session_key_refresh:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context1_video_processor_get_stream_mirror:
+    pub(crate) video_context_finish_session_key_refresh: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) video_context_get_encryption_blt_key:
+        unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
+    pub(crate) video_context_negotiate_authenticated_channel_key_exchange:
+        unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
+    pub(crate) video_context_query_authenticated_channel:
+        unsafe extern "system" fn(Raw, Raw, u32, *const u8, u32, *mut u8) -> i32,
+    pub(crate) video_context_configure_authenticated_channel:
+        unsafe extern "system" fn(Raw, Raw, u32, *const u8, *mut u8) -> i32,
+    pub(crate) video_context_video_processor_set_stream_rotation:
+        unsafe extern "system" fn(Raw, Raw, u32, i32, i32),
+    pub(crate) video_context_video_processor_get_stream_rotation:
+        unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
+    pub(crate) video_context1_submit_decoder_buffers1:
+        unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
+    pub(crate) video_context1_get_data_for_new_hardware_key:
+        unsafe extern "system" fn(Raw, Raw, u32, *const u8, *mut u8) -> i32,
+    pub(crate) video_context1_check_crypto_session_status:
+        unsafe extern "system" fn(Raw, Raw, *mut u8) -> i32,
+    pub(crate) video_context1_decoder_enable_downsampling:
+        unsafe extern "system" fn(Raw, Raw, i32, *const u8, u32) -> i32,
+    pub(crate) video_context1_decoder_update_downsampling:
+        unsafe extern "system" fn(Raw, Raw, *const u8) -> i32,
+    pub(crate) video_context1_video_processor_set_output_color_space1:
+        unsafe extern "system" fn(Raw, Raw, i32),
+    pub(crate) video_context1_video_processor_set_output_shader_usage:
+        unsafe extern "system" fn(Raw, Raw, i32),
+    pub(crate) video_context1_video_processor_get_output_color_space1:
+        unsafe extern "system" fn(Raw, Raw, *mut u8),
+    pub(crate) video_context1_video_processor_get_output_shader_usage:
+        unsafe extern "system" fn(Raw, Raw, *mut u8),
+    pub(crate) video_context1_video_processor_set_stream_color_space1:
+        unsafe extern "system" fn(Raw, Raw, u32, i32),
+    pub(crate) video_context1_video_processor_set_stream_mirror:
+        unsafe extern "system" fn(Raw, Raw, u32, i32, i32, i32),
+    pub(crate) video_context1_video_processor_get_stream_color_space1:
+        unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
+    pub(crate) video_context1_video_processor_get_stream_mirror:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8, *mut u8),
-    pub video_context1_video_processor_get_behavior_hints:
+    pub(crate) video_context1_video_processor_get_behavior_hints:
         unsafe extern "system" fn(Raw, Raw, u32, u32, i32, u32, *const u8, *mut u8) -> i32,
 }
 
@@ -3496,169 +3672,173 @@ unsafe impl Interface for VideoContext1Table {
 
 /// `ID3D11VideoContext2`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct VideoContext2Table {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct VideoContext2Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub video_context_get_decoder_buffer:
+    pub(crate) video_context_get_decoder_buffer:
         unsafe extern "system" fn(Raw, Raw, i32, *mut u8, *mut u8) -> i32,
-    pub video_context_release_decoder_buffer: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
-    pub video_context_decoder_begin_frame:
+    pub(crate) video_context_release_decoder_buffer:
+        unsafe extern "system" fn(Raw, Raw, i32) -> i32,
+    pub(crate) video_context_decoder_begin_frame:
         unsafe extern "system" fn(Raw, Raw, Raw, u32, *const u8) -> i32,
-    pub video_context_decoder_end_frame: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub video_context_submit_decoder_buffers:
+    pub(crate) video_context_decoder_end_frame: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) video_context_submit_decoder_buffers:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context_decoder_extension: unsafe extern "system" fn(Raw, Raw, *mut u8) -> i32,
-    pub video_context_video_processor_set_output_target_rect:
+    pub(crate) video_context_decoder_extension: unsafe extern "system" fn(Raw, Raw, *mut u8) -> i32,
+    pub(crate) video_context_video_processor_set_output_target_rect:
         unsafe extern "system" fn(Raw, Raw, i32, *const u8),
-    pub video_context_video_processor_set_output_background_color:
+    pub(crate) video_context_video_processor_set_output_background_color:
         unsafe extern "system" fn(Raw, Raw, i32, *const u8),
-    pub video_context_video_processor_set_output_color_space:
+    pub(crate) video_context_video_processor_set_output_color_space:
         unsafe extern "system" fn(Raw, Raw, *const u8),
-    pub video_context_video_processor_set_output_alpha_fill_mode:
+    pub(crate) video_context_video_processor_set_output_alpha_fill_mode:
         unsafe extern "system" fn(Raw, Raw, i32, u32),
-    pub video_context_video_processor_set_output_constriction:
+    pub(crate) video_context_video_processor_set_output_constriction:
         unsafe extern "system" fn(Raw, Raw, i32, u64),
-    pub video_context_video_processor_set_output_stereo_mode:
+    pub(crate) video_context_video_processor_set_output_stereo_mode:
         unsafe extern "system" fn(Raw, Raw, i32),
-    pub video_context_video_processor_set_output_extension:
+    pub(crate) video_context_video_processor_set_output_extension:
         unsafe extern "system" fn(Raw, Raw, *mut u8, u32, *mut u8) -> i32,
-    pub video_context_video_processor_get_output_target_rect:
+    pub(crate) video_context_video_processor_get_output_target_rect:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8),
-    pub video_context_video_processor_get_output_background_color:
+    pub(crate) video_context_video_processor_get_output_background_color:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8),
-    pub video_context_video_processor_get_output_color_space:
+    pub(crate) video_context_video_processor_get_output_color_space:
         unsafe extern "system" fn(Raw, Raw, *mut u8),
-    pub video_context_video_processor_get_output_alpha_fill_mode:
+    pub(crate) video_context_video_processor_get_output_alpha_fill_mode:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8),
-    pub video_context_video_processor_get_output_constriction:
+    pub(crate) video_context_video_processor_get_output_constriction:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8),
-    pub video_context_video_processor_get_output_stereo_mode:
+    pub(crate) video_context_video_processor_get_output_stereo_mode:
         unsafe extern "system" fn(Raw, Raw, *mut u8),
-    pub video_context_video_processor_get_output_extension:
+    pub(crate) video_context_video_processor_get_output_extension:
         unsafe extern "system" fn(Raw, Raw, *const u8, u32, *mut u8) -> i32,
-    pub video_context_video_processor_set_stream_frame_format:
+    pub(crate) video_context_video_processor_set_stream_frame_format:
         unsafe extern "system" fn(Raw, Raw, u32, i32),
-    pub video_context_video_processor_set_stream_color_space:
+    pub(crate) video_context_video_processor_set_stream_color_space:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8),
-    pub video_context_video_processor_set_stream_output_rate:
+    pub(crate) video_context_video_processor_set_stream_output_rate:
         unsafe extern "system" fn(Raw, Raw, u32, i32, i32, *const u8),
-    pub video_context_video_processor_set_stream_source_rect:
+    pub(crate) video_context_video_processor_set_stream_source_rect:
         unsafe extern "system" fn(Raw, Raw, u32, i32, *const u8),
-    pub video_context_video_processor_set_stream_dest_rect:
+    pub(crate) video_context_video_processor_set_stream_dest_rect:
         unsafe extern "system" fn(Raw, Raw, u32, i32, *const u8),
-    pub video_context_video_processor_set_stream_alpha:
+    pub(crate) video_context_video_processor_set_stream_alpha:
         unsafe extern "system" fn(Raw, Raw, u32, i32, f32),
-    pub video_context_video_processor_set_stream_palette:
+    pub(crate) video_context_video_processor_set_stream_palette:
         unsafe extern "system" fn(Raw, Raw, u32, u32, *const u8),
-    pub video_context_video_processor_set_stream_pixel_aspect_ratio:
+    pub(crate) video_context_video_processor_set_stream_pixel_aspect_ratio:
         unsafe extern "system" fn(Raw, Raw, u32, i32, *const u8, *const u8),
-    pub video_context_video_processor_set_stream_luma_key:
+    pub(crate) video_context_video_processor_set_stream_luma_key:
         unsafe extern "system" fn(Raw, Raw, u32, i32, f32, f32),
-    pub video_context_video_processor_set_stream_stereo_format:
+    pub(crate) video_context_video_processor_set_stream_stereo_format:
         unsafe extern "system" fn(Raw, Raw, u32, i32, i32, i32, i32, i32, i32),
-    pub video_context_video_processor_set_stream_auto_processing_mode:
+    pub(crate) video_context_video_processor_set_stream_auto_processing_mode:
         unsafe extern "system" fn(Raw, Raw, u32, i32),
-    pub video_context_video_processor_set_stream_filter:
+    pub(crate) video_context_video_processor_set_stream_filter:
         unsafe extern "system" fn(Raw, Raw, u32, i32, i32, i32),
-    pub video_context_video_processor_set_stream_extension:
+    pub(crate) video_context_video_processor_set_stream_extension:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, u32, *mut u8) -> i32,
-    pub video_context_video_processor_get_stream_frame_format:
+    pub(crate) video_context_video_processor_get_stream_frame_format:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context_video_processor_get_stream_color_space:
+    pub(crate) video_context_video_processor_get_stream_color_space:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context_video_processor_get_stream_output_rate:
+    pub(crate) video_context_video_processor_get_stream_output_rate:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_source_rect:
+    pub(crate) video_context_video_processor_get_stream_source_rect:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_dest_rect:
+    pub(crate) video_context_video_processor_get_stream_dest_rect:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_alpha:
+    pub(crate) video_context_video_processor_get_stream_alpha:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_palette:
+    pub(crate) video_context_video_processor_get_stream_palette:
         unsafe extern "system" fn(Raw, Raw, u32, u32, *mut u8),
-    pub video_context_video_processor_get_stream_pixel_aspect_ratio:
+    pub(crate) video_context_video_processor_get_stream_pixel_aspect_ratio:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_luma_key:
+    pub(crate) video_context_video_processor_get_stream_luma_key:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_stereo_format: unsafe extern "system" fn(
-        Raw,
-        Raw,
-        u32,
-        *mut u8,
-        *mut u8,
-        *mut u8,
-        *mut u8,
-        *mut u8,
-        *mut u8,
-    ),
-    pub video_context_video_processor_get_stream_auto_processing_mode:
+    pub(crate) video_context_video_processor_get_stream_stereo_format:
+        unsafe extern "system" fn(
+            Raw,
+            Raw,
+            u32,
+            *mut u8,
+            *mut u8,
+            *mut u8,
+            *mut u8,
+            *mut u8,
+            *mut u8,
+        ),
+    pub(crate) video_context_video_processor_get_stream_auto_processing_mode:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context_video_processor_get_stream_filter:
+    pub(crate) video_context_video_processor_get_stream_filter:
         unsafe extern "system" fn(Raw, Raw, u32, i32, *mut u8, *mut u8),
-    pub video_context_video_processor_get_stream_extension:
+    pub(crate) video_context_video_processor_get_stream_extension:
         unsafe extern "system" fn(Raw, Raw, u32, *const u8, u32, *mut u8) -> i32,
-    pub video_context_video_processor_blt:
+    pub(crate) video_context_video_processor_blt:
         unsafe extern "system" fn(Raw, Raw, Raw, u32, u32, *mut u8) -> i32,
-    pub video_context_negotiate_crypto_session_key_exchange:
+    pub(crate) video_context_negotiate_crypto_session_key_exchange:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context_encryption_blt: unsafe extern "system" fn(Raw, Raw, Raw, Raw, u32, *mut u8),
-    pub video_context_decryption_blt:
+    pub(crate) video_context_encryption_blt:
+        unsafe extern "system" fn(Raw, Raw, Raw, Raw, u32, *mut u8),
+    pub(crate) video_context_decryption_blt:
         unsafe extern "system" fn(Raw, Raw, Raw, Raw, *const u8, u32, *const u8, u32, *mut u8),
-    pub video_context_start_session_key_refresh: unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context_finish_session_key_refresh: unsafe extern "system" fn(Raw, Raw),
-    pub video_context_get_encryption_blt_key:
-        unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context_negotiate_authenticated_channel_key_exchange:
-        unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context_query_authenticated_channel:
-        unsafe extern "system" fn(Raw, Raw, u32, *const u8, u32, *mut u8) -> i32,
-    pub video_context_configure_authenticated_channel:
-        unsafe extern "system" fn(Raw, Raw, u32, *const u8, *mut u8) -> i32,
-    pub video_context_video_processor_set_stream_rotation:
-        unsafe extern "system" fn(Raw, Raw, u32, i32, i32),
-    pub video_context_video_processor_get_stream_rotation:
-        unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
-    pub video_context1_submit_decoder_buffers1:
-        unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
-    pub video_context1_get_data_for_new_hardware_key:
-        unsafe extern "system" fn(Raw, Raw, u32, *const u8, *mut u8) -> i32,
-    pub video_context1_check_crypto_session_status:
-        unsafe extern "system" fn(Raw, Raw, *mut u8) -> i32,
-    pub video_context1_decoder_enable_downsampling:
-        unsafe extern "system" fn(Raw, Raw, i32, *const u8, u32) -> i32,
-    pub video_context1_decoder_update_downsampling:
-        unsafe extern "system" fn(Raw, Raw, *const u8) -> i32,
-    pub video_context1_video_processor_set_output_color_space1:
-        unsafe extern "system" fn(Raw, Raw, i32),
-    pub video_context1_video_processor_set_output_shader_usage:
-        unsafe extern "system" fn(Raw, Raw, i32),
-    pub video_context1_video_processor_get_output_color_space1:
-        unsafe extern "system" fn(Raw, Raw, *mut u8),
-    pub video_context1_video_processor_get_output_shader_usage:
-        unsafe extern "system" fn(Raw, Raw, *mut u8),
-    pub video_context1_video_processor_set_stream_color_space1:
-        unsafe extern "system" fn(Raw, Raw, u32, i32),
-    pub video_context1_video_processor_set_stream_mirror:
-        unsafe extern "system" fn(Raw, Raw, u32, i32, i32, i32),
-    pub video_context1_video_processor_get_stream_color_space1:
+    pub(crate) video_context_start_session_key_refresh:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
-    pub video_context1_video_processor_get_stream_mirror:
+    pub(crate) video_context_finish_session_key_refresh: unsafe extern "system" fn(Raw, Raw),
+    pub(crate) video_context_get_encryption_blt_key:
+        unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
+    pub(crate) video_context_negotiate_authenticated_channel_key_exchange:
+        unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
+    pub(crate) video_context_query_authenticated_channel:
+        unsafe extern "system" fn(Raw, Raw, u32, *const u8, u32, *mut u8) -> i32,
+    pub(crate) video_context_configure_authenticated_channel:
+        unsafe extern "system" fn(Raw, Raw, u32, *const u8, *mut u8) -> i32,
+    pub(crate) video_context_video_processor_set_stream_rotation:
+        unsafe extern "system" fn(Raw, Raw, u32, i32, i32),
+    pub(crate) video_context_video_processor_get_stream_rotation:
+        unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8),
+    pub(crate) video_context1_submit_decoder_buffers1:
+        unsafe extern "system" fn(Raw, Raw, u32, *mut u8) -> i32,
+    pub(crate) video_context1_get_data_for_new_hardware_key:
+        unsafe extern "system" fn(Raw, Raw, u32, *const u8, *mut u8) -> i32,
+    pub(crate) video_context1_check_crypto_session_status:
+        unsafe extern "system" fn(Raw, Raw, *mut u8) -> i32,
+    pub(crate) video_context1_decoder_enable_downsampling:
+        unsafe extern "system" fn(Raw, Raw, i32, *const u8, u32) -> i32,
+    pub(crate) video_context1_decoder_update_downsampling:
+        unsafe extern "system" fn(Raw, Raw, *const u8) -> i32,
+    pub(crate) video_context1_video_processor_set_output_color_space1:
+        unsafe extern "system" fn(Raw, Raw, i32),
+    pub(crate) video_context1_video_processor_set_output_shader_usage:
+        unsafe extern "system" fn(Raw, Raw, i32),
+    pub(crate) video_context1_video_processor_get_output_color_space1:
+        unsafe extern "system" fn(Raw, Raw, *mut u8),
+    pub(crate) video_context1_video_processor_get_output_shader_usage:
+        unsafe extern "system" fn(Raw, Raw, *mut u8),
+    pub(crate) video_context1_video_processor_set_stream_color_space1:
+        unsafe extern "system" fn(Raw, Raw, u32, i32),
+    pub(crate) video_context1_video_processor_set_stream_mirror:
+        unsafe extern "system" fn(Raw, Raw, u32, i32, i32, i32),
+    pub(crate) video_context1_video_processor_get_stream_color_space1:
+        unsafe extern "system" fn(Raw, Raw, u32, *mut u8),
+    pub(crate) video_context1_video_processor_get_stream_mirror:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, *mut u8, *mut u8),
-    pub video_context1_video_processor_get_behavior_hints:
+    pub(crate) video_context1_video_processor_get_behavior_hints:
         unsafe extern "system" fn(Raw, Raw, u32, u32, i32, u32, *const u8, *mut u8) -> i32,
-    pub video_context2_video_processor_set_output_hdr_meta_data:
+    pub(crate) video_context2_video_processor_set_output_hdr_meta_data:
         unsafe extern "system" fn(Raw, Raw, i32, u32, *const u8),
-    pub video_context2_video_processor_get_output_hdr_meta_data:
+    pub(crate) video_context2_video_processor_get_output_hdr_meta_data:
         unsafe extern "system" fn(Raw, Raw, *mut u8, u32, *mut u8),
-    pub video_context2_video_processor_set_stream_hdr_meta_data:
+    pub(crate) video_context2_video_processor_set_stream_hdr_meta_data:
         unsafe extern "system" fn(Raw, Raw, u32, i32, u32, *const u8),
-    pub video_context2_video_processor_get_stream_hdr_meta_data:
+    pub(crate) video_context2_video_processor_get_stream_hdr_meta_data:
         unsafe extern "system" fn(Raw, Raw, u32, *mut u8, u32, *mut u8),
 }
 
@@ -3919,39 +4099,40 @@ unsafe impl Interface for VideoDecoderOutputViewTable {
 
 /// `ID3D11VideoDevice`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct VideoDeviceTable {
-    pub unknown: UnknownTable,
-    pub video_device_create_video_decoder:
+pub(crate) struct VideoDeviceTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) video_device_create_video_decoder:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub video_device_create_video_processor:
+    pub(crate) video_device_create_video_processor:
         unsafe extern "system" fn(Raw, Raw, u32, *mut Raw) -> i32,
-    pub video_device_create_authenticated_channel:
+    pub(crate) video_device_create_authenticated_channel:
         unsafe extern "system" fn(Raw, i32, *mut Raw) -> i32,
-    pub video_device_create_crypto_session:
+    pub(crate) video_device_create_crypto_session:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *const u8, *mut Raw) -> i32,
-    pub video_device_create_video_decoder_output_view:
+    pub(crate) video_device_create_video_decoder_output_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub video_device_create_video_processor_input_view:
+    pub(crate) video_device_create_video_processor_input_view:
         unsafe extern "system" fn(Raw, Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub video_device_create_video_processor_output_view:
+    pub(crate) video_device_create_video_processor_output_view:
         unsafe extern "system" fn(Raw, Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub video_device_create_video_processor_enumerator:
+    pub(crate) video_device_create_video_processor_enumerator:
         unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub video_device_get_video_decoder_profile_count: unsafe extern "system" fn(Raw) -> u32,
-    pub video_device_get_video_decoder_profile: unsafe extern "system" fn(Raw, u32, *mut u8) -> i32,
-    pub video_device_check_video_decoder_format:
+    pub(crate) video_device_get_video_decoder_profile_count: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) video_device_get_video_decoder_profile:
+        unsafe extern "system" fn(Raw, u32, *mut u8) -> i32,
+    pub(crate) video_device_check_video_decoder_format:
         unsafe extern "system" fn(Raw, *const u8, i32, *mut u8) -> i32,
-    pub video_device_get_video_decoder_config_count:
+    pub(crate) video_device_get_video_decoder_config_count:
         unsafe extern "system" fn(Raw, *const u8, *mut u8) -> i32,
-    pub video_device_get_video_decoder_config:
+    pub(crate) video_device_get_video_decoder_config:
         unsafe extern "system" fn(Raw, *const u8, u32, *mut u8) -> i32,
-    pub video_device_get_content_protection_caps:
+    pub(crate) video_device_get_content_protection_caps:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut u8) -> i32,
-    pub video_device_check_crypto_key_exchange:
+    pub(crate) video_device_check_crypto_key_exchange:
         unsafe extern "system" fn(Raw, *const u8, *const u8, u32, *mut u8) -> i32,
-    pub video_device_set_private_data:
+    pub(crate) video_device_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub video_device_set_private_data_interface:
+    pub(crate) video_device_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
 }
 
@@ -3969,43 +4150,44 @@ unsafe impl Interface for VideoDeviceTable {
 
 /// `ID3D11VideoDevice1`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct VideoDevice1Table {
-    pub unknown: UnknownTable,
-    pub video_device_create_video_decoder:
+pub(crate) struct VideoDevice1Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) video_device_create_video_decoder:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
-    pub video_device_create_video_processor:
+    pub(crate) video_device_create_video_processor:
         unsafe extern "system" fn(Raw, Raw, u32, *mut Raw) -> i32,
-    pub video_device_create_authenticated_channel:
+    pub(crate) video_device_create_authenticated_channel:
         unsafe extern "system" fn(Raw, i32, *mut Raw) -> i32,
-    pub video_device_create_crypto_session:
+    pub(crate) video_device_create_crypto_session:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *const u8, *mut Raw) -> i32,
-    pub video_device_create_video_decoder_output_view:
+    pub(crate) video_device_create_video_decoder_output_view:
         unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub video_device_create_video_processor_input_view:
+    pub(crate) video_device_create_video_processor_input_view:
         unsafe extern "system" fn(Raw, Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub video_device_create_video_processor_output_view:
+    pub(crate) video_device_create_video_processor_output_view:
         unsafe extern "system" fn(Raw, Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub video_device_create_video_processor_enumerator:
+    pub(crate) video_device_create_video_processor_enumerator:
         unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub video_device_get_video_decoder_profile_count: unsafe extern "system" fn(Raw) -> u32,
-    pub video_device_get_video_decoder_profile: unsafe extern "system" fn(Raw, u32, *mut u8) -> i32,
-    pub video_device_check_video_decoder_format:
+    pub(crate) video_device_get_video_decoder_profile_count: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) video_device_get_video_decoder_profile:
+        unsafe extern "system" fn(Raw, u32, *mut u8) -> i32,
+    pub(crate) video_device_check_video_decoder_format:
         unsafe extern "system" fn(Raw, *const u8, i32, *mut u8) -> i32,
-    pub video_device_get_video_decoder_config_count:
+    pub(crate) video_device_get_video_decoder_config_count:
         unsafe extern "system" fn(Raw, *const u8, *mut u8) -> i32,
-    pub video_device_get_video_decoder_config:
+    pub(crate) video_device_get_video_decoder_config:
         unsafe extern "system" fn(Raw, *const u8, u32, *mut u8) -> i32,
-    pub video_device_get_content_protection_caps:
+    pub(crate) video_device_get_content_protection_caps:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *mut u8) -> i32,
-    pub video_device_check_crypto_key_exchange:
+    pub(crate) video_device_check_crypto_key_exchange:
         unsafe extern "system" fn(Raw, *const u8, *const u8, u32, *mut u8) -> i32,
-    pub video_device_set_private_data:
+    pub(crate) video_device_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub video_device_set_private_data_interface:
+    pub(crate) video_device_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub video_device1_get_crypto_session_private_data_size:
+    pub(crate) video_device1_get_crypto_session_private_data_size:
         unsafe extern "system" fn(Raw, *const u8, *const u8, *const u8, *mut u8, *mut u8) -> i32,
-    pub video_device1_get_video_decoder_caps: unsafe extern "system" fn(
+    pub(crate) video_device1_get_video_decoder_caps: unsafe extern "system" fn(
         Raw,
         *const u8,
         u32,
@@ -4015,7 +4197,7 @@ pub struct VideoDevice1Table {
         *const u8,
         *mut u8,
     ) -> i32,
-    pub video_device1_check_video_decoder_downsampling: unsafe extern "system" fn(
+    pub(crate) video_device1_check_video_decoder_downsampling: unsafe extern "system" fn(
         Raw,
         *const u8,
         i32,
@@ -4024,8 +4206,9 @@ pub struct VideoDevice1Table {
         *const u8,
         *mut u8,
         *mut u8,
-    ) -> i32,
-    pub video_device1_recommend_video_decoder_downsample_parameters:
+    )
+        -> i32,
+    pub(crate) video_device1_recommend_video_decoder_downsample_parameters:
         unsafe extern "system" fn(Raw, *const u8, i32, *const u8, *const u8, *mut u8) -> i32,
 }
 
@@ -4150,26 +4333,26 @@ unsafe impl Interface for VideoProcessorTable {
 
 /// `ID3D11VideoProcessorEnumerator`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct VideoProcessorEnumeratorTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct VideoProcessorEnumeratorTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub video_processor_enumerator_get_video_processor_content_desc:
+    pub(crate) video_processor_enumerator_get_video_processor_content_desc:
         unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub video_processor_enumerator_check_video_processor_format:
+    pub(crate) video_processor_enumerator_check_video_processor_format:
         unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
-    pub video_processor_enumerator_get_video_processor_caps:
+    pub(crate) video_processor_enumerator_get_video_processor_caps:
         unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub video_processor_enumerator_get_video_processor_rate_conversion_caps:
+    pub(crate) video_processor_enumerator_get_video_processor_rate_conversion_caps:
         unsafe extern "system" fn(Raw, u32, *mut u8) -> i32,
-    pub video_processor_enumerator_get_video_processor_custom_rate:
+    pub(crate) video_processor_enumerator_get_video_processor_custom_rate:
         unsafe extern "system" fn(Raw, u32, u32, *mut u8) -> i32,
-    pub video_processor_enumerator_get_video_processor_filter_range:
+    pub(crate) video_processor_enumerator_get_video_processor_filter_range:
         unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
 }
 
@@ -4280,16 +4463,16 @@ unsafe impl Interface for VideoProcessorOutputViewTable {
 
 /// `ID3D11View`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct ViewTable {
-    pub unknown: UnknownTable,
-    pub device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
-    pub device_child_get_private_data:
+pub(crate) struct ViewTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) device_child_get_device: unsafe extern "system" fn(Raw, *mut Raw),
+    pub(crate) device_child_get_private_data:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub device_child_set_private_data:
+    pub(crate) device_child_set_private_data:
         unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub device_child_set_private_data_interface:
+    pub(crate) device_child_set_private_data_interface:
         unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub view_get_resource: unsafe extern "system" fn(Raw, *mut u8),
+    pub(crate) view_get_resource: unsafe extern "system" fn(Raw, *mut u8),
 }
 
 // SAFETY: `ViewTable` lays out `ID3D11View` as the metadata orders its methods, after IUnknown's three; its objects

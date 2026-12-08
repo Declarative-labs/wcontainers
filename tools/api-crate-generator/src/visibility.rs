@@ -5,7 +5,8 @@
 //! item of a direct crate that no other crate names through the crate's path (`wcontainers_<api>_direct::Name`, its
 //! alias, or a `use` of it), and that no item kept public names in its signature, becomes `pub(crate)`; a field, when
 //! its structure does. One its own crate does not use stays as it is (it would be dead code), unless its file allows
-//! dead code (data.rs, which another crate may include as a module of its own).
+//! dead code (data.rs, which another crate may include as a module of its own) or it is an associated item of an impl
+//! block that allows dead code (the tables of every interface, of which a kind uses some).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -165,14 +166,29 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
         for path in &own {
             let lines: Vec<&str> = texts[path].lines().collect();
             let allows_dead = texts[path].contains("#![allow(dead_code") || texts[path].contains("#![allow(\n    dead_code");
+            // Inside an impl block whose attribute allows dead code (`#[allow(dead_code, ..)]` just above it): its
+            // associated items may be narrowed though the crate does not use them, as a file's may.
+            let mut attribute = String::new();
+            let mut dead_impl = false;
             for (at, line) in lines.iter().enumerate() {
+                if line.starts_with("#[allow(") || !attribute.is_empty() && !line.starts_with("impl") && !line.starts_with('}') && !line.starts_with("    ") {
+                    attribute.push_str(line);
+                } else if line.starts_with("impl") {
+                    dead_impl = attribute.contains("dead_code");
+                    attribute.clear();
+                } else if line.starts_with('}') {
+                    dead_impl = false;
+                    attribute.clear();
+                } else if !line.starts_with(' ') && !line.is_empty() {
+                    attribute.clear();
+                }
                 if line.contains('$') {
                     continue;
                 }
                 // A field follows its structure (below); only items are declarations of their own.
                 let is_item = line.trim_start().strip_prefix("pub ").is_some_and(|rest| ITEMS.iter().any(|keyword| rest.starts_with(keyword)));
                 if let Some(name) = declared(line).filter(|_| is_item) {
-                    if allows_dead {
+                    if allows_dead || dead_impl && line.starts_with("    pub ") {
                         dead_allowed.insert(name.clone());
                     }
                     // A method is called through a value, so any crate's mention keeps it; an associated constant is named

@@ -8,15 +8,19 @@ use wcontainers_component_object_model_direct::{Interface, Raw, UnknownTable};
 
 /// `IDXGIAdapter`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct AdapterTable {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub adapter_enum_outputs: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub adapter_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub adapter_check_interface_support: unsafe extern "system" fn(Raw, *const u8, *mut u8) -> i32,
+pub(crate) struct AdapterTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) adapter_enum_outputs: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) adapter_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) adapter_check_interface_support:
+        unsafe extern "system" fn(Raw, *const u8, *mut u8) -> i32,
 }
 
 // SAFETY: `AdapterTable` lays out `IDXGIAdapter` as the metadata orders its methods, after IUnknown's three; its objects
@@ -33,16 +37,20 @@ unsafe impl Interface for AdapterTable {
 
 /// `IDXGIAdapter1`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Adapter1Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub adapter_enum_outputs: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub adapter_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub adapter_check_interface_support: unsafe extern "system" fn(Raw, *const u8, *mut u8) -> i32,
-    pub adapter1_get_desc1: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+pub(crate) struct Adapter1Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) adapter_enum_outputs: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) adapter_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) adapter_check_interface_support:
+        unsafe extern "system" fn(Raw, *const u8, *mut u8) -> i32,
+    pub(crate) adapter1_get_desc1: unsafe extern "system" fn(Raw, *mut u8) -> i32,
 }
 
 // SAFETY: `Adapter1Table` lays out `IDXGIAdapter1` as the metadata orders its methods, after IUnknown's three; its objects
@@ -59,17 +67,21 @@ unsafe impl Interface for Adapter1Table {
 
 /// `IDXGIAdapter2`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Adapter2Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub adapter_enum_outputs: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub adapter_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub adapter_check_interface_support: unsafe extern "system" fn(Raw, *const u8, *mut u8) -> i32,
-    pub adapter1_get_desc1: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub adapter2_get_desc2: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+pub(crate) struct Adapter2Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) adapter_enum_outputs: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) adapter_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) adapter_check_interface_support:
+        unsafe extern "system" fn(Raw, *const u8, *mut u8) -> i32,
+    pub(crate) adapter1_get_desc1: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) adapter2_get_desc2: unsafe extern "system" fn(Raw, *mut u8) -> i32,
 }
 
 // SAFETY: `Adapter2Table` lays out `IDXGIAdapter2` as the metadata orders its methods, after IUnknown's three; its objects
@@ -86,26 +98,32 @@ unsafe impl Interface for Adapter2Table {
 
 /// `IDXGIAdapter3`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Adapter3Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub adapter_enum_outputs: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub adapter_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub adapter_check_interface_support: unsafe extern "system" fn(Raw, *const u8, *mut u8) -> i32,
-    pub adapter1_get_desc1: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub adapter2_get_desc2: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub adapter3_register_hardware_content_protection_teardown_status_event:
+pub(crate) struct Adapter3Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) adapter_enum_outputs: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) adapter_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) adapter_check_interface_support:
+        unsafe extern "system" fn(Raw, *const u8, *mut u8) -> i32,
+    pub(crate) adapter1_get_desc1: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) adapter2_get_desc2: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) adapter3_register_hardware_content_protection_teardown_status_event:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub adapter3_unregister_hardware_content_protection_teardown_status:
+    pub(crate) adapter3_unregister_hardware_content_protection_teardown_status:
         unsafe extern "system" fn(Raw, u32),
-    pub adapter3_query_video_memory_info: unsafe extern "system" fn(Raw, u32, i32, *mut u8) -> i32,
-    pub adapter3_set_video_memory_reservation: unsafe extern "system" fn(Raw, u32, i32, u64) -> i32,
-    pub adapter3_register_video_memory_budget_change_notification_event:
+    pub(crate) adapter3_query_video_memory_info:
+        unsafe extern "system" fn(Raw, u32, i32, *mut u8) -> i32,
+    pub(crate) adapter3_set_video_memory_reservation:
+        unsafe extern "system" fn(Raw, u32, i32, u64) -> i32,
+    pub(crate) adapter3_register_video_memory_budget_change_notification_event:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub adapter3_unregister_video_memory_budget_change_notification:
+    pub(crate) adapter3_unregister_video_memory_budget_change_notification:
         unsafe extern "system" fn(Raw, u32),
 }
 
@@ -167,9 +185,9 @@ unsafe impl Interface for Adapter4Table {
 
 /// `IDXGIDebug`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct DebugTable {
-    pub unknown: UnknownTable,
-    pub debug_report_live_objects:
+pub(crate) struct DebugTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) debug_report_live_objects:
         unsafe extern "system" fn(Raw, component_object_model_direct::GuidAbi, i32) -> i32,
 }
 
@@ -239,19 +257,22 @@ unsafe impl Interface for DecodeSwapChainTable {
 
 /// `IDXGIDevice`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct DeviceTable {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_get_adapter: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub device_create_surface:
+pub(crate) struct DeviceTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_get_adapter: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) device_create_surface:
         unsafe extern "system" fn(Raw, *const u8, u32, u32, *const u8, *mut Raw) -> i32,
-    pub device_query_resource_residency:
+    pub(crate) device_query_resource_residency:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, u32) -> i32,
-    pub device_set_gpu_thread_priority: unsafe extern "system" fn(Raw, i32) -> i32,
-    pub device_get_gpu_thread_priority: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) device_set_gpu_thread_priority: unsafe extern "system" fn(Raw, i32) -> i32,
+    pub(crate) device_get_gpu_thread_priority: unsafe extern "system" fn(Raw, *mut u8) -> i32,
 }
 
 // SAFETY: `DeviceTable` lays out `IDXGIDevice` as the metadata orders its methods, after IUnknown's three; its objects
@@ -268,21 +289,24 @@ unsafe impl Interface for DeviceTable {
 
 /// `IDXGIDevice1`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Device1Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_get_adapter: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub device_create_surface:
+pub(crate) struct Device1Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_get_adapter: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) device_create_surface:
         unsafe extern "system" fn(Raw, *const u8, u32, u32, *const u8, *mut Raw) -> i32,
-    pub device_query_resource_residency:
+    pub(crate) device_query_resource_residency:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, u32) -> i32,
-    pub device_set_gpu_thread_priority: unsafe extern "system" fn(Raw, i32) -> i32,
-    pub device_get_gpu_thread_priority: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub device1_set_maximum_frame_latency: unsafe extern "system" fn(Raw, u32) -> i32,
-    pub device1_get_maximum_frame_latency: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) device_set_gpu_thread_priority: unsafe extern "system" fn(Raw, i32) -> i32,
+    pub(crate) device_get_gpu_thread_priority: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) device1_set_maximum_frame_latency: unsafe extern "system" fn(Raw, u32) -> i32,
+    pub(crate) device1_get_maximum_frame_latency: unsafe extern "system" fn(Raw, *mut u8) -> i32,
 }
 
 // SAFETY: `Device1Table` lays out `IDXGIDevice1` as the metadata orders its methods, after IUnknown's three; its objects
@@ -299,24 +323,28 @@ unsafe impl Interface for Device1Table {
 
 /// `IDXGIDevice2`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Device2Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_get_adapter: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub device_create_surface:
+pub(crate) struct Device2Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_get_adapter: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) device_create_surface:
         unsafe extern "system" fn(Raw, *const u8, u32, u32, *const u8, *mut Raw) -> i32,
-    pub device_query_resource_residency:
+    pub(crate) device_query_resource_residency:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, u32) -> i32,
-    pub device_set_gpu_thread_priority: unsafe extern "system" fn(Raw, i32) -> i32,
-    pub device_get_gpu_thread_priority: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub device1_set_maximum_frame_latency: unsafe extern "system" fn(Raw, u32) -> i32,
-    pub device1_get_maximum_frame_latency: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub device2_offer_resources: unsafe extern "system" fn(Raw, u32, *const Raw, i32) -> i32,
-    pub device2_reclaim_resources: unsafe extern "system" fn(Raw, u32, *const Raw, *mut u8) -> i32,
-    pub device2_enqueue_set_event: unsafe extern "system" fn(Raw, usize) -> i32,
+    pub(crate) device_set_gpu_thread_priority: unsafe extern "system" fn(Raw, i32) -> i32,
+    pub(crate) device_get_gpu_thread_priority: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) device1_set_maximum_frame_latency: unsafe extern "system" fn(Raw, u32) -> i32,
+    pub(crate) device1_get_maximum_frame_latency: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) device2_offer_resources: unsafe extern "system" fn(Raw, u32, *const Raw, i32) -> i32,
+    pub(crate) device2_reclaim_resources:
+        unsafe extern "system" fn(Raw, u32, *const Raw, *mut u8) -> i32,
+    pub(crate) device2_enqueue_set_event: unsafe extern "system" fn(Raw, usize) -> i32,
 }
 
 // SAFETY: `Device2Table` lays out `IDXGIDevice2` as the metadata orders its methods, after IUnknown's three; its objects
@@ -333,25 +361,29 @@ unsafe impl Interface for Device2Table {
 
 /// `IDXGIDevice3`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Device3Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_get_adapter: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub device_create_surface:
+pub(crate) struct Device3Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_get_adapter: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) device_create_surface:
         unsafe extern "system" fn(Raw, *const u8, u32, u32, *const u8, *mut Raw) -> i32,
-    pub device_query_resource_residency:
+    pub(crate) device_query_resource_residency:
         unsafe extern "system" fn(Raw, *mut u8, *mut u8, u32) -> i32,
-    pub device_set_gpu_thread_priority: unsafe extern "system" fn(Raw, i32) -> i32,
-    pub device_get_gpu_thread_priority: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub device1_set_maximum_frame_latency: unsafe extern "system" fn(Raw, u32) -> i32,
-    pub device1_get_maximum_frame_latency: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub device2_offer_resources: unsafe extern "system" fn(Raw, u32, *const Raw, i32) -> i32,
-    pub device2_reclaim_resources: unsafe extern "system" fn(Raw, u32, *const Raw, *mut u8) -> i32,
-    pub device2_enqueue_set_event: unsafe extern "system" fn(Raw, usize) -> i32,
-    pub device3_trim: unsafe extern "system" fn(Raw),
+    pub(crate) device_set_gpu_thread_priority: unsafe extern "system" fn(Raw, i32) -> i32,
+    pub(crate) device_get_gpu_thread_priority: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) device1_set_maximum_frame_latency: unsafe extern "system" fn(Raw, u32) -> i32,
+    pub(crate) device1_get_maximum_frame_latency: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) device2_offer_resources: unsafe extern "system" fn(Raw, u32, *const Raw, i32) -> i32,
+    pub(crate) device2_reclaim_resources:
+        unsafe extern "system" fn(Raw, u32, *const Raw, *mut u8) -> i32,
+    pub(crate) device2_enqueue_set_event: unsafe extern "system" fn(Raw, usize) -> i32,
+    pub(crate) device3_trim: unsafe extern "system" fn(Raw),
 }
 
 // SAFETY: `Device3Table` lays out `IDXGIDevice3` as the metadata orders its methods, after IUnknown's three; its objects
@@ -405,13 +437,17 @@ unsafe impl Interface for Device4Table {
 
 /// `IDXGIDeviceSubObject`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct DeviceSubObjectTable {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_sub_object_get_device: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+pub(crate) struct DeviceSubObjectTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_sub_object_get_device:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
 }
 
 // SAFETY: `DeviceSubObjectTable` lays out `IDXGIDeviceSubObject` as the metadata orders its methods, after IUnknown's three; its objects
@@ -448,17 +484,22 @@ unsafe impl Interface for DisplayControlTable {
 
 /// `IDXGIFactory`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct FactoryTable {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
-    pub factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub factory_create_swap_chain: unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub factory_create_software_adapter: unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
+pub(crate) struct FactoryTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
+    pub(crate) factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) factory_create_swap_chain:
+        unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_create_software_adapter:
+        unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
 }
 
 // SAFETY: `FactoryTable` lays out `IDXGIFactory` as the metadata orders its methods, after IUnknown's three; its objects
@@ -475,19 +516,24 @@ unsafe impl Interface for FactoryTable {
 
 /// `IDXGIFactory1`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Factory1Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
-    pub factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub factory_create_swap_chain: unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub factory_create_software_adapter: unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
-    pub factory1_enum_adapters1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory1_is_current: unsafe extern "system" fn(Raw) -> i32,
+pub(crate) struct Factory1Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
+    pub(crate) factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) factory_create_swap_chain:
+        unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_create_software_adapter:
+        unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
+    pub(crate) factory1_enum_adapters1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory1_is_current: unsafe extern "system" fn(Raw) -> i32,
 }
 
 // SAFETY: `Factory1Table` lays out `IDXGIFactory1` as the metadata orders its methods, after IUnknown's three; its objects
@@ -504,37 +550,42 @@ unsafe impl Interface for Factory1Table {
 
 /// `IDXGIFactory2`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Factory2Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
-    pub factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub factory_create_swap_chain: unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub factory_create_software_adapter: unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
-    pub factory1_enum_adapters1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory1_is_current: unsafe extern "system" fn(Raw) -> i32,
-    pub factory2_is_windowed_stereo_enabled: unsafe extern "system" fn(Raw) -> i32,
-    pub factory2_create_swap_chain_for_hwnd:
+pub(crate) struct Factory2Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
+    pub(crate) factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) factory_create_swap_chain:
+        unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_create_software_adapter:
+        unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
+    pub(crate) factory1_enum_adapters1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory1_is_current: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) factory2_is_windowed_stereo_enabled: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) factory2_create_swap_chain_for_hwnd:
         unsafe extern "system" fn(Raw, Raw, usize, *const u8, *const u8, Raw, *mut Raw) -> i32,
-    pub factory2_create_swap_chain_for_core_window:
+    pub(crate) factory2_create_swap_chain_for_core_window:
         unsafe extern "system" fn(Raw, Raw, Raw, *const u8, Raw, *mut Raw) -> i32,
-    pub factory2_get_shared_resource_adapter_luid:
+    pub(crate) factory2_get_shared_resource_adapter_luid:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_register_stereo_status_window:
+    pub(crate) factory2_register_stereo_status_window:
         unsafe extern "system" fn(Raw, usize, u32, *mut u8) -> i32,
-    pub factory2_register_stereo_status_event:
+    pub(crate) factory2_register_stereo_status_event:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_unregister_stereo_status: unsafe extern "system" fn(Raw, u32),
-    pub factory2_register_occlusion_status_window:
+    pub(crate) factory2_unregister_stereo_status: unsafe extern "system" fn(Raw, u32),
+    pub(crate) factory2_register_occlusion_status_window:
         unsafe extern "system" fn(Raw, usize, u32, *mut u8) -> i32,
-    pub factory2_register_occlusion_status_event:
+    pub(crate) factory2_register_occlusion_status_event:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_unregister_occlusion_status: unsafe extern "system" fn(Raw, u32),
-    pub factory2_create_swap_chain_for_composition:
+    pub(crate) factory2_unregister_occlusion_status: unsafe extern "system" fn(Raw, u32),
+    pub(crate) factory2_create_swap_chain_for_composition:
         unsafe extern "system" fn(Raw, Raw, *const u8, Raw, *mut Raw) -> i32,
 }
 
@@ -552,39 +603,44 @@ unsafe impl Interface for Factory2Table {
 
 /// `IDXGIFactory3`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Factory3Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
-    pub factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub factory_create_swap_chain: unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub factory_create_software_adapter: unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
-    pub factory1_enum_adapters1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory1_is_current: unsafe extern "system" fn(Raw) -> i32,
-    pub factory2_is_windowed_stereo_enabled: unsafe extern "system" fn(Raw) -> i32,
-    pub factory2_create_swap_chain_for_hwnd:
+pub(crate) struct Factory3Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
+    pub(crate) factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) factory_create_swap_chain:
+        unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_create_software_adapter:
+        unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
+    pub(crate) factory1_enum_adapters1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory1_is_current: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) factory2_is_windowed_stereo_enabled: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) factory2_create_swap_chain_for_hwnd:
         unsafe extern "system" fn(Raw, Raw, usize, *const u8, *const u8, Raw, *mut Raw) -> i32,
-    pub factory2_create_swap_chain_for_core_window:
+    pub(crate) factory2_create_swap_chain_for_core_window:
         unsafe extern "system" fn(Raw, Raw, Raw, *const u8, Raw, *mut Raw) -> i32,
-    pub factory2_get_shared_resource_adapter_luid:
+    pub(crate) factory2_get_shared_resource_adapter_luid:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_register_stereo_status_window:
+    pub(crate) factory2_register_stereo_status_window:
         unsafe extern "system" fn(Raw, usize, u32, *mut u8) -> i32,
-    pub factory2_register_stereo_status_event:
+    pub(crate) factory2_register_stereo_status_event:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_unregister_stereo_status: unsafe extern "system" fn(Raw, u32),
-    pub factory2_register_occlusion_status_window:
+    pub(crate) factory2_unregister_stereo_status: unsafe extern "system" fn(Raw, u32),
+    pub(crate) factory2_register_occlusion_status_window:
         unsafe extern "system" fn(Raw, usize, u32, *mut u8) -> i32,
-    pub factory2_register_occlusion_status_event:
+    pub(crate) factory2_register_occlusion_status_event:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_unregister_occlusion_status: unsafe extern "system" fn(Raw, u32),
-    pub factory2_create_swap_chain_for_composition:
+    pub(crate) factory2_unregister_occlusion_status: unsafe extern "system" fn(Raw, u32),
+    pub(crate) factory2_create_swap_chain_for_composition:
         unsafe extern "system" fn(Raw, Raw, *const u8, Raw, *mut Raw) -> i32,
-    pub factory3_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) factory3_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
 }
 
 // SAFETY: `Factory3Table` lays out `IDXGIFactory3` as the metadata orders its methods, after IUnknown's three; its objects
@@ -601,41 +657,48 @@ unsafe impl Interface for Factory3Table {
 
 /// `IDXGIFactory4`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Factory4Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
-    pub factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub factory_create_swap_chain: unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub factory_create_software_adapter: unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
-    pub factory1_enum_adapters1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory1_is_current: unsafe extern "system" fn(Raw) -> i32,
-    pub factory2_is_windowed_stereo_enabled: unsafe extern "system" fn(Raw) -> i32,
-    pub factory2_create_swap_chain_for_hwnd:
+pub(crate) struct Factory4Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
+    pub(crate) factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) factory_create_swap_chain:
+        unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_create_software_adapter:
+        unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
+    pub(crate) factory1_enum_adapters1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory1_is_current: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) factory2_is_windowed_stereo_enabled: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) factory2_create_swap_chain_for_hwnd:
         unsafe extern "system" fn(Raw, Raw, usize, *const u8, *const u8, Raw, *mut Raw) -> i32,
-    pub factory2_create_swap_chain_for_core_window:
+    pub(crate) factory2_create_swap_chain_for_core_window:
         unsafe extern "system" fn(Raw, Raw, Raw, *const u8, Raw, *mut Raw) -> i32,
-    pub factory2_get_shared_resource_adapter_luid:
+    pub(crate) factory2_get_shared_resource_adapter_luid:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_register_stereo_status_window:
+    pub(crate) factory2_register_stereo_status_window:
         unsafe extern "system" fn(Raw, usize, u32, *mut u8) -> i32,
-    pub factory2_register_stereo_status_event:
+    pub(crate) factory2_register_stereo_status_event:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_unregister_stereo_status: unsafe extern "system" fn(Raw, u32),
-    pub factory2_register_occlusion_status_window:
+    pub(crate) factory2_unregister_stereo_status: unsafe extern "system" fn(Raw, u32),
+    pub(crate) factory2_register_occlusion_status_window:
         unsafe extern "system" fn(Raw, usize, u32, *mut u8) -> i32,
-    pub factory2_register_occlusion_status_event:
+    pub(crate) factory2_register_occlusion_status_event:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_unregister_occlusion_status: unsafe extern "system" fn(Raw, u32),
-    pub factory2_create_swap_chain_for_composition:
+    pub(crate) factory2_unregister_occlusion_status: unsafe extern "system" fn(Raw, u32),
+    pub(crate) factory2_create_swap_chain_for_composition:
         unsafe extern "system" fn(Raw, Raw, *const u8, Raw, *mut Raw) -> i32,
-    pub factory3_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
-    pub factory4_enum_adapter_by_luid: unsafe extern "system" fn(Raw, u64, *mut u8, *mut u8) -> i32,
-    pub factory4_enum_warp_adapter: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory3_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) factory4_enum_adapter_by_luid:
+        unsafe extern "system" fn(Raw, u64, *mut u8, *mut u8) -> i32,
+    pub(crate) factory4_enum_warp_adapter:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
 }
 
 // SAFETY: `Factory4Table` lays out `IDXGIFactory4` as the metadata orders its methods, after IUnknown's three; its objects
@@ -652,42 +715,50 @@ unsafe impl Interface for Factory4Table {
 
 /// `IDXGIFactory5`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Factory5Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
-    pub factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub factory_create_swap_chain: unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub factory_create_software_adapter: unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
-    pub factory1_enum_adapters1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory1_is_current: unsafe extern "system" fn(Raw) -> i32,
-    pub factory2_is_windowed_stereo_enabled: unsafe extern "system" fn(Raw) -> i32,
-    pub factory2_create_swap_chain_for_hwnd:
+pub(crate) struct Factory5Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
+    pub(crate) factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) factory_create_swap_chain:
+        unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_create_software_adapter:
+        unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
+    pub(crate) factory1_enum_adapters1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory1_is_current: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) factory2_is_windowed_stereo_enabled: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) factory2_create_swap_chain_for_hwnd:
         unsafe extern "system" fn(Raw, Raw, usize, *const u8, *const u8, Raw, *mut Raw) -> i32,
-    pub factory2_create_swap_chain_for_core_window:
+    pub(crate) factory2_create_swap_chain_for_core_window:
         unsafe extern "system" fn(Raw, Raw, Raw, *const u8, Raw, *mut Raw) -> i32,
-    pub factory2_get_shared_resource_adapter_luid:
+    pub(crate) factory2_get_shared_resource_adapter_luid:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_register_stereo_status_window:
+    pub(crate) factory2_register_stereo_status_window:
         unsafe extern "system" fn(Raw, usize, u32, *mut u8) -> i32,
-    pub factory2_register_stereo_status_event:
+    pub(crate) factory2_register_stereo_status_event:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_unregister_stereo_status: unsafe extern "system" fn(Raw, u32),
-    pub factory2_register_occlusion_status_window:
+    pub(crate) factory2_unregister_stereo_status: unsafe extern "system" fn(Raw, u32),
+    pub(crate) factory2_register_occlusion_status_window:
         unsafe extern "system" fn(Raw, usize, u32, *mut u8) -> i32,
-    pub factory2_register_occlusion_status_event:
+    pub(crate) factory2_register_occlusion_status_event:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_unregister_occlusion_status: unsafe extern "system" fn(Raw, u32),
-    pub factory2_create_swap_chain_for_composition:
+    pub(crate) factory2_unregister_occlusion_status: unsafe extern "system" fn(Raw, u32),
+    pub(crate) factory2_create_swap_chain_for_composition:
         unsafe extern "system" fn(Raw, Raw, *const u8, Raw, *mut Raw) -> i32,
-    pub factory3_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
-    pub factory4_enum_adapter_by_luid: unsafe extern "system" fn(Raw, u64, *mut u8, *mut u8) -> i32,
-    pub factory4_enum_warp_adapter: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub factory5_check_feature_support: unsafe extern "system" fn(Raw, i32, *mut u8, u32) -> i32,
+    pub(crate) factory3_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) factory4_enum_adapter_by_luid:
+        unsafe extern "system" fn(Raw, u64, *mut u8, *mut u8) -> i32,
+    pub(crate) factory4_enum_warp_adapter:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory5_check_feature_support:
+        unsafe extern "system" fn(Raw, i32, *mut u8, u32) -> i32,
 }
 
 // SAFETY: `Factory5Table` lays out `IDXGIFactory5` as the metadata orders its methods, after IUnknown's three; its objects
@@ -704,43 +775,51 @@ unsafe impl Interface for Factory5Table {
 
 /// `IDXGIFactory6`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Factory6Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
-    pub factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub factory_create_swap_chain: unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
-    pub factory_create_software_adapter: unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
-    pub factory1_enum_adapters1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
-    pub factory1_is_current: unsafe extern "system" fn(Raw) -> i32,
-    pub factory2_is_windowed_stereo_enabled: unsafe extern "system" fn(Raw) -> i32,
-    pub factory2_create_swap_chain_for_hwnd:
+pub(crate) struct Factory6Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_enum_adapters: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory_make_window_association: unsafe extern "system" fn(Raw, usize, u32) -> i32,
+    pub(crate) factory_get_window_association: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) factory_create_swap_chain:
+        unsafe extern "system" fn(Raw, Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory_create_software_adapter:
+        unsafe extern "system" fn(Raw, usize, *mut Raw) -> i32,
+    pub(crate) factory1_enum_adapters1: unsafe extern "system" fn(Raw, u32, *mut Raw) -> i32,
+    pub(crate) factory1_is_current: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) factory2_is_windowed_stereo_enabled: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) factory2_create_swap_chain_for_hwnd:
         unsafe extern "system" fn(Raw, Raw, usize, *const u8, *const u8, Raw, *mut Raw) -> i32,
-    pub factory2_create_swap_chain_for_core_window:
+    pub(crate) factory2_create_swap_chain_for_core_window:
         unsafe extern "system" fn(Raw, Raw, Raw, *const u8, Raw, *mut Raw) -> i32,
-    pub factory2_get_shared_resource_adapter_luid:
+    pub(crate) factory2_get_shared_resource_adapter_luid:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_register_stereo_status_window:
+    pub(crate) factory2_register_stereo_status_window:
         unsafe extern "system" fn(Raw, usize, u32, *mut u8) -> i32,
-    pub factory2_register_stereo_status_event:
+    pub(crate) factory2_register_stereo_status_event:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_unregister_stereo_status: unsafe extern "system" fn(Raw, u32),
-    pub factory2_register_occlusion_status_window:
+    pub(crate) factory2_unregister_stereo_status: unsafe extern "system" fn(Raw, u32),
+    pub(crate) factory2_register_occlusion_status_window:
         unsafe extern "system" fn(Raw, usize, u32, *mut u8) -> i32,
-    pub factory2_register_occlusion_status_event:
+    pub(crate) factory2_register_occlusion_status_event:
         unsafe extern "system" fn(Raw, usize, *mut u8) -> i32,
-    pub factory2_unregister_occlusion_status: unsafe extern "system" fn(Raw, u32),
-    pub factory2_create_swap_chain_for_composition:
+    pub(crate) factory2_unregister_occlusion_status: unsafe extern "system" fn(Raw, u32),
+    pub(crate) factory2_create_swap_chain_for_composition:
         unsafe extern "system" fn(Raw, Raw, *const u8, Raw, *mut Raw) -> i32,
-    pub factory3_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
-    pub factory4_enum_adapter_by_luid: unsafe extern "system" fn(Raw, u64, *mut u8, *mut u8) -> i32,
-    pub factory4_enum_warp_adapter: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub factory5_check_feature_support: unsafe extern "system" fn(Raw, i32, *mut u8, u32) -> i32,
-    pub factory6_enum_adapter_by_gpu_preference:
+    pub(crate) factory3_get_creation_flags: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) factory4_enum_adapter_by_luid:
+        unsafe extern "system" fn(Raw, u64, *mut u8, *mut u8) -> i32,
+    pub(crate) factory4_enum_warp_adapter:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) factory5_check_feature_support:
+        unsafe extern "system" fn(Raw, i32, *mut u8, u32) -> i32,
+    pub(crate) factory6_enum_adapter_by_gpu_preference:
         unsafe extern "system" fn(Raw, u32, i32, *const u8, *mut Raw) -> i32,
 }
 
@@ -986,12 +1065,15 @@ unsafe impl Interface for KeyedMutexTable {
 
 /// `IDXGIObject`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct ObjectTable {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+pub(crate) struct ObjectTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
 }
 
 // SAFETY: `ObjectTable` lays out `IDXGIObject` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1008,26 +1090,30 @@ unsafe impl Interface for ObjectTable {
 
 /// `IDXGIOutput`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct OutputTable {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub output_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_get_display_mode_list:
+pub(crate) struct OutputTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) output_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_get_display_mode_list:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8, *mut u8) -> i32,
-    pub output_find_closest_matching_mode:
+    pub(crate) output_find_closest_matching_mode:
         unsafe extern "system" fn(Raw, *const u8, *mut u8, Raw) -> i32,
-    pub output_wait_for_v_blank: unsafe extern "system" fn(Raw) -> i32,
-    pub output_take_ownership: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
-    pub output_release_ownership: unsafe extern "system" fn(Raw),
-    pub output_get_gamma_control_capabilities: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_set_gamma_control: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub output_get_gamma_control: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_set_display_surface: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output_get_display_surface_data: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_wait_for_v_blank: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) output_take_ownership: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
+    pub(crate) output_release_ownership: unsafe extern "system" fn(Raw),
+    pub(crate) output_get_gamma_control_capabilities:
+        unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_set_gamma_control: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) output_get_gamma_control: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_set_display_surface: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output_get_display_surface_data: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
 }
 
 // SAFETY: `OutputTable` lays out `IDXGIOutput` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1044,32 +1130,36 @@ unsafe impl Interface for OutputTable {
 
 /// `IDXGIOutput1`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Output1Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub output_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_get_display_mode_list:
+pub(crate) struct Output1Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) output_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_get_display_mode_list:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8, *mut u8) -> i32,
-    pub output_find_closest_matching_mode:
+    pub(crate) output_find_closest_matching_mode:
         unsafe extern "system" fn(Raw, *const u8, *mut u8, Raw) -> i32,
-    pub output_wait_for_v_blank: unsafe extern "system" fn(Raw) -> i32,
-    pub output_take_ownership: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
-    pub output_release_ownership: unsafe extern "system" fn(Raw),
-    pub output_get_gamma_control_capabilities: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_set_gamma_control: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub output_get_gamma_control: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_set_display_surface: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output_get_display_surface_data: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output1_get_display_mode_list1:
+    pub(crate) output_wait_for_v_blank: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) output_take_ownership: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
+    pub(crate) output_release_ownership: unsafe extern "system" fn(Raw),
+    pub(crate) output_get_gamma_control_capabilities:
+        unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_set_gamma_control: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) output_get_gamma_control: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_set_display_surface: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output_get_display_surface_data: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output1_get_display_mode_list1:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8, *mut u8) -> i32,
-    pub output1_find_closest_matching_mode1:
+    pub(crate) output1_find_closest_matching_mode1:
         unsafe extern "system" fn(Raw, *const u8, *mut u8, Raw) -> i32,
-    pub output1_get_display_surface_data1: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output1_duplicate_output: unsafe extern "system" fn(Raw, Raw, *mut Raw) -> i32,
+    pub(crate) output1_get_display_surface_data1: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output1_duplicate_output: unsafe extern "system" fn(Raw, Raw, *mut Raw) -> i32,
 }
 
 // SAFETY: `Output1Table` lays out `IDXGIOutput1` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1086,33 +1176,37 @@ unsafe impl Interface for Output1Table {
 
 /// `IDXGIOutput2`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Output2Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub output_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_get_display_mode_list:
+pub(crate) struct Output2Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) output_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_get_display_mode_list:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8, *mut u8) -> i32,
-    pub output_find_closest_matching_mode:
+    pub(crate) output_find_closest_matching_mode:
         unsafe extern "system" fn(Raw, *const u8, *mut u8, Raw) -> i32,
-    pub output_wait_for_v_blank: unsafe extern "system" fn(Raw) -> i32,
-    pub output_take_ownership: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
-    pub output_release_ownership: unsafe extern "system" fn(Raw),
-    pub output_get_gamma_control_capabilities: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_set_gamma_control: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub output_get_gamma_control: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_set_display_surface: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output_get_display_surface_data: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output1_get_display_mode_list1:
+    pub(crate) output_wait_for_v_blank: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) output_take_ownership: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
+    pub(crate) output_release_ownership: unsafe extern "system" fn(Raw),
+    pub(crate) output_get_gamma_control_capabilities:
+        unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_set_gamma_control: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) output_get_gamma_control: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_set_display_surface: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output_get_display_surface_data: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output1_get_display_mode_list1:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8, *mut u8) -> i32,
-    pub output1_find_closest_matching_mode1:
+    pub(crate) output1_find_closest_matching_mode1:
         unsafe extern "system" fn(Raw, *const u8, *mut u8, Raw) -> i32,
-    pub output1_get_display_surface_data1: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output1_duplicate_output: unsafe extern "system" fn(Raw, Raw, *mut Raw) -> i32,
-    pub output2_supports_overlays: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) output1_get_display_surface_data1: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output1_duplicate_output: unsafe extern "system" fn(Raw, Raw, *mut Raw) -> i32,
+    pub(crate) output2_supports_overlays: unsafe extern "system" fn(Raw) -> i32,
 }
 
 // SAFETY: `Output2Table` lays out `IDXGIOutput2` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1129,34 +1223,39 @@ unsafe impl Interface for Output2Table {
 
 /// `IDXGIOutput3`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Output3Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub output_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_get_display_mode_list:
+pub(crate) struct Output3Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) output_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_get_display_mode_list:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8, *mut u8) -> i32,
-    pub output_find_closest_matching_mode:
+    pub(crate) output_find_closest_matching_mode:
         unsafe extern "system" fn(Raw, *const u8, *mut u8, Raw) -> i32,
-    pub output_wait_for_v_blank: unsafe extern "system" fn(Raw) -> i32,
-    pub output_take_ownership: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
-    pub output_release_ownership: unsafe extern "system" fn(Raw),
-    pub output_get_gamma_control_capabilities: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_set_gamma_control: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub output_get_gamma_control: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_set_display_surface: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output_get_display_surface_data: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output1_get_display_mode_list1:
+    pub(crate) output_wait_for_v_blank: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) output_take_ownership: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
+    pub(crate) output_release_ownership: unsafe extern "system" fn(Raw),
+    pub(crate) output_get_gamma_control_capabilities:
+        unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_set_gamma_control: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) output_get_gamma_control: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_set_display_surface: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output_get_display_surface_data: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output1_get_display_mode_list1:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8, *mut u8) -> i32,
-    pub output1_find_closest_matching_mode1:
+    pub(crate) output1_find_closest_matching_mode1:
         unsafe extern "system" fn(Raw, *const u8, *mut u8, Raw) -> i32,
-    pub output1_get_display_surface_data1: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output1_duplicate_output: unsafe extern "system" fn(Raw, Raw, *mut Raw) -> i32,
-    pub output2_supports_overlays: unsafe extern "system" fn(Raw) -> i32,
-    pub output3_check_overlay_support: unsafe extern "system" fn(Raw, i32, Raw, *mut u8) -> i32,
+    pub(crate) output1_get_display_surface_data1: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output1_duplicate_output: unsafe extern "system" fn(Raw, Raw, *mut Raw) -> i32,
+    pub(crate) output2_supports_overlays: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) output3_check_overlay_support:
+        unsafe extern "system" fn(Raw, i32, Raw, *mut u8) -> i32,
 }
 
 // SAFETY: `Output3Table` lays out `IDXGIOutput3` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1173,35 +1272,40 @@ unsafe impl Interface for Output3Table {
 
 /// `IDXGIOutput4`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Output4Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub output_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_get_display_mode_list:
+pub(crate) struct Output4Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) output_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_get_display_mode_list:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8, *mut u8) -> i32,
-    pub output_find_closest_matching_mode:
+    pub(crate) output_find_closest_matching_mode:
         unsafe extern "system" fn(Raw, *const u8, *mut u8, Raw) -> i32,
-    pub output_wait_for_v_blank: unsafe extern "system" fn(Raw) -> i32,
-    pub output_take_ownership: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
-    pub output_release_ownership: unsafe extern "system" fn(Raw),
-    pub output_get_gamma_control_capabilities: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_set_gamma_control: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub output_get_gamma_control: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_set_display_surface: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output_get_display_surface_data: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output1_get_display_mode_list1:
+    pub(crate) output_wait_for_v_blank: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) output_take_ownership: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
+    pub(crate) output_release_ownership: unsafe extern "system" fn(Raw),
+    pub(crate) output_get_gamma_control_capabilities:
+        unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_set_gamma_control: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) output_get_gamma_control: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_set_display_surface: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output_get_display_surface_data: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output1_get_display_mode_list1:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8, *mut u8) -> i32,
-    pub output1_find_closest_matching_mode1:
+    pub(crate) output1_find_closest_matching_mode1:
         unsafe extern "system" fn(Raw, *const u8, *mut u8, Raw) -> i32,
-    pub output1_get_display_surface_data1: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output1_duplicate_output: unsafe extern "system" fn(Raw, Raw, *mut Raw) -> i32,
-    pub output2_supports_overlays: unsafe extern "system" fn(Raw) -> i32,
-    pub output3_check_overlay_support: unsafe extern "system" fn(Raw, i32, Raw, *mut u8) -> i32,
-    pub output4_check_overlay_color_space_support:
+    pub(crate) output1_get_display_surface_data1: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output1_duplicate_output: unsafe extern "system" fn(Raw, Raw, *mut Raw) -> i32,
+    pub(crate) output2_supports_overlays: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) output3_check_overlay_support:
+        unsafe extern "system" fn(Raw, i32, Raw, *mut u8) -> i32,
+    pub(crate) output4_check_overlay_color_space_support:
         unsafe extern "system" fn(Raw, i32, i32, Raw, *mut u8) -> i32,
 }
 
@@ -1219,37 +1323,42 @@ unsafe impl Interface for Output4Table {
 
 /// `IDXGIOutput5`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Output5Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub output_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_get_display_mode_list:
+pub(crate) struct Output5Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) output_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_get_display_mode_list:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8, *mut u8) -> i32,
-    pub output_find_closest_matching_mode:
+    pub(crate) output_find_closest_matching_mode:
         unsafe extern "system" fn(Raw, *const u8, *mut u8, Raw) -> i32,
-    pub output_wait_for_v_blank: unsafe extern "system" fn(Raw) -> i32,
-    pub output_take_ownership: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
-    pub output_release_ownership: unsafe extern "system" fn(Raw),
-    pub output_get_gamma_control_capabilities: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_set_gamma_control: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub output_get_gamma_control: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output_set_display_surface: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output_get_display_surface_data: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub output1_get_display_mode_list1:
+    pub(crate) output_wait_for_v_blank: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) output_take_ownership: unsafe extern "system" fn(Raw, Raw, i32) -> i32,
+    pub(crate) output_release_ownership: unsafe extern "system" fn(Raw),
+    pub(crate) output_get_gamma_control_capabilities:
+        unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_set_gamma_control: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) output_get_gamma_control: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output_set_display_surface: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output_get_display_surface_data: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) output1_get_display_mode_list1:
         unsafe extern "system" fn(Raw, i32, u32, *mut u8, *mut u8) -> i32,
-    pub output1_find_closest_matching_mode1:
+    pub(crate) output1_find_closest_matching_mode1:
         unsafe extern "system" fn(Raw, *const u8, *mut u8, Raw) -> i32,
-    pub output1_get_display_surface_data1: unsafe extern "system" fn(Raw, Raw) -> i32,
-    pub output1_duplicate_output: unsafe extern "system" fn(Raw, Raw, *mut Raw) -> i32,
-    pub output2_supports_overlays: unsafe extern "system" fn(Raw) -> i32,
-    pub output3_check_overlay_support: unsafe extern "system" fn(Raw, i32, Raw, *mut u8) -> i32,
-    pub output4_check_overlay_color_space_support:
+    pub(crate) output1_get_display_surface_data1: unsafe extern "system" fn(Raw, Raw) -> i32,
+    pub(crate) output1_duplicate_output: unsafe extern "system" fn(Raw, Raw, *mut Raw) -> i32,
+    pub(crate) output2_supports_overlays: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) output3_check_overlay_support:
+        unsafe extern "system" fn(Raw, i32, Raw, *mut u8) -> i32,
+    pub(crate) output4_check_overlay_color_space_support:
         unsafe extern "system" fn(Raw, i32, i32, Raw, *mut u8) -> i32,
-    pub output5_duplicate_output1:
+    pub(crate) output5_duplicate_output1:
         unsafe extern "system" fn(Raw, Raw, u32, u32, *const u8, *mut Raw) -> i32,
 }
 
@@ -1361,17 +1470,21 @@ unsafe impl Interface for OutputDuplicationTable {
 
 /// `IDXGIResource`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct ResourceTable {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_sub_object_get_device: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub resource_get_shared_handle: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub resource_get_usage: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub resource_set_eviction_priority: unsafe extern "system" fn(Raw, u32) -> i32,
-    pub resource_get_eviction_priority: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+pub(crate) struct ResourceTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_sub_object_get_device:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) resource_get_shared_handle: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) resource_get_usage: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) resource_set_eviction_priority: unsafe extern "system" fn(Raw, u32) -> i32,
+    pub(crate) resource_get_eviction_priority: unsafe extern "system" fn(Raw, *mut u8) -> i32,
 }
 
 // SAFETY: `ResourceTable` lays out `IDXGIResource` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1418,16 +1531,20 @@ unsafe impl Interface for Resource1Table {
 
 /// `IDXGISurface`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct SurfaceTable {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_sub_object_get_device: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub surface_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub surface_map: unsafe extern "system" fn(Raw, *mut u8, u32) -> i32,
-    pub surface_unmap: unsafe extern "system" fn(Raw) -> i32,
+pub(crate) struct SurfaceTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_sub_object_get_device:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) surface_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) surface_map: unsafe extern "system" fn(Raw, *mut u8, u32) -> i32,
+    pub(crate) surface_unmap: unsafe extern "system" fn(Raw) -> i32,
 }
 
 // SAFETY: `SurfaceTable` lays out `IDXGISurface` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1444,18 +1561,22 @@ unsafe impl Interface for SurfaceTable {
 
 /// `IDXGISurface1`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct Surface1Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_sub_object_get_device: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub surface_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub surface_map: unsafe extern "system" fn(Raw, *mut u8, u32) -> i32,
-    pub surface_unmap: unsafe extern "system" fn(Raw) -> i32,
-    pub surface1_get_dc: unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
-    pub surface1_release_dc: unsafe extern "system" fn(Raw, *const u8) -> i32,
+pub(crate) struct Surface1Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_sub_object_get_device:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) surface_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) surface_map: unsafe extern "system" fn(Raw, *mut u8, u32) -> i32,
+    pub(crate) surface_unmap: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) surface1_get_dc: unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
+    pub(crate) surface1_release_dc: unsafe extern "system" fn(Raw, *const u8) -> i32,
 }
 
 // SAFETY: `Surface1Table` lays out `IDXGISurface1` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1501,23 +1622,30 @@ unsafe impl Interface for Surface2Table {
 
 /// `IDXGISwapChain`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct SwapChainTable {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_sub_object_get_device: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub swap_chain_present: unsafe extern "system" fn(Raw, u32, u32) -> i32,
-    pub swap_chain_get_buffer: unsafe extern "system" fn(Raw, u32, *const u8, *mut Raw) -> i32,
-    pub swap_chain_set_fullscreen_state: unsafe extern "system" fn(Raw, i32, Raw) -> i32,
-    pub swap_chain_get_fullscreen_state: unsafe extern "system" fn(Raw, *mut u8, *mut Raw) -> i32,
-    pub swap_chain_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain_resize_buffers: unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32) -> i32,
-    pub swap_chain_resize_target: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub swap_chain_get_containing_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub swap_chain_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain_get_last_present_count: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+pub(crate) struct SwapChainTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_sub_object_get_device:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) swap_chain_present: unsafe extern "system" fn(Raw, u32, u32) -> i32,
+    pub(crate) swap_chain_get_buffer:
+        unsafe extern "system" fn(Raw, u32, *const u8, *mut Raw) -> i32,
+    pub(crate) swap_chain_set_fullscreen_state: unsafe extern "system" fn(Raw, i32, Raw) -> i32,
+    pub(crate) swap_chain_get_fullscreen_state:
+        unsafe extern "system" fn(Raw, *mut u8, *mut Raw) -> i32,
+    pub(crate) swap_chain_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain_resize_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32) -> i32,
+    pub(crate) swap_chain_resize_target: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) swap_chain_get_containing_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) swap_chain_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain_get_last_present_count: unsafe extern "system" fn(Raw, *mut u8) -> i32,
 }
 
 // SAFETY: `SwapChainTable` lays out `IDXGISwapChain` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1534,34 +1662,42 @@ unsafe impl Interface for SwapChainTable {
 
 /// `IDXGISwapChain1`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct SwapChain1Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_sub_object_get_device: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub swap_chain_present: unsafe extern "system" fn(Raw, u32, u32) -> i32,
-    pub swap_chain_get_buffer: unsafe extern "system" fn(Raw, u32, *const u8, *mut Raw) -> i32,
-    pub swap_chain_set_fullscreen_state: unsafe extern "system" fn(Raw, i32, Raw) -> i32,
-    pub swap_chain_get_fullscreen_state: unsafe extern "system" fn(Raw, *mut u8, *mut Raw) -> i32,
-    pub swap_chain_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain_resize_buffers: unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32) -> i32,
-    pub swap_chain_resize_target: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub swap_chain_get_containing_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub swap_chain_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain_get_last_present_count: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_get_desc1: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_get_fullscreen_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_get_hwnd: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_get_core_window: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub swap_chain1_present1: unsafe extern "system" fn(Raw, u32, u32, *mut u8) -> i32,
-    pub swap_chain1_is_temporary_mono_supported: unsafe extern "system" fn(Raw) -> i32,
-    pub swap_chain1_get_restrict_to_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub swap_chain1_set_background_color: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub swap_chain1_get_background_color: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_set_rotation: unsafe extern "system" fn(Raw, i32) -> i32,
-    pub swap_chain1_get_rotation: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+pub(crate) struct SwapChain1Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_sub_object_get_device:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) swap_chain_present: unsafe extern "system" fn(Raw, u32, u32) -> i32,
+    pub(crate) swap_chain_get_buffer:
+        unsafe extern "system" fn(Raw, u32, *const u8, *mut Raw) -> i32,
+    pub(crate) swap_chain_set_fullscreen_state: unsafe extern "system" fn(Raw, i32, Raw) -> i32,
+    pub(crate) swap_chain_get_fullscreen_state:
+        unsafe extern "system" fn(Raw, *mut u8, *mut Raw) -> i32,
+    pub(crate) swap_chain_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain_resize_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32) -> i32,
+    pub(crate) swap_chain_resize_target: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) swap_chain_get_containing_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) swap_chain_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain_get_last_present_count: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_get_desc1: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_get_fullscreen_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_get_hwnd: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_get_core_window:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) swap_chain1_present1: unsafe extern "system" fn(Raw, u32, u32, *mut u8) -> i32,
+    pub(crate) swap_chain1_is_temporary_mono_supported: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) swap_chain1_get_restrict_to_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) swap_chain1_set_background_color: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) swap_chain1_get_background_color: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_set_rotation: unsafe extern "system" fn(Raw, i32) -> i32,
+    pub(crate) swap_chain1_get_rotation: unsafe extern "system" fn(Raw, *mut u8) -> i32,
 }
 
 // SAFETY: `SwapChain1Table` lays out `IDXGISwapChain1` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1578,41 +1714,51 @@ unsafe impl Interface for SwapChain1Table {
 
 /// `IDXGISwapChain2`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct SwapChain2Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_sub_object_get_device: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub swap_chain_present: unsafe extern "system" fn(Raw, u32, u32) -> i32,
-    pub swap_chain_get_buffer: unsafe extern "system" fn(Raw, u32, *const u8, *mut Raw) -> i32,
-    pub swap_chain_set_fullscreen_state: unsafe extern "system" fn(Raw, i32, Raw) -> i32,
-    pub swap_chain_get_fullscreen_state: unsafe extern "system" fn(Raw, *mut u8, *mut Raw) -> i32,
-    pub swap_chain_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain_resize_buffers: unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32) -> i32,
-    pub swap_chain_resize_target: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub swap_chain_get_containing_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub swap_chain_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain_get_last_present_count: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_get_desc1: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_get_fullscreen_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_get_hwnd: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_get_core_window: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub swap_chain1_present1: unsafe extern "system" fn(Raw, u32, u32, *mut u8) -> i32,
-    pub swap_chain1_is_temporary_mono_supported: unsafe extern "system" fn(Raw) -> i32,
-    pub swap_chain1_get_restrict_to_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub swap_chain1_set_background_color: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub swap_chain1_get_background_color: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_set_rotation: unsafe extern "system" fn(Raw, i32) -> i32,
-    pub swap_chain1_get_rotation: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain2_set_source_size: unsafe extern "system" fn(Raw, u32, u32) -> i32,
-    pub swap_chain2_get_source_size: unsafe extern "system" fn(Raw, *mut u8, *mut u8) -> i32,
-    pub swap_chain2_set_maximum_frame_latency: unsafe extern "system" fn(Raw, u32) -> i32,
-    pub swap_chain2_get_maximum_frame_latency: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain2_get_frame_latency_waitable_object: unsafe extern "system" fn(Raw) -> usize,
-    pub swap_chain2_set_matrix_transform: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub swap_chain2_get_matrix_transform: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+pub(crate) struct SwapChain2Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_sub_object_get_device:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) swap_chain_present: unsafe extern "system" fn(Raw, u32, u32) -> i32,
+    pub(crate) swap_chain_get_buffer:
+        unsafe extern "system" fn(Raw, u32, *const u8, *mut Raw) -> i32,
+    pub(crate) swap_chain_set_fullscreen_state: unsafe extern "system" fn(Raw, i32, Raw) -> i32,
+    pub(crate) swap_chain_get_fullscreen_state:
+        unsafe extern "system" fn(Raw, *mut u8, *mut Raw) -> i32,
+    pub(crate) swap_chain_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain_resize_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32) -> i32,
+    pub(crate) swap_chain_resize_target: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) swap_chain_get_containing_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) swap_chain_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain_get_last_present_count: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_get_desc1: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_get_fullscreen_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_get_hwnd: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_get_core_window:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) swap_chain1_present1: unsafe extern "system" fn(Raw, u32, u32, *mut u8) -> i32,
+    pub(crate) swap_chain1_is_temporary_mono_supported: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) swap_chain1_get_restrict_to_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) swap_chain1_set_background_color: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) swap_chain1_get_background_color: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_set_rotation: unsafe extern "system" fn(Raw, i32) -> i32,
+    pub(crate) swap_chain1_get_rotation: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain2_set_source_size: unsafe extern "system" fn(Raw, u32, u32) -> i32,
+    pub(crate) swap_chain2_get_source_size: unsafe extern "system" fn(Raw, *mut u8, *mut u8) -> i32,
+    pub(crate) swap_chain2_set_maximum_frame_latency: unsafe extern "system" fn(Raw, u32) -> i32,
+    pub(crate) swap_chain2_get_maximum_frame_latency:
+        unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain2_get_frame_latency_waitable_object:
+        unsafe extern "system" fn(Raw) -> usize,
+    pub(crate) swap_chain2_set_matrix_transform: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) swap_chain2_get_matrix_transform: unsafe extern "system" fn(Raw, *mut u8) -> i32,
 }
 
 // SAFETY: `SwapChain2Table` lays out `IDXGISwapChain2` as the metadata orders its methods, after IUnknown's three; its objects
@@ -1629,45 +1775,56 @@ unsafe impl Interface for SwapChain2Table {
 
 /// `IDXGISwapChain3`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct SwapChain3Table {
-    pub unknown: UnknownTable,
-    pub object_set_private_data: unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
-    pub object_set_private_data_interface: unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
-    pub object_get_private_data: unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
-    pub object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub device_sub_object_get_device: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub swap_chain_present: unsafe extern "system" fn(Raw, u32, u32) -> i32,
-    pub swap_chain_get_buffer: unsafe extern "system" fn(Raw, u32, *const u8, *mut Raw) -> i32,
-    pub swap_chain_set_fullscreen_state: unsafe extern "system" fn(Raw, i32, Raw) -> i32,
-    pub swap_chain_get_fullscreen_state: unsafe extern "system" fn(Raw, *mut u8, *mut Raw) -> i32,
-    pub swap_chain_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain_resize_buffers: unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32) -> i32,
-    pub swap_chain_resize_target: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub swap_chain_get_containing_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub swap_chain_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain_get_last_present_count: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_get_desc1: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_get_fullscreen_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_get_hwnd: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_get_core_window: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
-    pub swap_chain1_present1: unsafe extern "system" fn(Raw, u32, u32, *mut u8) -> i32,
-    pub swap_chain1_is_temporary_mono_supported: unsafe extern "system" fn(Raw) -> i32,
-    pub swap_chain1_get_restrict_to_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
-    pub swap_chain1_set_background_color: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub swap_chain1_get_background_color: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain1_set_rotation: unsafe extern "system" fn(Raw, i32) -> i32,
-    pub swap_chain1_get_rotation: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain2_set_source_size: unsafe extern "system" fn(Raw, u32, u32) -> i32,
-    pub swap_chain2_get_source_size: unsafe extern "system" fn(Raw, *mut u8, *mut u8) -> i32,
-    pub swap_chain2_set_maximum_frame_latency: unsafe extern "system" fn(Raw, u32) -> i32,
-    pub swap_chain2_get_maximum_frame_latency: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain2_get_frame_latency_waitable_object: unsafe extern "system" fn(Raw) -> usize,
-    pub swap_chain2_set_matrix_transform: unsafe extern "system" fn(Raw, *const u8) -> i32,
-    pub swap_chain2_get_matrix_transform: unsafe extern "system" fn(Raw, *mut u8) -> i32,
-    pub swap_chain3_get_current_back_buffer_index: unsafe extern "system" fn(Raw) -> u32,
-    pub swap_chain3_check_color_space_support: unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
-    pub swap_chain3_set_color_space1: unsafe extern "system" fn(Raw, i32) -> i32,
-    pub swap_chain3_resize_buffers1:
+pub(crate) struct SwapChain3Table {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) object_set_private_data:
+        unsafe extern "system" fn(Raw, *const u8, u32, *const u8) -> i32,
+    pub(crate) object_set_private_data_interface:
+        unsafe extern "system" fn(Raw, *const u8, Raw) -> i32,
+    pub(crate) object_get_private_data:
+        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+    pub(crate) object_get_parent: unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) device_sub_object_get_device:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) swap_chain_present: unsafe extern "system" fn(Raw, u32, u32) -> i32,
+    pub(crate) swap_chain_get_buffer:
+        unsafe extern "system" fn(Raw, u32, *const u8, *mut Raw) -> i32,
+    pub(crate) swap_chain_set_fullscreen_state: unsafe extern "system" fn(Raw, i32, Raw) -> i32,
+    pub(crate) swap_chain_get_fullscreen_state:
+        unsafe extern "system" fn(Raw, *mut u8, *mut Raw) -> i32,
+    pub(crate) swap_chain_get_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain_resize_buffers:
+        unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32) -> i32,
+    pub(crate) swap_chain_resize_target: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) swap_chain_get_containing_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) swap_chain_get_frame_statistics: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain_get_last_present_count: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_get_desc1: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_get_fullscreen_desc: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_get_hwnd: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_get_core_window:
+        unsafe extern "system" fn(Raw, *const u8, *mut Raw) -> i32,
+    pub(crate) swap_chain1_present1: unsafe extern "system" fn(Raw, u32, u32, *mut u8) -> i32,
+    pub(crate) swap_chain1_is_temporary_mono_supported: unsafe extern "system" fn(Raw) -> i32,
+    pub(crate) swap_chain1_get_restrict_to_output: unsafe extern "system" fn(Raw, *mut Raw) -> i32,
+    pub(crate) swap_chain1_set_background_color: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) swap_chain1_get_background_color: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain1_set_rotation: unsafe extern "system" fn(Raw, i32) -> i32,
+    pub(crate) swap_chain1_get_rotation: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain2_set_source_size: unsafe extern "system" fn(Raw, u32, u32) -> i32,
+    pub(crate) swap_chain2_get_source_size: unsafe extern "system" fn(Raw, *mut u8, *mut u8) -> i32,
+    pub(crate) swap_chain2_set_maximum_frame_latency: unsafe extern "system" fn(Raw, u32) -> i32,
+    pub(crate) swap_chain2_get_maximum_frame_latency:
+        unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain2_get_frame_latency_waitable_object:
+        unsafe extern "system" fn(Raw) -> usize,
+    pub(crate) swap_chain2_set_matrix_transform: unsafe extern "system" fn(Raw, *const u8) -> i32,
+    pub(crate) swap_chain2_get_matrix_transform: unsafe extern "system" fn(Raw, *mut u8) -> i32,
+    pub(crate) swap_chain3_get_current_back_buffer_index: unsafe extern "system" fn(Raw) -> u32,
+    pub(crate) swap_chain3_check_color_space_support:
+        unsafe extern "system" fn(Raw, i32, *mut u8) -> i32,
+    pub(crate) swap_chain3_set_color_space1: unsafe extern "system" fn(Raw, i32) -> i32,
+    pub(crate) swap_chain3_resize_buffers1:
         unsafe extern "system" fn(Raw, u32, u32, u32, i32, u32, *mut u8, *mut u8) -> i32,
 }
 
