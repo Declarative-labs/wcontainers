@@ -64,6 +64,7 @@ use wcontainers_processor_architecture_arm64::step::{
     matches_any, operation_effect, raised, stated_applied,
 };
 use wcontainers_processor_architecture_arm64::LoadStoreChoices;
+use wcontainers_processor_architecture_arm64::system_register::SystemRegisterChoices;
 use wcontainers_processor_architecture_arm64::load_store::{
     LoadStoreOperation, decoded_load_store, load_store_outcome, only_registers_changed, register_view,
 };
@@ -88,9 +89,9 @@ pub open spec fn listed_fixed(j: int) -> FixedBits {
     if j < row_count() { row_fixed(j) } else { access_fixed(j - row_count()) }
 }
 
-/// The chip's choices for the cases the manual leaves open in loads and stores, by their fixed bits (the model's
-/// `decided`).
-pub type Decided = Seq<(FixedBits, LoadStoreChoices)>;
+/// What the chip decides where the manual leaves it open: the loads' and stores' open cases, by their fixed bits (the
+/// model's `decided`), and the values of its system registers where it states them (the model's `system`).
+pub type Decided = (Seq<(FixedBits, LoadStoreChoices)>, Option<SystemRegisterChoices>);
 
 /// The model's memory: each address's byte and permission (the processor-architecture interface's `Memory`).
 pub type GuestMemory = spec_fn(u64) -> (u8, PagePermission);
@@ -140,7 +141,7 @@ pub open spec fn listed_step(
     after_memory: GuestMemory,
 ) -> bool {
     match first_decoded(listed(), w, 0) {
-        Some(i) => is_applied(lacking, decided, i, p, memory, w, q, after_memory),
+        Some(i) => is_applied(lacking, decided.0, decided.1, i, p, memory, w, q, after_memory),
         None => false,
     }
 }
@@ -230,9 +231,9 @@ pub open spec fn access_applied(
     after: Processor<Infallible>,
     after_memory: GuestMemory,
 ) -> bool {
-    &&& decided_choices(decided, access_fixed(a), 0) is Some
+    &&& decided_choices(decided.0, access_fixed(a), 0) is Some
     &&& is_loaded_or_stored(
-        load_store_outcome(before, memory, w, access_operands(a), decoded_load_store(access_fixed(a))->Some_0, decided_choices(decided, access_fixed(a), 0)->Some_0),
+        load_store_outcome(before, memory, w, access_operands(a), decoded_load_store(access_fixed(a))->Some_0, decided_choices(decided.0, access_fixed(a), 0)->Some_0),
         before,
         memory,
         after,
@@ -245,7 +246,7 @@ pub open spec fn access_applied(
 /// instruction exactly the words holding its fixed bits is arm_access_rows.rs's [`lemma_access_decodes`].)
 pub open spec fn access_meaning(a: int) -> bool {
     forall|lacking: Seq<FixedBits>, decided: Decided, before: Processor<Infallible>, memory: GuestMemory, w: u32, after: Processor<Infallible>, after_memory: GuestMemory|
-        #[trigger] is_applied(lacking, decided, access_instruction(a), before, memory, w, after, after_memory)
+        #[trigger] is_applied(lacking, decided.0, decided.1, access_instruction(a), before, memory, w, after, after_memory)
             == if !lacks(lacking, access_fixed(a)) && !matches_any(access_reserved(a), w) {
                 access_applied(decided, a, before, memory, w, after, after_memory)
             } else {
@@ -329,7 +330,7 @@ pub open spec fn writes_only_rd(operands: Seq<Operand>) -> bool
 pub open spec fn row_meaning(j: int) -> bool {
     let i = row_instruction(j);
     &&& forall|lacking: Seq<FixedBits>, decided: Decided, before: Processor<Infallible>, memory: GuestMemory, w: u32, after: Processor<Infallible>, after_memory: GuestMemory|
-        #[trigger] is_applied(lacking, decided, i, before, memory, w, after, after_memory)
+        #[trigger] is_applied(lacking, decided.0, decided.1, i, before, memory, w, after, after_memory)
             == (after_memory == memory && row_applied(lacking, j, before, w, after))
     &&& !row_is_branch(j) ==> writes_only_rd(row_operands(j))
 }
@@ -898,7 +899,7 @@ pub proof fn lemma_access_step(
 {
     lemma_access_listed(lacking, decided, p, w, a);
     if !lacks(lacking, access_fixed(a)) && !matches_any(access_reserved(a), w) {
-        let choices = decided_choices(decided, access_fixed(a), 0)->Some_0;
+        let choices = decided_choices(decided.0, access_fixed(a), 0)->Some_0;
         lemma_outcome_frame(p, memory, memory, w, access_operands(a), access_operation(a), choices);
     }
 }
@@ -931,7 +932,7 @@ pub proof fn lemma_access_same(
     lemma_access_listed(lacking, decided, p, w, a);
     let r = touched(p, w);
     if !lacks(lacking, access_fixed(a)) && !matches_any(access_reserved(a), w) {
-        let choices = decided_choices(decided, access_fixed(a), 0)->Some_0;
+        let choices = decided_choices(decided.0, access_fixed(a), 0)->Some_0;
         let operation = access_operation(a);
         lemma_outcome_frame(p, one, other, w, access_operands(a), operation, choices);
         let e = load_store_outcome(p, one, w, access_operands(a), operation, choices);

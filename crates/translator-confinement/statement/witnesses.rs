@@ -76,7 +76,7 @@ pub open spec fn process_exit_descs() -> Seq<ProcessDesc> {
 /// it as handed on, and a machine is handed to it. And so it is confined and chained.
 pub proof fn the_arm_way_s_hypotheses_hold(decided: Decided)
     requires
-        decided_choices(decided, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
+        decided_choices(decided.0, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
     ensures
         ({
             let step = arm_step(Seq::empty(), decided);

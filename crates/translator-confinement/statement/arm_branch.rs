@@ -308,12 +308,12 @@ proof fn lemma_frame_store_steps(lacking: Seq<FixedBits>, decided: Decided, p: P
     requires
         store_row_facts(),
         !lacks(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
-        decided_choices(decided, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
+        decided_choices(decided.0, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
     ensures
         exists|t: (Processor<Infallible>, GuestMemory, GuestMemory)| listed_step(lacking, decided, p, t.1, STR_X30_FRAME, t.0, t.2),
 {
     let a = access_of_str_immediate_unsigned_offset64();
-    let choices = decided_choices(decided, access_fixed(a), 0)->Some_0;
+    let choices = decided_choices(decided.0, access_fixed(a), 0)->Some_0;
     let memory = unmapped_memory();
     lemma_frame_store_faults(p, choices);
     let effect = load_store_outcome(p, memory, STR_X30_FRAME, access_operands(a), store_operation(), choices);
@@ -337,7 +337,7 @@ proof fn lemma_arm_floor_store_at(lacking: Seq<FixedBits>, decided: Decided, m: 
         m.x.len() == 31,
         (m.x[28] + 88) % two_to_64() + 8 <= 0x100_0000_0000_0000,
         !lacks(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
-        decided_choices(decided, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
+        decided_choices(decided.0, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
     ensures
         ({
             let s = arm_step(lacking, decided)(m, STR_X30_FRAME);
@@ -366,7 +366,7 @@ proof fn lemma_arm_floor_store_at(lacking: Seq<FixedBits>, decided: Decided, m: 
     let t = choose|t: (Processor<Infallible>, GuestMemory, GuestMemory)| listed_step(lacking, decided, p, t.1, w, t.0, t.2);
     assert(listed_step(lacking, decided, p, t.1, w, t.0, t.2));
     assert(access_applied(decided, a, p, t.1, w, t.0, t.2));
-    let choices = decided_choices(decided, access_fixed(a), 0)->Some_0;
+    let choices = decided_choices(decided.0, access_fixed(a), 0)->Some_0;
     lemma_frame_store_view(p, t.1, choices);
     let effect = load_store_outcome(p, t.1, w, access_operands(a), store_operation(), choices);
     let q = t.0;
@@ -393,7 +393,7 @@ proof fn lemma_arm_floor_store_at(lacking: Seq<FixedBits>, decided: Decided, m: 
 pub proof fn lemma_arm_floor_store(lacking: Seq<FixedBits>, decided: Decided)
     requires
         !lacks(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
-        decided_choices(decided, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
+        decided_choices(decided.0, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
     ensures
         accesses_untagged(arm_step(lacking, decided), STR_X30_FRAME, 31, |m: Machine| (m.x[28] + 88) % two_to_64(), 8),
 {
@@ -416,7 +416,7 @@ pub proof fn lemma_arm_floor_store(lacking: Seq<FixedBits>, decided: Decided)
 pub proof fn lemma_arm_floor_means(lacking: Seq<FixedBits>, decided: Decided)
     requires
         !lacks(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
-        decided_choices(decided, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
+        decided_choices(decided.0, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
         has_exit_words(lacking),
         !lacks(lacking, row_fixed(row_of_blr())),
     ensures
@@ -512,7 +512,7 @@ pub proof fn branch_call_pieces_are_confined_under_arm(lacking: Seq<FixedBits>, 
         forall|i: int| 0 <= i < descs.len() ==> is_bound_branch_call_or_exit(instructions, #[trigger] descs[i]),
         !lacks(lacking, row_fixed(row_of_b())),
         !lacks(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
-        decided_choices(decided, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
+        decided_choices(decided.0, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
         has_exit_words(lacking),
         !lacks(lacking, row_fixed(row_of_blr())),
     ensures
