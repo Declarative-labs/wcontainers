@@ -1738,8 +1738,8 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let top = g.top_path(api, NOWHERE);
     let mut library = String::new();
     let mut exports_fn = String::new();
-    // The serving glue's own tests, written last in its file.
-    let mut serving_tests = String::new();
+    // The test of `exports`, written as a test binary of its own (tests/modules.rs).
+    let mut modules_tests = None;
     let mut export_fields = Vec::new();
     let mut system_entries = Vec::new();
     // Per export, per parameter: whether C may pass null for none (the test of `exports` passes null there).
@@ -1812,7 +1812,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
             let _ = writeln!(exports_fn, "    #[expect(unsafe_code, reason = \"our own serving glue's exports, which take what the metadata gives\")]");
             let _ = writeln!(exports_fn, "    // SAFETY: each entry of `library` is this crate's serving export of that name, written from the same metadata.");
             let _ = writeln!(exports_fn, "    unsafe {{ crate::System{top_name}::new(library) }}\n}}\n");
-            serving_tests.push_str(&modules_test(top_name, &system_entries, &absent));
+            modules_tests = Some(modules_test(top_name, &package(spec).replace('-', "_"), &system_entries, &absent));
             if let Some(dll) = spec.library {
                 exports_fn.push_str(&system_library(top_name, dll, &system_entries));
             }
@@ -2010,7 +2010,6 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     serving.push_str(&found_enums);
     serving.push_str(&exports_fn);
     serving.push_str(&serve);
-    serving.push_str(&serving_tests);
     let abi_text = format!("//! {HEADER}\n//!\n//! The C tables of this API's interfaces, and its library's exports.\n\nuse wcontainers_component_object_model_direct::{{Interface, Raw, UnknownTable}};\n\n{abi}{library}");
     let has_lengths = spec.exceptions.iter().any(|e| matches!(e, Exception::InitialData { .. } | Exception::Lent { .. } | Exception::Checked { .. }));
     // The reference the rules are tested against (templates/direct3d-11-direct/lengths_reference.rs) covers every shape, so
@@ -2104,6 +2103,12 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let text = with_direct_imports(g, api, text);
         all.push_str(&text);
         std::fs::write(folder.join(name), text).map_err(|error| format!("{name}: {error}"))?;
+    }
+    // `exports`'s promise, tested in a binary of its own: the modules served are one table for the whole program, so no
+    // other test of the binary can serve a module of the type first.
+    if let Some(test) = modules_tests {
+        std::fs::create_dir_all(folder.join("tests")).map_err(|error| error.to_string())?;
+        std::fs::write(folder.join("tests").join("modules.rs"), format!("//! {HEADER}\n//!\n{test}")).map_err(|error| format!("tests/modules.rs: {error}"))?;
     }
     // A caller under `forbid` reaching the system's library through `system()` (Windows only), with hostile arguments.
     if let Some(test) = system_test(spec.folder) {
@@ -2267,9 +2272,12 @@ fn may_be_absent(part: &Part) -> bool {
 /// its own), the second served after the first, and every export that answers an HRESULT called with the metadata's
 /// parameters (null for an interface and for an input C may leave out, zeroed memory of ours for any other pointer, zero
 /// for a value): each answer is the first module's.
-fn modules_test(top_name: &str, entries: &[LibraryEntry], absent: &[Vec<bool>]) -> String {
+/// The test of `exports`'s promise, the whole of a test binary of the direct crate `crate_name`: no other test of the
+/// binary serves a module of the type before it does.
+fn modules_test(top_name: &str, crate_name: &str, entries: &[LibraryEntry], absent: &[Vec<bool>]) -> String {
     let mut text = String::new();
-    let _ = writeln!(text, "#[cfg(test)]\nmod modules_tests {{\n    use super::*;\n    use wcontainers_component_object_model::structures::HResult;\n");
+    let _ = writeln!(text, "//! `exports`: \"A module of a type already served is not replaced\". The modules served are one table for the whole\n//! program, so this test is a binary of its own: no other test serves a module of the type before it does.\n");
+    let _ = writeln!(text, "#[cfg(test)]\nmod modules_tests {{\n    use wcontainers_component_object_model::structures::HResult;\n    use wcontainers_component_object_model_direct::Raw;\n    use {crate_name}_direct::{{Library, System{top_name}, exports}};\n");
     let _ = writeln!(text, "    /// What every export of the first module served answers: a failure no glue makes of its own.\n    const FIRST: HResult = HResult(i32::MIN + 1);");
     let _ = writeln!(text, "    /// What every export of a second module of the same type answers.\n    const SECOND: HResult = HResult(i32::MIN + 2);");
     let _ = writeln!(text, "    /// How many zeroed elements stand behind a pointer the test passes: more than any one parameter reads.\n    const ROOM: usize = 4096;\n");
@@ -2287,7 +2295,7 @@ fn modules_test(top_name: &str, entries: &[LibraryEntry], absent: &[Vec<bool>]) 
         let fields: Vec<String> = entries.iter().map(|(_, field, _)| format!("{field}: {which}_{field}")).collect();
         let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"the test's functions standing for the library's exports\")]");
         let _ = writeln!(text, "        // SAFETY: each entry is a function of ours of the parameters the metadata gives, which touches none of them.");
-        let _ = writeln!(text, "        let {which} = unsafe {{ crate::System{top_name}::new(Library {{ {} }}) }};", fields.join(", "));
+        let _ = writeln!(text, "        let {which} = unsafe {{ System{top_name}::new(Library {{ {} }}) }};", fields.join(", "));
     }
     let _ = writeln!(text, "        let libraries = [exports(first), exports(second)];");
     let _ = writeln!(text, "        let mut answers = Vec::new();\n        let mut wanted = Vec::new();\n        for library in libraries {{");
