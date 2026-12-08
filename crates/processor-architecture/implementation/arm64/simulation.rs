@@ -14,7 +14,7 @@ use crate::load_store::scalable_element_access::{
 };
 use crate::operand::RegisterThirtyOne;
 use crate::registers::write_register;
-use crate::step::{apply_listed, complete, fetch, raise};
+use crate::step::{ChipChoices, apply_listed, complete, fetch, raise};
 use crate::sve::simulate_scalable;
 use crate::system_register::{simulate_system_register_move, to_undecided_registers};
 use crate::{
@@ -101,9 +101,11 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
             let stepped = match *self {
                 Self::Unimplemented(instruction) => instruction.to_record().is_some_and(|record| {
                     apply_listed(
-                        &[record.fixed_bits],
-                        &[],
-                        None,
+                        &ChipChoices {
+                            lacking: &[record.fixed_bits],
+                            decided: &[],
+                            system: None,
+                        },
                         instruction,
                         processor,
                         memory,
@@ -118,9 +120,11 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
                     let instruction = instruction.instruction();
                     instruction.to_record().is_some_and(|record| {
                         apply_listed(
-                            &[],
-                            &[(record.fixed_bits, choices)],
-                            None,
+                            &ChipChoices {
+                                lacking: &[],
+                                decided: &[(record.fixed_bits, choices)],
+                                system: None,
+                            },
                             instruction,
                             processor,
                             memory,
@@ -133,9 +137,11 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
                     direction: AccessDirection::Read,
                     choices,
                 } => apply_listed(
-                    &[],
-                    &[],
-                    Some(choices),
+                    &ChipChoices {
+                        lacking: &[],
+                        decided: &[],
+                        system: Some(choices),
+                    },
                     Instruction::Mrs,
                     processor,
                     memory,
@@ -146,9 +152,11 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
                     .to_implemented_instruction()
                     .is_some_and(|instruction| {
                         apply_listed(
-                            &[],
-                            &[],
-                            None,
+                            &ChipChoices {
+                                lacking: &[],
+                                decided: &[],
+                                system: None,
+                            },
                             instruction,
                             processor,
                             memory,

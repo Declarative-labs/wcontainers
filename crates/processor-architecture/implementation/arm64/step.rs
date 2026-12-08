@@ -498,9 +498,7 @@ fn simulate_chip<LevelSpecific>(
     if let Some(outcome) = simulate_stated(instruction, processor, word) {
         return Some(outcome);
     }
-    let Some(choices) = system else {
-        return None;
-    };
+    let choices = system?;
     if !matches!(instruction, Instruction::Mrs) {
         return None;
     }
@@ -1097,15 +1095,22 @@ pub fn to_decided_choices(decided: &[(FixedBits, LoadStoreChoices)], fixed: Fixe
     None
 }
 
-/// Applies the listed instruction to the word on a chip that lacks the encodings of `lacking` and decides the open cases
-/// of the loads and stores of `decided`: where the chip lacks it, a hint that changes nothing or undefined; else
+/// What a chip decides that the list and Arm's pseudocode leave open: the listed encodings it lacks, named by their fixed
+/// bits; the choices it makes in the open cases of the loads and stores, by their fixed bits; and its system registers,
+/// where it decides them.
+pub struct ChipChoices<'a> {
+    pub lacking: &'a [FixedBits],
+    pub decided: &'a [(FixedBits, LoadStoreChoices)],
+    pub system: Option<SystemRegisterChoices>,
+}
+
+/// Applies the listed instruction to the word on the chip `chip`, which lacks the encodings of its `lacking` and decides the
+/// open cases of the loads and stores of its `decided` and its system registers: where the chip lacks it, a hint that changes nothing or undefined; else
 /// undefined where the word holds an operand value the list marks unallocated, else its stated effect or a decided load
 /// or store's, whose memory changes the hook receives; false, changing nothing, where the relation states no step. The
 /// step reference and the Simulator both take a listed instruction's step here, so the two have one meaning.
 pub fn apply_listed<LevelSpecific, Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
-    lacking: &[FixedBits],
-    decided: &[(FixedBits, LoadStoreChoices)],
-    system: Option<SystemRegisterChoices>,
+    chip: &ChipChoices<'_>,
     instruction: Instruction<Infallible>,
     processor: &mut Processor<LevelSpecific>,
     memory: &[MemoryDelta<'_, Architecture>],
@@ -1113,12 +1118,12 @@ pub fn apply_listed<LevelSpecific, Architecture: ProcessorArchitecture<PagePermi
     mutation_hook: &mut impl MemorySink<Architecture>,
 ) -> (stepped: bool)
     ensures
-        stepped == is_stated(lacking@, decided@, system, instruction, *old(processor), word),
+        stepped == is_stated(chip.lacking@, chip.decided@, chip.system, instruction, *old(processor), word),
         stepped ==> exists|changes: Seq<Assignment<PagePermission>>|
             #[trigger] receives(*old(mutation_hook), *final(mutation_hook), changes) && is_applied(
-                lacking@,
-                decided@,
-                system,
+                chip.lacking@,
+                chip.decided@,
+                chip.system,
                 instruction,
                 *old(processor),
                 memory_of(memory@),
@@ -1139,7 +1144,7 @@ pub fn apply_listed<LevelSpecific, Architecture: ProcessorArchitecture<PagePermi
     let Some(encoding) = to_listed_encoding(instruction) else {
         return false;
     };
-    if lacks_encoding(lacking, encoding.fixed_bits) {
+    if lacks_encoding(chip.lacking, encoding.fixed_bits) {
         if (runs_as_hint_without_feature(instruction, encoding.fixed_bits) && !crate::planted::is(508))
             || crate::planted::is(512)
         {
@@ -1159,7 +1164,7 @@ pub fn apply_listed<LevelSpecific, Architecture: ProcessorArchitecture<PagePermi
         }
         return true;
     }
-    match simulate_chip(system, instruction, processor, word) {
+    match simulate_chip(chip.system, instruction, processor, word) {
         None => {},
         Some(Err(exception)) => {
             raise(processor, exception);
@@ -1179,13 +1184,13 @@ pub fn apply_listed<LevelSpecific, Architecture: ProcessorArchitecture<PagePermi
     let Some(operation) = to_load_store_operation(instruction) else {
         return false;
     };
-    let Some(choices) = to_decided_choices(decided, encoding.fixed_bits) else {
+    let Some(choices) = to_decided_choices(chip.decided, encoding.fixed_bits) else {
         return false;
     };
     proof {
         lemma_load_store_fault_keeps_registers(before, memory_of(memory@), word, encoding.operands@, operation, choices);
     }
-    let ghost effect = load_store_effect(decided@, instruction, before, memory_of(memory@), word);
+    let ghost effect = load_store_effect(chip.decided@, instruction, before, memory_of(memory@), word);
     match simulate_load_store(processor, memory, word, encoding.operands, operation, choices, mutation_hook) {
         Err(exception) => {
             proof {
@@ -1206,9 +1211,7 @@ pub fn apply_listed<LevelSpecific, Architecture: ProcessorArchitecture<PagePermi
 /// encodings of `lacking` and decides the open cases of the loads and stores of `decided`, giving the hook the memory
 /// changes; false, changing nothing, where the word decodes as none of them or as one whose step is not stated.
 pub fn step_reference<L, Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
-    lacking: &[FixedBits],
-    decided: &[(FixedBits, LoadStoreChoices)],
-    system: Option<SystemRegisterChoices>,
+    chip: &ChipChoices<'_>,
     processor: &mut Processor<L>,
     memory: &[MemoryDelta<'_, Architecture>],
     table: &[Instruction<Infallible>],
@@ -1217,13 +1220,13 @@ pub fn step_reference<L, Architecture: ProcessorArchitecture<PagePermission = Pa
     ensures
         stepped == match fetched(memory_of(memory@), old(processor).program_counter) {
             Err(_) => true,
-            Ok(word) => is_stated_in(lacking@, decided@, system, table@, word, *old(processor)),
+            Ok(word) => is_stated_in(chip.lacking@, chip.decided@, chip.system, table@, word, *old(processor)),
         },
         stepped ==> exists|changes: Seq<Assignment<PagePermission>>|
             #[trigger] receives(*old(mutation_hook), *final(mutation_hook), changes) && is_guest_step(
-                lacking@,
-                decided@,
-                system,
+                chip.lacking@,
+                chip.decided@,
+                chip.system,
                 *old(processor),
                 memory_of(memory@),
                 *final(processor),
@@ -1242,7 +1245,7 @@ pub fn step_reference<L, Architecture: ProcessorArchitecture<PagePermission = Pa
             }
             true
         },
-        Ok(word) => step_word(lacking, decided, system, processor, memory, word, table, mutation_hook),
+        Ok(word) => step_word(chip, processor, memory, word, table, mutation_hook),
     }
 }
 
@@ -1251,9 +1254,7 @@ pub fn step_reference<L, Architecture: ProcessorArchitecture<PagePermission = Pa
 /// changing nothing, where it decodes as none of them or as one whose step is not stated. An executor that fetches
 /// through its own memory takes the rest of a guest step here.
 pub fn step_word<L, Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
-    lacking: &[FixedBits],
-    decided: &[(FixedBits, LoadStoreChoices)],
-    system: Option<SystemRegisterChoices>,
+    chip: &ChipChoices<'_>,
     processor: &mut Processor<L>,
     memory: &[MemoryDelta<'_, Architecture>],
     word: u32,
@@ -1261,12 +1262,12 @@ pub fn step_word<L, Architecture: ProcessorArchitecture<PagePermission = PagePer
     mutation_hook: &mut impl MemorySink<Architecture>,
 ) -> (stepped: bool)
     ensures
-        stepped == is_stated_in(lacking@, decided@, system, table@, word, *old(processor)),
+        stepped == is_stated_in(chip.lacking@, chip.decided@, chip.system, table@, word, *old(processor)),
         stepped ==> exists|changes: Seq<Assignment<PagePermission>>|
             #[trigger] receives(*old(mutation_hook), *final(mutation_hook), changes) && is_decoded_step(
-                lacking@,
-                decided@,
-                system,
+                chip.lacking@,
+                chip.decided@,
+                chip.system,
                 word,
                 *old(processor),
                 memory_of(memory@),
@@ -1295,14 +1296,14 @@ pub fn step_word<L, Architecture: ProcessorArchitecture<PagePermission = PagePer
         }
         let ghost before = *processor;
         let ghost hook = *mutation_hook;
-        let stepped = apply_listed(lacking, decided, system, instruction, processor, memory, word, mutation_hook);
+        let stepped = apply_listed(chip, instruction, processor, memory, word, mutation_hook);
         proof {
             if stepped {
                 let changes = choose|changes: Seq<Assignment<PagePermission>>|
                     #[trigger] receives(hook, *mutation_hook, changes) && is_applied(
-                        lacking@,
-                        decided@,
-                        system,
+                        chip.lacking@,
+                        chip.decided@,
+                        chip.system,
                         instruction,
                         before,
                         memory_of(memory@),
@@ -1311,7 +1312,7 @@ pub fn step_word<L, Architecture: ProcessorArchitecture<PagePermission = PagePer
                         apply_all(memory_of(memory@), changes),
                     );
                 assert(decodes_as(word, instruction));
-                assert(is_decoded_step(lacking@, decided@, system, word, before, memory_of(memory@), *processor, apply_all(memory_of(memory@), changes)));
+                assert(is_decoded_step(chip.lacking@, chip.decided@, chip.system, word, before, memory_of(memory@), *processor, apply_all(memory_of(memory@), changes)));
             }
         }
         return stepped;

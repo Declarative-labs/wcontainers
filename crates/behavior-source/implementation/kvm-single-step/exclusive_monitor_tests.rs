@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use wcontainers_abi::PAGE_SIZE;
 use wcontainers_behavior_source::BehaviorSource;
 use wcontainers_processor_architecture::{ExecutionState, MemoryDelta};
-use wcontainers_processor_architecture_arm64::step::step_reference;
+use wcontainers_processor_architecture_arm64::step::{ChipChoices, step_reference};
 use wcontainers_processor_architecture_arm64::{
     Arm64, ConditionFlags, Exception, ExclusiveMonitor, INSTRUCTION_SIZE, Instruction, User,
 };
@@ -194,9 +194,11 @@ fn the_monitor_the_step_relation_leaves_after_a_hint_is_what_a_store_exclusive_s
         let mut state = to_sequence(&[hint, BREAKPOINT], marked, marked);
         state.processor.exclusive_monitor = ExclusiveMonitor::Exclusive { address: marked };
         assert!(step_reference(
-            &[],
-            &[],
-            None,
+            &ChipChoices {
+                lacking: &[],
+                decided: &[],
+                system: None,
+            },
             &mut state.processor,
             &state.memory_mutations,
             &[instruction],

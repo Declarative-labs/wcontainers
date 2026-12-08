@@ -11,7 +11,9 @@ use std::convert::Infallible;
 use wcontainers_behavior_source_recording::Recording;
 use wcontainers_processor_architecture::{ExecutionState, MemoryDelta};
 use wcontainers_processor_architecture_arm64::encoding::{Field, FixedBits};
-use wcontainers_processor_architecture_arm64::step::{fetch, step_reference, step_word};
+use wcontainers_processor_architecture_arm64::step::{
+    ChipChoices, fetch, step_reference, step_word,
+};
 use wcontainers_processor_architecture_arm64::system_register::SystemRegisterChoices;
 use wcontainers_processor_architecture_arm64::{
     Arm64, Instruction, InstructionClass, LISTED_INSTRUCTIONS, LoadStoreChoices, User,
@@ -213,9 +215,11 @@ pub fn check_recording(
             let mut processor = before.processor.clone();
             let mut changes = Vec::new();
             let is_stepped = step_reference(
-                &lacking,
-                decided,
-                system,
+                &ChipChoices {
+                    lacking: &lacking,
+                    decided,
+                    system,
+                },
                 &mut processor,
                 &before.memory_mutations,
                 table,
@@ -230,9 +234,11 @@ pub fn check_recording(
             let mut processor = before.processor.clone();
             let mut changes = Vec::new();
             let is_stepped = step_word(
-                &lacking,
-                decided,
-                system,
+                &ChipChoices {
+                    lacking: &lacking,
+                    decided,
+                    system,
+                },
                 &mut processor,
                 &before.memory_mutations,
                 word,

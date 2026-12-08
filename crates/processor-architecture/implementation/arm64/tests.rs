@@ -869,9 +869,11 @@ fn reference_steps_complete_an_add_at_the_next_word_and_return_from_svc_after_it
     // the syndrome's.
     for _ in 0..2 {
         assert!(crate::step::step_reference(
-            &[],
-            &[],
-            None,
+            &crate::step::ChipChoices {
+                lacking: &[],
+                decided: &[],
+                system: None,
+            },
             &mut state.processor,
             &state.memory_mutations,
             &ADD_SVC_BR,
@@ -893,9 +895,11 @@ fn a_completed_instruction_holds_no_exception_after_one_that_raised() {
     // ADD, then SVC, which raises; then BR X1 completes at X1, which ADD made 1.
     for _ in 0..3 {
         assert!(crate::step::step_reference(
-            &[],
-            &[],
-            None,
+            &crate::step::ChipChoices {
+                lacking: &[],
+                decided: &[],
+                system: None,
+            },
             &mut state.processor,
             &state.memory_mutations,
             &ADD_SVC_BR,
@@ -934,9 +938,11 @@ fn a_branch_to_a_misaligned_upper_address_raises_a_pc_alignment_fault_not_an_ins
     // BR completes at its target; the next fetch faults there and returns to it.
     for _ in 0..2 {
         assert!(crate::step::step_reference(
-            &[],
-            &[],
-            None,
+            &crate::step::ChipChoices {
+                lacking: &[],
+                decided: &[],
+                system: None,
+            },
             &mut state.processor,
             &state.memory_mutations,
             &ADD_SVC_BR,
@@ -1721,9 +1727,11 @@ fn a_chip_that_lacks_an_encoding_runs_a_hint_as_nop_and_any_other_as_undefined()
         let mut processor = before.clone();
         let word = encode(instruction, fields);
         let stepped = crate::step::step_word(
-            lacking,
-            &[],
-            None,
+            &crate::step::ChipChoices {
+                lacking,
+                decided: &[],
+                system: None,
+            },
             &mut processor,
             NO_MEMORY,
             word,
@@ -1807,9 +1815,11 @@ fn a_chip_that_lacks_an_encoding_runs_a_hint_as_nop_and_any_other_as_undefined()
     let mut state = to_state(encode(I::AddShiftedRegister64, add), READ_WRITE, READ_WRITE);
     state.processor = before.clone();
     assert!(crate::step::step_reference(
-        &[add_bits],
-        &[],
-        None,
+        &crate::step::ChipChoices {
+            lacking: &[add_bits],
+            decided: &[],
+            system: None,
+        },
         &mut state.processor,
         &state.memory_mutations,
         &[I::AddShiftedRegister64],
@@ -4081,9 +4091,11 @@ fn a_word_of_an_encoding_inside_another_steps_as_the_inner_one() {
     let step = |word: u32, table: &[Instruction<Infallible>]| {
         let mut processor = before.clone();
         let stepped = crate::step::step_word(
-            &[],
-            &[],
-            None,
+            &crate::step::ChipChoices {
+                lacking: &[],
+                decided: &[],
+                system: None,
+            },
             &mut processor,
             NO_MEMORY,
             word,

@@ -14,7 +14,7 @@ use wcontainers_processor_architecture_arm64::memory_tagging::{
     TagAccessChoices, TagAccessInstruction,
 };
 use wcontainers_processor_architecture_arm64::planted::{self, PlantedBug};
-use wcontainers_processor_architecture_arm64::step::step_word;
+use wcontainers_processor_architecture_arm64::step::{ChipChoices, step_word};
 use wcontainers_processor_architecture_arm64::{
     AccessDirection, Arm64, DataAccess, DocumentedInstruction, Exception, FaultAddressTag,
     FaultStatus, INSTRUCTION_SIZE, Instruction, InstructionFetch, MisalignedStackPointer, Nzcv,
@@ -721,8 +721,165 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
     each_planted_case_bug_does_what_it_says(include_str!("sve_move_cases.txt"), 4);
     each_planted_case_bug_does_what_it_says(include_str!("scalable_floating_point_cases.txt"), 20);
     each_planted_lacked_encoding_bug_does_what_it_says();
+    each_planted_system_register_bug_does_what_it_says();
     each_planted_memory_tagging_bug_does_what_it_says();
     each_planted_structure_bug_does_what_it_says();
+}
+
+/// The planted bugs of MRS and MSR (register), each on a word and a processor where it changes the outcome: with no bug
+/// planted, what the [register index](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers) gives;
+/// with the bug, what its description gives. MRS through the step relation with the Neoverse V2's choices, MSR through
+/// the simulation of a write. Called by the one test, since a plant holds for the whole process.
+fn each_planted_system_register_bug_does_what_it_says() {
+    use wcontainers_processor_architecture_arm64::system_register::{
+        NEOVERSE_V2_SYSTEM_REGISTERS, simulate_system_register_move,
+    };
+    // MRS of (op0, op1, CRn, CRm, op2) into X5, and MSR (register) from X5.
+    let mrs = |op0: u32, op1: u32, crn: u32, crm: u32, op2: u32| {
+        0xD530_0000 | ((op0 - 2) << 19) | (op1 << 16) | (crn << 12) | (crm << 8) | (op2 << 5) | 5
+    };
+    let msr = |op0, op1, crn, crm, op2| mrs(op0, op1, crn, crm, op2) & !(1 << 21);
+    let mut start: Processor<()> = Processor {
+        program_counter: CODE,
+        ..ZERO_PROCESSOR
+    };
+    start.general_purpose_registers[5] = 0xFEDC_BA98_7654_3210;
+    start.condition_flags = Nzcv {
+        negative: true,
+        zero: false,
+        carry: true,
+        overflow: false,
+    };
+    start.process_state_controls = (1 << 12) | (1 << 24);
+    let read = |word: u32| {
+        let mut processor = start.clone();
+        let memory: &[MemoryDelta<'_, Arm64<User>>] = &[];
+        let stepped = step_word(
+            &ChipChoices {
+                lacking: &[],
+                decided: &[],
+                system: Some(NEOVERSE_V2_SYSTEM_REGISTERS),
+            },
+            &mut processor,
+            memory,
+            word,
+            &[Instruction::Mrs],
+            &mut Vec::new(),
+        );
+        (
+            stepped,
+            processor.general_purpose_registers[5],
+            processor.exception,
+        )
+    };
+    let write = |word: u32| {
+        let mut processor = start.clone();
+        let result = simulate_system_register_move(
+            &mut processor,
+            word,
+            AccessDirection::Write,
+            NEOVERSE_V2_SYSTEM_REGISTERS,
+        );
+        (
+            result,
+            processor.software_thread_id,
+            processor.floating_point_status,
+        )
+    };
+    let trapped = |op1, crm| {
+        Some(Exception::SystemAccessTrapped(
+            wcontainers_processor_architecture_arm64::SystemAccess {
+                op0: 3,
+                op1,
+                crn: 0,
+                crm,
+                op2: 0,
+                rt: 5,
+                direction: AccessDirection::Read,
+            },
+        ))
+    };
+    let undefined = Some(Exception::UndefinedInstruction);
+    // A read: (stepped, X5, exception) with no bug and with the bug.
+    let reads = [
+        // NZCV: N and C at bits 31 and 29; the bug's at bits 3 and 1.
+        (
+            428,
+            mrs(3, 3, 4, 2, 0),
+            (true, 0xA000_0000, None),
+            (true, 0xA, None),
+        ),
+        // SSBS: its own bit 12; the bug's every other control, DIT's bit 24.
+        (
+            4702,
+            mrs(3, 3, 4, 2, 6),
+            (true, 1 << 12, None),
+            (true, 1 << 24, None),
+        ),
+        // RNDR on a chip with FEAT_RNG: not stated; the bug's undefined.
+        (
+            509,
+            mrs(3, 3, 2, 4, 0),
+            (false, 0xFEDC_BA98_7654_3210, None),
+            (true, 0xFEDC_BA98_7654_3210, undefined),
+        ),
+        // op1 2 of the ID registers' space: undefined; the bug's trapped.
+        (
+            429,
+            mrs(3, 2, 0, 0, 0),
+            (true, 0xFEDC_BA98_7654_3210, undefined),
+            (true, 0xFEDC_BA98_7654_3210, trapped(2, 0)),
+        ),
+        // CRm 8 there: undefined; the bug's trapped.
+        (
+            507,
+            mrs(3, 0, 0, 8, 0),
+            (true, 0xFEDC_BA98_7654_3210, undefined),
+            (true, 0xFEDC_BA98_7654_3210, trapped(0, 8)),
+        ),
+    ];
+    for (number, word, right, planted_value) in reads {
+        planted::plant(planted::NONE);
+        let unplanted = read(word);
+        planted::plant(number);
+        let value = read(word);
+        planted::plant(planted::NONE);
+        assert_eq!(unplanted, right, "{number} unplanted");
+        assert_eq!(value, planted_value, "{number}");
+    }
+    // A write: (result, TPIDR_EL0, FPSR) with no bug and with the bug.
+    let writes = [
+        // RNDR: undefined; the bug's changing nothing.
+        (
+            510,
+            msr(3, 3, 2, 4, 0),
+            (Err(Exception::UndefinedInstruction), 0, 0),
+            (Ok(()), 0, 0),
+        ),
+        // TPIDR_EL0: the whole value; the bug's low word.
+        (
+            431,
+            msr(3, 3, 13, 0, 2),
+            (Ok(()), 0xFEDC_BA98_7654_3210, 0),
+            (Ok(()), 0x7654_3210, 0),
+        ),
+        // FPSR: the bits the Neoverse V2 holds, 0xF800_009F; the bug's every bit.
+        (
+            430,
+            msr(3, 3, 4, 4, 1),
+            (Ok(()), 0, 0x7000_0010),
+            (Ok(()), 0, 0xFEDC_BA98_7654_3210),
+        ),
+    ];
+    for (number, word, right, planted_value) in writes {
+        planted::plant(planted::NONE);
+        let unplanted = write(word);
+        planted::plant(number);
+        let value = write(word);
+        planted::plant(planted::NONE);
+        assert_eq!(unplanted, right, "{number} unplanted");
+        assert_eq!(value, planted_value, "{number}");
+    }
 }
 
 /// Planted bugs 508 and 512 of a chip that lacks an encoding, on its fixed bits: with no bug planted, a hint the chip
@@ -741,9 +898,11 @@ fn each_planted_lacked_encoding_bug_does_what_it_says() {
         };
         let memory: &[MemoryDelta<'_, Arm64<User>>] = &[];
         let stepped = step_word(
-            &[record.fixed_bits],
-            &[],
-            None,
+            &ChipChoices {
+                lacking: &[record.fixed_bits],
+                decided: &[],
+                system: None,
+            },
             &mut processor,
             memory,
             record.fixed_bits.value,
