@@ -8,7 +8,51 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-08: his main with allocation on the logical core; own memories grow by moving (newest)
+## X2, 2026-12-08, run 72: growths the kernel refuses are tested (newest)
+
+His main is still `fec7cde45`, already merged (MEASURED: fetched from his checkout at the start and the end). No owner
+file changed. No executor milestone started: X3 and X4 wait on scheduling.
+
+Check 71 found the reason given below for M18 and Q07 FALSE. A test can make the kernel refuse mprotect(2): since Linux
+4.7 it refuses (ENOMEM) when making private bytes writable would pass the process's data limit, RLIMIT_DATA (READ,
+setrlimit(2)). The new test binary `resource_limit` (one test, since a limit holds for the whole process) lowers a
+limit through rustix's safe `setrlimit` to what the process takes now and a little more, calls `memory.grow`, lifts the
+limit, and states the outcome from the WebAssembly specification of `memory.grow`: -1, the size and the bytes as they
+were; once lifted, the same growth gives the size before. Rows: a growth in place, for a memory that may not move and
+for one that may; a move refused at opening the bytes it copies, at opening the pages grown after the copy, and at
+reserving the new reservation (the address space limit, RLIMIT_AS). An instance whose memory the kernel refuses to
+open is not made, and is made once the limit is lifted.
+
+Plants (MEASURED, fresh clones of pushed commits; evidence/run72/):
+- The check's M18 and Q07: CAUGHT. With the test cut to one row at a time, each in-place row catches both, for a
+  memory that may move and one that may not (M18: grow gives 1, not -1; Q07: the size is 2 pages, not 1).
+- Their siblings, every error of a call the kernel may refuse under a limit (`limit_plants.py`): D01 (the move's
+  opening ignored), D02 (the size set before the move), D03 (a new memory's opening ignored), D05 (the size set
+  though the opening fails) CAUGHT. D04 (a refused move ignored) survives, equivalent: the `open` after it is asked a
+  length past the old reservation and refuses with EINVAL, so `memory.grow` gives -1 just the same.
+- The 112 other survivors of run 71, run again with the new test: 112 survive, 0 caught. Each keeps its reason.
+- Every survivor filed as "no test can cause it" or "reached by nothing" was gone through again
+  (`survivors72.txt`). M18 and Q07 are caught. S02 (check 71's panic in `Space::read`'s one-part arm) stays
+  unreached: every caller reads an aligned word or code below `SLOTS_COVER`, inside one window. T133, T151, T160 and
+  T197 stay: a unit test can call the creator as a stand-in for wasmtime, but no documentation states a right answer
+  for a minimum above the maximum or a shrink. CT10 (run 58, the translator's table-end check) can be reached by a
+  stand-in host whose bytes after window 0's first spill page allow access; that host belongs in the translator's
+  test runner, which this track does not change, so it goes to the translator track.
+- cargo-mutants 27.1.0 over the whole of `direct/implementation.rs`: 79 caught, 0 missed, 9 unviable.
+
+The check's other findings:
+- "Doubling keeps the bytes copied below twice the final size" is now asserted: a unit test grows a memory one page
+  at a time from one page to 1,024 and checks after every growth that the bytes copied by its moves are fewer than
+  twice its size.
+- wasmtime's `MemoryCreator` doc (50.0.1, memory.rs:791) says `grow` should never move the base when
+  `reserved_size_in_bytes` is `Some`, and wasmtime always passes `Some` (trampoline/memory.rs:112). Its own code
+  refuses a growth past the capacity for a memory that may not move (vm/memory.rs:676), checks the base only for a
+  growth inside the capacity (:698), and reads the base again after every growth, refused or not (vm/instance.rs:787).
+  So a move past the reservation is sound in practice; the doc's wording says otherwise (READ).
+- Commit `d7c62d086`'s message has 12 words, over the rule. History is not rewritten (no force push); it is carried
+  with `7aaa2de57`.
+
+## X2, 2026-12-08: his main with allocation on the logical core; own memories grow by moving
 
 His main `fec7cde45` merged (`dfc7cee0a`, no conflict). 117 files of his interface folders, 0 differ, also against his
 main fetched again at the end (MEASURED, `owner_files.sh`). No executor milestone started: X3 and X4 wait on scheduling.
@@ -53,7 +97,8 @@ Plants (MEASURED, fresh clones of pushed commits; lists and reasons in evidence/
   old reservation kept, the maximum unchecked). Every H plant is CAUGHT.
 - Survivors in all: 114. 106 are the same plants as run 70's survivors, with their reasons. 8 are new: 6 equivalent
   (3 X plants checked over every pair of values; T223, T232; the last check's C07, a second cut). M18 and Q07 are
-  reached only when the kernel refuses mprotect(2), which no test can cause; the check stays.
+  reached only when the kernel refuses mprotect(2), which no test can cause; the check stays. (FALSE: see run 72
+  above; both are caught now.)
 - 48 plants were first shown caught only by tests that read the process's map. Those tests ran side by side and could
   see each other's mappings; `5015d9694` runs them one at a time. Run again: 44 caught, 4 survive (G066, X118 and Y048
   as in run 70; X248, equivalent).
