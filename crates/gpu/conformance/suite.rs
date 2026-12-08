@@ -9777,22 +9777,30 @@ pub fn states_needing_a_feature_are_made_exactly_when_it_is_reported<B: Gpu>(mut
         Features::CLIP_DEPTH_MINUS_ONE
     };
     let rasters: [(&str, Features, fn(&mut RasterDesc)); 9] = [
-        ("lines filled", Features::POLYGON_MODE, |r| r.fill = FillMode::Line),
+        ("lines filled", Features::POLYGON_MODE, |r| {
+            r.fill = FillMode::Line
+        }),
         ("points filled", Features::POLYGON_MODE_POINT, |r| {
             r.fill = FillMode::Point
         }),
-        ("depth clamped", Features::DEPTH_CLAMP, |r| r.depth_clip = false),
+        ("depth clamped", Features::DEPTH_CLAMP, |r| {
+            r.depth_clip = false
+        }),
         ("a bias clamp", Features::DEPTH_BIAS_CLAMP, |r| {
             r.depth_bias = 2.0f32.to_bits();
             r.depth_bias_clamp = 0.5f32.to_bits();
         }),
-        ("a bias with a fraction", Features::FRACTIONAL_DEPTH_BIAS, |r| {
-            r.depth_bias = 1.5f32.to_bits()
-        }),
+        (
+            "a bias with a fraction",
+            Features::FRACTIONAL_DEPTH_BIAS,
+            |r| r.depth_bias = 1.5f32.to_bits(),
+        ),
         ("a wide line", Features::WIDE_LINES, |r| {
             r.line_width = 2.0f32.to_bits()
         }),
-        ("a sample mask", Features::SAMPLE_MASK, |r| r.sample_mask = 1),
+        ("a sample mask", Features::SAMPLE_MASK, |r| {
+            r.sample_mask = 1
+        }),
         ("the other provoking vertex", other_provoking, |r| {
             r.provoking = match r.provoking {
                 ProvokingVertex::Last => ProvokingVertex::First,
@@ -9815,10 +9823,7 @@ pub fn states_needing_a_feature_are_made_exactly_when_it_is_reported<B: Gpu>(mut
         op: BlendOp::Add,
     };
     let blending = |src, dst| RenderTargetBlend {
-        blend: Some((
-            add(src, dst),
-            add(BlendFactor::One, BlendFactor::Zero),
-        )),
+        blend: Some((add(src, dst), add(BlendFactor::One, BlendFactor::Zero))),
         writes: ColorWrites::all(),
     };
     let alike = BlendDesc {
@@ -9831,7 +9836,10 @@ pub fn states_needing_a_feature_are_made_exactly_when_it_is_reported<B: Gpu>(mut
     others_differ.targets[1] = blending(BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha);
     for (what, desc) in [
         ("a blend for every target alike", alike),
-        ("a blend for every target alike whose other targets differ", others_differ),
+        (
+            "a blend for every target alike whose other targets differ",
+            others_differ,
+        ),
     ] {
         let made = b.create_blend(&desc).map(|_| ());
         assert_eq!(made, Ok(()), "{what}, which needs no feature");
@@ -9841,12 +9849,18 @@ pub fn states_needing_a_feature_are_made_exactly_when_it_is_reported<B: Gpu>(mut
     let mut second = alike;
     second.targets = [blending(BlendFactor::Src1, BlendFactor::OneMinusSrc1); MAX_COLOR_TARGETS];
     let mut constant_alpha = alike;
-    constant_alpha.targets =
-        [blending(BlendFactor::ConstantAlpha, BlendFactor::OneMinusConstantAlpha); MAX_COLOR_TARGETS];
+    constant_alpha.targets = [blending(
+        BlendFactor::ConstantAlpha,
+        BlendFactor::OneMinusConstantAlpha,
+    ); MAX_COLOR_TARGETS];
     let mut logic = alike;
     logic.logic_op = Some(LogicOp::Xor);
     for (what, needs, desc) in [
-        ("targets that differ", Features::INDEPENDENT_BLEND, per_target),
+        (
+            "targets that differ",
+            Features::INDEPENDENT_BLEND,
+            per_target,
+        ),
         ("the second source", Features::DUAL_SOURCE_BLEND, second),
         (
             "the constant alpha",
@@ -9881,12 +9895,24 @@ pub fn states_needing_a_feature_are_made_exactly_when_it_is_reported<B: Gpu>(mut
     let mut bounds = plain;
     bounds.depth_bounds = Some([0, 1.0f32.to_bits()]);
     for (what, needs, desc) in [
-        ("faces' read masks that differ", Features::STENCIL_PER_FACE, reads),
-        ("faces' write masks that differ", Features::STENCIL_PER_FACE, writes),
+        (
+            "faces' read masks that differ",
+            Features::STENCIL_PER_FACE,
+            reads,
+        ),
+        (
+            "faces' write masks that differ",
+            Features::STENCIL_PER_FACE,
+            writes,
+        ),
         ("depth bounds", Features::DEPTH_BOUNDS, bounds),
     ] {
         let made = b.create_depth_stencil(&desc).map(|_| ());
-        judge(&format!("a depth and stencil block with {what}"), needs, made);
+        judge(
+            &format!("a depth and stencil block with {what}"),
+            needs,
+            made,
+        );
     }
     ok(&mut b);
 }

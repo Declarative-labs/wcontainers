@@ -6694,11 +6694,19 @@ mod tests {
         let at = word(1_677_721);
         for steps in [1u32, 2, 3] {
             let bits = [at.to_bits(), word(1_677_721 + steps).to_bits()];
-            assert_eq!(depth24_storage(bits), Ok(true), "{steps} 24-bit steps apart");
+            assert_eq!(
+                depth24_storage(bits),
+                Ok(true),
+                "{steps} 24-bit steps apart"
+            );
         }
         for floats in [1u32, 2, 3] {
             let bits = [at.to_bits(), at.to_bits() + floats];
-            assert_eq!(depth24_storage(bits), Ok(false), "{floats} float steps apart");
+            assert_eq!(
+                depth24_storage(bits),
+                Ok(false),
+                "{floats} float steps apart"
+            );
         }
         // Five eighths of a 24-bit step, a step and a half, none, and the bias lowering the depth.
         for (what, other) in [
@@ -6831,8 +6839,9 @@ mod state_set_once {
 
     fn device() -> Gl<calls::Recorded<wcontainers_opengl_es_direct::OpenGlEsContext>> {
         let library = platform::library(None).expect("the system's EGL library");
-        let (gl, held) = platform::context::<_, wcontainers_opengl_es_direct::OpenGlEsContext>(library)
-            .expect("an OpenGL ES 3.0 context");
+        let (gl, held) =
+            platform::context::<_, wcontainers_opengl_es_direct::OpenGlEsContext>(library)
+                .expect("an OpenGL ES 3.0 context");
         let mut b = Gl::new(calls::Recorded::new(gl), UNUSABLE_UNIFORM_BLOCKS, &[]);
         b.held = Some(held);
         // The probes made at creation set their state once each; only what the device does after is judged.
@@ -6842,4 +6851,3 @@ mod state_set_once {
 
     wcontainers_gpu_conformance::tests!(device(); StandaloneGpu: yes);
 }
-
