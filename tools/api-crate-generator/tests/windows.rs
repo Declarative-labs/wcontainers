@@ -100,3 +100,61 @@ fn direct3d_11_written_as_held() {
     let expected = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("reports").join("direct3d-11-written.txt")).unwrap_or_default();
     assert!(printed == expected, "the Direct3D 11 sets differ from reports/direct3d-11-written.txt; they hash to:\n{printed}");
 }
+
+/// The namespaces whose interfaces the Direct3D 11 sets serve (Direct3D 11, DXGI, d3dcommon).
+const SERVED_NAMESPACES: [&str; 3] = ["Windows.Win32.Graphics.Direct3D11", "Windows.Win32.Graphics.Dxgi", "Windows.Win32.Graphics.Direct3D"];
+
+/// The cases of each set's C caller, as its `CASES` names them: 192 for the slice and 635 for the whole glue.
+const CASES_WRITTEN: [(&str, usize); 2] = [("direct3d-11-slice", 192), ("direct3d-11-glue", 635)];
+
+/// The C caller's cases (the generator's `CASES` list, one a table entry) held to a reference that shares no code with
+/// the generator: the metadata read here by windows-metadata's reader alone, and the interfaces the set's own trait
+/// files name (each trait's "The header's `I...`" line). Every case is `Interface::Method` of a method the metadata
+/// declares on that interface (its own, not its base's); every interface with a case has each of its methods a case,
+/// once; and every interface a trait names that declares methods has cases.
+#[test]
+fn direct3d_11_c_caller_cases_are_the_metadata_methods() {
+    let winmd = metadata();
+    let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().expect("the metadata's path is text")).expect("the metadata reads");
+    let mut declared: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+    for def in index.types() {
+        if def.category() == windows_metadata::reader::TypeCategory::Interface && SERVED_NAMESPACES.contains(&def.namespace()) {
+            declared.insert(def.name().to_string(), def.methods().map(|method| method.name().to_string()).collect());
+        }
+    }
+    for (set, count) in CASES_WRITTEN {
+        let written = work(&format!("cases-{set}"));
+        run(&[std::ffi::OsStr::new("generate"), winmd.as_os_str(), std::ffi::OsStr::new(set), written.as_os_str()]);
+        let crates = written.join("crates");
+        let mut served = std::collections::BTreeSet::new();
+        for folder in std::fs::read_dir(&crates).expect("the crates written") {
+            let text = std::fs::read_to_string(folder.expect("a crate's folder").path().join("interface.rs")).unwrap_or_default();
+            let lines: Vec<&str> = text.lines().collect();
+            for pair in lines.windows(2) {
+                if pair[1].starts_with("pub trait ")
+                    && let Some(name) = pair[0].strip_prefix("/// The header's `").and_then(|rest| rest.split('`').next())
+                {
+                    served.insert(name.to_string());
+                }
+            }
+        }
+        let lib = std::fs::read_to_string(crates.join("direct3d-11/implementation/direct/c-caller/lib.rs")).expect("the C caller's list");
+        let listed = lib.split("pub const CASES").nth(1).and_then(|rest| rest.split("];").next()).expect("CASES");
+        let mut cases: Vec<String> = listed.lines().filter_map(|line| line.trim().strip_prefix('"')?.strip_suffix("\",").map(str::to_string)).collect();
+        assert_eq!(cases.len(), count, "{set}: the C caller's cases");
+        let interfaces: std::collections::BTreeSet<String> = cases.iter().filter_map(|case| case.split("::").next()).map(str::to_string).collect();
+        // (An interface declaring no method of its own, as ID3D11VertexShader, has no entry of its own to call.)
+        let without_cases: Vec<&String> = served.iter().filter(|interface| declared.get(*interface).is_some_and(|methods| !methods.is_empty()) && !interfaces.contains(*interface)).collect();
+        assert!(without_cases.is_empty(), "{set}: interfaces a trait names, declaring methods, with no case: {without_cases:?}");
+        let mut expected: Vec<String> = interfaces
+            .iter()
+            .filter_map(|interface| declared.get(interface).map(|methods| methods.iter().map(move |method| format!("{interface}::{method}"))))
+            .flatten()
+            .collect();
+        cases.sort();
+        expected.sort();
+        let missing: Vec<&String> = expected.iter().filter(|case| !cases.contains(case)).collect();
+        let made_up: Vec<&String> = cases.iter().filter(|case| !expected.contains(case)).collect();
+        assert!(missing.is_empty() && made_up.is_empty() && cases == expected, "{set}: cases the metadata declares and the C caller lacks {missing:?}; cases it has the metadata does not declare {made_up:?}");
+    }
+}
