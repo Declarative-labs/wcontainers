@@ -325,20 +325,6 @@ impl RecordedBytes {
         NEXT_PITCHES.with(|next| next.take()).unwrap_or((MAPPED_ROW_PITCH, MAPPED_DEPTH_PITCH))
     }
 
-    /// Returns how many requests of this program reached past the end of the bytes they asked, which the owner's
-    /// requirement rules out: every read, write and copy of the recorder's bytes is counted when it does.
-    pub fn requests_past_the_end() -> usize {
-        PAST_THE_END.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// Counts a request of `length` bytes from `offset` of bytes `held` long when any of them lies past the end.
-    fn asked(held: usize, offset: u64, length: usize) {
-        let inside = usize::try_from(offset).ok().and_then(|offset| offset.checked_add(length)).is_some_and(|end| end <= held);
-        if !inside {
-            PAST_THE_END.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-    }
-
     /// Writes at `offset` the start of `bytes` that lands inside.
     fn put(&self, offset: u64, bytes: &[u8]) {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -362,11 +348,8 @@ impl Default for RecordedBytes {
     }
 }
 
-/// Requests that reached past the end of the bytes they asked, in this program (`requests_past_the_end`).
-static PAST_THE_END: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// A request past the end, which the owner's requirement rules out, is counted and moves only the bytes inside: a
-/// buffer read leaves the rest of the buffer, an array read gives zero for each byte outside.
+@COUNTER@/// A read past the end, which the owner's requirement rules out,@COUNTED@ takes only the bytes inside: a buffer read
+/// leaves the rest of the buffer, an array read gives zero for each byte outside.
 impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
     fn len(&self) -> u64 {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64
@@ -380,35 +363,40 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
 
     fn read_at(&self, offset: u64, into: &mut [u8]) {
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        RecordedBytes::asked(held.len(), offset, into.len());
-        let from = usize::try_from(offset).ok().and_then(|offset| held.get(offset..)).unwrap_or_default();
+@COUNT_READ@        let from = usize::try_from(offset).ok().and_then(|offset| held.get(offset..)).unwrap_or_default();
         let count = into.len().min(from.len());
         into[..count].copy_from_slice(&from[..count]);
     }
 }
 
-/// A write or a copy past the end is counted and keeps only the bytes that land inside.
+/// A write or a copy past the end keeps only the bytes that land inside@COUNTED_WRITE@.
 impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
     fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &bytes);
     }
 
     fn write_at(&mut self, offset: u64, bytes: &[u8]) {
-        RecordedBytes::asked(self.0.lock().unwrap_or_else(PoisonError::into_inner).len(), offset, bytes.len());
-        self.put(offset, bytes);
+@COUNT_WRITE@        self.put(offset, bytes);
     }
 
     fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
-        RecordedBytes::asked(self.0.lock().unwrap_or_else(PoisonError::into_inner).len(), offset, length);
-        let moved: Vec<u8> = {
-            let held = source.0.lock().unwrap_or_else(PoisonError::into_inner);
-            RecordedBytes::asked(held.len(), source_offset, length);
-            held.iter().skip(usize::try_from(source_offset).unwrap_or(usize::MAX)).take(length).copied().collect()
-        };
+        let moved: Vec<u8> = source.0.lock().unwrap_or_else(PoisonError::into_inner).iter().skip(usize::try_from(source_offset).unwrap_or(usize::MAX)).take(length).copied().collect();
         self.put(offset, &moved);
     }
 }
 "#;
+
+/// The recorder's bytes (`RECORDED_BYTES`); `counted` (an API whose serving glue shadows an implementation's bytes, a
+/// Lent line, which its lending tests read) has them count every read and write that reaches past their end.
+fn recorded_bytes(counted: bool) -> String {
+    let counter = "/// Reads and writes that reached past the end of the bytes they asked, in this program (`requests_past_the_end`).\nstatic PAST_THE_END: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n\nimpl RecordedBytes {\n    /// Returns how many reads and writes of this program reached past the end of the bytes they asked, which the owner's\n    /// requirement rules out (the glue reads and writes an implementation's bytes, and copies none of them).\n    pub fn requests_past_the_end() -> usize {\n        PAST_THE_END.load(std::sync::atomic::Ordering::Relaxed)\n    }\n\n    /// Counts a request of `length` bytes from `offset` of bytes `held` long when any of them lies past the end.\n    fn asked(held: usize, offset: u64, length: usize) {\n        let inside = usize::try_from(offset).ok().and_then(|offset| offset.checked_add(length)).is_some_and(|end| end <= held);\n        if !inside {\n            PAST_THE_END.fetch_add(1, std::sync::atomic::Ordering::Relaxed);\n        }\n    }\n}\n\n";
+    let (counter, counted_words, counted_write, read, write) = if counted {
+        (counter, " is counted and", "; a write is counted", "        RecordedBytes::asked(held.len(), offset, into.len());\n", "        RecordedBytes::asked(self.0.lock().unwrap_or_else(PoisonError::into_inner).len(), offset, bytes.len());\n")
+    } else {
+        ("", "", "", "", "")
+    };
+    RECORDED_BYTES.replace("@COUNTER@", counter).replace("@COUNTED@", counted_words).replace("@COUNTED_WRITE@", counted_write).replace("@COUNT_READ@", read).replace("@COUNT_WRITE@", write)
+}
 
 /// Splits a list of types at its top-level commas.
 pub(super) fn split_types(list: &str) -> Vec<String> {
@@ -1034,7 +1022,7 @@ impl Writer<'_, '_> {
         let lends = spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. } | Exception::Mapped { .. }));
         if lends {
             let _ = writeln!(text, "\n/// The bytes every Map lends, and the pitches it answers.\nconst MAPPED_LENGTH: usize = {};\nconst MAPPED_ROW_PITCH: u32 = {};\nconst MAPPED_DEPTH_PITCH: u32 = {};", MAPPED.0, MAPPED.1, MAPPED.2);
-            text.push_str(if hostile { super::hostile::HOSTILE_BYTES } else { RECORDED_BYTES });
+            text.push_str(&if hostile { super::hostile::HOSTILE_BYTES.to_string() } else { recorded_bytes(spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. }))) });
         }
         let own_kinds: Vec<usize> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == api).collect();
         for &kind in &own_kinds {

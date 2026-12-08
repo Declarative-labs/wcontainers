@@ -204,6 +204,36 @@ fn only_a_reading_map_gives_nothing_back_at_unmap() {
     }
 }
 
+/// The recorder's count, which the test below reads: a read or a write of its bytes that reaches past their end counts
+/// one; one that ends at their end, or lies inside, counts none.
+#[test]
+fn the_recorder_counts_each_read_and_write_past_the_end_of_its_bytes() {
+    let _serial = serial();
+    let mut bytes = RecordedBytes::new();
+    let end = bytes.len();
+    let before = RecordedBytes::requests_past_the_end();
+    let mut into = [0_u8; 4];
+    bytes.read_at(end - 4, &mut into);
+    bytes.write_at(end - 4, &into);
+    assert_eq!(
+        RecordedBytes::requests_past_the_end(),
+        before,
+        "requests that end at the end"
+    );
+    bytes.read_at(end - 3, &mut into);
+    assert_eq!(
+        RecordedBytes::requests_past_the_end(),
+        before + 1,
+        "a read one byte past the end"
+    );
+    bytes.write_at(end - 3, &into);
+    assert_eq!(
+        RecordedBytes::requests_past_the_end(),
+        before + 2,
+        "a write one byte past the end"
+    );
+}
+
 /// A Map over implementation bytes shorter than the length lent, by about half and by one, of every kind: the glue asks
 /// those bytes for none past their end (the owner's requirement; the recorder counts each request that does), reading
 /// them in at Map and writing the program's bytes back at Unmap, which leaves the implementation's bytes the program's
