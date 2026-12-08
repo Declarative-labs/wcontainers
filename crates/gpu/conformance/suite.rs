@@ -9374,11 +9374,13 @@ pub fn float_texels_written_read_back_with_every_bit<B: Gpu>(mut b: B) {
 }
 
 /// Copies between formats of one typeless group whose texels hold every value of their components
-/// arrive with every bit as stored: signed integers into unsigned ones and back (the sign bits of
-/// each width kept, none spread past it), unsigned into signed normalised sources' twins, unsigned
-/// normalised into signed integers, and every 16-bit depth word into `r16uint` and `r16unorm`. A
-/// signed normalised source holds no smallest value (-1 twice over, which a back end sampling it
-/// reads as the next); signed normalised destinations are left out (a draw writes -127 for -1).
+/// arrive with every bit as stored: every ordered pair of two formats of each of Direct3D's typeless
+/// groups of plain colour formats (`R8`, `R8G8`, `R8G8B8A8` with its sRGB format, `B8G8R8A8`, `R16`,
+/// `R16G16`, `R16G16B16A16`, `R32`, `R32G32`, `R32G32B32A32`, `R10G10B10A2`), so the sign bits of each
+/// width are kept and none spread past it, floats keep their NaN payloads and denormals, and every
+/// 16-bit depth word goes into `r16uint` and `r16unorm`. A signed normalised source holds no smallest
+/// value (-1 twice over, which a back end sampling it reads as the next); signed normalised
+/// destinations are left out (a draw writes -127 for -1).
 pub fn typeless_group_copies_keep_every_bit<B: Gpu>(mut b: B) {
     let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE;
     // 256 texels, each byte of a texel a value of its own, every value in every byte at some texel.
@@ -9396,25 +9398,55 @@ pub fn typeless_group_copies_keep_every_bit<B: Gpu>(mut b: B) {
         }
         v
     };
-    let cases: Vec<(Format, Format, Vec<u8>)> = vec![
-        (Format::R8Sint, Format::R8Uint, texel_bytes(1)),
-        (Format::R8Uint, Format::R8Sint, texel_bytes(1)),
-        (Format::Rg16Sint, Format::Rg16Uint, texel_bytes(4)),
-        (Format::Rg16Uint, Format::Rg16Sint, texel_bytes(4)),
-        (Format::Rgba8Sint, Format::Rgba8Unorm, texel_bytes(4)),
-        (Format::Rgba8Unorm, Format::Rgba8Sint, texel_bytes(4)),
-        (Format::R32Sint, Format::R32Uint, texel_bytes(4)),
-        (
-            Format::R8Snorm,
-            Format::R8Uint,
-            no_smallest(texel_bytes(1), 1),
-        ),
-        (
-            Format::Rg16Snorm,
-            Format::Rg16Uint,
-            no_smallest(texel_bytes(4), 2),
-        ),
+    use Format as F;
+    let groups: [&[Format]; 11] = [
+        &[F::R8Unorm, F::R8Snorm, F::R8Uint, F::R8Sint],
+        &[F::Rg8Unorm, F::Rg8Snorm, F::Rg8Uint, F::Rg8Sint],
+        &[
+            F::Rgba8Unorm,
+            F::Rgba8UnormSrgb,
+            F::Rgba8Snorm,
+            F::Rgba8Uint,
+            F::Rgba8Sint,
+        ],
+        &[F::Bgra8Unorm, F::Bgra8UnormSrgb],
+        &[F::R16Unorm, F::R16Snorm, F::R16Uint, F::R16Sint, F::R16Float],
+        &[F::Rg16Unorm, F::Rg16Snorm, F::Rg16Uint, F::Rg16Sint, F::Rg16Float],
+        &[
+            F::Rgba16Unorm,
+            F::Rgba16Snorm,
+            F::Rgba16Uint,
+            F::Rgba16Sint,
+            F::Rgba16Float,
+        ],
+        &[F::R32Uint, F::R32Sint, F::R32Float],
+        &[F::Rg32Uint, F::Rg32Sint, F::Rg32Float],
+        &[F::Rgba32Uint, F::Rgba32Sint, F::Rgba32Float],
+        &[F::Rgb10a2Unorm, F::Rgb10a2Uint],
     ];
+    let snorm = |f: Format| {
+        matches!(
+            f,
+            F::R8Snorm | F::Rg8Snorm | F::Rgba8Snorm | F::R16Snorm | F::Rg16Snorm | F::Rgba16Snorm
+        )
+    };
+    let mut cases: Vec<(Format, Format, Vec<u8>)> = Vec::new();
+    for group in groups {
+        for &from in group {
+            for &to in group.iter().filter(|&&to| to != from && !snorm(to)) {
+                let facts = &wcontainers_gpu::format::FORMAT_FACTS[from as usize];
+                let texel = facts.block.2;
+                let bytes = texel_bytes(texel);
+                let width = texel / facts.components.count_ones();
+                let bytes = if snorm(from) {
+                    no_smallest(bytes, width as usize)
+                } else {
+                    bytes
+                };
+                cases.push((from, to, bytes));
+            }
+        }
+    }
     let has = |b: &B, f: Format, u: FormatUse| b.caps().formats.uses[f as usize].contains(u);
     for (from, to, bytes) in cases {
         if !has(&b, from, FormatUse::SAMPLE) || !has(&b, to, FormatUse::COPY_OUT) {
@@ -9493,6 +9525,70 @@ pub fn typeless_group_copies_keep_every_bit<B: Gpu>(mut b: B) {
             "every depth16unorm word into {to:?}: {wrong:?}"
         );
     }
+    ok(&mut b);
+}
+
+/// A write into a level drawn since keeps the bits it writes and the texels drawn: a 4 by 4
+/// `rgba16float` target cleared to 0.5 (0x3800) by a pass, then texels (1, 1) to (2, 2) written with
+/// signalling and quiet NaNs of both signs, infinities, denormals and -0, reads back 0x3800 outside
+/// the region and the written bits inside it; cleared again and written whole, it reads back as
+/// written. A write moves bits, so no NaN is made quiet (none of the interface's rules lets one go).
+pub fn writes_into_a_drawn_16_bit_float_level_keep_their_bits<B: Gpu>(mut b: B) {
+    let f = Format::Rgba16Float;
+    if !b.caps().formats.uses[f as usize].contains(FormatUse::RENDER | FormatUse::COPY_OUT) {
+        ok(&mut b);
+        return;
+    }
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let t = texture(&mut b, f, (4, 4), 1, 1, usage);
+    let v = view(&mut b, &t, f);
+    let specials = [
+        0x7c01u16, 0x7dc4, 0xfe01, 0x7e00, 0x0001, 0x83ff, 0x8000, 0xfc00,
+    ];
+    let halves = |n: usize| -> Vec<u8> {
+        (0..n)
+            .flat_map(|i| (specials[i % 8] ^ ((i / 8 % 2) as u16) << 15).to_le_bytes())
+            .collect()
+    };
+    let clear = |b: &mut B| {
+        b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0.5f32.to_bits(); 4])));
+        b.end_pass();
+    };
+    clear(&mut b);
+    let part = halves(16);
+    b.write_texture(
+        &region(&t, 0, 0, 1, 1),
+        extent(2, 2, 1),
+        &part,
+        16,
+        2,
+        WriteMode::Ordered,
+    );
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 4, 1), 8);
+    let want: Vec<u8> = (0..16usize)
+        .flat_map(|i| {
+            let (x, y) = (i % 4, i / 4);
+            if (1..3).contains(&x) && (1..3).contains(&y) {
+                let k = (y - 1) * 2 + (x - 1);
+                part[k * 8..k * 8 + 8].to_vec()
+            } else {
+                0x3800u16.to_le_bytes().repeat(4)
+            }
+        })
+        .collect();
+    assert_eq!(got, want, "a part written after a clear");
+    clear(&mut b);
+    let whole = halves(64);
+    b.write_texture(
+        &region(&t, 0, 0, 0, 0),
+        extent(4, 4, 1),
+        &whole,
+        32,
+        4,
+        WriteMode::Ordered,
+    );
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 4, 1), 8);
+    assert_eq!(got, whole, "the whole level written after a clear");
     ok(&mut b);
 }
 
@@ -15827,6 +15923,11 @@ macro_rules! tests {
         #[test]
         fn typeless_group_copies_keep_every_bit() {
             $crate::typeless_group_copies_keep_every_bit($value);
+        }
+
+        #[test]
+        fn writes_into_a_drawn_16_bit_float_level_keep_their_bits() {
+            $crate::writes_into_a_drawn_16_bit_float_level_keep_their_bits($value);
         }
 
         #[test]
