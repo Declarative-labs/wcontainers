@@ -463,7 +463,7 @@ impl SpaceNumbers {
         proof {
             assert(!self.names@@.contains_key(number));
         }
-        self.next = self.next + 1;
+        self.next += 1;
         proof {
             name = self.names.borrow_mut().insert(number, board).persist();
             assert(CoreNumbers::op(self.tie@.value(), self.tie@.value()) =~= self.tie@.value());

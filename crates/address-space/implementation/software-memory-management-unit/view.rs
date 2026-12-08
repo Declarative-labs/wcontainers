@@ -156,7 +156,7 @@ impl<B> BareCopies<B> {
 }
 
 /// Copies the bare bytes of each shard into a new list.
-pub(crate) fn bare_shards<V: CachedView>(shards: &Vec<(u64, MemoryShard<V>)>) -> (bare: BareCopies<
+pub(crate) fn bare_shards<V: CachedView>(shards: &[(u64, MemoryShard<V>)]) -> (bare: BareCopies<
     V::Bare,
 >)
     ensures
@@ -183,7 +183,7 @@ pub(crate) fn bare_shards<V: CachedView>(shards: &Vec<(u64, MemoryShard<V>)>) ->
                 },
             ),
         );
-        index = index + 1;
+        index += 1;
     }
     BareCopies::from_vec(bare)
 }

@@ -172,7 +172,7 @@ impl<'memory, V: VolatileBytesMut + Copy> VolatileBytesMut for Window<'memory, V
                 ) + writes_to(before_write.spec_view_target(), (offset + at) as u64, byte@));
                 moved = pushed;
             }
-            index = index + 1;
+            index += 1;
         }
     }
 }

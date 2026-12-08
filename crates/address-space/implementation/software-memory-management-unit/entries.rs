@@ -168,7 +168,7 @@ pub proof fn lemma_view_remove<X>(entries: Seq<(u64, X)>, index: int)
 verus! {
 
 /// Finds the entry under a key.
-pub fn find_key<X>(entries: &alloc::vec::Vec<(u64, X)>, key: u64) -> (found: Option<usize>)
+pub fn find_key<X>(entries: &[(u64, X)], key: u64) -> (found: Option<usize>)
     ensures
         match found {
             Some(index) => index < entries@.len() && entries@[index as int].0 == key,

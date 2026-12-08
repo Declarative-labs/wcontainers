@@ -566,7 +566,7 @@ fn per_core(cores: u64, value: bool) -> (made: Vec<bool>)
         decreases cores - index,
     {
         made.push(value);
-        index = index + 1;
+        index += 1;
     }
     made
 }
@@ -581,14 +581,8 @@ fn permits(permissions: MemoryPermissions, access: &Access) -> (allowed: bool)
         },
 {
     match access {
-        Access::Read => match permissions.data {
-            DataPermission::None => false,
-            _ => true,
-        },
-        Access::Write => match permissions.data {
-            DataPermission::ReadWrite => true,
-            _ => false,
-        },
+        Access::Read => !matches!(permissions.data, DataPermission::None),
+        Access::Write => matches!(permissions.data, DataPermission::ReadWrite),
         Access::Execute => permissions.execute,
     }
 }
@@ -654,7 +648,7 @@ fn outside<V: VolatileBytes>(
             }
             return false;
         }
-        index = index + 1;
+        index += 1;
     }
     true
 }
@@ -690,7 +684,7 @@ proof fn lemma_to_set_append<X>(first: Seq<X>, second: Seq<X>)
 }
 
 /// Copies the flags, with one core's flag set to `value`.
-fn flags_with(flags: &Vec<bool>, replaced: u64, value: bool) -> (made: Vec<bool>)
+fn flags_with(flags: &[bool], replaced: u64, value: bool) -> (made: Vec<bool>)
     ensures
         made@ == flags@.update(replaced as int, value),
 {
@@ -713,7 +707,7 @@ fn flags_with(flags: &Vec<bool>, replaced: u64, value: bool) -> (made: Vec<bool>
         } else {
             made.push(flags[index]);
         }
-        index = index + 1;
+        index += 1;
     }
     proof {
         assert(made@ =~= flags@.update(replaced as int, value));
@@ -737,13 +731,13 @@ fn per_core_number(cores: u64, value: u64) -> (made: Vec<u64>)
         decreases cores - index,
     {
         made.push(value);
-        index = index + 1;
+        index += 1;
     }
     made
 }
 
 /// Copies the numbers, with one core's number set to `value`.
-fn numbers_with(numbers: &Vec<u64>, replaced: u64, value: u64) -> (made: Vec<u64>)
+fn numbers_with(numbers: &[u64], replaced: u64, value: u64) -> (made: Vec<u64>)
     ensures
         made@ == numbers@.update(replaced as int, value),
 {
@@ -766,7 +760,7 @@ fn numbers_with(numbers: &Vec<u64>, replaced: u64, value: u64) -> (made: Vec<u64
         } else {
             made.push(numbers[index]);
         }
-        index = index + 1;
+        index += 1;
     }
     proof {
         assert(made@ =~= numbers@.update(replaced as int, value));
@@ -794,7 +788,7 @@ fn covers_last(ranges: &[AddressRange], last: AddressRange) -> (covered: bool)
             }
             return true;
         }
-        index = index + 1;
+        index += 1;
     }
     false
 }
@@ -1656,7 +1650,7 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
         }
         parts.rows = Ghost(rows_with_taken(parts.rows@, parts.members@, taken));
         if parts.changes < u64::MAX {
-            parts.changes = parts.changes + 1;
+            parts.changes += 1;
         }
         parts.last_change = last;
         proof {
@@ -1914,7 +1908,7 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
                 }
                 return false;
             }
-            index = index + 1;
+            index += 1;
         }
         proof {
             assert forall|other: u64| #[trigger]
@@ -2209,6 +2203,7 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
     }
 
     /// Raises a core's floor over the ranges (or everywhere, for a full invalidate), keeps only the parts of its row outside them, and sets its count.
+    #[allow(clippy::too_many_arguments, reason = "each argument is a separate part that this one step changes together")]
     fn lower_row(
         parts: &mut SpaceParts<V>,
         board: &mut Board<V>,
@@ -2750,15 +2745,12 @@ impl<V: CachedView> CapabilityTable<
             use_type_invariant(&*self);
             Self::lemma_unchanged_keeps_buffer(*self);
         }
-        match self.find(*identifier) {
-            Some(index) => {
-                self.change(Edit::Drop(index));
-            },
-            None => {
-                proof {
-                    assert(self.state().remove(*identifier) =~= self.state());
-                }
-            },
+        if let Some(index) = self.find(*identifier) {
+            self.change(Edit::Drop(index));
+        } else {
+            proof {
+                assert(self.state().remove(*identifier) =~= self.state());
+            }
         }
     }
 
@@ -2943,7 +2935,7 @@ impl<V: CachedView> AddressSpace<SoftwareMemory<V>> for SoftwareAddressSpace<V> 
                 }
                 return Some((start, &self.parts.shards[index].1));
             }
-            index = index + 1;
+            index += 1;
         }
         proof {
             assert forall|start: u64| #[trigger]
@@ -3278,7 +3270,7 @@ pub open spec fn kept_after_invalidate<V: VolatileBytes>(
 }
 
 /// Copies the entries, with one more at the end.
-fn entries_with<V: CachedView>(entries: &Vec<CachedShard<V>>, added: CachedShard<V>) -> (made: Vec<
+fn entries_with<V: CachedView>(entries: &[CachedShard<V>], added: CachedShard<V>) -> (made: Vec<
     CachedShard<V>,
 >)
     ensures
@@ -3305,7 +3297,7 @@ fn entries_with<V: CachedView>(entries: &Vec<CachedShard<V>>, added: CachedShard
                 capability: Ghost(entry.capability@),
             },
         );
-        index = index + 1;
+        index += 1;
         proof {
             assert(made@ =~= entries@.subrange(0, index as int));
         }
@@ -3375,7 +3367,7 @@ proof fn lemma_remove_contains<X>(items: Seq<X>, position: int, item: X)
 
 /// Copies the sorted known capabilities with one more at the place that keeps them sorted.
 fn known_inserted(
-    known: &Vec<SoftwareAddressSpaceCapability>,
+    known: &[SoftwareAddressSpaceCapability],
     position: usize,
     added: SoftwareAddressSpaceCapability,
 ) -> (made: Vec<SoftwareAddressSpaceCapability>)
@@ -3410,7 +3402,7 @@ fn known_inserted(
             }
         }
         made.push(clone_capability(&known[index]));
-        index = index + 1;
+        index += 1;
         proof {
             if index <= position {
                 assert(made@ =~= known@.subrange(0, index as int));
@@ -3447,11 +3439,8 @@ fn known_inserted(
 }
 
 /// Copies the boards, with one more at `position`.
-fn boards_inserted<V: CachedView>(
-    boards: &Vec<Shared<V>>,
-    position: usize,
-    added: Shared<V>,
-) -> (made: Vec<Shared<V>>)
+fn boards_inserted<V: CachedView>(boards: &[Shared<V>], position: usize, added: Shared<V>) -> (made:
+    Vec<Shared<V>>)
     requires
         position <= boards@.len(),
     ensures
@@ -3476,7 +3465,7 @@ fn boards_inserted<V: CachedView>(
             }
         }
         made.push(Arc::clone(&boards[index]));
-        index = index + 1;
+        index += 1;
         proof {
             if index <= position {
                 assert(made@ =~= boards@.subrange(0, index as int));
@@ -3496,7 +3485,7 @@ fn boards_inserted<V: CachedView>(
 }
 
 /// Copies the boards without the one at `position`.
-fn boards_without<V: CachedView>(boards: &Vec<Shared<V>>, position: usize) -> (made: Vec<Shared<V>>)
+fn boards_without<V: CachedView>(boards: &[Shared<V>], position: usize) -> (made: Vec<Shared<V>>)
     requires
         position < boards@.len(),
     ensures
@@ -3518,7 +3507,7 @@ fn boards_without<V: CachedView>(boards: &Vec<Shared<V>>, position: usize) -> (m
         if index != position {
             made.push(Arc::clone(&boards[index]));
         }
-        index = index + 1;
+        index += 1;
         proof {
             if index <= position {
                 assert(made@ =~= boards@.subrange(0, index as int));
@@ -3537,7 +3526,7 @@ fn boards_without<V: CachedView>(boards: &Vec<Shared<V>>, position: usize) -> (m
 }
 
 /// Copies the known capabilities without the one at `position`.
-fn known_without(known: &Vec<SoftwareAddressSpaceCapability>, position: usize) -> (made: Vec<
+fn known_without(known: &[SoftwareAddressSpaceCapability], position: usize) -> (made: Vec<
     SoftwareAddressSpaceCapability,
 >)
     requires
@@ -3561,7 +3550,7 @@ fn known_without(known: &Vec<SoftwareAddressSpaceCapability>, position: usize) -
         if index != position {
             made.push(clone_capability(&known[index]));
         }
-        index = index + 1;
+        index += 1;
         proof {
             if index <= position {
                 assert(made@ =~= known@.subrange(0, index as int));
@@ -3617,6 +3606,9 @@ pub open spec fn kept_is_sound<V: CachedView>(
 }
 
 /// Swaps an item into a place of the kept copies, without a step that can unwind.
+// VERUS: a slice made from a field of a type with an invariant must go to a call marked as one that cannot unwind, so the vector
+// itself is passed.
+#[allow(clippy::ptr_arg, reason = "Verus refuses the slice form, as the note above says")]
 fn swap_kept<V: CachedView>(
     kept: &mut Vec<Option<(Mark, SoftwareMemoryCapabilityTable<V>)>>,
     position: usize,
@@ -3828,6 +3820,7 @@ impl<V: CachedView> CoreParts<V> {
     }
 
     /// Starts keeping what the core needs for an address space, without a step that can unwind.
+    #[allow(clippy::too_many_arguments, reason = "each argument is a separate part that this one step changes together")]
     fn commit_start(
         parts: &mut CoreParts<V>,
         core: u64,
@@ -4034,6 +4027,7 @@ impl<V: CachedView> CoreParts<V> {
     /// Joins an address space: takes its entry, of its number and length, in the core's record, enrolls the core under `row_core`,
     /// and starts keeping what the core needs for it, without a step that can unwind.
     #[verifier::spinoff_prover]
+    #[allow(clippy::too_many_arguments, reason = "each argument is a separate part that this one step changes together")]
     fn commit_join(
         parts: &mut CoreParts<V>,
         core: u64,
@@ -4219,6 +4213,7 @@ impl<V: CachedView> CoreParts<V> {
     /// Leaves an address space: stops keeping what the core needed for it, takes the core's row and membership out of it under
     /// `row_core`, and its entry out of the core's record, without a step that can unwind; gives back the copies the core held of it.
     #[verifier::spinoff_prover]
+    #[allow(clippy::too_many_arguments, reason = "each argument is a separate part that this one step changes together")]
     fn commit_leave(
         parts: &mut CoreParts<V>,
         core: u64,
@@ -4448,6 +4443,7 @@ impl<V: CachedView> CoreParts<V> {
     /// Keeps only the copies outside the ranges, and has the address space take them out of the core's row.
     ///
     /// A full invalidate keeps none; the address space raises its floor and sets its count, without a step that can unwind.
+    #[allow(clippy::too_many_arguments, reason = "each argument is a separate part that this one step changes together")]
     fn commit_invalidate(
         parts: &mut CoreParts<V>,
         core: u64,
@@ -4748,7 +4744,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                     Tracked(number),
                 ),
             );
-            index = index + 1;
+            index += 1;
         }
         made
     }
@@ -4797,9 +4793,9 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
             decreases self.kept@.len() - position,
         {
             if self.kept[position].is_some() {
-                count = count + 1;
+                count += 1;
             }
-            position = position + 1;
+            position += 1;
         }
         count
     }
@@ -4867,47 +4863,39 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         proof {
             use_type_invariant(&*self);
         }
-        match previous {
-            Some(previous) => {
-                let position = self.next_kept;
-                let mut slot = Some((previous, old_table));
-                swap_kept(&mut self.kept, position, &mut slot);
-                self.next_kept = if position + 1 < KEPT {
-                    position + 1
-                } else {
-                    0
-                };
-            },
-            None => {},
+        if let Some(previous) = previous {
+            let position = self.next_kept;
+            let mut slot = Some((previous, old_table));
+            swap_kept(&mut self.kept, position, &mut slot);
+            self.next_kept = if position + 1 < KEPT {
+                position + 1
+            } else {
+                0
+            };
         }
         if !complete {
             return;
         }
-        match memory.stamp() {
-            Some((number, version)) => {
-                let tracked marked = memory.tracked_mark();
-                let tracked name = marked.0;
-                let tracked entry = marked.1;
-                proof {
-                    memory.lemma_place_of_machine(self.number.borrow());
-                    use_type_invariant(&*self);
-                    assert(copies_of(self.parts.joined@).dom() =~= self.parts.joined@.dom());
-                    assert forall|start: u64| #[trigger]
-                        entry.value().contains_key(start) implies self.parts.joined@.dom().contains(
-                        entry.value()[start],
-                    ) by {
-                        assert(memory.state().contains_key(start));
-                        assert(copies_of(self.parts.joined@).contains_key(
-                            memory.state().index(start),
-                        ));
-                    }
+        if let Some((number, version)) = memory.stamp() {
+            let tracked marked = memory.tracked_mark();
+            let tracked name = marked.0;
+            let tracked entry = marked.1;
+            proof {
+                memory.lemma_place_of_machine(self.number.borrow());
+                use_type_invariant(&*self);
+                assert(copies_of(self.parts.joined@).dom() =~= self.parts.joined@.dom());
+                assert forall|start: u64| #[trigger]
+                    entry.value().contains_key(start) implies self.parts.joined@.dom().contains(
+                    entry.value()[start],
+                ) by {
+                    assert(memory.state().contains_key(start));
+                    assert(copies_of(self.parts.joined@).contains_key(memory.state().index(start)));
                 }
-                self.floor = Ghost(self.parts.joined@.dom());
-                self.current = Some(
-                    Mark { number, version, name: Tracked(name), entry: Tracked(entry) },
-                );
-            },
-            None => {},
+            }
+            self.floor = Ghost(self.parts.joined@.dom());
+            self.current = Some(
+                Mark { number, version, name: Tracked(name), entry: Tracked(entry) },
+            );
         }
     }
 
@@ -4954,7 +4942,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
             None => false,
         };
         if self.marks_compared < u64::MAX {
-            self.marks_compared = self.marks_compared + 1;
+            self.marks_compared += 1;
         }
         if same {
             CoreParts::commit_back(&mut self.parts, self.index, Vec::new(), Ghost(*memory));
@@ -4995,7 +4983,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                 None => false,
             };
             if self.marks_compared < u64::MAX {
-                self.marks_compared = self.marks_compared + 1;
+                self.marks_compared += 1;
             }
             if hit {
                 let mut taken: Option<(Mark, SoftwareMemoryCapabilityTable<V>)> = None;
@@ -5011,12 +4999,9 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                             Ghost(*memory),
                         );
                         self.current = Some(mark);
-                        match previous {
-                            Some(previous) => {
-                                let mut back = Some((previous, table));
-                                swap_kept(&mut self.kept, position, &mut back);
-                            },
-                            None => {},
+                        if let Some(previous) = previous {
+                            let mut back = Some((previous, table));
+                            swap_kept(&mut self.kept, position, &mut back);
                         }
                         proof {
                             self.lemma_marked_is_joined(memory);
@@ -5028,7 +5013,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                     },
                 }
             }
-            position = position + 1;
+            position += 1;
         }
         false
     }
@@ -5132,7 +5117,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
             ) {
                 return Some(position);
             }
-            position = position + 1;
+            position += 1;
         }
         None
     }
@@ -5279,7 +5264,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                 }
                 return Some(self.parts.entries.len() - 1);
             }
-            index = index + 1;
+            index += 1;
         }
         handle.release_read();
         proof {
@@ -5350,7 +5335,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         let ghost memory = self.parts.memory_capabilities@;
         if let Some(position) = self.hit(address, length, access) {
             if self.hits < u64::MAX {
-                self.hits = self.hits + 1;
+                self.hits += 1;
             }
             return Some(position);
         }
@@ -5394,7 +5379,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                     ));
                 }
                 if self.fills < u64::MAX {
-                    self.fills = self.fills + 1;
+                    self.fills += 1;
                 }
                 let filled = self.fill(start_in_task, &capability, address, length, access);
                 proof {
@@ -5473,7 +5458,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
             if self.parts.known[position] == *capability {
                 return Some(position);
             }
-            position = position + 1;
+            position += 1;
         }
         None
     }
@@ -5615,7 +5600,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                         assert(address_space.state() =~= space_before.state());
                     }
                     if self.leaves < u64::MAX {
-                        self.leaves = self.leaves + 1;
+                        self.leaves += 1;
                     }
                     // The core stops caching under the next index, leaving its own row in place.
 
@@ -5689,7 +5674,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                     );
                     handle.release_write(board);
                     if self.joins < u64::MAX {
-                        self.joins = self.joins + 1;
+                        self.joins += 1;
                     }
                     proof {
                         assert(copies_of(self.parts.joined@).dom() =~= self.parts.joined@.dom());
@@ -5851,11 +5836,11 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         };
         {
             if self.drops < u64::MAX {
-                self.drops = self.drops + 1;
+                self.drops += 1;
             }
         }
         if self.row_updates < u64::MAX {
-            self.row_updates = self.row_updates + 1;
+            self.row_updates += 1;
         }
         let shared = Arc::clone(&address_space.shared);
         let (mut board, handle) = address_space.open_board(&shared);
@@ -5987,7 +5972,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                     },
                 );
             }
-            position = position + 1;
+            position += 1;
         }
         kept
     }
@@ -6175,7 +6160,7 @@ impl<V: CachedView + 'static> LogicalCore<
         }
         // A switch back to a table the core found fully joined, with nothing handed, takes a constant number of steps.
         {
-            if address_spaces.len() == 0 {
+            if address_spaces.is_empty() {
                 let ghost copies_before = self.translation_lookaside_buffer();
                 if self.switch_back(memory) {
                     proof {
@@ -6354,7 +6339,7 @@ impl<V: CachedView + 'static> LogicalCore<
                     }
                 }
             }
-            position = position + 1;
+            position += 1;
         }
         proof {
             use_type_invariant(&*self);
@@ -6388,7 +6373,7 @@ impl<V: CachedView + 'static> LogicalCore<
                 }
             }
         }
-        let is_complete = missing.len() == 0;
+        let is_complete = missing.is_empty();
         let table = memory.copy();
         let previous = self.current.take();
         {
@@ -6627,7 +6612,7 @@ impl<V: CachedView + 'static> LogicalCore<
                     }
                 }
             }
-            position = position + 1;
+            position += 1;
         }
     }
 

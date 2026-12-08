@@ -134,7 +134,7 @@ pub open spec fn capabilities_are_sorted(known: Seq<SoftwareAddressSpaceCapabili
 /// Finds where a capability is, or would go, in sorted capabilities, whether it is there, and how many capability comparisons
 /// that took.
 pub fn find_sorted(
-    known: &Vec<SoftwareAddressSpaceCapability>,
+    known: &[SoftwareAddressSpaceCapability],
     capability: &SoftwareAddressSpaceCapability,
 ) -> (found: (usize, bool, u64))
     requires
@@ -375,7 +375,7 @@ fn commit_change(
     let mut new = new;
     core::mem::swap(capabilities, &mut new);
     if stamp.numbered && stamp.version < u64::MAX {
-        stamp.version = stamp.version + 1;
+        stamp.version += 1;
         proof {
             let tracked mut current = stamp.log.borrow_mut().insert(
                 stamp.version,
@@ -413,7 +413,7 @@ pub open spec fn capabilities_are_of(
         0 <= index < capabilities.len() ==> (#[trigger] capabilities[index]).1.machine@ == machine
 }
 
-fn copy_capabilities(capabilities: &Vec<(u64, SoftwareAddressSpaceCapability)>) -> (copied: Vec<
+fn copy_capabilities(capabilities: &[(u64, SoftwareAddressSpaceCapability)]) -> (copied: Vec<
     (u64, SoftwareAddressSpaceCapability),
 >)
     ensures
@@ -429,7 +429,7 @@ fn copy_capabilities(capabilities: &Vec<(u64, SoftwareAddressSpaceCapability)>) 
     {
         let entry = &capabilities[index];
         copied.push((entry.0, clone_capability(&entry.1)));
-        index = index + 1;
+        index += 1;
         proof {
             assert(copied@ =~= capabilities@.subrange(0, index as int));
         }
@@ -643,7 +643,7 @@ impl<V: CachedView> SoftwareMemoryCapabilityTable<V> {
                 }
                 return true;
             }
-            index = index + 1;
+            index += 1;
         }
         proof {
             if self.state().values().contains(*capability) {
@@ -780,7 +780,7 @@ impl<V: CachedView> SoftwareMemoryCapabilityTable<V> {
                     }
                 }
             }
-            index = index + 1;
+            index += 1;
         }
         proof {
             assert forall|start: u64| #[trigger]
@@ -955,7 +955,7 @@ impl<V: CachedView> CapabilityTable<
                 }
                 return Err((CreateError::Failed(PlacementError::Overlap), config));
             }
-            index = index + 1;
+            index += 1;
         }
         let ghost before = self.capabilities@;
         proof {
@@ -1012,41 +1012,36 @@ impl<V: CachedView> CapabilityTable<
         proof {
             use_type_invariant(&*self);
         }
-        match self.find(*identifier) {
-            Some(index) => {
-                let ghost before = self.capabilities@;
-                let mut capabilities = copy_capabilities(&self.capabilities);
-                let _dropped = capabilities.remove(index);
-                proof {
-                    lemma_view_remove(before, index as int);
-                    assert(capabilities@ == before.remove(index as int));
-                    let previous = view_of(before);
-                    let after = view_of(capabilities@);
-                    assert(after == previous.remove(*identifier));
-                    assert forall|first: u64, second: u64|
-                        after.contains_key(first) && after.contains_key(second) && first
-                            != second implies first + after[first].length <= second || second
-                        + after[second].length <= first by {
-                        assert(previous.contains_key(first));
-                        assert(previous.contains_key(second));
-                    }
+        if let Some(index) = self.find(*identifier) {
+            let ghost before = self.capabilities@;
+            let mut capabilities = copy_capabilities(&self.capabilities);
+            let _dropped = capabilities.remove(index);
+            proof {
+                lemma_view_remove(before, index as int);
+                assert(capabilities@ == before.remove(index as int));
+                let previous = view_of(before);
+                let after = view_of(capabilities@);
+                assert(after == previous.remove(*identifier));
+                assert forall|first: u64, second: u64|
+                    after.contains_key(first) && after.contains_key(second) && first
+                        != second implies first + after[first].length <= second || second
+                    + after[second].length <= first by {
+                    assert(previous.contains_key(first));
+                    assert(previous.contains_key(second));
                 }
-                commit_change(&mut self.capabilities, &mut self.stamp, capabilities);
-                proof {
-                    let after = view_of(self.capabilities@);
-                    assert forall|start: u64| #[trigger] after.contains_key(start) implies view_of(
-                        before,
-                    ).contains_key(start) && after.index(start) == view_of(before).index(
-                        start,
-                    ) by {}
-                    assert(self.state() =~= view_of(before).remove(*identifier));
-                }
-            },
-            None => {
-                proof {
-                    assert(self.state().remove(*identifier) =~= self.state());
-                }
-            },
+            }
+            commit_change(&mut self.capabilities, &mut self.stamp, capabilities);
+            proof {
+                let after = view_of(self.capabilities@);
+                assert forall|start: u64| #[trigger] after.contains_key(start) implies view_of(
+                    before,
+                ).contains_key(start) && after.index(start) == view_of(before).index(start) by {}
+                assert(self.state() =~= view_of(before).remove(*identifier));
+            }
+        } else {
+            proof {
+                assert(self.state().remove(*identifier) =~= self.state());
+            }
         }
     }
 
@@ -1192,7 +1187,7 @@ impl<V: CachedView> MemoryCapabilityTable<SoftwareMemory<V>> for SoftwareMemoryC
                 }
                 return Some((start, &self.capabilities[index].1));
             }
-            index = index + 1;
+            index += 1;
         }
         proof {
             assert forall|start: u64| #[trigger]

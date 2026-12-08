@@ -108,7 +108,7 @@ impl<V: CachedView + Send + Sync + 'static, Affinity: LinuxCpuAffinity> LinuxPro
         {
             numbers.push(cpus[position].0);
             kinds.push(cpus[position].1);
-            position = position + 1;
+            position += 1;
         }
         let cores = SoftwareProcessor::new(registry, kinds.as_slice(), hosts, memory);
         proof {
@@ -180,7 +180,7 @@ impl<V: CachedView + Send + Sync + 'static, Affinity: LinuxCpuAffinity + Send + 
         {
             let core = rest.pop().unwrap();
             handed.push(LinuxLogicalCore { core, cpu: cpus[position], affinity: affinity.clone() });
-            position = position + 1;
+            position += 1;
         }
         Ok(handed)
     }
