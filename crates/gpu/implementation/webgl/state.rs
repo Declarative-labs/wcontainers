@@ -718,3 +718,40 @@ fn attribute(f: VertexFormat) -> (i32, u32, bool, bool) {
     };
     (components, ty, norm, int)
 }
+
+#[cfg(test)]
+mod tests {
+    use wcontainers_gpu::state::BlendFactor as F;
+
+    /// The four factors of the fragment's second output (`Src1`, `OneMinusSrc1`, `Src1Alpha`,
+    /// `OneMinusSrc1Alpha`) read it, and no other factor does.
+    #[test]
+    fn only_the_second_source_factors_read_the_second_output() {
+        let all = [
+            F::Zero,
+            F::One,
+            F::Src,
+            F::OneMinusSrc,
+            F::SrcAlpha,
+            F::OneMinusSrcAlpha,
+            F::Dst,
+            F::OneMinusDst,
+            F::DstAlpha,
+            F::OneMinusDstAlpha,
+            F::SrcAlphaSaturated,
+            F::Constant,
+            F::OneMinusConstant,
+            F::ConstantAlpha,
+            F::OneMinusConstantAlpha,
+            F::Src1,
+            F::OneMinusSrc1,
+            F::Src1Alpha,
+            F::OneMinusSrc1Alpha,
+        ];
+        let second: Vec<F> = all.into_iter().filter(|&f| super::second_source(f)).collect();
+        assert_eq!(
+            second,
+            [F::Src1, F::OneMinusSrc1, F::Src1Alpha, F::OneMinusSrc1Alpha]
+        );
+    }
+}
