@@ -290,6 +290,11 @@ fn a_resolve_into_a_level_kept_on_the_host_replaces_it() {
 }
 
 #[test]
+fn every_format_kept_on_the_host_reads_back_what_a_pass_drew() {
+    sampled(checks::every_format_kept_on_the_host_reads_back_what_a_pass_drew);
+}
+
+#[test]
 fn interpolated_bc4_and_bc5_values() {
     sampled(checks::interpolated_bc4_and_bc5_values);
 }

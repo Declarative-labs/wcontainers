@@ -224,6 +224,7 @@ suite!(
     timestamps_and_float_blits_follow_their_switches,
     blend_blocks_webgl_cannot_draw_are_refused,
     a_resolve_into_a_level_kept_on_the_host_replaces_it,
+    every_format_kept_on_the_host_reads_back_what_a_pass_drew,
     fragment_depth_follows_the_clip_convention,
     strips_fans_loops_and_indexed_draws_captured_in_list_order,
     absent_features_are_refused,

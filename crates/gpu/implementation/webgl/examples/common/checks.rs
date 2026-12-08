@@ -1987,6 +1987,74 @@ fn smallest_width(format: Format) -> Option<usize> {
     }
 }
 
+/// Every format kept on the host that a pass draws into reads back what the pass drew, its host copy
+/// read back by a draw into its integer twin (`HostCopyReadBack`): each signed normalised format
+/// (with EXT_render_snorm) cleared to -1, 1 / max, 100 / max and 1, which hold -max, 1, 100 and max
+/// (GLES 3.0's section 2.1.6.2: round(f * max)), and each 16-bit float format cleared to 1, -2, 0.5
+/// and 0.25 (0x3c00, 0xc000, 0x3800, 0x3400), as many components as the format has.
+pub fn every_format_kept_on_the_host_reads_back_what_a_pass_drew() {
+    use crate::kit;
+    use Format as F;
+    let mut b = host::make();
+    let mut ran = 0;
+    for format in [
+        F::R8Snorm,
+        F::Rg8Snorm,
+        F::Rgba8Snorm,
+        F::R16Snorm,
+        F::Rg16Snorm,
+        F::Rgba16Snorm,
+        F::R16Float,
+        F::Rg16Float,
+        F::Rgba16Float,
+    ] {
+        if !b.caps().formats.uses[format as usize].contains(FormatUse::RENDER) {
+            continue;
+        }
+        ran += 1;
+        let (_, _, texel) = FORMAT_FACTS[format as usize].block;
+        let channels = FORMAT_FACTS[format as usize].components.count_ones() as usize;
+        let width = texel as usize / channels;
+        let (clear, words): ([f32; 4], [u16; 4]) = match (format, width) {
+            (F::R16Float | F::Rg16Float | F::Rgba16Float, _) => {
+                ([1.0, -2.0, 0.5, 0.25], [0x3c00, 0xc000, 0x3800, 0x3400])
+            }
+            (_, 1) => (
+                [-1.0, 1.0 / 127.0, 100.0 / 127.0, 1.0],
+                [0x81, 1, 100, 0x7f],
+            ),
+            _ => (
+                [-1.0, 1.0 / 32767.0, 100.0 / 32767.0, 1.0],
+                [0x8001, 1, 100, 0x7fff],
+            ),
+        };
+        let want: Vec<u8> = words[..channels]
+            .iter()
+            .flat_map(|w| w.to_le_bytes()[..width].to_vec())
+            .collect::<Vec<u8>>()
+            .repeat(16);
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+        let t = kit::texture(&mut b, TextureDimension::D2, format, [4, 4, 1], 1, usage, false);
+        let v = kit::target(&mut b, &t, format, 0, 0);
+        b.begin_pass(&kit::pass(&v, clear.map(f32::to_bits), None));
+        b.end_pass();
+        let reads = b.slow_paths().counts[SlowPath::HostCopyReadBack as usize];
+        let got = kit::read(&mut b, &t, 0, 0, [4, 4, 1], texel as usize, false);
+        assert_eq!(got, want, "{format:?}");
+        assert_eq!(
+            b.slow_paths().counts[SlowPath::HostCopyReadBack as usize],
+            reads + 1,
+            "{format:?}: the host copy read back by a draw"
+        );
+        b.destroy(Object::TextureView(v));
+        b.destroy(Object::Texture(t));
+    }
+    if ran == 0 {
+        not_run_because("no format kept on the host renders here".into());
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Signed normalised texels drawn into (with EXT_render_snorm) keep their bits through copies: a
 /// draw writes no smallest value, so a draw reading them back recovers them (on the GPU into a
 /// format that renders, or into the host copy, `HostCopyReadBack`); the smallest value written by
