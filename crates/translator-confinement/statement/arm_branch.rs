@@ -516,7 +516,10 @@ pub proof fn branch_call_pieces_are_confined_under_arm(lacking: Seq<FixedBits>, 
     assert forall|i: int| 0 <= i < descs.len() implies meant(step, instructions, a, #[trigger] descs[i]) by {
         match descs[i] {
             Desc::Branch { j, by, .. } => lemma_arm_b_bound(lacking, decided, instructions[j]),
-            _ => {},
+            Desc::Call { .. } => {},
+            Desc::Exit { .. } => {},
+            // No other block is a piece's here.
+            _ => assert(!is_bound_branch_call_or_exit(instructions, descs[i])),
         }
     }
     described_is_confined(step, instructions, a, descs);

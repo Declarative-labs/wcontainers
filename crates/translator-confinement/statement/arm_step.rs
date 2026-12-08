@@ -404,6 +404,8 @@ proof fn lemma_first_from(w: u32, k: int, j: int)
         first_decoded(listed(), w, j) == Some(row_instruction(k)),
     decreases k - j,
 {
+    // The decode is known here only through the decode lemmas.
+    hide(decodes_as);
     lemma_row_decodes(j);
     assert(listed()[j] == listed_instruction(j));
     if j < k {
@@ -543,6 +545,8 @@ pub proof fn lemma_arm_step_is_row(lacking: Seq<FixedBits>, decided: Decided, m:
         arm_step(lacking, decided)(m, w) == stepped_from(m, row_after(lacking, k, processor_at(m), w), Seq::empty()),
         !row_is_branch(k) ==> !(row_after(lacking, k, processor_at(m), w).exception matches Some(Exception::SupervisorCall { .. })),
 {
+    // Which load and store row the word holds is known here only through its lemma.
+    hide(held_access);
     lemma_first_decoded(w, k);
     lemma_no_access_held(w, k);
     let p = processor_at(m);
@@ -716,6 +720,8 @@ proof fn lemma_first_from_access(w: u32, a: int, j: int)
         first_decoded(listed(), w, j) == Some(access_instruction(a)),
     decreases row_count() + a - j,
 {
+    // The decode is known here only through the decode lemmas.
+    hide(decodes_as);
     let k = row_count() + a;
     if j < row_count() {
         lemma_row_decodes(j);
@@ -822,24 +828,63 @@ proof fn lemma_register_only_outcome(lacking: Seq<FixedBits>, decided: Decided, 
             && (rd_of(w) != 31 ==> t.after.sp == m.sp)
         }),
 {
-    // The step is known here only through the row lemma's equation, not its definition.
+    // The step and the row's step are known here only through the two lemmas' statements, not their definitions: the
+    // machine's step is read off the model's processor after it.
     hide(arm_step);
+    hide(row_after);
     lemma_arm_step_is_row(lacking, decided, m, w, k);
+    lemma_integer_row_after(lacking, m, w, k);
+    let q = row_after(lacking, k, processor_at(m), w);
+    let s = stepped_from(m, q, Seq::empty());
+    assert(s.after.x.len() == 31);
+    assert forall|r: int| 0 <= r < 31 && r != rd_of(w) implies s.after.x[r] == #[trigger] m.x[r] by {}
+}
+
+/// The register an integer row's word writes, where the model's effect writes one, is Rd<4:0>.
+pub proof fn lemma_integer_write_is_rd(p: Processor<Infallible>, w: u32, k: int)
+    requires
+        0 <= k < row_count(),
+        !row_is_branch(k),
+    ensures
+        ({
+            let effect = integer_effect(p, w, row_operands(k), decoded_integer(row_fixed(k))->Some_0);
+            effect is Ok ==> effect->Ok_0.0 is None || effect->Ok_0.0->Some_0.0 == rd_of(w) as u32
+        }),
+{
     lemma_row(k);
+    lemma_written_is_rd(p, w, row_operands(k));
+}
+
+/// THE MODEL'S PROCESSOR AFTER AN INTEGER ROW'S WORD: UNDEFINED raised, or the next word, with every register the
+/// machine names kept but Rd (and the stack pointer where Rd is 31).
+proof fn lemma_integer_row_after(lacking: Seq<FixedBits>, m: Machine, w: u32, k: int)
+    requires
+        0 <= k < row_count(),
+        !row_is_branch(k),
+        m.x.len() == 31,
+    ensures
+        ({
+            let q = row_after(lacking, k, processor_at(m), w);
+            &&& q.general_purpose_registers@.len() == 31
+            &&& q.exception is Some || q.program_counter == (m.pc + 4) as u64
+            &&& forall|r: int| 0 <= r < 31 && r != rd_of(w) ==> q.general_purpose_registers@[r] == #[trigger] m.x[r]
+            &&& rd_of(w) != 31 ==> q.stack_pointer == m.sp
+        }),
+{
+    // The integer effect is known here only as a value: the register it writes is Rd by its own lemma.
+    hide(integer_effect);
     let p = processor_at(m);
     lemma_processor_at(m);
-    let q = row_after(lacking, k, p, w);
-    let s = stepped_from(m, q, Seq::empty());
+    lemma_registers_from(m.x, 31);
     lemma_next_pc(m.pc);
     let operation = decoded_integer(row_fixed(k))->Some_0;
-    lemma_written_is_rd(p, w, row_operands(k));
+    lemma_integer_write_is_rd(p, w, k);
     (Field { lowest_bit: 0, width: 5 }).lemma_value_below(w, 5);
     vstd::arithmetic::power2::lemma2_to64();
     if !lacks(lacking, row_fixed(k)) && !matches_any(row_reserved(k), w) {
         match integer_effect(p, w, row_operands(k), operation) {
             Err(_) => {},
             Ok((write, _)) => {
-                assert(write is None || write->Some_0.0 == rd_of(w) as u32);
                 lemma_registers_view(match write {
                     Some((number, value, _)) => if number < 31 { p.general_purpose_registers@.update(number as int, value) } else { p.general_purpose_registers@ },
                     None => p.general_purpose_registers@,
@@ -847,8 +892,6 @@ proof fn lemma_register_only_outcome(lacking: Seq<FixedBits>, decided: Decided, 
             },
         }
     }
-    assert(s.after.x.len() == 31);
-    assert forall|r: int| 0 <= r < 31 && r != rd_of(w) implies s.after.x[r] == #[trigger] m.x[r] by {}
 }
 
 
@@ -1012,8 +1055,11 @@ pub proof fn lemma_integer_rows_step(lacking: Seq<FixedBits>, decided: Decided, 
     ensures
         arm_step(lacking, decided)(m, w) == integer_step(processor_at(m), m, w, row_operands(k), decoded_integer(row_fixed(k))->Some_0),
 {
+    // The step is known here only through the row lemma's equation, and the integer effect only as a value (the
+    // register it writes is Rd by its own lemma), not their definitions.
+    hide(arm_step);
+    hide(integer_effect);
     lemma_arm_step_is_row(lacking, decided, m, w, k);
-    lemma_row(k);
     let p = processor_at(m);
     let operation = decoded_integer(row_fixed(k))->Some_0;
     let q = row_after(lacking, k, p, w);
@@ -1021,7 +1067,7 @@ pub proof fn lemma_integer_rows_step(lacking: Seq<FixedBits>, decided: Decided, 
     let t = integer_step(p, m, w, row_operands(k), operation);
     lemma_next_pc(m.pc);
     lemma_registers_from(m.x, 31);
-    lemma_written_is_rd(p, w, row_operands(k));
+    lemma_integer_write_is_rd(p, w, k);
     (Field { lowest_bit: 0, width: 5 }).lemma_value_below(w, 5);
     vstd::arithmetic::power2::lemma2_to64();
     match integer_effect(p, w, row_operands(k), operation) {
@@ -1561,6 +1607,9 @@ proof fn arm_mov_sp_by_value(lacking: Seq<FixedBits>, decided: Decided, m: Machi
         arm_step(lacking, decided)(m, MOV_SP_X1).after.x == m.x,
         arm_step(lacking, decided)(m, MOV_SP_X1).after.pc == (m.pc + 4) as u64,
 {
+    // The step and the effect are known here only through their lemmas.
+    hide(arm_step);
+    hide(integer_effect);
     let f = FixedBits { mask: 0xff80_0000, value: 0x9100_0000 };
     assert(holds_row(FixedBits { mask: 0xff80_0000, value: 0x9100_0000 }, row_count())) by (compute_only);
     lemma_holds_row(f, row_count());
