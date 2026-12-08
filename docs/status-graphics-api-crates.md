@@ -2749,3 +2749,40 @@ Next: AC4 waits on the orchestrator joining this branch with graphics-api-crates
 desktop; shipping a DLL on his question 1. Of AC8 step 2's list (run 17) two items stay open and wait on nothing: a
 generated conformance suite for Gallium (crates/gallium has no conformance folder) and the hostile C caller generated
 per pointer (today's caller.c is the template's, written by hand, with generated fills).
+
+## Run 46: every list and count a test trusts held to a reference (2026-12-08)
+
+His main is still fec7cde45 (fetched at the start and at the end; merged in run 45). Check 45 found two weak tests;
+both are fixed, and every other list or count of this track that a test trusted was looked for.
+- The fuzzer's methods: `the_recordings_methods_are_the_traits` reads the Gallium traits' methods from interface.rs's
+  own text (97 declared, 96 names: `destroy` is the screen's and the context's) and holds the recording's METHODS to
+  them, each once; with the fuzzer's "every name of METHODS reached" this asserts 96 of 96.
+- The map guards: `every_map_but_a_persistent_or_coherent_one_is_served` maps a buffer (buffer_map) and a texture
+  (texture_map, through the transfer helper) with PIPE_MAP_WRITE and each of Mesa's 17 map flags (p_defines.h's bit
+  numbers, stated in the test), and with every flag but the two at once: each is served with its bytes and its transfer
+  and reaches the implementation with the usage asked, but the persistent and the coherent ones, which reach nothing.
+- Siblings: the fuzzer's case count (caller.c refuses a room that is not its number of cases and counts a case number
+  with no case as wrong); COPIES (the case past it must be "no such case"); the OpenGL ES suite's METHODS and
+  EGL_TRAIT_METHODS (held to the traits' methods read from interface.rs: 157 and 15) and ON_ANY_CONTEXT (held to the
+  suite's `_on` functions and to run_on_any_context's arms). The OpenGL ES count found a gap: `map_buffer_range_read`,
+  the composed method, was neither counted nor fuzzed; it now is (157 of 157 reached).
+- Shadow (the COM lent template) on fixed-length blocks: Map cuts the block's view with `split_off`, the end of the
+  lending takes the rest back with `unsplit` (give_back and the abandoned block's drop), so a pooled block holds its
+  whole view and share again; the pool tests check every pooled, spare and abandoned block is whole.
+
+Measured on ARM64 from fresh clones (logs in wcontainers-scratch/graphics-api-crates/r46/logs/):
+- f2680026c: Gallium 111 passed, 0 failed, debug and release; plain and clippy 0; regen REPORT SAME for all three;
+  plants mine46-held 13 of 13, checkJ-gallium (the check's own list) 13 of 13, mine45-guard 6 of 6, each by name; the
+  fuzzer under AddressSanitizer with its leak check, 12 seeds x 100,000: status 0. Khronos: generated twice IDENTICAL
+  and equal to the tree, check, clippy, wasm32, suite and AddressSanitizer 0, fuzz 157 of 157 and 15 of 15, plants
+  mine46-khronos 6 of 6 by name; cargo-mutants over the generator lines changed: 8 tested, 8 caught.
+- f5aecf21b: mine46-guard-bits (each guard refusing one more flag, 30) 30 of 30, mine44-mappings 120, mine44-mappings-asan
+  4; the Direct3D 11 bar: check-output both sets 0 and IDENTICAL, clippy 0, generator tests 95 + 3, COM lib 56, round
+  trip 29, C caller honest 185 of 192 and 633 of 635, shapes 18 and 426, harness 50 of 50 and 25 of 25 under
+  AddressSanitizer with 0 reports, lies and effects alone 0 failed, every conformance run 0, fuzz 6 x 1M with 0 promises
+  broken; cargo-mutants over lent.rs and pointers.rs 70 tested, 57 caught, 0 missed, 13 unviable; siblings 48 and 228;
+  mine46-lent 4, lent44-r46 13, lent-r46 20, mine38-lent-r46 11 (the run 45 lists with the plants whose text moved
+  rewritten), and every run 44 and run 40 list caught.
+
+Not held to an outside reference yet: the Direct3D 11 C caller's CASES and EXPORT_NAMES (the reach test holds that
+each is reached and that only UNREACHABLE's are not, but the list is the generator's own).
