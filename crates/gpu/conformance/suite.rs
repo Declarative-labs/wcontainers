@@ -9580,7 +9580,7 @@ pub fn writes_into_a_drawn_16_bit_float_level_keep_their_bits<B: Gpu>(mut b: B) 
         let t = texture(&mut b, f, (4, 4), layers, 1, usage);
         let v = view(&mut b, &t, f);
         clear(&mut b, &v);
-        let part = halves(w * h);
+        let part = halves(w * h * 4);
         b.write_texture(
             &region(&t, 0, layer, x0 as u32, y0 as u32),
             extent(w as u32, h as u32, 1),
