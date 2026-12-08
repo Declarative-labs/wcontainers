@@ -3757,3 +3757,46 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   unchanged by the run's jobs.
 - Open, in order: the Chrome failure above; webgl's 140 guard-term survivors and its 235 terms not run; k20 (ANGLE
   on Direct3D 11); the x86 rerun.
+
+## The forty-sixth run (2026-12-08): his main followed, Chrome's base-level fault fixed, webgl's guard-term list run whole
+
+- His main followed: 17e44aa59 merged by 44d668fad, then fec7cde45 by 5bd7893b6 ("merge his main" both times); every
+  owner interface file is byte-identical to fec7cde45. Graphics used none of `narrow`, `ReservedBytes`, `set_length`
+  or the reservation crate (READ, `git grep`), so no graphics code changed for them.
+- Chrome's failure (`programs_read_a_view_from_its_own_first_level_and_layer`) was the code, not the test: WGSL's
+  `textureLoad(t, p, l)` reads level l of the view, the view's first level plus l (GLES 3.0 section 3.8.10 says the
+  same of `texelFetch` at a raised base level); ANGLE on Vulkan (SwiftShader) reads another level once the base level
+  is raised. The general form now: every unit binds its view's own levels, and each `texelFetch(t, p, l)` becomes a
+  nearest `textureLod` at the centre of texel p of level l through `t_load`, a twin uniform of the same texture whose
+  unit takes the point sampler. The `_base` uniform route is gone. Chrome 155: 222 passed, 0 failed, with and without
+  WEBGL_stencil_texturing (MEASURED, gi-r46d); at the run's last code 229 passed, 0 failed. New shared test
+  `loads_read_every_texel_of_every_level_beside_samples` (2D, 2D array and 3D views of non-power-of-two sides, loaded
+  and sampled with a sampler whose levels start at 1): plants T1 to T12 CAUGHT on Mesa or in Chrome.
+- 16-bit float textures are now kept on the host (`HostCopyKept`): a draw reads a half through the sampler, which made
+  a signalling NaN quiet on llvmpipe (MEASURED: 0x7c39 read as 0x7e39), found by the widened shared test
+  `typeless_group_copies_keep_every_bit` (every ordered pair of each of Direct3D's eleven plain colour typeless
+  groups). A pass, a resolve or `generateMipmap` marks the level drawn; the host copy is read back through the unsigned
+  twin before it is read; a partial host write brings a drawn level current first. New shared test
+  `writes_into_a_drawn_16_bit_float_level_keep_their_bits`; float blits are probed for 32-bit floats alone.
+- check.nonBlocking: Z2 (`sample_bits`' redundant upper bound) removed: counts are taken where they fit a byte
+  (`u8::try_from`), with 260, -252 and 512 tested. W4D CAUGHT on lavapipe by the widened
+  `copies_between_other_groups_are_refused` (32-bit depth and its combined format, both ways). The off-grid corner with
+  an oversized extent is back in `regions_outside_their_level_lose_the_device` as two cases. k06, w06, w10, w07, r01
+  and k20 are as the check says (k20 waits on ANGLE on Direct3D 11).
+- webgl's guard-term list, run whole: 519 plantable code terms at e54d09ac7, each alone under the whole webgl suite on
+  Mesa: 266 CAUGHT, 225 SURVIVED, 28 DID NOT BUILD (shader errors). The 225 survivors (and 16 terms on lines this run
+  changed) run again at 7d7d31a78 after this run's tests: 110 CAUGHT, 120 SURVIVED, 1 DID NOT BUILD. 7 of the 120 are on
+  code removed since (the copy program's width guard, the partial-write guard). Removed as reached by nothing: the
+  shadow rename of load twins, the copy program's width guard, the marks on copies into textures no host copy holds, the resolve's replaced mark, the
+  partial write's guards, the origin term of `covers_level`. New tests: format uses per extension, the feature each
+  program use needs, the text rewrites at whole names, the flip, host-decoded BC formats against the GPU's decoder,
+  the two-pixel formats, the switches, the blend refusals, the second-source factors, stream rebinds, a resolve into a
+  kept level, every drawn kept format read back, depth copies into their own format, the collision scan. The flip
+  setting stays (the shaders crate's tests turn it off), now with a test of both values.
+- cargo-mutants 27.1.0 over the run's webgl diff at 9523c4d5e: 83 mutants, 63 caught, 14 missed, 3 unviable, 3
+  timeouts. 12 of the 14 are on code removed or tested since; `probe_float_blits` replaced by true or by false survives
+  on Mesa and in Chrome (FB1, FB2: every host here blits floats exactly), open.
+- Open, in order: webgl's 113 Mesa survivors on current code (83 implementation.rs, mostly state caches whose skip only
+  saves a GL call, and the k06 family seen only in Chrome; 21 shader.rs; 5 convert.rs route choices; 4 platform.rs),
+  Chrome for them; the 29 plants that did not build; the float blit probe on a host whose blits lose bits; k20; x86.
+
