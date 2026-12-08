@@ -122,6 +122,18 @@ fn named_through(text: &str, paths: &[String], into: &mut BTreeSet<String>) {
     }
 }
 
+/// Whether line `at` is inside an impl block whose attribute, just above its header, allows dead code
+/// (`#[allow(dead_code, ..)]`): the nearest line above at no indent is the block's header. Its associated items may be
+/// narrowed though the crate does not use them, as a file's may (the tables of every interface, of which a kind uses some).
+fn in_dead_code_impl(lines: &[&str], at: usize) -> bool {
+    lines[..at]
+        .iter()
+        .rposition(|line| !line.starts_with(' ') && !line.is_empty())
+        .filter(|header| lines[*header].starts_with("impl"))
+        .and_then(|header| header.checked_sub(1))
+        .is_some_and(|above| lines[above].starts_with("#[allow(dead_code"))
+}
+
 /// Narrows the direct crates of `folders` under `out` (a folder holding `crates/`); returns the report's line.
 pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
     let crates = out.join("crates");
@@ -166,29 +178,14 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
         for path in &own {
             let lines: Vec<&str> = texts[path].lines().collect();
             let allows_dead = texts[path].contains("#![allow(dead_code") || texts[path].contains("#![allow(\n    dead_code");
-            // Inside an impl block whose attribute allows dead code (`#[allow(dead_code, ..)]` just above it): its
-            // associated items may be narrowed though the crate does not use them, as a file's may.
-            let mut attribute = String::new();
-            let mut dead_impl = false;
             for (at, line) in lines.iter().enumerate() {
-                if line.starts_with("#[allow(") || !attribute.is_empty() && !line.starts_with("impl") && !line.starts_with('}') && !line.starts_with("    ") {
-                    attribute.push_str(line);
-                } else if line.starts_with("impl") {
-                    dead_impl = attribute.contains("dead_code");
-                    attribute.clear();
-                } else if line.starts_with('}') {
-                    dead_impl = false;
-                    attribute.clear();
-                } else if !line.starts_with(' ') && !line.is_empty() {
-                    attribute.clear();
-                }
                 if line.contains('$') {
                     continue;
                 }
                 // A field follows its structure (below); only items are declarations of their own.
                 let is_item = line.trim_start().strip_prefix("pub ").is_some_and(|rest| ITEMS.iter().any(|keyword| rest.starts_with(keyword)));
                 if let Some(name) = declared(line).filter(|_| is_item) {
-                    if allows_dead || dead_impl && line.starts_with("    pub ") {
+                    if allows_dead || in_dead_code_impl(&lines, at) {
                         dead_allowed.insert(name.clone());
                     }
                     // A method is called through a value, so any crate's mention keeps it; an associated constant is named

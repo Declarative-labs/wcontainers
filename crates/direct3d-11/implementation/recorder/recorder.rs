@@ -367,6 +367,34 @@ impl RecordedBytes {
             .unwrap_or((MAPPED_ROW_PITCH, MAPPED_DEPTH_PITCH))
     }
 
+    /// Returns how many requests of this program reached past the end of the bytes they asked, which the owner's
+    /// requirement rules out: every read, write and copy of the recorder's bytes is counted when it does.
+    pub fn requests_past_the_end() -> usize {
+        PAST_THE_END.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Counts a request of `length` bytes from `offset` of bytes `held` long when any of them lies past the end.
+    fn asked(held: usize, offset: u64, length: usize) {
+        let inside = usize::try_from(offset)
+            .ok()
+            .and_then(|offset| offset.checked_add(length))
+            .is_some_and(|end| end <= held);
+        if !inside {
+            PAST_THE_END.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Writes at `offset` the start of `bytes` that lands inside.
+    fn put(&self, offset: u64, bytes: &[u8]) {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let to = usize::try_from(offset)
+            .ok()
+            .and_then(|offset| held.get_mut(offset..))
+            .unwrap_or_default();
+        let count = bytes.len().min(to.len());
+        to[..count].copy_from_slice(&bytes[..count]);
+    }
+
     /// The bytes a Map lends: the ones a test chose for it, else new zero bytes; kept as the last lent.
     fn lent() -> RecordedBytes {
         let chosen = NEXT_LENT.with(|next| next.borrow_mut().take());
@@ -384,8 +412,11 @@ impl Default for RecordedBytes {
     }
 }
 
-/// A request past the end, which the owner's requirement rules out, moves only the bytes inside: a buffer read leaves
-/// the rest of the buffer, an array read gives zero for each byte outside.
+/// Requests that reached past the end of the bytes they asked, in this program (`requests_past_the_end`).
+static PAST_THE_END: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A request past the end, which the owner's requirement rules out, is counted and moves only the bytes inside: a
+/// buffer read leaves the rest of the buffer, an array read gives zero for each byte outside.
 impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
     fn len(&self) -> u64 {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64
@@ -399,6 +430,7 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
 
     fn read_at(&self, offset: u64, into: &mut [u8]) {
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        RecordedBytes::asked(held.len(), offset, into.len());
         let from = usize::try_from(offset)
             .ok()
             .and_then(|offset| held.get(offset..))
@@ -408,33 +440,37 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
     }
 }
 
-/// A write or a copy past the end keeps only the bytes that land inside.
+/// A write or a copy past the end is counted and keeps only the bytes that land inside.
 impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
     fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
         wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &bytes);
     }
 
     fn write_at(&mut self, offset: u64, bytes: &[u8]) {
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let to = usize::try_from(offset)
-            .ok()
-            .and_then(|offset| held.get_mut(offset..))
-            .unwrap_or_default();
-        let count = bytes.len().min(to.len());
-        to[..count].copy_from_slice(&bytes[..count]);
+        RecordedBytes::asked(
+            self.0.lock().unwrap_or_else(PoisonError::into_inner).len(),
+            offset,
+            bytes.len(),
+        );
+        self.put(offset, bytes);
     }
 
     fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
-        let moved: Vec<u8> = source
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .skip(usize::try_from(source_offset).unwrap_or(usize::MAX))
-            .take(length)
-            .copied()
-            .collect();
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &moved);
+        RecordedBytes::asked(
+            self.0.lock().unwrap_or_else(PoisonError::into_inner).len(),
+            offset,
+            length,
+        );
+        let moved: Vec<u8> = {
+            let held = source.0.lock().unwrap_or_else(PoisonError::into_inner);
+            RecordedBytes::asked(held.len(), source_offset, length);
+            held.iter()
+                .skip(usize::try_from(source_offset).unwrap_or(usize::MAX))
+                .take(length)
+                .copied()
+                .collect()
+        };
+        self.put(offset, &moved);
     }
 }
 

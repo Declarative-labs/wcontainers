@@ -204,6 +204,47 @@ fn only_a_reading_map_gives_nothing_back_at_unmap() {
     }
 }
 
+/// A Map over implementation bytes shorter than the length lent, by about half and by one, of every kind: the glue asks
+/// those bytes for none past their end (the owner's requirement; the recorder counts each request that does), reading
+/// them in at Map and writing the program's bytes back at Unmap, which leaves the implementation's bytes the program's
+/// first ones (its own for a reading Map, which gives nothing back).
+#[test]
+fn a_map_over_shorter_bytes_asks_them_for_none_past_their_end() {
+    let _serial = serial();
+    let (device, context) = device();
+    let buffer = device
+        .create_buffer(&buffer_desc(), None)
+        .expect("a buffer");
+    for kind in [READ, WRITE, READ_WRITE, WRITE_DISCARD, WRITE_NO_OVERWRITE] {
+        let lent = leave_earlier_bytes(&context, &buffer);
+        for short in [lent / 2, lent - 1] {
+            let before = RecordedBytes::requests_past_the_end();
+            RecordedBytes::lend_next(vec![OWN; short]);
+            let mut mapped = context
+                .map(ResourceRef::Buffer(&buffer), 0, kind, 0)
+                .expect("a Map");
+            mapped.data.write(&vec![WRITTEN; lent]);
+            drop(mapped);
+            context.unmap(ResourceRef::Buffer(&buffer), 0);
+            assert_eq!(
+                RecordedBytes::requests_past_the_end(),
+                before,
+                "{kind:?}, {short} of {lent} bytes: no request past their end"
+            );
+            let wanted = if kind.0 == READ.0 {
+                vec![OWN; short]
+            } else {
+                vec![WRITTEN; short]
+            };
+            assert_eq!(
+                RecordedBytes::last_lent(),
+                Some(wanted),
+                "{kind:?}, {short} of {lent} bytes: the implementation's after the Unmap"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_kind_d3d11_map_does_not_declare_never_reaches_the_implementation() {
     let _serial = serial();
