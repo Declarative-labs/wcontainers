@@ -1201,7 +1201,12 @@ fn blit_keeps<O: OpenGlEs>(gpu: &mut Gl<O>, format: Format, twin: Format, bytes:
 /// float steps and under half a 24-bit step 32-bit float storage; anything else is a bug of the back
 /// end's.
 fn probe_depth24<O: OpenGlEs>(gpu: &mut Gl<O>) -> Result<bool, String> {
-    let bits = probe_bias(gpu, Format::Depth24Plus, 0.1, [0.0, 1.0])?;
+    depth24_storage(probe_bias(gpu, Format::Depth24Plus, 0.1, [0.0, 1.0])?)
+}
+
+/// [`probe_depth24`]'s judgement of the two depths' float bits, without and with the bias: true for
+/// 24-bit unsigned normalised storage, false for 32-bit float storage.
+fn depth24_storage(bits: [u32; 2]) -> Result<bool, String> {
     // A float near 0.1 holds a 24-bit step to an eighth, so a step shows as 8 float steps or so.
     let steps = bits.map(|b| f64::from(f32::from_bits(b)) * 16_777_215.0);
     let apart = steps[1] - steps[0];
@@ -6678,6 +6683,32 @@ mod tests {
         let other = Format::Rg16Float as usize;
         assert_eq!(formats.uses[other], all);
         assert_eq!(formats.samples[other], 0b101);
+    }
+
+    /// The 24-bit depth probe's judgement: depths a whole number of 24-bit steps apart (one, or two
+    /// as llvmpipe gives under a clip depth from minus one) are 24-bit storage; one or two float steps
+    /// apart, 32-bit float storage; anything else, or the bias lowering the depth, is refused.
+    #[test]
+    fn depth_probes_tell_24_bit_steps_from_float_steps() {
+        let word = |w: u32| (f64::from(w) / 16_777_215.0) as f32;
+        let at = word(1_677_721);
+        for steps in [1u32, 2, 3] {
+            let bits = [at.to_bits(), word(1_677_721 + steps).to_bits()];
+            assert_eq!(depth24_storage(bits), Ok(true), "{steps} 24-bit steps apart");
+        }
+        for floats in [1u32, 2, 3] {
+            let bits = [at.to_bits(), at.to_bits() + floats];
+            assert_eq!(depth24_storage(bits), Ok(false), "{floats} float steps apart");
+        }
+        // Five eighths of a 24-bit step, a step and a half, none, and the bias lowering the depth.
+        for (what, other) in [
+            ("five eighths of a step", at.to_bits() + 5),
+            ("a step and a half", word(1_677_722).to_bits() + 4),
+            ("no step", at.to_bits()),
+            ("lowered", word(1_677_720).to_bits()),
+        ] {
+            assert!(depth24_storage([at.to_bits(), other]).is_err(), "{what}");
+        }
     }
 
     /// A format that is no target was not drawn, so nothing is judged from it.
