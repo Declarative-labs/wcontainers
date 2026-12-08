@@ -865,11 +865,11 @@ impl<O: OpenGlEs> Gl<O> {
         gl.enable(gles::PRIMITIVE_RESTART_FIXED_INDEX);
         let vao = platform::one(|n| gl.gen_vertex_arrays(n)).expect("a vertex array object");
         gl.bind_vertex_array(vao);
-        // Programs negate y under GL's lower-left origin, with EXT_clip_control too (see
-        // `shader::GlslSettings`). A probe once chose its upper-left origin where the rasterizer kept
-        // Direct3D's top-left rule there; on Mesa, which has the extension, the suite passed with the
-        // probe answering either way (its changed copies, 2026-11-28), so nothing told it apart, and
-        // it is gone.
+        // Programs negate y under GL's lower-left origin, with EXT_clip_control too. A probe once
+        // chose its upper-left origin where the rasterizer kept Direct3D's top-left rule there; on
+        // Mesa, which has the extension, the suite passed with the probe answering either way
+        // (its changed copies, 2026-11-28), so nothing told it apart, and it is gone.
+        let flip_y = true;
         let clip_depth = if clip_control {
             let _ = gl.clip_control_ext(gles::LOWER_LEFT_EXT, gles::ZERO_TO_ONE_EXT);
             gles::ZERO_TO_ONE_EXT
@@ -890,7 +890,10 @@ impl<O: OpenGlEs> Gl<O> {
             lost: None,
             next_id: 1,
             presented: 0,
-            glsl: shader::GlslSettings { noperspective },
+            glsl: shader::GlslSettings {
+                flip_y,
+                noperspective,
+            },
             clip_control,
             values: GlValues::initial(clip_depth),
             applied: Applied::new(),

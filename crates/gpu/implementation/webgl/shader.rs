@@ -106,11 +106,13 @@ pub struct Linked {
     pub held: std::cell::RefCell<Vec<u8>>,
 }
 
-/// What the context's GLSL ES 3.00 takes beyond the core language. (Under GL's lower-left origin,
-/// which the back end keeps with EXT_clip_control too, every vertex program negates y as its last
-/// step, so row 0 is the top of the picture.)
+/// What the context's GLSL ES 3.00 takes beyond the core language, and how the picture is turned.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GlslSettings {
+    /// Under GL's lower-left origin (no EXT_clip_control, or a rasterizer that keeps the bottom-left
+    /// rule with the upper-left one) the last vertex stage negates y as its last step, so row 0 is the
+    /// top of the picture on both origin routes.
+    pub flip_y: bool,
     /// NV_shader_noperspective_interpolation's `noperspective`, which linear values take where the
     /// context has it; elsewhere they are carried times w ([`linear_by_w`]).
     pub noperspective: bool,
@@ -170,19 +172,20 @@ pub(crate) fn write_glsl(
     )
     .map_err(|e| e.to_string())?;
     let reflection = writer.write().map_err(|e| e.to_string())?;
-    // naga writes each `gl_Position = ...;` on a line of its own, just before the entry returns;
-    // only a vertex program has one.
-    let mut flipped = String::with_capacity(out.len() + 64);
-    for line in out.lines() {
-        flipped.push_str(line);
-        flipped.push('\n');
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("gl_Position = ") {
-            flipped.push_str(&line[..line.len() - trimmed.len()]);
-            flipped.push_str("gl_Position.y = -gl_Position.y;\n");
+    if settings.flip_y && stage == naga::ShaderStage::Vertex {
+        // naga writes each `gl_Position = ...;` on a line of its own, just before the entry returns.
+        let mut flipped = String::with_capacity(out.len() + 64);
+        for line in out.lines() {
+            flipped.push_str(line);
+            flipped.push('\n');
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("gl_Position = ") {
+                flipped.push_str(&line[..line.len() - trimmed.len()]);
+                flipped.push_str("gl_Position.y = -gl_Position.y;\n");
+            }
         }
+        out = flipped;
     }
-    let out = flipped;
     let out = qualifiers_written(out, &qualified, settings.noperspective);
     let carried: Vec<Qualified> = if settings.noperspective {
         Vec::new()
@@ -2584,6 +2587,37 @@ mod tests {
         }
     }
 
+    /// With `flip_y` a vertex program negates y right after each write of `gl_Position`, so row 0
+    /// is the top of the picture under GL's lower-left origin; without it, and in a fragment
+    /// program, nothing is added.
+    #[test]
+    fn vertex_programs_negate_y_where_asked() {
+        let wgsl = "
+            @vertex fn vs(@location(0) p: vec4<f32>) -> @builtin(position) vec4<f32> { return p; }
+            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> { return p; }";
+        let flip = "gl_Position.y = -gl_Position.y;";
+        let write = |entry: &str, stage, flip_y| {
+            let module = ShaderModule::from_wgsl(wgsl, entry, stage).expect("validates");
+            let settings = GlslSettings {
+                flip_y,
+                noperspective: false,
+            };
+            write_glsl(&module, settings).expect("writes").0
+        };
+        let vs = write("vs", ShaderStage::Vertex, true);
+        let at = vs
+            .lines()
+            .position(|l| l.trim_start().starts_with("gl_Position = "))
+            .expect("a write of gl_Position");
+        assert_eq!(
+            vs.lines().nth(at + 1).map(str::trim_start),
+            Some(flip),
+            "{vs}"
+        );
+        assert!(!write("vs", ShaderStage::Vertex, false).contains(flip));
+        assert!(!write("fs", ShaderStage::Fragment, true).contains(flip));
+    }
+
     /// The size and the load twin of a sampler are declared beside its uniform declaration alone,
     /// and its sizes and loads follow the dimension declared there: a struct member of the same name
     /// and another sampler's declaration are left as they are.
@@ -2594,12 +2628,19 @@ mod tests {
                       void main() { ivec3 s = textureSize(t, 1); vec4 v = texelFetch(t, ivec3(0), 1); }\n";
         let (out, twins) = loads_through_twins(sizes_from_uniforms(source.into(), &["t"]), &["t"]);
         let lines: Vec<&str> = out.lines().collect();
-        assert_eq!(lines[..5], source.lines().take(5).collect::<Vec<_>>()[..], "{out}");
+        assert_eq!(
+            lines[..5],
+            source.lines().take(5).collect::<Vec<_>>()[..],
+            "{out}"
+        );
         assert_eq!(lines[5], "uniform highp sampler2DArray t_load;", "{out}");
         assert!(lines.contains(&"uniform highp ivec3 t_size;"), "{out}");
         assert_eq!(out.matches("t_size;").count(), 1, "{out}");
         assert_eq!(out.matches(" t_load;").count(), 1, "{out}");
-        assert!(lines.contains(&"uniform highp sampler2DArray t_load;"), "{out}");
+        assert!(
+            lines.contains(&"uniform highp sampler2DArray t_load;"),
+            "{out}"
+        );
         assert!(out.contains("_wc_size_array(t_size, 1)"), "{out}");
         assert!(out.contains("_wc_load(t_load, ivec3(0), 1)"), "{out}");
         assert_eq!(twins, [("t_load".to_string(), "t".to_string())]);
@@ -2618,7 +2659,10 @@ mod tests {
             sampling: None,
         }];
         let out = linear_by_w(source, naga::ShaderStage::Fragment, &linear);
-        let body = out.lines().find(|l| l.starts_with("    a = ")).expect("the read");
+        let body = out
+            .lines()
+            .find(|l| l.starts_with("    a = "))
+            .expect("the read");
         assert_eq!(
             body,
             format!("    a = ({CARRIED}1 * gl_FragCoord.w) + q_{VARYING}1 + {VARYING}1_q;")
@@ -2654,7 +2698,10 @@ mod tests {
                 stage,
                 key: [0; 32],
             };
-            let settings = GlslSettings { noperspective };
+            let settings = GlslSettings {
+                flip_y: false,
+                noperspective,
+            };
             write_glsl(&module, settings).expect("writes").0
         };
         let sample = format!("#extension {SAMPLE_QUALIFIER_EXTENSION} : require");
