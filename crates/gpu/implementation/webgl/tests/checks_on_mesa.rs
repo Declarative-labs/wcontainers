@@ -432,6 +432,11 @@ fn two_pixel_formats_load_each_pixels_green() {
 }
 
 #[test]
+fn timestamps_and_float_blits_follow_their_switches() {
+    reached(checks::timestamps_and_float_blits_follow_their_switches);
+}
+
+#[test]
 fn interpolated_bc4_and_bc5_values() {
     reached(checks::interpolated_bc4_and_bc5_values);
 }

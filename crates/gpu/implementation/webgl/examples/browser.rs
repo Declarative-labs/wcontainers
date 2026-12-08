@@ -221,6 +221,7 @@ suite!(
     interpolated_bc4_and_bc5_values,
     block_compressed_textures_decoded_load_as_the_gpu_decodes_them,
     two_pixel_formats_load_each_pixels_green,
+    timestamps_and_float_blits_follow_their_switches,
     fragment_depth_follows_the_clip_convention,
     strips_fans_loops_and_indexed_draws_captured_in_list_order,
     absent_features_are_refused,

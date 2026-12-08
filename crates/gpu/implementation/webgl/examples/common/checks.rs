@@ -5061,6 +5061,20 @@ pub fn special_float_values_keep_their_bits() {
     b.destroy(Object::Texture(out));
 }
 
+/// Switches the back end reads at its start: timestamps are declared only with
+/// EXT_disjoint_timer_query_webgl2 (the interface's `TIMESTAMPS` needs the queries it gives), and
+/// copies within one float format blit only where `float_blits` is not switched off, which takes
+/// such blits as not keeping every bit.
+pub fn timestamps_and_float_blits_follow_their_switches() {
+    let mut b = host::make_without(&["EXT_disjoint_timer_query_webgl2", "float_blits"]);
+    assert!(
+        !b.caps().features.contains(Features::TIMESTAMPS),
+        "timestamps without their extension"
+    );
+    assert!(!b.exact_float_blits(), "float blits switched off");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Copies within one 32-bit float format are blits, taking no slow path, where the probe found blits
 /// keep every bit; else they take a counted route. The bits kept are checked by
 /// `copies_within_a_typeless_group`, on both routes (all.cmd runs it with `float_blits` off).
