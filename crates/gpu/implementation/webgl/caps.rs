@@ -182,12 +182,14 @@ pub(crate) fn caps(
 }
 
 /// The sample counts GL names for a format as the interface's bits (the bit of value n for n
-/// samples): the powers of two from 2 to 128 among them, as GL may also name others.
+/// samples): the powers of two from 2 to 128 among them, as GL may also name others. Every power
+/// of two from 2 that fits a byte is at most 128.
 fn sample_bits(counts: Vec<i32>) -> u8 {
     counts
         .into_iter()
-        .filter(|c| (2..=128).contains(c) && (*c as u32).is_power_of_two())
-        .fold(0, |bits, c| bits | c as u8)
+        .filter_map(|c| u8::try_from(c).ok())
+        .filter(|c| *c >= 2 && c.is_power_of_two())
+        .fold(0, |bits, c| bits | c)
 }
 
 /// Whether a format of `kind` drawn with the sample counts `samples` (as bits) is resolved: where it
@@ -210,12 +212,14 @@ mod tests {
     }
 
     /// Only the powers of two from 2 to 128 become bits: one sample, three, six, 256 and a
-    /// negative count are dropped, and a count named twice is one bit.
+    /// negative count are dropped, and a count named twice is one bit. Counts past a byte name no
+    /// bit, whatever their low byte: 260 and -252 (low byte 4) and 512 (low byte 0) give none.
     #[test]
     fn sample_bits_take_the_powers_of_two_from_2_to_128() {
         assert_eq!(
             super::sample_bits(vec![1, 2, 3, 4, 4, 6, 8, 128, 256, -4]),
             2 | 4 | 8 | 128
         );
+        assert_eq!(super::sample_bits(vec![260, -252, 512]), 0);
     }
 }
