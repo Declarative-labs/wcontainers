@@ -451,10 +451,8 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64) 
     } else {
         normalized
     };
-    // The planted bugs raise no Underflow for an inexact denormal, or raise it for an exact one.
-    let underflow = if biased == 0 && (inexact || crate::planted::is(84)) && !crate::planted::is(483) && !crate::planted::is(
-        312,
-    ) {
+    // The planted bugs raise no Underflow for an inexact denormal.
+    let underflow = if biased == 0 && inexact && !crate::planted::is(483) && !crate::planted::is(312) {
         UNDERFLOW
     } else {
         0
@@ -466,9 +464,7 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64) 
     } else {
         OVERFLOW
     };
-    let inexact_flag = if crate::planted::is(63) || crate::planted::is(77) || crate::planted::is(497) || crate::planted::is(
-        313,
-    ) {
+    let inexact_flag = if crate::planted::is(63) || crate::planted::is(77) || crate::planted::is(497) {
         0
     } else {
         INEXACT

@@ -18,6 +18,8 @@ use vstd::arithmetic::power2::{
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
+use crate::floating_point::OVERFLOW;
+#[cfg(verus_keep_ghost)]
 use crate::floating_point::arithmetic::{
     default_nan, infinity, lemma_floor_log2_bounds, processed_nans,
 };
@@ -34,9 +36,9 @@ use crate::floating_point::unrounded::{
     exponent_width, flushes_inputs, fraction_width, lemma_widths, low_ones, raises_input_denormal,
     scaled_magnitude, sign_bit, unpacked_type,
 };
-use crate::floating_point::{DIVIDE_BY_ZERO, INPUT_DENORMAL, INVALID_OPERATION, Precision};
-#[cfg(verus_keep_ghost)]
-use crate::floating_point::{INEXACT, OVERFLOW, UNDERFLOW};
+use crate::floating_point::{
+    DIVIDE_BY_ZERO, INEXACT, INPUT_DENORMAL, INVALID_OPERATION, Precision, UNDERFLOW,
+};
 
 verus! {
 
@@ -359,7 +361,15 @@ pub fn to_divided(op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (resul
         } else {
             let (m1, k1) = to_mantissa(op1, precision, Ghost(fpcr));
             let (m2, k2) = to_mantissa(op2, precision, Ghost(fpcr));
-            to_rounded_quotient(sign, m1, k1, m2, k2, precision, fpcr)
+            let (quotient, flags) = to_rounded_quotient(sign, m1, k1, m2, k2, precision, fpcr);
+            // The planted bugs raise Underflow for an exact quotient below the normal range, or never raise Inexact.
+            if crate::planted::is(84) && (quotient & !sign_mask) >> f == 0 && flags & INEXACT == 0 {
+                (quotient, flags | UNDERFLOW)
+            } else if crate::planted::is(313) {
+                (quotient, flags & !INEXACT)
+            } else {
+                (quotient, flags)
+            }
         }
     };
     (result, raised | denormal)
