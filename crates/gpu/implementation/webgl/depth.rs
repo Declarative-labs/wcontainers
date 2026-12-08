@@ -537,7 +537,8 @@ out highp uvec4 o;
     }
 
     /// The judgement counts what it is given: every word right under the product but word 5 given
-    /// twice, word 7 not given, word 9 read as 10, and a word past the last given once.
+    /// twice, word 7 not given, word 9 read as 10, word 11 sampled one float step high, and a word
+    /// past the last given once.
     #[test]
     fn the_judgement_counts_wrong_missing_repeated_and_stray_words() {
         let reciprocal = product_reciprocal();
@@ -548,19 +549,20 @@ out highp uvec4 o;
         let got = judge(reciprocal, |each| {
             for c in (0..WORDS).filter(|&c| c != 7) {
                 let (s, r) = right(c);
+                let s = if c == 11 { s + 1 } else { s };
                 each(c, s, if c == 9 { 10 } else { r });
             }
             let (s, r) = right(5);
             each(5, s, r);
             each(WORDS, 0, 0);
         });
-        let (s9, _) = right(9);
+        let ((s9, _), (s11, _)) = (right(9), right(11));
         assert_eq!(
             got,
             Wrong {
                 judged: WORDS + 1,
-                count: 1,
-                first: vec![(9, s9, 10)],
+                count: 2,
+                first: vec![(9, s9, 10), (11, s11 + 1, 11)],
                 not_once: 3,
             }
         );
