@@ -21,6 +21,9 @@ pub trait Processor<
 
     fn into_cores(self) -> (cores: Result<Vec<Self::Core>, Self::IntoCoresError>)
         ensures
+            cores matches Ok(handed) ==> forall|position: int|
+                0 <= position < handed@.len() ==> (
+                #[trigger] handed@[position]).allocation_log_sequence().len() == 0,
             cores matches Ok(cores) ==> forall|position: int|
                 0 <= position < cores@.len() ==> (#[trigger] cores@[position]).machine()
                     == self.machine(),

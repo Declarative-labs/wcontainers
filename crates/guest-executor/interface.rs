@@ -73,6 +73,7 @@ pub trait Execution<
         ensures
             final(core).index() == old(core).index(),
             final(core).machine() == old(core).machine(),
+            final(core).allocation_log_sequence() == old(core).allocation_log_sequence(),
             final(core).memory_capabilities() == *memory_capabilities,
             wcontainers_logical_core::copies_only_through(
                 old(core).translation_lookaside_buffer(),
