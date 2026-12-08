@@ -581,7 +581,7 @@ pub fn limits_received_of<A: direct3d_common::Direct3DCommon>(
 
 /// Every array a glue limits by a count, through both glues (`api` gives `reference` served and called through both glues):
 /// at the limit each call reaches the implementation, and every answer and every element the implementation received is
-/// what the same call made directly gives (but what a method of `refused` receives, src/api.rs `SUITE_DIFFERENT`); one
+/// what the same call made directly gives (no method src/api.rs `SUITE_DIFFERENT` names has a count a glue limits); one
 /// past the limit the implementation receives nothing and the call answers as a glue's refusal does.
 pub fn every_limit_holds_through_both_glues<
     A: direct3d_common::Direct3DCommon,
@@ -591,7 +591,6 @@ pub fn every_limit_holds_through_both_glues<
     reference: R,
     logged: fn() -> usize,
     since: fn(usize) -> Vec<String>,
-    refused: &[&str],
     lists: fn(Option<u32>),
 ) {
     let wanted = limits_received_of(reference, false, logged, since, lists);
@@ -599,14 +598,7 @@ pub fn every_limit_holds_through_both_glues<
     let past = limits_received_of(api(), true, logged, since, lists);
     let mut differing = Vec::new();
     for (at, (got_line, wanted_line)) in got.iter().zip(&wanted).enumerate() {
-        let label = got_line
-            .split(": the implementation received ")
-            .next()
-            .unwrap_or_default();
-        let differs_by_design = LIMITS.iter().any(|(place, what, _, _)| {
-            limit_label(place, what) == label && refused.contains(place)
-        });
-        if got_line != wanted_line && !differs_by_design {
+        if got_line != wanted_line {
             differing.push(format!(
                 "{at}: through both glues {}, directly {}",
                 got_line.chars().take(300).collect::<String>(),
@@ -937,7 +929,6 @@ macro_rules! tests {
                 $reference,
                 $logged,
                 $since,
-                $refused,
                 $lists,
             );
         }
