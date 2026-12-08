@@ -81,15 +81,15 @@ const FRONT: [u8; 4] = *b"D311";
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) struct Record {
     front: [u8; FRONT.len()],
-    pub vertex: ContentKey,
-    pub fragment: Option<ContentKey>,
-    pub blend: BlendDesc,
-    pub depth_stencil: DepthStencilDesc,
-    pub raster: RasterDesc,
-    pub vertex_layout: VertexLayoutDesc,
-    pub targets: TargetLayout,
-    pub topology: Topology,
-    pub unfilterable: [u128; MAX_BINDING_SETS],
+    pub(crate) vertex: ContentKey,
+    pub(crate) fragment: Option<ContentKey>,
+    pub(crate) blend: BlendDesc,
+    pub(crate) depth_stencil: DepthStencilDesc,
+    pub(crate) raster: RasterDesc,
+    pub(crate) vertex_layout: VertexLayoutDesc,
+    pub(crate) targets: TargetLayout,
+    pub(crate) topology: Topology,
+    pub(crate) unfilterable: [u128; MAX_BINDING_SETS],
 }
 
 impl Record {
@@ -133,13 +133,13 @@ pub(crate) fn record(r: &Record) {
 /// the first draw of its pair takes.
 pub(crate) struct Warm<B: Gpu> {
     /// Programs by their modules' content keys.
-    pub programs: HashMap<ModuleKeys, Kept<B, B::Program>>,
+    pub(crate) programs: HashMap<ModuleKeys, Kept<B, B::Program>>,
     /// Each combination built, and whether it was drawn since.
-    pub records: HashMap<Record, bool>,
+    pub(crate) records: HashMap<Record, bool>,
     /// The blocks the pipelines were built with, held so equal blocks made later are the same.
     blocks: Vec<WarmBlocks<B>>,
     /// Records that could not be built (a shader missing from the cache, or refused).
-    pub unbuilt: u64,
+    pub(crate) unbuilt: u64,
 }
 
 struct WarmBlocks<B: Gpu> {

@@ -18,14 +18,14 @@ use super::*;
 /// A vertex program's helper block: its size and what each slot holds.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Helpers {
-    pub size: u32,
-    pub slots: Vec<HelperSlot>,
+    pub(crate) size: u32,
+    pub(crate) slots: Vec<HelperSlot>,
     /// The (texture, sampler) registers the program samples with, in the order of its merged
     /// samplers (`CLAMPED_SAMPLER_BINDING`), where it applies a minimum level-of-detail clamp.
-    pub pairs: Vec<(u32, u32)>,
+    pub(crate) pairs: Vec<(u32, u32)>,
     /// The bindings it adds for multisampled arrays' layers after the first: set, binding,
     /// texture slot and layer (`AddedBinding::TextureLayer`).
-    pub layers: Vec<(u32, u32, u32, u32)>,
+    pub(crate) layers: Vec<(u32, u32, u32, u32)>,
 }
 
 impl Helpers {
@@ -59,10 +59,10 @@ impl Helpers {
 
 /// A vertex program made with its pipeline's pixel program.
 pub(super) struct VertexProgram<B: Gpu> {
-    pub program: B::Program,
-    pub helpers: Helpers,
+    pub(crate) program: B::Program,
+    pub(crate) helpers: Helpers,
     /// Each pulled input's stream binding (set 0): binding and input location.
-    pub streams: Vec<(u32, u32)>,
+    pub(crate) streams: Vec<(u32, u32)>,
 }
 
 /// Where the values a pipeline's last vertex stage and pixel program pass each other move, where
@@ -71,8 +71,8 @@ pub(super) struct VertexProgram<B: Gpu> {
 /// is drawn, and the pixel program's inputs.
 #[derive(Clone, Debug, Default)]
 pub(super) struct StageMoves {
-    pub outputs: Vec<(u32, u32)>,
-    pub inputs: Vec<(u32, u32)>,
+    pub(crate) outputs: Vec<(u32, u32)>,
+    pub(crate) inputs: Vec<(u32, u32)>,
 }
 
 /// `c` with its values between the vertex and pixel stages moved by `moves`: a vertex program's
@@ -114,12 +114,12 @@ pub(super) enum Bases<'a, B: Gpu> {
 /// How a draw fetches its vertex inputs.
 pub(super) struct Fetch<B: Gpu> {
     /// The layout of the streams fetched as laid out.
-    pub layout: B::VertexLayout,
+    pub(crate) layout: B::VertexLayout,
     /// The inputs fetched in the program: location, format and the words of
     /// `HelperValue::PulledStream`.
-    pub inputs: Vec<(u32, VertexFormat, [u32; 4])>,
+    pub(crate) inputs: Vec<(u32, VertexFormat, [u32; 4])>,
     /// The bindings of the streams fetched in the program: buffer, offset, size.
-    pub ranges: [Option<(B::Buffer, u64, u64)>; MAX_VERTEX_STREAMS],
+    pub(crate) ranges: [Option<(B::Buffer, u64, u64)>; MAX_VERTEX_STREAMS],
 }
 
 /// The streams a draw fetches in the program, with the reason: Direct3D's slots and input

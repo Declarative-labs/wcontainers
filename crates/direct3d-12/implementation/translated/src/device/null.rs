@@ -11,11 +11,11 @@ pub(super) const NULL_BYTES: u64 = 65536;
 /// The texture a program's binding reads, as far as a null view must match it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Shape {
-    pub dimension: ViewDimension,
-    pub format: Format,
-    pub samples: u32,
+    pub(crate) dimension: ViewDimension,
+    pub(crate) format: Format,
+    pub(crate) samples: u32,
     /// A storage texture.
-    pub storage: bool,
+    pub(crate) storage: bool,
 }
 
 /// The shape of a sampled or storage texture binding of naga type `ty`; `None` for other types

@@ -691,7 +691,8 @@ fn entries_text(set: &Set, classified: &Classified, registry: &Registry) -> Resu
         all.push((command.name.clone(), method_name(set, inside), ty));
     }
     for (c_name, field, ty) in &all {
-        let _ = writeln!(fields, "    pub {field}: Option<{ty}>,");
+        // (Entries is the crate's own: each field too.)
+        let _ = writeln!(fields, "    pub(crate) {field}: Option<{ty}>,");
         let _ = writeln!(
             loads,
             "            {field}: {{\n                let address = load(c\"{c_name}\");\n                #[expect(unsafe_code, reason = \"{}: the address the library gives for {c_name} is of the C signature the registry declares, or null\")]\n                // SAFETY: a function pointer and a data pointer have the same size on the targets EGL runs on, and null is None.\n                unsafe {{ core::mem::transmute::<*const c_void, Option<{ty}>>(address) }}\n            }},",

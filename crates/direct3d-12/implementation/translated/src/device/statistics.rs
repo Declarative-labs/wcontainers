@@ -77,7 +77,7 @@ pub(super) type Counting<B> = (
 pub(super) struct Running {
     heap: QueryHeapId,
     index: u32,
-    pub values: d3d::PipelineStatistics,
+    pub(crate) values: d3d::PipelineStatistics,
 }
 
 /// Whether a pixel shader runs once a sample.

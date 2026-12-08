@@ -32,14 +32,14 @@ use wcontainers_directx_graphics_infrastructure::dxgi;
 /// The helper constants of both draw stages as written into the back end's data ring, the indirect
 /// arguments buffer bound beside them (by id, 0 for none), and the set binding them.
 pub(crate) struct HelperBlocks<B: Gpu> {
-    pub blocks: [Vec<u8>; 2],
-    pub arguments: u64,
+    pub(crate) blocks: [Vec<u8>; 2],
+    pub(crate) arguments: u64,
     /// The ids of the merged samplers bound beside the blocks.
-    pub samplers: Vec<u64>,
+    pub(crate) samplers: Vec<u64>,
     /// The id of the depth-stencil view whose aspects are bound beside them for early tests in
     /// the program (0 for none).
-    pub early: u64,
-    pub set: Kept<B, B::BindingSet>,
+    pub(crate) early: u64,
+    pub(crate) set: Kept<B, B::BindingSet>,
 }
 
 /// A program's key: its vertex (or compute) shader's id and variant, and its pixel shader's id
@@ -52,16 +52,16 @@ pub(crate) type ProgramKey = (u64, StageVariant, u64, StageVariant);
 
 /// A linked program and where its two stages read their helper constants.
 pub(crate) struct Linked<B: Gpu> {
-    pub program: Kept<B, B::Program>,
-    pub helpers: [Rc<Helpers>; 2],
+    pub(crate) program: Kept<B, B::Program>,
+    pub(crate) helpers: [Rc<Helpers>; 2],
 }
 
 /// A shader converted again as a variant, and where it reads its helper constants.
 pub(crate) struct Variant<B: Gpu> {
-    pub shader: Kept<B, B::Shader>,
+    pub(crate) shader: Kept<B, B::Shader>,
     /// The content key of its module.
-    pub key: [u8; 32],
-    pub helpers: Rc<Helpers>,
+    pub(crate) key: [u8; 32],
+    pub(crate) helpers: Rc<Helpers>,
 }
 
 /// A vertex layout block's key: its input layout (zero for none), the bound strides, and the
@@ -147,14 +147,14 @@ pub struct Device<B: Gpu> {
 /// constant or texture slot, and samples with its default sampler state through an empty sampler slot.
 pub(crate) struct Zeros<B: Gpu> {
     /// The largest constant buffer's bytes of zeros, also past any vertex element's offset.
-    pub buffer: Option<Kept<B, B::Buffer>>,
+    pub(crate) buffer: Option<Kept<B, B::Buffer>>,
     /// The same bytes for empty structured and raw buffer slots.
-    pub storage: Option<Kept<B, B::Buffer>>,
+    pub(crate) storage: Option<Kept<B, B::Buffer>>,
     /// A texture of one zero texel per layer and its view, by view dimension and kind.
-    pub textures: HashMap<(ViewDimension, FormatKind, u32), ZeroView<B>>,
+    pub(crate) textures: HashMap<(ViewDimension, FormatKind, u32), ZeroView<B>>,
     /// The zero buffer's bytes as a constants texture, for empty slots read through textures.
-    pub constants: Option<WindowCopy<B>>,
-    pub sampler: Option<Rc<Sampler<B>>>,
+    pub(crate) constants: Option<WindowCopy<B>>,
+    pub(crate) sampler: Option<Rc<Sampler<B>>>,
 }
 
 /// A texture of zeros and its view.
@@ -194,9 +194,9 @@ fn gpu_error(e: GpuError) -> Error {
 
 /// The blocks a `None` state stands for.
 pub(crate) struct Defaults<B: Gpu> {
-    pub blend: Rc<Blend<B>>,
-    pub depth_stencil: Rc<DepthStencil<B>>,
-    pub raster: Rc<Rasterizer<B>>,
+    pub(crate) blend: Rc<Blend<B>>,
+    pub(crate) depth_stencil: Rc<DepthStencil<B>>,
+    pub(crate) raster: Rc<Rasterizer<B>>,
 }
 
 /// The feature levels offered when a program asks for none, highest first (`D3D11CreateDevice`).
