@@ -4148,8 +4148,8 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         } else {
             &desc.targets[..]
         };
-        if !desc.same_for_all
-            && used.iter().any(|t| *t != used[0])
+        // A block for every target alike uses one target, which differs from none.
+        if used.iter().any(|t| *t != used[0])
             && !self.caps.features.contains(Features::INDEPENDENT_BLEND)
         {
             return Err(GpuError::Absent(Features::INDEPENDENT_BLEND));
