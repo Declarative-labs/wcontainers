@@ -22,6 +22,8 @@ pub const RMODE_SHIFT: u32 = 22;
 pub const FZ: u64 = 1 << 24;
 /// FPCR.DN<25>: a NaN result is the default NaN.
 pub const DN: u64 = 1 << 25;
+/// FPCR.AHP<26>: half precision in conversions is the alternative format, with no infinity or NaN.
+pub const AHP: u64 = 1 << 26;
 
 /// Each FPCR bit under which the step relation states no scalar floating-point step, by name: FEAT_AFP's fields and the
 /// trap enables.

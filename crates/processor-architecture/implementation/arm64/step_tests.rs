@@ -3,9 +3,10 @@
 //! relation later is covered here with no new test.
 
 use alloc::vec::Vec;
+use alloc::{format, vec};
 use core::convert::Infallible;
 
-use crate::floating_point::documented_bits::UNSTATED_CONTROLS;
+use crate::floating_point::documented_bits::{AHP, DN, FZ, FZ16, RMODE_SHIFT, UNSTATED_CONTROLS};
 use crate::step::simulate_stated;
 use crate::{Instruction, LISTED_INSTRUCTIONS, Nzcv, Processor, ZERO_PROCESSOR};
 
@@ -180,4 +181,367 @@ fn every_stated_family_against_every_unstated_control() {
         (floating_point, other, refused, not_stated),
         (78, 386, 11, 3954)
     );
+}
+
+/// A value format an instruction reads or writes, as the list's name spells it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Format {
+    Half,
+    Single,
+    Double,
+    /// BFloat16, which BFCVT writes.
+    BFloat,
+    /// An integer, in a general-purpose or a vector register.
+    Integer,
+}
+
+/// The source and destination formats in an instruction's name: `<Source>To<Destination>` for a conversion (`32` and
+/// `64` are integers), otherwise one precision for both, at the name's end (`FdivHalf`) or as the letter before `Float`
+/// (`FmaxmgSFloatdp2`).
+fn formats(name: &str) -> Option<(Format, Format)> {
+    const WORDS: [(&str, Format); 5] = [
+        ("Half", Format::Half),
+        ("Single", Format::Single),
+        ("Double", Format::Double),
+        ("32", Format::Integer),
+        ("64", Format::Integer),
+    ];
+    let ending = |text: &str| {
+        WORDS
+            .into_iter()
+            .find(|(word, _)| text.ends_with(word))
+            .map(|(_, format)| format)
+    };
+    let starting = |text: &str| {
+        WORDS
+            .into_iter()
+            .find(|(word, _)| text.starts_with(word))
+            .map(|(_, format)| format)
+    };
+    if let Some(at) = name.rfind("To") {
+        return Some((ending(&name[..at])?, starting(&name[at + 2..])?));
+    }
+    let one = ending(name).or_else(|| {
+        let at = name.find("Float")?;
+        match &name[..at] {
+            letters if letters.ends_with('H') => Some(Format::Half),
+            letters if letters.ends_with('S') => Some(Format::Single),
+            letters if letters.ends_with('D') => Some(Format::Double),
+            _ => None,
+        }
+    })?;
+    Some((one, one))
+}
+
+/// Where an instruction's result goes: the vector register Rd<4:0> in a format, the general-purpose register Rd<4:0>,
+/// NZCV, or both of the last two.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Written {
+    Vector(Format),
+    General,
+    Flags,
+    GeneralAndFlags,
+}
+
+/// What Arm's pseudocode for an instruction reads of FPCR outside FEAT_AFP's fields and the trap enables.
+struct Reads {
+    /// The bits that can change the result and FPSR's cumulative flags: FZ (FPUnpack and FPRound of single and double),
+    /// FZ16 (the same for half precision), RMode (FPRoundingMode, for an instruction that rounds in FPCR's mode),
+    /// AHP (FPConvert's half precision).
+    result: u64,
+    /// Whether DN can change the result, and then only from a NaN to the destination's default NaN (FPProcessNaN,
+    /// FPProcessNaNs, FPProcessNaNs3, FPConvert), with the same flags.
+    default_nan: bool,
+    /// Whether the result is negated after it is computed, the default NaN too: FNMUL's FPNeg of FPMul's result.
+    negated: bool,
+    written: Written,
+}
+
+/// The flush to zero bit for a format: FZ16 for half precision, FZ for single, double and BFloat16, none for an integer.
+fn flush(format: Format) -> u64 {
+    match format {
+        Format::Half => FZ16,
+        Format::Single | Format::Double | Format::BFloat => FZ,
+        Format::Integer => 0,
+    }
+}
+
+/// What each scalar floating-point instruction's pseudocode reads of FPCR, transcribed from Arm's text by mnemonic
+/// (https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions and the shared pseudocode it calls),
+/// written here and sharing nothing with the model's guard or its arithmetic. None for an instruction not described here.
+fn reads(mnemonic: &str, name: &str) -> Option<Reads> {
+    const RMODE: u64 = 0b11 << RMODE_SHIFT;
+    let vector = |result: u64, default_nan: bool, format: Format| Reads {
+        result,
+        default_nan,
+        negated: false,
+        written: Written::Vector(format),
+    };
+    // FJCVTZS converts a double to a 32-bit integer and sets Z: FPToFixedJS unpacks with FZ.
+    if mnemonic == "fjcvtzs" {
+        return Some(Reads {
+            result: FZ,
+            default_nan: false,
+            negated: false,
+            written: Written::GeneralAndFlags,
+        });
+    }
+    let (source, destination) = formats(name)?;
+    Some(match mnemonic {
+        // FPAbs and FPNeg read only AH; FCSEL reads no FPCR field.
+        "fabs" | "fneg" | "fcsel" => vector(0, false, destination),
+        // FPAdd, FPSub, FPMul, FPDiv, FPMulAdd, FPSqrt: FPUnpack, FPProcessNaNs and FPRound in FPCR's mode.
+        "fadd" | "fsub" | "fmul" | "fdiv" | "fmadd" | "fmsub" | "fnmadd" | "fnmsub" | "fsqrt" => {
+            vector(flush(source) | RMODE, true, destination)
+        }
+        "fnmul" => Reads {
+            negated: true,
+            ..vector(flush(source) | RMODE, true, destination)
+        },
+        // FPMax and FPMin return an operand unrounded: FPRound of an exact value in any mode is that value.
+        "fmax" | "fmin" | "fmaxnm" | "fminnm" => vector(flush(source), true, destination),
+        // FPCompare: FPUnpack only; the result is NZCV.
+        "fcmp" | "fcmpe" | "fccmp" | "fccmpe" => Reads {
+            result: flush(source),
+            default_nan: false,
+            negated: false,
+            written: Written::Flags,
+        },
+        // FPRoundInt in the instruction's rounding, or FPCR's for FRINTX and FRINTI.
+        "frintn" | "frintp" | "frintm" | "frintz" | "frinta" => {
+            vector(flush(source), true, destination)
+        }
+        "frintx" | "frinti" => vector(flush(source) | RMODE, true, destination),
+        // FPRoundIntN: a NaN gives the most negative integer, not a NaN.
+        "frint32z" | "frint64z" => vector(flush(source), false, destination),
+        "frint32x" | "frint64x" => vector(flush(source) | RMODE, false, destination),
+        // FPToFixed in the instruction's rounding: FPUnpack of the source only.
+        "fcvtns" | "fcvtnu" | "fcvtps" | "fcvtpu" | "fcvtms" | "fcvtmu" | "fcvtzs" | "fcvtzu"
+        | "fcvtas" | "fcvtau" => Reads {
+            result: flush(source),
+            default_nan: false,
+            negated: false,
+            written: match destination {
+                Format::Integer => Written::General,
+                format => Written::Vector(format),
+            },
+        },
+        // FixedToFP: FPRound of the destination in FPCR's mode.
+        "scvtf" | "ucvtf" => vector(flush(destination) | RMODE, false, destination),
+        // FPConvert: FPUnpackCV and FPRoundCV leave FZ16 out and read AHP for half precision; a widening is exact.
+        "fcvt" => {
+            let half = if source == Format::Half || destination == Format::Half {
+                AHP
+            } else {
+                0
+            };
+            let wider = |format: Format| match format {
+                Format::Half => 0,
+                Format::Single => 1,
+                _ => 2,
+            };
+            let widening = wider(destination) > wider(source);
+            let source_flush = if source == Format::Half { 0 } else { FZ };
+            let narrowing = if widening {
+                0
+            } else {
+                RMODE | flush(destination) & !FZ16
+            };
+            vector(half | source_flush | narrowing, true, destination)
+        }
+        // FPConvertBF: FPUnpack with FZ, FPRoundBase in FPCR's mode.
+        "bfcvt" => vector(FZ | RMODE, true, Format::BFloat),
+        _ => return None,
+    })
+}
+
+/// The format's default NaN, its sign bit, and whether a value in it is a NaN: the exponent all ones and the fraction
+/// not zero.
+fn default_nan_and_is_nan(format: Format, value: u128) -> (u128, u128, bool) {
+    let (default_nan, sign, exponent, fraction): (u128, u128, u128, u128) = match format {
+        Format::Half => (0x7E00, 0x8000, 0x7C00, 0x03FF),
+        Format::Single => (0x7FC0_0000, 0x8000_0000, 0x7F80_0000, 0x007F_FFFF),
+        Format::Double => (
+            0x7FF8_0000_0000_0000,
+            0x8000_0000_0000_0000,
+            0x7FF0_0000_0000_0000,
+            0x000F_FFFF_FFFF_FFFF,
+        ),
+        Format::BFloat => (0x7FC0, 0x8000, 0x7F80, 0x007F),
+        Format::Integer => (0, 0, 0, 0),
+    };
+    (
+        default_nan,
+        sign,
+        value & exponent == exponent && value & fraction != 0,
+    )
+}
+
+/// The odd number `2 * index + 3` in half precision: exponent e = floor(log2(n)) biased by 15, the 10 bits below n's
+/// leading one as the fraction.
+fn half_of(index: usize) -> u128 {
+    let n = 2 * index as u32 + 3;
+    let e = 31 - n.leading_zeros();
+    u128::from(((e + 15) << 10) | ((n << (10 - e)) & 0x3FF))
+}
+
+/// Starting points whose values make FPCR's bits matter, over the patterned processor's other registers: denormals in
+/// every precision at once (the integer index + 1), quiet NaNs in every precision at once whose payloads are not the
+/// default NaN's, and per precision the odd numbers 2 * index + 3, whose quotients and products round.
+fn telling() -> Vec<Processor<()>> {
+    let with = |value: &dyn Fn(usize) -> u128| {
+        let mut processor = patterned();
+        for (index, register) in processor.vector_registers.iter_mut().enumerate() {
+            *register = value(index);
+        }
+        processor
+    };
+    vec![
+        with(&|index| index as u128 + 1),
+        with(&|index| 0x7FF8_0000_7FC0_7E00 | (index as u128 + 1)),
+        with(&half_of),
+        with(&|index| u128::from(((2 * index as u32 + 3) as f32).to_bits())),
+        with(&|index| u128::from(f64::from(2 * index as u32 + 3).to_bits())),
+    ]
+}
+
+/// For every listed scalar floating-point instruction whose step the relation states, from the zero, the patterned and
+/// the telling processors, against every one of FPCR's 64 bits alone: under FEAT_AFP's fields and the trap enables no
+/// step is stated (the processor stays); under a bit `reads` gives for it, only the destination and FPSR may change, and
+/// under DN only a NaN result to the default NaN; under any other bit the step is the one with FPCR zero. A stated
+/// instruction missing from `reads` fails here, so a family added later is covered with no new test:
+/// https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register
+#[test]
+fn every_stated_family_against_every_control_it_reads_or_ignores() {
+    let rows = rows();
+    assert_eq!(rows.len(), LISTED_INSTRUCTIONS.len());
+    let starts: Vec<Processor<()>> = [ZERO_PROCESSOR, patterned()]
+        .into_iter()
+        .chain(telling())
+        .collect();
+    // Rows tried; (row, start, word, bit) tries by what was expected; tries where a read bit or DN changed the result.
+    let (mut tried_rows, mut refused, mut ignored, mut read, mut default_nan) = (0, 0, 0, 0, 0);
+    let (mut changed_by_read, mut changed_by_default_nan) = (0, 0);
+    for (row, instruction) in rows.iter().zip(LISTED_INSTRUCTIONS) {
+        if !is_floating_point_operation(row) {
+            continue;
+        }
+        let mut stated = false;
+        for start in &starts {
+            for &word in &row.words {
+                let (outcome, after) = stepped(instruction, start, word, 0);
+                if !matches!(outcome, Some(Ok(_))) {
+                    continue;
+                }
+                stated = true;
+                let reads = reads(row.mnemonic, row.name)
+                    .unwrap_or_else(|| panic!("{}: not in the table", row.name));
+                let destination = (word & 0x1F) as usize;
+                for bit in (0..u64::BITS).map(|shift| 1_u64 << shift) {
+                    let (bit_outcome, mut bit_after) = stepped(instruction, start, word, bit);
+                    let at = || format!("{} word {word:#010x} fpcr {bit:#x}", row.name);
+                    if UNSTATED_CONTROLS.iter().any(|(_, control)| *control == bit) {
+                        let mut before = start.clone();
+                        before.floating_point_control = bit;
+                        assert_eq!((bit_outcome, bit_after), (None, before), "{}", at());
+                        refused += 1;
+                        continue;
+                    }
+                    assert_eq!(bit_after.floating_point_control, bit, "{}", at());
+                    bit_after.floating_point_control = 0;
+                    assert_eq!(bit_outcome, outcome, "{}", at());
+                    if reads.result & bit != 0 {
+                        read += 1;
+                        changed_by_read += usize::from(bit_after != after);
+                        bit_after.floating_point_status = after.floating_point_status;
+                        match reads.written {
+                            Written::Vector(_) => {
+                                bit_after.vector_registers[destination] =
+                                    after.vector_registers[destination];
+                            }
+                            Written::General | Written::GeneralAndFlags | Written::Flags => {
+                                if reads.written != Written::Flags && destination < 31 {
+                                    bit_after.general_purpose_registers[destination] =
+                                        after.general_purpose_registers[destination];
+                                }
+                                if reads.written != Written::General {
+                                    bit_after.condition_flags = after.condition_flags;
+                                }
+                            }
+                        }
+                    } else if bit == DN && reads.default_nan {
+                        default_nan += 1;
+                        let Written::Vector(format) = reads.written else {
+                            panic!("{}: DN with no vector result", row.name)
+                        };
+                        let (with, without) = (
+                            bit_after.vector_registers[destination],
+                            after.vector_registers[destination],
+                        );
+                        let (nan, sign, was_nan) = default_nan_and_is_nan(format, without);
+                        let nan = if reads.negated { nan | sign } else { nan };
+                        assert!(with == without || (was_nan && with == nan), "{}", at());
+                        changed_by_default_nan += usize::from(with != without);
+                        bit_after.vector_registers[destination] = without;
+                    } else {
+                        ignored += 1;
+                    }
+                    assert_eq!(bit_after, after, "{}", at());
+                }
+            }
+        }
+        tried_rows += usize::from(stated);
+    }
+    // 78 rows, 1,050 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 2,268 tries
+    // of a bit the table says the family reads change the step 553 times, and 378 of DN change a NaN 55 times.
+    assert_eq!(
+        (
+            tried_rows,
+            refused,
+            ignored,
+            read,
+            default_nan,
+            changed_by_read,
+            changed_by_default_nan
+        ),
+        (78, 1050 * 9, 1050 * 55 - 2268 - 378, 2268, 378, 553, 55)
+    );
+}
+
+/// No encoding a chip without its feature runs as a hint (the hint space, or RPRFM) holds an operand value the list
+/// marks unallocated, so for a lacked encoding the step relation's lacked case and its unallocated case never meet:
+/// counted from the list's own reserved column.
+#[test]
+fn no_hint_without_feature_holds_an_unallocated_value() {
+    let mut header = TABLE.lines().filter(|line| !line.starts_with('#'));
+    let columns: Vec<&str> = header.next().unwrap().split('\t').collect();
+    let reserved = columns
+        .iter()
+        .position(|column| *column == "reserved")
+        .unwrap();
+    let reserved_by_name: Vec<(&str, &str)> = header
+        .map(|line| line.split('\t').collect::<Vec<&str>>())
+        .filter(|row| row[0] == "instruction")
+        .map(|row| (row[1], row[reserved]))
+        .collect();
+    let hints: Vec<(&str, &str)> = rows()
+        .iter()
+        .zip(reserved_by_name)
+        .filter(|(row, _)| {
+            // HINT<11:5> spans every hint: 1101 0101 0000 0011 0010 xxxx xxx1 1111.
+            row.name == "Rprfm"
+                || (row.fixed.0 & 0xFFFF_F01F == 0xFFFF_F01F
+                    && row.fixed.1 & 0xFFFF_F01F == 0xD503_201F)
+        })
+        .map(|(row, (name, reserved))| {
+            assert_eq!(row.name, name);
+            (name, reserved)
+        })
+        .collect();
+    assert!(
+        hints.iter().all(|(_, reserved)| *reserved == "-"),
+        "{hints:?}"
+    );
+    // The 35 encodings of the hint space and RPRFM.
+    assert_eq!(hints.len(), 36);
 }
