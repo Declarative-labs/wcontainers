@@ -88,6 +88,7 @@ pub proof fn lemma_arm_floor_blr(lacking: Seq<FixedBits>)
             target: Some(branch_address(m.x[30])),
             opens_exclusive_monitor: false,
             vector: None,
+            status: None,
         };
         assert(row_effect(k, p, BLR_X30) == Some(Ok::<StatedEffect, Exception>(effect)));
         let registers = p.general_purpose_registers@.update(30, link);
@@ -156,6 +157,7 @@ pub proof fn lemma_arm_b(lacking: Seq<FixedBits>, w: u32)
             target: Some(branch_address(offset_address(p.program_counter, (by % (pow2(64) as int)) as u64))),
             opens_exclusive_monitor: false,
             vector: None,
+            status: None,
         };
         assert(row_effect(k, p, w) == Some(Ok::<StatedEffect, Exception>(effect)));
         let q = row_after(lacking, k, p, w);

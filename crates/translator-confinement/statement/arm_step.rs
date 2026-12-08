@@ -59,7 +59,9 @@ pub open spec fn listed() -> Seq<Instruction<Infallible>> {
 /// The model's memory: each address's byte and permission (the processor-architecture interface's `Memory`).
 pub type GuestMemory = spec_fn(u64) -> (u8, PagePermission);
 
-/// Whether the model's step left the registers the machine calls unlisted as they were.
+/// Whether the model's step left the registers the machine calls unlisted as they were. (FPSR, like FPCR, NZCV and the
+/// vector registers, is a register `run_instructions` lists: instructions may change it. No row writes it all the same:
+/// [`lemma_row_effect_shape`].)
 pub open spec fn keeps_unlisted(p: Processor<Infallible>, q: Processor<Infallible>) -> bool {
     &&& q.process_state_controls == p.process_state_controls
     &&& q.predicate_registers == p.predicate_registers
@@ -328,8 +330,8 @@ pub proof fn lemma_registers_view(x: Seq<u64>)
     assert(registers_from(x, 31)@ =~= x);
 }
 
-/// The model's processor after an effect that writes no vector register: its registers and flags written as the
-/// effect says, at the next instruction or the target.
+/// The model's processor after an effect that writes no vector register and no FPSR: its registers and flags written
+/// as the effect says, at the next instruction or the target.
 pub open spec fn effect_after(before: Processor<Infallible>, effect: StatedEffect) -> Processor<Infallible> {
     let c = completed(before, effect);
     let registers = match effect.write {
@@ -350,10 +352,11 @@ pub open spec fn effect_after(before: Processor<Infallible>, effect: StatedEffec
     }
 }
 
-/// The model's processor after the effect is [`effect_after`], when the effect writes no vector register.
+/// The model's processor after the effect is [`effect_after`], when the effect writes no vector register and no FPSR.
 pub proof fn lemma_effect_after(before: Processor<Infallible>, effect: StatedEffect)
     requires
         effect.vector is None,
+        effect.status is None,
     ensures
         stated_applied(completed(before, effect), effect, effect_after(before, effect)),
 {
@@ -387,13 +390,15 @@ pub open spec fn row_after(lacking: Seq<FixedBits>, j: int, before: Processor<In
     }
 }
 
-/// The effect of a row's operation writes no vector register (integer and branch effects write general registers).
+/// The effect of a row's operation writes no vector register and no FPSR (integer and branch effects write general
+/// registers and the flags).
 proof fn lemma_row_effect_shape(j: int, before: Processor<Infallible>, w: u32)
     requires
         0 <= j < row_count(),
     ensures
         row_effect(j, before, w) is Some,
-        row_effect(j, before, w) matches Some(Ok(effect)) ==> effect.vector is None && !effect.opens_exclusive_monitor,
+        row_effect(j, before, w) matches Some(Ok(effect)) ==> effect.vector is None && effect.status is None
+            && !effect.opens_exclusive_monitor,
 {
 }
 
@@ -516,7 +521,7 @@ pub proof fn lemma_register_only_step(lacking: Seq<FixedBits>, m: Machine, w: u3
             Err(_) => {},
             Ok((write, _)) => {
                 assert(write is None || write->Some_0.0 == rd_of(w) as u32);
-                let effect = StatedEffect { write, flags: integer_effect(p, w, row_operands(k), operation)->Ok_0.1, target: None, opens_exclusive_monitor: false, vector: None };
+                let effect = StatedEffect { write, flags: integer_effect(p, w, row_operands(k), operation)->Ok_0.1, target: None, opens_exclusive_monitor: false, vector: None, status: None };
                 assert(row_effect(k, p, w) == Some(Ok::<StatedEffect, Exception>(effect)));
                 lemma_registers_view(match write {
                     Some((number, value, _)) => if number < 31 { p.general_purpose_registers@.update(number as int, value) } else { p.general_purpose_registers@ },
@@ -705,7 +710,7 @@ pub proof fn lemma_integer_rows_step(lacking: Seq<FixedBits>, m: Machine, w: u32
             assert(s.after.x =~= t.after.x);
         },
         Ok((write, flags)) => {
-            let effect = StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None };
+            let effect = StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None, status: None };
             assert(row_effect(k, p, w) == Some(Ok::<StatedEffect, Exception>(effect)));
             let registers = match write {
                 Some((number, value, _)) => if number < 31 { p.general_purpose_registers@.update(number as int, value) } else { p.general_purpose_registers@ },
