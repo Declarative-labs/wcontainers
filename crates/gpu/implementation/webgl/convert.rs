@@ -101,11 +101,12 @@ pub(crate) fn depth_unit(format: Format) -> Option<[f32; 2]> {
 }
 
 /// The fragment program copying `src` (sampled as `sampler`: "2D", "2DArray", "3D" or "Cube", where
-/// `at.z` is the layer, slice or face) into a target
-/// of `dst`, or None where a format's bits are not recovered this way (packed floats, formats
-/// GL ES lacks) or `dst` cannot be drawn into. From a signed normalised format the bits are exact
-/// only where it holds no smallest value (-128 samples as -127 does); into one, never (a draw writes
-/// -127 for -1), so it is refused.
+/// `at.z` is the layer, slice or face) into a target of `dst`, or None where a format's bits are not
+/// recovered this way (formats GL ES lacks) or `dst` cannot be drawn into exactly: a signed
+/// normalised one (a draw writes -127 for -1) or a packed float. The callers ask only for two
+/// formats of one typeless group, or R11G11B10 into its 32-bit twin (as one word). From a signed
+/// normalised format the bits are exact only where it holds no smallest value (-128 samples as
+/// -127 does).
 /// Into a depth format the program writes depth only, from the uniform `unit` where it is unorm. From
 /// 24-bit depth there is none: no copy the interface allows draws from it (it has no colour partner),
 /// so it is refused.
@@ -115,11 +116,6 @@ pub(crate) fn program(src: Format, dst: Format, sampler: &str) -> Option<String>
         return None;
     }
     let (to, wt) = bits(dst)?;
-    // R11G11B10 goes only into its 32-bit twin, as one word.
-    let packed = from == Kind::SmallFloat && dst == Format::R32Uint;
-    if (wf != wt && !packed) || to == Kind::Snorm || to == Kind::SmallFloat {
-        return None;
-    }
     let max = uvec(wf, |w| (1u64 << w) - 1);
     let prefix = match from {
         Kind::Uint => "u",
@@ -214,7 +210,7 @@ pub(crate) fn program(src: Format, dst: Format, sampler: &str) -> Option<String>
         Kind::Single => ("vec4", "uintBitsToFloat(r)".into()),
         Kind::Uint => ("uvec4", "r".into()),
         Kind::Sint => ("ivec4", format!("ivec4(r << {shift}) >> ivec4({shift})")),
-        Kind::Snorm | Kind::SmallFloat => unreachable!("refused above"),
+        Kind::Snorm | Kind::SmallFloat => return None,
     };
     Some(format!(
         "#version 300 es
