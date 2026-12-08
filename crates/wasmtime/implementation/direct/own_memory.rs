@@ -27,12 +27,22 @@ pub(crate) fn reserving_engine(
     reservation: u64,
     may_move: bool,
 ) -> Engine {
+    guarded_engine(wasmtime, reservation, WEBASSEMBLY_PAGE_BYTES, may_move)
+}
+
+/// Returns an engine that takes its memories from the value, reserving and guarding the bytes, letting them move or not.
+pub(crate) fn guarded_engine(
+    wasmtime: &DirectWasmtime,
+    reservation: u64,
+    guard: u64,
+    may_move: bool,
+) -> Engine {
     let mut config = Config::new();
     config
         .wasm_memory64(true)
         .memory_may_move(may_move)
         .memory_reservation(reservation)
-        .memory_guard_size(WEBASSEMBLY_PAGE_BYTES);
+        .memory_guard_size(guard);
     wasmtime.with_host_memory(&mut config);
     Engine::new(&config).expect("an engine")
 }

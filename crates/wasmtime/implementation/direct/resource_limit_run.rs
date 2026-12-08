@@ -3,15 +3,21 @@
 //! A limit holds for the whole process, so this binary has one test, which no other test runs beside.
 #![cfg(target_os = "linux")]
 
+use std::os::fd::AsFd;
+
+use rustix::fs::{MemfdFlags, SealFlags};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use wasmtime::{Instance, Memory, Module, Store, TypedFunc};
+use wcontainers_wasmtime::{Errno, Wasmtime};
 use wcontainers_wasmtime_direct::DirectWasmtime;
 
 mod memory_grow;
 mod own_memory;
 
 use memory_grow::GROW_FAILED;
-use own_memory::{WEBASSEMBLY_PAGE_BYTES, instantiate, own_memory_module, reserving_engine};
+use own_memory::{
+    WEBASSEMBLY_PAGE_BYTES, guarded_engine, instantiate, own_memory_module, reserving_engine,
+};
 
 /// The process's status, which holds the bytes its private writable mappings and its whole address space take.
 ///
@@ -29,6 +35,9 @@ const START_PAGES: u64 = 1;
 const ROOMY_PAGES: u64 = 4;
 /// The reservation of a memory that moves when it grows: its one page.
 const TIGHT_PAGES: u64 = 1;
+/// The reservation and the guard of the memories the address space limit refuses: the limit leaves room for the
+/// reservation and half the guard, so a memory with no guard, or one that reserves only its minimum, would fit.
+const GUARDED_PAGES: u64 = 64;
 /// The byte written at the start of each memory before a refused growth, which must still be there after it.
 const MARK: u8 = 0xa5;
 
@@ -118,8 +127,10 @@ fn seen(store: &Store<()>, memory: &Memory) -> (u64, u8) {
 
 /// A growth the kernel refuses gives -1 and leaves the size and bytes as they were, wherever the refusal falls.
 ///
-/// A module whose memory the kernel refuses is not instantiated. Once the limit is lifted, the same growth gives the
-/// size before.
+/// A module whose memory the kernel refuses to open or to reserve with its guard is not instantiated, and a host memory
+/// whose reservation and guard it refuses is not made, with the kernel's `ENOMEM`
+/// (<https://man7.org/linux/man-pages/man2/mmap.2.html>). Once the limit is lifted, the same growth gives the size
+/// before, and the same instance and host memory are made.
 ///
 /// The data limit counts private writable bytes, which a memory's growth opens; the address space limit counts every
 /// mapping, which a move reserves. <https://man7.org/linux/man-pages/man2/setrlimit.2.html>
@@ -167,6 +178,30 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
             may_move: true,
             reserved_pages: TIGHT_PAGES,
             grown_pages: 1,
+            room: 2 * WEBASSEMBLY_PAGE_BYTES,
+        },
+        Refused {
+            name: "a move from below the reservation: opening the bytes copied to the new reservation",
+            resource: Resource::Data,
+            may_move: true,
+            reserved_pages: ROOMY_PAGES,
+            grown_pages: ROOMY_PAGES,
+            room: half_page,
+        },
+        Refused {
+            name: "a move from below the reservation: opening the pages grown, after the copy",
+            resource: Resource::Data,
+            may_move: true,
+            reserved_pages: ROOMY_PAGES,
+            grown_pages: ROOMY_PAGES,
+            room: WEBASSEMBLY_PAGE_BYTES + half_page,
+        },
+        Refused {
+            name: "a move from below the reservation: reserving the new reservation and a guard",
+            resource: Resource::As,
+            may_move: true,
+            reserved_pages: ROOMY_PAGES,
+            grown_pages: ROOMY_PAGES,
             room: 2 * WEBASSEMBLY_PAGE_BYTES,
         },
     ];
@@ -229,5 +264,48 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
     assert!(
         Instance::new(&mut store, &module, &[]).is_ok(),
         "an instance once the limit is lifted"
+    );
+    // A memory of its own, and a host memory, whose reservation and guard the address space limit refuses.
+    let (reserved, guard) = (
+        GUARDED_PAGES * WEBASSEMBLY_PAGE_BYTES,
+        GUARDED_PAGES * WEBASSEMBLY_PAGE_BYTES,
+    );
+    let room = reserved + guard / 2;
+    let engine = guarded_engine(&wasmtime, reserved, guard, true);
+    let module = Module::new(&engine, own_memory_module(START_PAGES)).expect("a module");
+    let mut store = Store::new(&engine, ());
+    let limited = Limited::new(Resource::As, room);
+    let refused = Instance::new(&mut store, &module, &[]).is_err();
+    drop(limited);
+    assert!(
+        refused,
+        "an instance whose memory's reservation and guard the kernel refuses"
+    );
+    assert!(
+        Instance::new(&mut store, &module, &[]).is_ok(),
+        "the instance once the limit is lifted"
+    );
+    let length = usize::try_from(reserved).expect("a length fits");
+    let file = rustix::fs::memfd_create(
+        "a host memory the limit refuses",
+        MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+    )
+    .expect("a memory file");
+    rustix::fs::ftruncate(&file, reserved).expect("the file's length");
+    rustix::fs::fcntl_add_seals(&file, SealFlags::SHRINK).expect("the file's seal");
+    let guard = usize::try_from(guard).expect("a guard fits");
+    let limited = Limited::new(Resource::As, room);
+    let refused = wasmtime.new_host_memory(file.as_fd(), length, guard).err();
+    drop(limited);
+    assert_eq!(
+        refused,
+        Some(Errno::NOMEM),
+        "a host memory whose reservation and guard the kernel refuses"
+    );
+    assert!(
+        wasmtime
+            .new_host_memory(file.as_fd(), length, guard)
+            .is_ok(),
+        "the host memory once the limit is lifted"
     );
 }

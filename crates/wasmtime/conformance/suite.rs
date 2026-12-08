@@ -2,7 +2,7 @@
 #![cfg(target_os = "linux")]
 
 use std::ops::Range;
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 
 use rustix::fs::{MemfdFlags, Mode, OFlags, SealFlags};
 use wasm_encoder::{
@@ -533,17 +533,37 @@ fn assert_maps<W: Wasmtime>(
     }
 }
 
-/// Returns the documented answer to a mapping of a file that holds the seals; none for a file sealed against writing.
+/// Returns the documented answer to a mapping of a file that holds the seals.
 ///
-/// `EINVAL` for a file that may shrink, else success; the interface states nothing of a file sealed against writing.
-fn answer_to_seals(seals: SealFlags) -> Option<Result<(), Errno>> {
+/// `EINVAL` for a file that may shrink; else the kernel's `EPERM` for a file sealed against writing, which no shared
+/// writable mapping may show (<https://man7.org/linux/man-pages/man2/fcntl.2.html#File_Sealing>); else success.
+fn answer_to_seals(seals: SealFlags) -> Result<(), Errno> {
     if !seals.contains(SealFlags::SHRINK) {
-        Some(Err(Errno::INVAL))
+        Err(Errno::INVAL)
     } else if seals.intersects(SealFlags::WRITE.union(SealFlags::FUTURE_WRITE)) {
-        None
+        Err(Errno::PERM)
     } else {
-        Some(Ok(()))
+        Ok(())
     }
+}
+
+/// Checks that a word written to the memory at the address is in the file at the offset: the mapping is shared.
+fn assert_shared<W: Wasmtime>(
+    wasmtime: &W,
+    memory: &W::HostMemory,
+    at: u64,
+    file: &OwnedFd,
+    offset: u64,
+    value: u64,
+) {
+    write_word(wasmtime, memory, at, value);
+    let mut word = [u8::MIN; size_of::<u64>()];
+    let count = rustix::io::pread(file, &mut word, offset).expect("a read of the file");
+    assert_eq!(
+        (count, u64::from_le_bytes(word)),
+        (word.len(), value),
+        "the file's word at {offset:#x}, written to the memory at {at:#x}"
+    );
 }
 
 /// Returns no seal, every named seal alone, and every pair of them.
@@ -573,7 +593,8 @@ fn file_with_seals(kind: MemfdFlags, length: usize, seals: SealFlags) -> OwnedFd
 
 /// Checks each set of no seal, one or two seals on each kind of memory file against [`answer_to_seals`].
 ///
-/// A host memory made shows its file, and a refused mapping leaves the page it was asked over as it was.
+/// A host memory made shows its file and shares what is written to it; a page mapped shares it too, and a refused
+/// mapping leaves the page it was asked over as it was.
 ///
 /// <https://man7.org/linux/man-pages/man2/fcntl.2.html#File_Sealing>
 pub fn each_seal_set_gets_its_documented_answer<W: Wasmtime>(wasmtime: W) {
@@ -597,8 +618,7 @@ pub fn each_seal_set_gets_its_documented_answer<W: Wasmtime>(wasmtime: W) {
         let made = wasmtime.new_host_memory(file.as_fd(), length, guard);
         let made_answer = made.as_ref().map(|_| ()).map_err(|error| *error);
         assert_eq!(
-            answer.unwrap_or(made_answer),
-            made_answer,
+            made_answer, answer,
             "a host memory over a file sealed {seals:?}"
         );
         if let Ok(made) = made {
@@ -607,12 +627,13 @@ pub fn each_seal_set_gets_its_documented_answer<W: Wasmtime>(wasmtime: W) {
                 WORD,
                 "the file sealed {seals:?}"
             );
+            assert_shared(&wasmtime, &made, at, &file, at, !WORD);
+            write_word(&wasmtime, &made, at, WORD);
         }
         write_word(&wasmtime, &memory, at, !WORD);
         let mapped = wasmtime.map_file(&memory, at..at + at, file.as_fd(), at);
         assert_eq!(
-            answer.unwrap_or(mapped),
-            mapped,
+            mapped, answer,
             "a page of a file sealed {seals:?} mapped over a host memory"
         );
         let shown = if mapped.is_ok() { WORD } else { !WORD };
@@ -621,6 +642,51 @@ pub fn each_seal_set_gets_its_documented_answer<W: Wasmtime>(wasmtime: W) {
             shown,
             "the page asked for, after the mapping of a file sealed {seals:?}"
         );
+        if mapped.is_ok() {
+            assert_shared(&wasmtime, &memory, at, &file, at, !WORD);
+        }
+    }
+}
+
+/// The ways of opening a file again that the kernel refuses to map shared and writable: for reading alone, or for
+/// writing alone (<https://man7.org/linux/man-pages/man2/mmap.2.html>, `EACCES`).
+const REOPENINGS: [OFlags; 2] = [OFlags::RDONLY, OFlags::WRONLY];
+
+/// The folder whose entries open this process's descriptors again, each by its number.
+///
+/// <https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html>
+const OWN_DESCRIPTORS: &str = "/proc/self/fd";
+
+/// Checks that a file opened only for reading or only for writing is refused with the kernel's `EACCES`.
+///
+/// A host memory over it is not made, and a page asked over a host memory is left as it was and still shared.
+pub fn file_not_open_for_reading_and_writing_is_refused<W: Wasmtime>(wasmtime: W) {
+    let length = PAGES * page();
+    let guard = GUARD_PAGES * page();
+    let host_file = sealed_file(length);
+    let memory = wasmtime
+        .new_host_memory(host_file.as_fd(), length, guard)
+        .expect("a host memory");
+    let file = sealed_file(length);
+    let at = page() as u64;
+    for flags in REOPENINGS {
+        let path = format!("{OWN_DESCRIPTORS}/{}", file.as_raw_fd());
+        let reopened = rustix::fs::open(path, flags | OFlags::CLOEXEC, Mode::empty())
+            .expect("the file opened again");
+        assert_eq!(
+            wasmtime
+                .new_host_memory(reopened.as_fd(), length, guard)
+                .err(),
+            Some(Errno::ACCESS),
+            "a host memory over a file opened {flags:?}"
+        );
+        write_word(&wasmtime, &memory, at, WORD);
+        assert_eq!(
+            wasmtime.map_file(&memory, at..at + at, reopened.as_fd(), at),
+            Err(Errno::ACCESS),
+            "a page of a file opened {flags:?} mapped over a host memory"
+        );
+        assert_shared(&wasmtime, &memory, at, &host_file, at, !WORD);
     }
 }
 
@@ -1185,6 +1251,11 @@ macro_rules! tests {
         #[test]
         fn file_that_cannot_be_sealed_is_refused() {
             $crate::file_that_cannot_be_sealed_is_refused($wasmtime);
+        }
+
+        #[test]
+        fn file_not_open_for_reading_and_writing_is_refused() {
+            $crate::file_not_open_for_reading_and_writing_is_refused($wasmtime);
         }
 
         #[test]

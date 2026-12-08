@@ -277,6 +277,64 @@ fn own_memory_that_may_move_grows_past_its_reservation_keeping_its_bytes() {
     );
 }
 
+/// A memory the engine makes for itself and lets move grows by many pages at once from any size, as `memory.grow` says.
+///
+/// Each row is the pages at first, the engine's reservation, and the pages grown by. The growth gives the size before,
+/// the new pages hold zeros, the bytes of the pages before are kept, and the memory moves only when it grows past its
+/// reservation. The rows start below the reservation and grow past it, to it, or inside it, and start at it and grow
+/// past it.
+///
+/// <https://webassembly.github.io/spec/core/exec/instructions.html#xref-syntax-instructions-syntax-instr-memory-mathsf-memory-grow>
+#[test]
+fn own_memory_that_may_move_grows_by_many_pages_from_any_size() {
+    let _alone = alone();
+    let wasmtime = DirectWasmtime::default();
+    for (first, reserved, grown) in [
+        (1, 4, 4),
+        (2, 4, 3),
+        (1, 2, 8),
+        (1, 4, 3),
+        (2, 4, 1),
+        (3, 3, 2),
+    ] {
+        let row = format!("{first} pages reserving {reserved}, grown by {grown}");
+        let engine = reserving_engine(&wasmtime, reserved * WEBASSEMBLY_PAGE_BYTES, true);
+        let mut store = Store::new(&engine, ());
+        let (memory, grow) = instantiate(&engine, &mut store, &own_memory_module(first));
+        for page in u64::MIN..first {
+            memory
+                .write(&mut store, last_byte_of(page), &[mark_of(page)])
+                .expect("a write of a page");
+        }
+        let base = memory.data_ptr(&store).addr();
+        assert_eq!(
+            grow.call(&mut store, grown).expect("a growth"),
+            first,
+            "memory.grow gives the size before: {row}"
+        );
+        let mut bytes = Vec::new();
+        for page in u64::MIN..first + grown {
+            let mut byte = [u8::MAX];
+            memory
+                .read(&store, last_byte_of(page), &mut byte)
+                .expect("a read of a page");
+            bytes.push(byte[0]);
+        }
+        let expected: Vec<u8> = (u64::MIN..first + grown)
+            .map(|page| if page < first { mark_of(page) } else { u8::MIN })
+            .collect();
+        assert_eq!(
+            (
+                memory.data_size(&store) as u64 / WEBASSEMBLY_PAGE_BYTES,
+                bytes,
+                memory.data_ptr(&store).addr() != base
+            ),
+            (first + grown, expected, first + grown > reserved),
+            "the pages, the last byte of each and whether it moved: {row}"
+        );
+    }
+}
+
 /// A memory the engine makes for itself and lets move refuses a growth past its type's maximum, and takes one to it.
 #[test]
 fn own_memory_that_may_move_grows_up_to_its_maximum() {
