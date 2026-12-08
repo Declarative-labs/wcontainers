@@ -32,6 +32,8 @@ use crate::listing::{
     lemma_every_instruction,
 };
 #[cfg(verus_keep_ghost)]
+use crate::load_store::decoded_load_store;
+#[cfg(verus_keep_ghost)]
 use crate::memory_tagging::decoded_tag_operation;
 use crate::memory_tagging::{TagOperation, simulate_tag_operation, to_tag_operation};
 #[cfg(verus_keep_ghost)]
@@ -419,6 +421,50 @@ pub proof fn lemma_order_decides_nothing(instruction: Instruction<Infallible>)
         decoded_documented(fixed_bits(instruction)) == decoded_documented_in_reverse(fixed_bits(instruction)),
 {
     lemma_families_are_disjoint(instruction);
+}
+
+/// Whether the fixed bits of a load or store are given no documented operation.
+spec fn is_load_store_undocumented() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits|
+        decoded_load_store(fixed) is Some ==> decoded_documented(fixed) is None
+}
+
+/// No family of `decoded_documented` gives a load or store's fixed bits an operation: its step is the load and store
+/// relation's alone. Verus's interpreter evaluates every family for every listed variant.
+pub proof fn lemma_load_store_is_undocumented(instruction: Instruction<Infallible>)
+    requires
+        decoded_load_store(fixed_bits(instruction)) is Some,
+    ensures
+        decoded_documented(fixed_bits(instruction)) is None,
+{
+    // VERUS: each family's decode is opaque, so that no other proof unfolds it; this one evaluates them all.
+    reveal(decoded_load_store);
+    reveal(decoded_integer);
+    reveal(decoded_branch);
+    reveal(decoded_floating_point);
+    reveal(decoded_vector);
+    reveal(decoded_pointer_authentication);
+    reveal(decoded_advanced_simd);
+    reveal(decoded_scalable);
+    reveal(decoded_remaining_integer);
+    reveal(decoded_remaining_floating_point);
+    reveal(decoded_cryptography);
+    reveal(decoded_tag_operation);
+    reveal(decoded_system);
+    assert(holds_of_listed_part_0(is_load_store_undocumented())) by (compute_only);
+    assert(holds_of_listed_part_1(is_load_store_undocumented())) by (compute_only);
+    assert(holds_of_listed_part_2(is_load_store_undocumented())) by (compute_only);
+    assert(holds_of_listed_part_3(is_load_store_undocumented())) by (compute_only);
+    assert(holds_of_listed_part_4(is_load_store_undocumented())) by (compute_only);
+    assert(holds_of_listed_part_5(is_load_store_undocumented())) by (compute_only);
+    assert(holds_of_listed_part_6(is_load_store_undocumented())) by (compute_only);
+    assert(holds_of_listed_part_7(is_load_store_undocumented())) by (compute_only);
+    assert(is_load_store_undocumented()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_load_store(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_load_store_undocumented(), instruction);
+    }
 }
 
 /// The operation of each modeled instruction whose manual leaves no choice, none for every other instruction.

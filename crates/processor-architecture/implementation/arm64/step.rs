@@ -180,6 +180,19 @@ pub struct StatedEffect {
     pub status: Option<u64>,
 }
 
+/// A load or store's step is not stated here: `stated_effect` is none for it, as no family of `decoded_documented`
+/// gives its fixed bits an operation; its step is the load and store relation's.
+pub proof fn lemma_load_store_states_no_effect<L>(instruction: Instruction<Infallible>, processor: Processor<L>, word: u32)
+    requires
+        decoded_load_store(fixed_bits(instruction)) is Some,
+    ensures
+        stated_effect(instruction, processor, word) is None,
+{
+    if !(instruction is MrsCtrEl0 || instruction is LevelSpecific) {
+        crate::documented::lemma_load_store_is_undocumented(instruction);
+    }
+}
+
 /// What the documented instruction does with this word, where its family's simulation is proven: integer, branch,
 /// pointer authentication, the hints, barriers, SVC and what is undefined at EL0, the cryptography instructions
 /// ([`cryptography_value`]), the Advanced SIMD instructions of `simd` ([`vector_effect`]), the scalar floating-point
