@@ -405,6 +405,8 @@ impl Space {
     }
 
     /// Copies the bytes at the address into the buffer; false when they do not all lie in the space.
+    ///
+    /// Every caller reads inside one window: a word at an aligned address, or code below [`SLOTS_COVER`].
     pub(crate) fn read(&self, address: u64, into: &mut [u8]) -> bool {
         let Some(end) = address.checked_add(into.len() as u64) else {
             return false;
@@ -412,14 +414,12 @@ impl Space {
         let Some(parts) = self.bytes(address..end) else {
             return false;
         };
-        // The parts are exactly the bytes asked for, so each takes the next of the buffer's bytes as long as itself.
-        let mut done = usize::MIN;
-        for part in parts {
-            let count = usize::try_from(part.len()).expect("part of a window");
-            part.read(&mut into[done..done + count]);
-            done += count;
-        }
-        done == into.len()
+        let [part] = parts.as_slice() else {
+            panic!("a read of {address:#x}..{end:#x} crosses a window");
+        };
+        // The part is exactly the bytes asked for.
+        part.read(into);
+        true
     }
 
     /// Returns what the page was given, or nothing for a page outside the space.
