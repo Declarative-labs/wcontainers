@@ -15,6 +15,13 @@ use support::*;
 /// How many bytes each address space covers, all of them its one shard.
 const VIEW_SIZE: usize = 0x1000;
 
+/// The capability comparisons that find a capability among one known capability: the one that says they are equal.
+const FOUND_AMONG_ONE: u64 = 1;
+
+/// The capability comparisons that find a capability is not the one known capability: the one that says they differ and the one
+/// that orders them.
+const NOT_FOUND_AMONG_ONE: u64 = 2;
+
 type Space = SoftwareAddressSpace<View>;
 type Table = SoftwareMemoryCapabilityTable<View>;
 type Core = SoftwareLogicalCore<View>;
@@ -267,11 +274,62 @@ fn a_change_a_first_load_and_the_marks_kept() {
             "a changed table takes the slow path"
         );
         println!(
-            "{count:>3} spaces: one change (create or drop) {change:.1} ns; first load (two loads, every space handed) {first} ns; load after a change: {after_change:?}"
+            "{count:>3} spaces: one change (create or drop) {change:.1} ns; first load (two loads, every space handed) {first} ns; entries looked at by the load after a change: {}",
+            after_change.looked_at
         );
         let _ = other;
     }
     println!("marks a core keeps: the table it reads through plus {KEPT} kept copies");
+}
+
+#[test]
+fn a_slow_load_counts_each_entry_and_each_comparison() {
+    let (memory, mut cores) = new_machine(1);
+    let mut joined = space(&memory, &mut cores[0]);
+    let other = space(&memory, &mut cores[0]);
+    let mut core = cores.into_iter().next().expect("core 0");
+    let starts = [u64::MIN, VIEW_SIZE as u64, 2 * VIEW_SIZE as u64];
+    let mut table: Table = new_table(&memory);
+    for start in &starts[..2] {
+        assert!(table.create(*start, joined.as_capability().clone()).is_ok());
+    }
+    let before = counts(&core);
+    assert!(
+        core.set_memory_capabilities(&table, &mut [&mut joined])
+            .is_empty(),
+        "the core joined the one address space of the table"
+    );
+    let first = since(before, counts(&core));
+    assert_eq!(
+        (first.looked_at, first.copied),
+        (starts[..2].len() as u64 + 1, starts[..2].len() as u64),
+        "(entries and handed address spaces looked at, entries copied) of a first load of two entries with one handed"
+    );
+    assert!(
+        table
+            .create(starts[2], other.as_capability().clone())
+            .is_ok()
+    );
+    let mut nothing: [&mut Space; 0] = [];
+    let before = counts(&core);
+    let missing = core.set_memory_capabilities(&table, &mut nothing);
+    let load = since(before, counts(&core));
+    assert_eq!(
+        missing,
+        vec![starts[2]],
+        "the core asks for the one it has not joined"
+    );
+    // The core knows one capability: the two starts of the joined one are found in one comparison each and the other one is not
+    // found in two. The changed table is copied and looked at whole, and nothing was handed.
+    assert_eq!(
+        (load.compared, load.looked_at, load.copied),
+        (
+            2 * FOUND_AMONG_ONE + NOT_FOUND_AMONG_ONE,
+            starts.len() as u64,
+            starts.len() as u64
+        ),
+        "(capability comparisons, entries and handed address spaces looked at, entries copied) of a load after a change"
+    );
 }
 
 #[test]
@@ -301,9 +359,12 @@ fn more_tasks_than_marks() {
             "{tasks:>2} tasks in turn: {slow} of {tasks} switch backs in the third round took the slow path; marks held {}",
             core.marks()
         );
-        assert!(
-            core.marks() <= KEPT + 1,
-            "the core keeps at most its places"
+        // Each task's table was found fully joined, and the core marks the table it reads through and keeps the others' marks in
+        // its places, filled in turn: one mark per task until the places are full.
+        assert_eq!(
+            core.marks(),
+            tasks.min(KEPT + 1),
+            "the core holds a mark of each task until its places are full"
         );
         if tasks <= KEPT + 1 {
             assert_eq!(
@@ -345,8 +406,10 @@ fn a_leave_forgets_every_mark() {
     println!(
         "marks before the leave {held}, after {after_leave}; switch back to A after the leave asks for {missing:?} with {back:?}"
     );
-    // The load that left forgets every mark, then marks the table it found fully joined (task B), so at most that one is held.
-    assert!(after_leave <= 1);
+    // Before the leave the core read through B's table and kept A's mark; the load that left forgets every mark, then marks the
+    // table it found fully joined (task B), so that one alone is held.
+    assert_eq!(held, 2, "the core held a mark of A and of B");
+    assert_eq!(after_leave, 1, "only the mark of B is held after the leave");
     assert_eq!(
         back.looked_at, 2,
         "the switch back to A after the leave takes the slow path"
