@@ -212,3 +212,28 @@ fn image_dimension(dim: ImageDimension, arrayed: bool) -> wgpu::TextureViewDimen
         (ImageDimension::Cube, true) => V::CubeArray,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program's image dimension and arrayness as the view dimension its binding takes: one
+    /// dimension and three ignore arrayness (WGSL has neither array), two and cube take it.
+    #[test]
+    fn image_dimensions_take_their_view_dimension() {
+        use wgpu::TextureViewDimension as V;
+        let all = [
+            (ImageDimension::D1, false, V::D1),
+            (ImageDimension::D1, true, V::D1),
+            (ImageDimension::D2, false, V::D2),
+            (ImageDimension::D2, true, V::D2Array),
+            (ImageDimension::D3, false, V::D3),
+            (ImageDimension::D3, true, V::D3),
+            (ImageDimension::Cube, false, V::Cube),
+            (ImageDimension::Cube, true, V::CubeArray),
+        ];
+        for (dim, arrayed, want) in all {
+            assert_eq!(image_dimension(dim, arrayed), want, "{dim:?} arrayed {arrayed}");
+        }
+    }
+}

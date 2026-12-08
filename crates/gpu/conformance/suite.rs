@@ -12678,6 +12678,137 @@ pub fn programs_read_a_view_from_its_own_first_level_and_layer<B: Gpu>(mut b: B)
     ok(&mut b);
 }
 
+/// Each sampler takes its own minifying filter and its own level filter. A 2 by 1 `rgba8unorm`
+/// texture holds red 0 and 255 at level 0 and red 200 at level 1; four samplers, one for each pair of
+/// (minifying, level) filters and all with a nearest magnifying filter (so GL ES's minification starts
+/// at level of detail 0), sample it at u = 0.375, 3/4 of the way from texel 1's centre to texel 0's,
+/// at level of detail 0.25. Nearest of nearest reads 0; linear of nearest 0.25 * 255 = 63.75; nearest
+/// across levels 0.75 * 0 + 0.25 * 200 = 50; linear across levels 0.75 * 63.75 + 0.25 * 200 = 97.8.
+pub fn each_sampler_takes_its_own_minifying_and_level_filters<B: Gpu>(mut b: B) {
+    let f = Format::Rgba8Unorm;
+    needs(&b, f, FormatUse::SAMPLE);
+    // (minifying filter, level filter, red out of 255)
+    let cases = [
+        (Filter::Nearest, Filter::Nearest, 0.0f32),
+        (Filter::Linear, Filter::Nearest, 63.75),
+        (Filter::Nearest, Filter::Linear, 50.0),
+        (Filter::Linear, Filter::Linear, 97.8125),
+    ];
+    let samplers: Vec<_> = cases
+        .iter()
+        .map(|&(min, mip, _)| {
+            b.create_sampler(&SamplerDesc {
+                min,
+                mag: Filter::Nearest,
+                mip,
+                address: [AddressMode::Clamp; 3],
+                lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+                anisotropy: 1,
+                compare: None,
+                border: BorderColor::TransparentBlack,
+            })
+            .expect("create_sampler")
+        })
+        .collect();
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: f,
+            width: 2,
+            height: 1,
+            depth_or_layers: 1,
+            mip_levels: 2,
+            samples: 1,
+            usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    b.write_texture(&region(&t, 0, 0, 0, 0), extent(2, 1, 1), &[0, 0, 0, 255, 255, 0, 0, 255], 8, 1, WriteMode::Ordered);
+    b.write_texture(&region(&t, 1, 0, 0, 0), extent(1, 1, 1), &[200, 0, 0, 255], 4, 1, WriteMode::Ordered);
+    let v = b
+        .create_view(
+            &t,
+            &TextureViewDesc {
+                format: f,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 2,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .expect("create_view");
+    let mut entries: Vec<_> = samplers
+        .iter()
+        .enumerate()
+        .map(|(i, s)| BindingEntry {
+            binding: 16 + i as u32,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Sampler(s),
+        })
+        .collect();
+    entries.push(BindingEntry {
+        binding: 32,
+        stages: StageSet::FRAGMENT,
+        resource: BindingResource::Texture(&v),
+    });
+    let set = b.create_binding_set(&entries).expect("create_binding_set");
+    let n = cases.len() as u32;
+    let target = texture(&mut b, f, (n, 1), 1, 1, TextureUsage::RENDER | TextureUsage::COPY_SRC);
+    let tv = view(&mut b, &target, f);
+    let p = program(
+        &mut b,
+        "
+@group(0) @binding(16) var s0: sampler;
+@group(0) @binding(17) var s1: sampler;
+@group(0) @binding(18) var s2: sampler;
+@group(0) @binding(19) var s3: sampler;
+@group(0) @binding(32) var t: texture_2d<f32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let uv = vec2<f32>(0.375, 0.5);
+    var v = textureSampleLevel(t, s3, uv, 0.25);
+    switch u32(at.x) {
+        case 0u: { v = textureSampleLevel(t, s0, uv, 0.25); }
+        case 1u: { v = textureSampleLevel(t, s1, uv, 0.25); }
+        case 2u: { v = textureSampleLevel(t, s2, uv, 0.25); }
+        default: {}
+    }
+    return v;
+}
+",
+        "vs",
+        "fs",
+    );
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(n, 1);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    b.begin_pass(&color_pass::<B>(&tv, LoadOp::Clear([0; 4])));
+    b.draw(&DrawCall {
+        bindings: [Some(&set), None, None, None],
+        ..call(&p, &bl, &ds, &rs, &vl, &streams, &vp, Topology::TriangleStrip, vertices(0, 4))
+    });
+    b.end_pass();
+    let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(n, 1, 1), 4);
+    let want: Vec<u8> = cases
+        .iter()
+        .flat_map(|&(_, _, red)| [red.round() as u8, 0, 0, 255])
+        .collect();
+    assert_close(&got, &want, 3, 4, n as usize);
+    ok(&mut b);
+}
+
 /// Loads every texel of each level of a 2D, a 2D array and a 3D texture whose sides are no powers
 /// of two, through a view a program both loads and samples, with a sampler whose levels of detail
 /// start at 1. A 10 by 6 `rgba8unorm` texture of two levels (and three layers, or three slices at level
@@ -16518,6 +16649,11 @@ macro_rules! tests {
         #[test]
         fn loads_read_every_texel_of_every_level_beside_samples() {
             $crate::loads_read_every_texel_of_every_level_beside_samples($value);
+        }
+
+        #[test]
+        fn each_sampler_takes_its_own_minifying_and_level_filters() {
+            $crate::each_sampler_takes_its_own_minifying_and_level_filters($value);
         }
 
         #[test]
