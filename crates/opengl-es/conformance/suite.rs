@@ -1169,8 +1169,6 @@ const LISTS: [&[i32]; 7] = [
     &[egl::WIDTH, -1, egl::HEIGHT, i32::MAX, egl::NONE, 5],
 ];
 
-/// The EGL methods the fuzzing calls.
-const EGL_METHODS: u64 = 15;
 /// Of every 1024 calls, how many are EGL's (each may make a context, which is slow on a real library).
 const EGL_SHARE: u64 = 8;
 /// The most contexts and surfaces the fuzzing keeps; past it, it destroys the oldest.
@@ -1321,7 +1319,7 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
         let picked = next(&mut state);
         picked_calls += 1;
         if picked % 1024 < EGL_SHARE {
-            let which = (picked >> 10) % EGL_METHODS;
+            let which = (picked >> 10) % u64::try_from(EGL_TRAIT_METHODS).unwrap_or(u64::MAX);
             egl_call(&made_egl, &mut handles, which, &mut state);
             continue;
         }

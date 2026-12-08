@@ -87,6 +87,18 @@ fn built_as(name: &str, defines: &[String]) -> PathBuf {
 /// a library without any one of them is refused at its load.
 const OWN_ENTRIES: [&str; 5] = ["eglQueryString", "eglMakeCurrent", "eglGetCurrentContext", "eglGetCurrentSurface", "eglGetProcAddress"];
 
+/// The entry points of the EGL glue's `struct Own`, read from its source's own text: each field `make_current` as
+/// EGL names it, `eglMakeCurrent`.
+fn own_entries() -> Vec<String> {
+    let source = include_str!("../../../../egl/implementation/direct/implementation.rs");
+    let fields = source.split("struct Own {").nth(1).and_then(|rest| rest.split('}').next()).unwrap_or_default();
+    fields
+        .lines()
+        .filter_map(|line| line.trim().split_once(':').map(|(field, _)| field))
+        .map(|field| "egl".to_string() + &field.split('_').map(|word| word[..1].to_uppercase() + &word[1..]).collect::<String>())
+        .collect()
+}
+
 /// The client extensions the stand-in names in the way AMONG_CLIENT_EXTENSIONS (fake-egl.c's eglQueryString).
 const AMONG_EXTENSIONS: &str = "EGL_EXT_client_extensions EGL_KHR_client_get_all_proc_addresses EGL_EXT_platform_base";
 
@@ -95,6 +107,14 @@ const AMONG_EXTENSIONS: &str = "EGL_EXT_client_extensions EGL_KHR_client_get_all
 /// stand-in gives null for them; or only names holding it as a part: a longer name, it after a prefix); the stand-in
 /// loads naming it alone or between others (EGL 1.5 §3.3: the extensions are a list separated by spaces).
 fn libraries_refused(folder: &Path, calls: &mut Calls) {
+    let mut own: Vec<String> = own_entries();
+    own.push("eglQueryString".to_string());
+    own.sort();
+    let mut listed: Vec<String> = OWN_ENTRIES.iter().map(|entry| (*entry).to_string()).collect();
+    listed.sort();
+    if listed != own {
+        calls.failed(&format!("OWN_ENTRIES {listed:?} are not the glue's own entry points {own:?}"));
+    }
     for entry in OWN_ENTRIES {
         let without = built_as(&format!("fake-egl-without-{entry}"), &[format!("-D{entry}=fake_without_{entry}")]);
         if Library::load(Some(&without)).is_some() {
