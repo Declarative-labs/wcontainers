@@ -166,9 +166,7 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
         AddressSpacesMutError,
     >)
         requires
-            forall|index: int|
-                #![trigger capabilities[index]]
-                0 <= index < N ==> capabilities[index].machine() == old(self).machine(),
+            capabilities_belong_to_machine::<_, N>(capabilities, old(self).machine()),
         ensures
             final(self).machine() == old(self).machine(),
             final(self).destroyed_capabilities() == old(self).destroyed_capabilities(),
@@ -296,6 +294,16 @@ pub open spec fn address_spaces_memory_shards<
     } else {
         vstd::multiset::Multiset::empty()
     }
+}
+
+/// Whether every capability belongs to the machine.
+pub open spec fn capabilities_belong_to_machine<Capability: MachineOwned, const N: usize>(
+    capabilities: [&Capability; N],
+    machine: wcontainers_machine_owned::MachineIdentifier,
+) -> bool {
+    forall|index: int|
+        #![trigger capabilities[index]]
+        0 <= index < N ==> capabilities[index].machine() == machine
 }
 
 /// Whether each address space is under its own capability and belongs to the machine.
