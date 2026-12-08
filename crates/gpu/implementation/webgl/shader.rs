@@ -2254,6 +2254,162 @@ pub(crate) fn convert_inputs(source: &str, convert: u32) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// A module of `wgsl`, validated with every naga capability, with `entry` as its entry point.
+    fn module_of(wgsl: &str, entry: &str, stage: ShaderStage) -> ShaderModule {
+        let module = naga::front::wgsl::parse_str(wgsl)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(wgsl)));
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("validates");
+        ShaderModule {
+            module,
+            info,
+            entry_point: entry.into(),
+            stage,
+            key: [0; 32],
+        }
+    }
+
+    /// Each use names the feature the interface gives it (caps.rs): the sample index and the sample
+    /// mask read per sample (`SAMPLE_SHADING`); each of the four subgroup built-ins, a ballot and
+    /// a subgroup sum (`SUBGROUPS`); a multisampled depth texture (`MULTISAMPLE_READ`); 16-bit floats
+    /// in a vector or a matrix (`SHADER_F16`), 64-bit integers of either sign and in an atomic
+    /// (`SHADER_I64`), each declared alone; and the sample and level counts of a texture
+    /// (`TEXTURE_LEVEL_QUERY`).
+    #[test]
+    fn needs_names_the_feature_of_each_use() {
+        let fs = |body: &str, input: &str| {
+            format!(
+                "{body}
+                @fragment fn fs({input}) -> @location(0) vec4<f32> {{ return vec4<f32>(0.0); }}"
+            )
+        };
+        let cs = |head: &str, input: &str, body: &str| {
+            format!("{head}\n@compute @workgroup_size(1) fn cs({input}) {{ {body} }}")
+        };
+        let cases: Vec<(String, &str, ShaderStage, Features)> = vec![
+            (
+                fs("", "@builtin(sample_index) i: u32"),
+                "fs",
+                ShaderStage::Fragment,
+                Features::SAMPLE_SHADING,
+            ),
+            (
+                fs("", "@builtin(sample_mask) m: u32"),
+                "fs",
+                ShaderStage::Fragment,
+                Features::SAMPLE_SHADING,
+            ),
+            (
+                cs("enable subgroups;", "@builtin(num_subgroups) n: u32", ""),
+                "cs",
+                ShaderStage::Compute,
+                Features::SUBGROUPS,
+            ),
+            (
+                cs("enable subgroups;", "@builtin(subgroup_id) n: u32", ""),
+                "cs",
+                ShaderStage::Compute,
+                Features::SUBGROUPS,
+            ),
+            (
+                cs("enable subgroups;", "@builtin(subgroup_size) n: u32", ""),
+                "cs",
+                ShaderStage::Compute,
+                Features::SUBGROUPS,
+            ),
+            (
+                cs(
+                    "enable subgroups;",
+                    "@builtin(subgroup_invocation_id) n: u32",
+                    "",
+                ),
+                "cs",
+                ShaderStage::Compute,
+                Features::SUBGROUPS,
+            ),
+            (
+                cs("enable subgroups;", "", "let b = subgroupBallot(true);"),
+                "cs",
+                ShaderStage::Compute,
+                Features::SUBGROUPS,
+            ),
+            (
+                cs("enable subgroups;", "", "let b = subgroupAdd(1u);"),
+                "cs",
+                ShaderStage::Compute,
+                Features::SUBGROUPS,
+            ),
+            (
+                cs(
+                    "@group(0) @binding(0) var t: texture_depth_multisampled_2d;",
+                    "",
+                    "let d = textureLoad(t, vec2<i32>(0), 0);",
+                ),
+                "cs",
+                ShaderStage::Compute,
+                Features::MULTISAMPLE_READ,
+            ),
+            (
+                cs("enable f16;\nvar<private> h: vec2<f16>;", "", ""),
+                "cs",
+                ShaderStage::Compute,
+                Features::SHADER_F16,
+            ),
+            (
+                cs("enable f16;\nvar<private> h: mat2x2<f16>;", "", ""),
+                "cs",
+                ShaderStage::Compute,
+                Features::SHADER_F16,
+            ),
+            (
+                cs("var<private> h: vec2<i64>;", "", ""),
+                "cs",
+                ShaderStage::Compute,
+                Features::SHADER_I64,
+            ),
+            (
+                cs("var<private> h: vec2<u64>;", "", ""),
+                "cs",
+                ShaderStage::Compute,
+                Features::SHADER_I64,
+            ),
+            (
+                cs("var<workgroup> a: atomic<u64>;", "", ""),
+                "cs",
+                ShaderStage::Compute,
+                Features::SHADER_I64,
+            ),
+            (
+                cs(
+                    "@group(0) @binding(0) var t: texture_multisampled_2d<f32>;",
+                    "",
+                    "let n = textureNumSamples(t);",
+                ),
+                "cs",
+                ShaderStage::Compute,
+                Features::TEXTURE_LEVEL_QUERY,
+            ),
+            (
+                cs(
+                    "@group(0) @binding(0) var t: texture_2d<f32>;",
+                    "",
+                    "let n = textureNumLevels(t);",
+                ),
+                "cs",
+                ShaderStage::Compute,
+                Features::TEXTURE_LEVEL_QUERY,
+            ),
+        ];
+        for (wgsl, entry, stage, want) in cases {
+            let got = needs(&module_of(&wgsl, entry, stage));
+            assert!(got.contains(want), "{wgsl}: {got:?} lacks {want:?}");
+        }
+    }
+
     /// A vertex program's clip distances are counted, and written as `gl_ClipDistance` under
     /// WEBGL_clip_cull_distance's directive.
     #[test]
