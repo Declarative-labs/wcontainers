@@ -11873,7 +11873,8 @@ pub fn each_draw_takes_each_field_of_its_own_depth_offset<B: Gpu>(mut b: B) {
 
     // Its offset (WebGPU: slope times the slope scale plus the constant in steps of the format, then
     // clamped) changes one field a draw: slope scale -1 and constant 1 land (0.495), and so does slope
-    // scale -1 with constant 0, the slope alone; slope scale 1 does not (0.515).
+    // scale -1 with constant 0, the slope alone; slope scale 1 with constant 0 (the slope scale alone
+    // changed) does not (0.515), nor does slope scale 1 with constant 1.
 
     // Constant -1000000 lands (at least 0.03 lower on a 32-bit float format, whose step at 0.5 is 2^-24 to
     // 2^-25); where the clamp is taken, a clamp of -0.001 does not land (0.514), then a clamp of 0 does, a
@@ -11885,6 +11886,7 @@ pub fn each_draw_takes_each_field_of_its_own_depth_offset<B: Gpu>(mut b: B) {
     let mut steps = vec![
         (-1.0f32, 1.0f32, 0.0f32, true),
         (-1.0, 0.0, 0.0, true),
+        (1.0, 0.0, 0.0, false),
         (1.0, 1.0, 0.0, false),
         (1.0, FAR_BELOW, 0.0, true),
     ];
