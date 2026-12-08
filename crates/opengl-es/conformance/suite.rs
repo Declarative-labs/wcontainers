@@ -1367,16 +1367,14 @@ const MEASURE_DRAWS: u64 = 1_000;
 pub fn fuzz_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, counts: &Counts<E, G>) {
     let (seed, calls) = (given("WCONTAINERS_FUZZ_SEED", FUZZ_SEED), given("WCONTAINERS_FUZZ_CALLS", FUZZ_CALLS));
     let fuzzed = fuzz::<E, G>(folder, seed, calls, counts);
-    let gl_never: Vec<usize> = never_called(&fuzzed.gl_methods).into_iter().filter(|at| !NOT_FUZZED.contains(at)).collect();
-    let egl_never = never_called(&fuzzed.egl_methods);
+    let reached = (reached(&fuzzed.gl_methods), reached(&fuzzed.egl_methods));
     println!(
-        "FUZZ seed {seed} calls {}, refused by the implementation itself: OpenGL ES {}, EGL {}; methods reached: OpenGL ES {} of {} fuzzed, EGL {} of {EGL_TRAIT_METHODS}; calls reached: OpenGL ES {}, EGL {}",
+        "FUZZ seed {seed} calls {}, refused by the implementation itself: OpenGL ES {}, EGL {}; methods reached: OpenGL ES {} of {METHODS}, EGL {} of {EGL_TRAIT_METHODS}; calls reached: OpenGL ES {}, EGL {}",
         fuzzed.calls,
         fuzzed.refused,
         fuzzed.egl_refused,
-        METHODS - NOT_FUZZED.len() - gl_never.len(),
-        METHODS - NOT_FUZZED.len(),
-        fuzzed.egl_methods.len() - egl_never.len(),
+        reached.0,
+        reached.1,
         fuzzed.gl_methods.iter().sum::<u64>(),
         fuzzed.egl_methods.iter().sum::<u64>()
     );
@@ -1385,13 +1383,36 @@ pub fn fuzz_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, cou
     assert_eq!(fuzzed.calls, calls, "every call picked");
     assert_eq!(fuzzed.gl_methods.len(), METHODS, "a count for each OpenGL ES method");
     assert_eq!(fuzzed.egl_methods.len(), EGL_TRAIT_METHODS, "a count for each EGL method");
-    assert!(gl_never.is_empty() && egl_never.is_empty(), "methods never called in seed {seed}: OpenGL ES {gl_never:?}, EGL {egl_never:?}");
+    assert_eq!(
+        reached,
+        (METHODS, EGL_TRAIT_METHODS),
+        "methods reached in seed {seed}; never called: OpenGL ES {:?}, EGL {:?}",
+        never_called(&fuzzed.gl_methods),
+        never_called(&fuzzed.egl_methods)
+    );
     assert!(fuzzed.refused > 0 && fuzzed.egl_refused > 0, "the implementation refused no call in seed {seed}: {} {}", fuzzed.refused, fuzzed.egl_refused);
+}
+
+/// How many methods were called at least once.
+fn reached(counts: &[u64]) -> usize {
+    counts.len() - never_called(counts).len()
 }
 
 /// The places of the methods called no time.
 fn never_called(counts: &[u64]) -> Vec<usize> {
     counts.iter().enumerate().filter(|(_, count)| **count == 0).map(|(at, _)| at).collect()
+}
+
+#[cfg(test)]
+mod counting {
+    use super::{never_called, reached};
+
+    /// Counts worked by hand: places 0 and 2 never called, so two of four reached.
+    #[test]
+    fn reached_and_never_called_as_counted() {
+        assert_eq!(never_called(&[0, 2, 0, 1]), [0, 2]);
+        assert_eq!(reached(&[0, 2, 0, 1]), 2);
+    }
 }
 
 /// The nanoseconds each of `times` calls takes, timed together.
@@ -2470,9 +2491,6 @@ impl<E: Egl> Egl for CountedEgl<'_, E> {
 
 /// The EGL methods of the trait (the counting wrapper's places).
 pub const EGL_TRAIT_METHODS: usize = 15;
-
-/// The places of the methods `call_one` never calls: none (glClientWaitSync waits no time).
-pub const NOT_FUZZED: [usize; 0] = [];
 
 /// Calls each extension's command; one answering while the context names none of its extensions fails.
 fn extension_calls<G: OpenGlEs>(gl: &G, named: &dyn Fn(&[&str]) -> bool) {

@@ -930,7 +930,6 @@ fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classifie
         text.push_str(&write_counted(egl_set, egl_classified, "CountedEgl"));
         let _ = writeln!(text, "\n/// The EGL methods of the trait (the counting wrapper's places).\npub const EGL_TRAIT_METHODS: usize = {};", method_count(egl_set, egl_classified));
     }
-    let _ = writeln!(text, "\n/// The places of the methods `call_one` never calls: none (glClientWaitSync waits no time).\npub const NOT_FUZZED: [usize; 0] = [];");
     let _ = writeln!(
         text,
         "\n/// Calls each extension's command; one answering while the context names none of its extensions fails.\nfn extension_calls<G: OpenGlEs>(gl: &G, named: &dyn Fn(&[&str]) -> bool) {{\n    let seed = 0_usize;\n{gated}}}"

@@ -10833,14 +10833,15 @@ fn usages_reached(calls: &[String], name: &str) -> Vec<u32> {
 }
 
 /// A map is refused only when it is persistent or coherent (Mesa is lent a copy, which reaches it only at a flush or an
-/// unmap): a map of each other flag with PIPE_MAP_WRITE (a discarding one among them) and of every other flag at once is
-/// served, by buffer_map and through the transfer helper by texture_map, and reaches the implementation with the usage
+/// unmap): a map of each other flag alone (PIPE_MAP_READ among them, a map that does not write) and with PIPE_MAP_WRITE
+/// (a discarding one among them), and of every other flag at once, is served, by buffer_map and through the transfer helper by texture_map, and reaches the implementation with the usage
 /// asked; a persistent or a coherent one reaches nothing.
 #[test]
 fn every_map_but_a_persistent_or_coherent_one_is_served() {
     alone("every_map_but_a_persistent_or_coherent_one_is_served", || {
         let shared = MAP_PERSISTENT | MAP_COHERENT;
-        let mut usages: Vec<u32> = (0..MAP_FLAGS).map(|bit| MAP_WRITE | (1 << bit)).collect();
+        let mut usages: Vec<u32> = (0..MAP_FLAGS).map(|bit| 1 << bit).collect();
+        usages.extend((0..MAP_FLAGS).map(|bit| MAP_WRITE | (1 << bit)));
         usages.push(((1 << MAP_FLAGS) - 1) & !shared);
         let recording = Recording::new();
         let log = Arc::clone(&recording.log);
