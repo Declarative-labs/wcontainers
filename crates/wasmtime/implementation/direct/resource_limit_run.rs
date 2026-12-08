@@ -192,7 +192,13 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
             drop(limited);
             let after_refused = seen(&store, &memory);
             let lifted = grow.call(&mut store, row.grown_pages).expect("a call");
-            (row.name, refused, after_refused, lifted, seen(&store, &memory))
+            (
+                row.name,
+                refused,
+                after_refused,
+                lifted,
+                seen(&store, &memory),
+            )
         })
         .collect();
     let expected: Vec<_> = rows
