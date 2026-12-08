@@ -32528,18 +32528,26 @@ static void wc_fuzz_call(struct wc_fuzz *f, unsigned which)
         break;
     }
     default:
+        /* A case number with no case: the fuzzer's count of its cases is wrong. */
+        f->wrong = 1;
         break;
     }
 }
 
 /* Fuzzes the screen at `address` with `calls` calls of the generator seeded by `seed`, then lets go of everything and
- * destroys the screen. `made[i]` counts the calls of case i (up to `room` cases). 0 when both contexts were made and
- * every map lent bytes with a transfer as asked; 2 when a context was not made; 3 when a map answered bytes without a
- * transfer or a transfer without bytes, a transfer of another resource, level or usage, or bytes of a persistent or
- * coherent one. */
+ * destroys the screen. `made[i]` counts the calls of case i; `room` must be the fuzzer's number of cases. 0 when both
+ * contexts were made and every map lent bytes with a transfer as asked; 2 when a context was not made; 3 when a map
+ * answered bytes without a transfer or a transfer without bytes, a transfer of another resource, level or usage, or bytes
+ * of a persistent or coherent one, or a case number had no case; 4 (nothing called, the screen destroyed) when `room` is
+ * not the number of cases. */
 int wc_caller_fuzz(uintptr_t address, uint64_t seed, uint64_t calls, uint64_t *made, size_t room);
 int wc_caller_fuzz(uintptr_t address, uint64_t seed, uint64_t calls, uint64_t *made, size_t room)
 {
+    if (room != WC_FUZZ_CALLS) {
+        struct pipe_screen *screen = (struct pipe_screen *)address;
+        screen->destroy(screen);
+        return 4;
+    }
     struct wc_fuzz *f = calloc(1, sizeof *f);
     if (!f)
         return 1;
@@ -32550,8 +32558,7 @@ int wc_caller_fuzz(uintptr_t address, uint64_t seed, uint64_t calls, uint64_t *m
     int status = f->ctx[0] && f->ctx[1] ? 0 : 2;
     for (uint64_t call = 0; status == 0 && call < calls; call++) {
         const unsigned which = wc_fuzz_below(f, WC_FUZZ_CALLS);
-        if (which < room)
-            made[which]++;
+        made[which]++;
         wc_fuzz_call(f, which);
         if (f->wrong)
             status = 3;
@@ -32611,6 +32618,47 @@ int wc_caller_reenter(uintptr_t context, uintptr_t kept, uintptr_t buffer)
     bytes[0] = 0x5a;
     ctx->buffer_unmap(ctx, transfer);
     return 0;
+}
+
+/* Each of the `count` usages at `usages` asked of a buffer by buffer_map, then of a texture by texture_map (through the
+ * transfer helper), through a context of its own on the screen at `address`; each map served given back at once.
+ * `served[i]` is 1 where buffer_map served usage i (its bytes and its transfer given) and 0 where it refused it (neither),
+ * `served[count + i]` the same for texture_map. 0 when every map either served both or neither; 1 when the context or a
+ * resource was not made; 2 when a map gave its bytes without its transfer or the other way. The resources are let go of
+ * and the context destroyed; the screen is not. */
+int wc_caller_map_usages(uintptr_t address, const uint32_t *usages, size_t count, uint8_t *served);
+int wc_caller_map_usages(uintptr_t address, const uint32_t *usages, size_t count, uint8_t *served)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *texture = ctx ? screen->resource_create(screen, &templat) : NULL;
+    templat.target = PIPE_BUFFER;
+    struct pipe_resource *buffer = ctx ? screen->resource_create(screen, &templat) : NULL;
+    int status = ctx && texture && buffer ? 0 : 1;
+    struct pipe_box box;
+    filled_box(&box, 80);
+    for (size_t at = 0; status == 0 && at < count; at++) {
+        for (size_t kind = 0; status == 0 && kind < 2; kind++) {
+            struct pipe_transfer *transfer = NULL;
+            void *bytes = kind == 0 ? ctx->buffer_map(ctx, buffer, 0, usages[at], &box, &transfer) : ctx->texture_map(ctx, texture, 0, usages[at], &box, &transfer);
+            served[kind * count + at] = bytes != NULL;
+            if ((bytes == NULL) != (transfer == NULL))
+                status = 2;
+            else if (transfer && kind == 0)
+                ctx->buffer_unmap(ctx, transfer);
+            else if (transfer)
+                ctx->texture_unmap(ctx, transfer);
+        }
+    }
+    if (buffer)
+        resource_let_go(screen, buffer);
+    if (texture)
+        resource_let_go(screen, texture);
+    if (ctx)
+        ctx->destroy(ctx);
+    return status;
 }
 
 /* A blend state made through the context at `context` (made_blend's), as an address; 0 for none. */

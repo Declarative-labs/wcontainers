@@ -1552,7 +1552,7 @@ pub struct CountedGl<'a, G> {
 impl<'a, G> CountedGl<'a, G> {
     /// `inner` with no call counted.
     pub fn new(inner: &'a G) -> Self {
-        CountedGl { inner, calls: (0..156).map(|_| std::cell::Cell::new(0)).collect() }
+        CountedGl { inner, calls: (0..157).map(|_| std::cell::Cell::new(0)).collect() }
     }
 
     fn reached(&self, at: usize) {
@@ -2351,6 +2351,7 @@ impl<G: OpenGlEs> OpenGlEs for CountedGl<'_, G> {
     }
 
     fn map_buffer_range_read(&self, target: u32, offset: i64, data: &mut [u8]) -> bool {
+        self.reached(156);
         self.inner.map_buffer_range_read(target, offset, data)
     }
 }
@@ -2530,7 +2531,7 @@ fn extension_calls<G: OpenGlEs>(gl: &G, named: &dyn Fn(&[&str]) -> bool) {
 
 /// The number of the trait's methods, each of which `call_one` calls (glClientWaitSync with a timeout of 0: a picked one
 /// could wait for ever).
-pub const METHODS: usize = 156;
+pub const METHODS: usize = 157;
 
 /// Calls the trait's method numbered `which`, with arguments picked by `seed`.
 fn call_one<G: OpenGlEs>(gl: &G, fence: &G::Fence, which: usize, seed: usize) {
@@ -3185,6 +3186,10 @@ fn call_one<G: OpenGlEs>(gl: &G, fence: &G::Fence, which: usize, seed: usize) {
         }
         155 => {
             let _ = gl.query_counter_ext(pick(&WORDS, seed.wrapping_add(0)), pick(&WORDS, seed.wrapping_add(1)));
+        }
+        156 => {
+            let mut data = vec![0_u8; pick(&LENGTHS, seed.wrapping_add(2))];
+            let _ = gl.map_buffer_range_read(pick(&WORDS, seed.wrapping_add(0)), pick(&SIZES, seed.wrapping_add(1)), &mut data);
         }
         _ => {}
     }

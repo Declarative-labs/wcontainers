@@ -141,3 +141,59 @@ mod owned {
         }
     }
 }
+
+/// The suite's lists and counts held to references that share no code with the generator writing them: the traits' own
+/// methods and the suite's own test functions, each read from its file's text.
+mod held {
+    use wcontainers_opengl_es_conformance::{EGL_TRAIT_METHODS, METHODS, ON_ANY_CONTEXT};
+
+    /// The methods of `OpenGlEs` (gl.xml's commands in the set, and `map_buffer_range_read`, composed of two).
+    const OPENGL_ES_METHODS: usize = 157;
+
+    /// The methods of `Egl` that take the library (the set's 15 commands; `load`, which makes the library, takes none).
+    const EGL_METHODS: usize = 15;
+
+    /// The tests the suite runs on a context made by any means: its functions named `<test>_on`.
+    const ANY_CONTEXT_TESTS: usize = 12;
+
+    /// The names of the methods of the trait `name` that take `&self`, read from the `fn` lines of its block in `interface`.
+    fn methods_on_self(interface: &str, name: &str) -> Vec<String> {
+        let opening = format!("pub trait {name}:");
+        let mut names = Vec::new();
+        let mut inside = false;
+        for line in interface.lines() {
+            if line.starts_with(&opening) {
+                inside = true;
+            } else if line == "}" {
+                inside = false;
+            } else if inside && let Some(declared) = line.strip_prefix("    fn ") && declared.contains("(&self") {
+                names.push(declared.split(['(', '<']).next().unwrap_or_default().to_string());
+            }
+        }
+        names
+    }
+
+    #[test]
+    fn the_suites_method_counts_are_the_traits() {
+        let gl = methods_on_self(include_str!("../../../interface.rs"), "OpenGlEs");
+        let egl = methods_on_self(include_str!("../../../../egl/interface.rs"), "Egl");
+        assert_eq!(gl.len(), OPENGL_ES_METHODS, "the methods of OpenGlEs: {gl:?}");
+        assert_eq!(egl.len(), EGL_METHODS, "the methods of Egl taking the library: {egl:?}");
+        assert_eq!(METHODS, gl.len(), "the suite's METHODS, each called by the fuzzing and counted");
+        assert_eq!(EGL_TRAIT_METHODS, egl.len(), "the suite's EGL_TRAIT_METHODS, each counted");
+    }
+
+    #[test]
+    fn the_tests_on_any_context_are_the_suites_own() {
+        let suite = include_str!("../../../conformance/suite.rs");
+        let mut found: Vec<&str> = suite.lines().filter_map(|line| line.strip_prefix("pub fn ")?.split(['<', '(']).next()?.strip_suffix("_on")).collect();
+        found.sort_unstable();
+        let mut listed = ON_ANY_CONTEXT.to_vec();
+        listed.sort_unstable();
+        assert_eq!(found.len(), ANY_CONTEXT_TESTS, "the suite's `_on` functions: {found:?}");
+        assert_eq!(listed, found, "ON_ANY_CONTEXT against the suite's `_on` functions");
+        for name in ON_ANY_CONTEXT {
+            assert!(suite.contains(&format!("        \"{name}\" => {name}_on(")), "run_on_any_context runs {name}");
+        }
+    }
+}

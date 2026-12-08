@@ -89,6 +89,7 @@ unsafe extern "C" {
     fn wc_caller_blend(context: usize) -> usize;
     fn wc_caller_blend_delete(context: usize, state: usize);
     fn wc_caller_subdata_once(context: usize, buffer: usize);
+    fn wc_caller_map_usages(address: usize, usages: *const u32, count: usize, served: *mut u8) -> i32;
 }
 
 /// The most values caller.c's stub notes in one case (its WC_SEEN_ROOM).
@@ -141,6 +142,16 @@ fn every_copy_is_serve_c_s_own() {
             if status != 0 || noted != *expected {
                 wrong.push(format!("{name}: status {status}, noted {noted:?}, expected {expected:?}"));
             }
+        }
+        // caller.c has no case past COPIES (status 4: no such case), so that no case of it goes unchecked here.
+        let past = i32::try_from(COPIES.len()).unwrap_or(i32::MAX);
+        let mut seen = [0_i64; SEEN_ROOM];
+        let mut count = 0_usize;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_copied writes at most `room` values to `seen` and their count to `seen_count`, both ours and live for the call, and makes and destroys its own screen")]
+        // SAFETY: `seen` holds SEEN_ROOM values, the room given; `count` is a live usize of ours.
+        let status = unsafe { wc_caller_copied(past, seen.as_mut_ptr(), SEEN_ROOM, &raw mut count) };
+        if status != 4 {
+            wrong.push(format!("case {past}, past COPIES: status {status}, not 4 (no such case)"));
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     });
@@ -10701,7 +10712,8 @@ fn sample_positions_are_the_standard_pattern() {
     });
 }
 
-/// The cases of caller.c's fuzzer (its WC_FUZZ_CALLS): each a call, or a few, of the served pointers.
+/// The cases of caller.c's fuzzer: each a call, or a few, of the served pointers. caller.c refuses a run whose room for
+/// the counts is not its own number of cases (status 4), and counts a case number with no case as wrong (status 3).
 const FUZZ_CASES: usize = 64;
 
 /// The variable naming the fuzzing test's seeds and calls, as `seeds:calls`; without it 3 seeds of 20,000 calls.
@@ -10718,6 +10730,44 @@ fn fuzz_runs() -> (u64, u64) {
         (Some(Ok(seeds)), Some(Ok(calls))) => (seeds, calls),
         _ => (3, 20_000),
     }
+}
+
+/// The methods the Gallium traits declare (`Gallium`, the screen, and `GalliumContext`): Mesa 26.3.1's p_screen.h and
+/// p_context.h pointers in tools/api-crate-generator/inputs/gallium/in-scope.txt, one method each.
+const TRAIT_METHODS: usize = 97;
+
+/// Their names, each once: the screen's and the context's `destroy` are one name.
+const TRAIT_METHOD_NAMES: usize = 96;
+
+/// The names of the methods of the Gallium traits, each as often as they declare it, read from the interface file's own
+/// text (each `fn` line inside a `pub trait Gallium...` block): the reference the recording's METHODS list is held to,
+/// sharing no code with the generator that writes that list.
+fn trait_methods() -> Vec<String> {
+    let mut names = Vec::new();
+    let mut inside = false;
+    for line in include_str!("../../../interface.rs").lines() {
+        if line.starts_with("pub trait Gallium") {
+            inside = true;
+        } else if line == "}" {
+            inside = false;
+        } else if inside && let Some(declared) = line.strip_prefix("    fn ") {
+            names.push(declared.split(['(', '<']).next().unwrap_or_default().to_string());
+        }
+    }
+    names
+}
+
+/// The recording's METHODS, which the fuzzing test holds reached, is every method of the Gallium traits, each once: held
+/// to the names the interface file declares (`trait_methods`), not to the generator's list.
+#[test]
+fn the_recordings_methods_are_the_traits() {
+    let declared = trait_methods();
+    assert_eq!(declared.len(), TRAIT_METHODS, "the methods the traits declare: {declared:?}");
+    let names: std::collections::BTreeSet<&str> = declared.iter().map(String::as_str).collect();
+    assert_eq!(names.len(), TRAIT_METHOD_NAMES, "their names");
+    let listed: std::collections::BTreeSet<&str> = wcontainers_gallium_recording::METHODS.iter().copied().collect();
+    assert_eq!(listed.len(), wcontainers_gallium_recording::METHODS.len(), "a name listed twice in METHODS");
+    assert_eq!(listed, names, "METHODS against the traits' own methods");
 }
 
 /// Every served pointer called at random through caller.c's fuzzer, as Mesa calls them and as it never would (keys of
@@ -10754,6 +10804,8 @@ fn fuzzing_reaches_every_method_and_leaves_nothing() {
             assert!(never.is_empty(), "seed {seed}: the fuzzer's cases never called: {never:?}");
             let reached: std::collections::BTreeSet<String> = log.calls().iter().map(|call| call.split(' ').next().unwrap_or_default().to_string()).collect();
             let unreached: Vec<&str> = wcontainers_gallium_recording::METHODS.iter().copied().filter(|method| !reached.contains(*method)).collect();
+            // (METHODS is the traits' own methods, `the_recordings_methods_are_the_traits`: so every one of their 96 names
+            // was reached.)
             assert!(unreached.is_empty(), "seed {seed}: methods never reached in {calls} calls: {unreached:?}");
             if seed % 3 != 1 {
                 assert_eq!(log.panicked_calls(), window, "seed {seed}: every call of the window panicked");
@@ -10761,6 +10813,54 @@ fn fuzzing_reaches_every_method_and_leaves_nothing() {
             assert_eq!(log.alive(), 0, "seed {seed}: the implementation's values left alive once the screen is destroyed");
             println!("FUZZ seed {seed}: {calls} calls, {} reached the implementation, {} methods of {}", log.calls().len(), reached.len(), wcontainers_gallium_recording::METHODS.len());
         }
+    });
+}
+
+/// Mesa's map flags (p_defines.h, `enum pipe_map_flags`, Mesa 26.3.1): 17 of them, bits 0 to 16, PIPE_MAP_WRITE bit 1,
+/// PIPE_MAP_PERSISTENT bit 8 and PIPE_MAP_COHERENT bit 9. Stated from the header, not from the crate's values.
+const MAP_FLAGS: u32 = 17;
+const MAP_WRITE: u32 = 1 << 1;
+const MAP_PERSISTENT: u32 = 1 << 8;
+const MAP_COHERENT: u32 = 1 << 9;
+
+/// The usage each line of `name`'s in the log asked, in order (the number after "usage MapFlags(").
+fn usages_reached(calls: &[String], name: &str) -> Vec<u32> {
+    calls
+        .iter()
+        .filter(|call| call.split(' ').next() == Some(name))
+        .filter_map(|call| call.split("usage MapFlags(").nth(1)?.split(')').next()?.parse().ok())
+        .collect()
+}
+
+/// A map is refused only when it is persistent or coherent (Mesa is lent a copy, which reaches it only at a flush or an
+/// unmap): a map of each other flag with PIPE_MAP_WRITE (a discarding one among them) and of every other flag at once is
+/// served, by buffer_map and through the transfer helper by texture_map, and reaches the implementation with the usage
+/// asked; a persistent or a coherent one reaches nothing.
+#[test]
+fn every_map_but_a_persistent_or_coherent_one_is_served() {
+    alone("every_map_but_a_persistent_or_coherent_one_is_served", || {
+        let shared = MAP_PERSISTENT | MAP_COHERENT;
+        let mut usages: Vec<u32> = (0..MAP_FLAGS).map(|bit| MAP_WRITE | (1 << bit)).collect();
+        usages.push(((1 << MAP_FLAGS) - 1) & !shared);
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let address = wcontainers_gallium_direct::serve::serve(recording).expect("the screen is served");
+        let mut served = vec![u8::MAX; 2 * usages.len()];
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_map_usages takes the address serve returned (serve.c's live struct pipe_screen), reads `count` usages and writes twice as many answers, both ours and live for the call; wc_caller_screen_destroy destroys that screen")]
+        // SAFETY: the screen serve made just now, destroyed once after; `usages` holds `count` values, `served` twice as many.
+        let status = unsafe {
+            let status = wc_caller_map_usages(address, usages.as_ptr(), usages.len(), served.as_mut_ptr());
+            wc_caller_screen_destroy(address);
+            status
+        };
+        assert_eq!(status, 0, "caller.c's status");
+        let kept: Vec<u32> = usages.iter().copied().filter(|usage| usage & shared == 0).collect();
+        let answers: Vec<u8> = usages.iter().map(|usage| u8::from(usage & shared == 0)).collect();
+        assert_eq!(served, [answers.clone(), answers].concat(), "which maps were served, by buffer_map then texture_map, of {usages:?}");
+        let calls = log.calls();
+        assert_eq!(usages_reached(&calls, "buffer_map"), kept, "the usages buffer_map passed on");
+        assert_eq!(usages_reached(&calls, "helper_transfer_map"), kept, "the usages texture_map passed on");
+        assert_eq!(log.alive(), 0, "nothing of the implementation's left alive");
     });
 }
 

@@ -170,11 +170,11 @@ impl VolatileBytesMut for ForeignLent {
     }
 }
 
-/// Memory of ours lent to the C side from Map to Unmap: its block, and a view of the block's first bytes, as many as
-/// lent.
-pub struct Shadow(Option<PoolBlock>, PointerBytes);
+/// Memory of ours lent to the C side from Map to Unmap: its block, whose view is cut to the block's first bytes, as many
+/// as lent, and the view of the rest of the block, taken back in when the lending ends (none once it has).
+pub struct Shadow(Option<(PoolBlock, PointerBytes)>);
 
-/// A block of ours: its whole view, address and size class.
+/// A block of ours: its view (the whole block while it waits for a lending), address and size class.
 struct PoolBlock {
     view: PointerBytes,
     address: usize,
@@ -237,19 +237,20 @@ impl Shadow {
                 PoolBlock { view: PointerBytes::new(config), address: block.expose_provenance(), class }
             }
         };
-        // No longer than the block: `length` is at most its class, which `slice` requires.
-        let view = block.view.slice(u64::MIN, length as u64);
-        Some(Shadow(Some(block), view))
+        // Cut at no more than the block's length: `length` is at most its class, which `split_off` requires. The view
+        // keeps the bytes lent and its share; the rest goes back in at the end of the lending (`whole`).
+        let rest = block.view.split_off(length as u64);
+        Some(Shadow(Some((block, rest))))
     }
 
     /// Returns the address of the first byte, its provenance exposed for C to use.
     pub fn address(&self) -> usize {
-        self.0.as_ref().map_or(0, |block| block.address)
+        self.0.as_ref().map_or(0, |(block, _)| block.address)
     }
 
     /// Returns the length lent.
     pub fn length(&self) -> usize {
-        usize::try_from(self.1.len()).unwrap_or(usize::MIN)
+        self.0.as_ref().map_or(usize::MIN, |(block, _)| usize::try_from(block.view.len()).unwrap_or(usize::MIN))
     }
 
     /// Copies the bytes in from `source` by one `read` into a buffer of ours, and the whole buffer in after it: bytes
@@ -262,7 +263,9 @@ impl Shadow {
     pub fn fill_from(&mut self, source: &impl VolatileBytes) {
         let mut bytes = vec![u8::MIN; self.length()];
         source.read(&mut bytes);
-        self.1.write_at(u64::MIN, &bytes);
+        if let Some((block, _)) = &mut self.0 {
+            block.view.write_at(u64::MIN, &bytes);
+        }
     }
 
     /// Copies the bytes the C side left out by one `write` of `target`, from a buffer of ours (from Rust's allocator,
@@ -272,7 +275,9 @@ impl Shadow {
     /// than it: the length check `write` requires.
     pub fn empty_into(&self, target: &mut impl VolatileBytesMut) {
         let mut bytes = vec![u8::MIN; self.length()];
-        self.1.read_at(u64::MIN, &mut bytes);
+        if let Some((block, _)) = &self.0 {
+            block.view.read_at(u64::MIN, &mut bytes);
+        }
         target.write(&bytes);
     }
 
@@ -283,14 +288,23 @@ impl Shadow {
     /// than the block this shadow holds, as `fill_from`'s.
     pub fn clear(&mut self) {
         let zeros = vec![0_u8; self.length()];
-        self.1.write(&zeros);
+        if let Some((block, _)) = &mut self.0 {
+            block.view.write(&zeros);
+        }
     }
 }
 
 impl Shadow {
-    /// Gives the block back to the pool, at the Unmap that ends the lending.
+    /// Takes the block's whole view back in, with the share of the rest: the block as it was before the lending.
+    fn whole(&mut self) -> Option<PoolBlock> {
+        let (mut block, rest) = self.0.take()?;
+        block.view.unsplit(rest);
+        Some(block)
+    }
+
+    /// Gives the block back to the pool whole, at the Unmap that ends the lending.
     pub fn give_back(mut self) {
-        let mut held = self.0.take();
+        let mut held = self.whole();
         let _ = SPARE.try_with(|spare| {
             if let Ok(mut spare) = spare.try_borrow_mut()
                 && spare.0.len() < SPARE_BLOCKS
@@ -307,7 +321,7 @@ impl Shadow {
 
 impl Drop for Shadow {
     fn drop(&mut self) {
-        let Some(block) = self.0.take() else { return };
+        let Some(block) = self.whole() else { return };
         let released: Vec<PoolBlock> = {
             let mut abandoned = ABANDONED.lock().unwrap_or_else(PoisonError::into_inner);
             abandoned.push_back(block);

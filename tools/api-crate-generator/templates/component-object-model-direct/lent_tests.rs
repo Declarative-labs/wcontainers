@@ -146,14 +146,16 @@ fn lent_keeping_length(address: usize, length: usize) -> ForeignLent {
 /// shadow's view is cut to first, which `write_at` requires.
 fn fill(shadow: &mut Shadow, bytes: &[u8]) -> usize {
     let count = bytes.len().min(shadow.length());
-    shadow.1.write_at(u64::MIN, &bytes[..count]);
+    let (block, _) = shadow.0.as_mut().expect("a shadow lent");
+    block.view.write_at(u64::MIN, &bytes[..count]);
     count
 }
 
 /// Returns a copy of the bytes lent, as the C side reads them.
 fn contents(shadow: &Shadow) -> Vec<u8> {
     let mut bytes = vec![u8::MIN; shadow.length()];
-    shadow.1.read_at(u64::MIN, &mut bytes);
+    let (block, _) = shadow.0.as_ref().expect("a shadow lent");
+    block.view.read_at(u64::MIN, &mut bytes);
     bytes
 }
 
@@ -294,10 +296,12 @@ fn a_shadow_keeps_what_was_filled_and_goes_back_to_the_pool_only_at_unmap() {
     assert_eq!(contents(&shadow), vec![FILL; LENGTH]);
     let address = shadow.address();
     shadow.give_back();
-    let again = Shadow::allocate(LENGTH).expect("a small block");
+    // Fewer bytes than its size class, so that the block is cut for this lending and must be whole again once abandoned.
+    let again = Shadow::allocate(LENGTH - 1).expect("a small block");
     assert_eq!(again.address(), address, "a block given back at Unmap comes back from the pool");
+    assert_eq!(again.length(), LENGTH - 1);
     drop(again);
-    assert!(abandoned(address) && !pooled(address), "a block dropped while lent waits among the abandoned, out of the pool");
+    assert!(abandoned(address) && !pooled(address), "a block dropped while lent waits among the abandoned, whole, out of the pool");
     assert!(Shadow::allocate(usize::MAX).is_none(), "no size class holds the length");
     assert!(Shadow::allocate(1 << 62).is_none(), "the allocator cannot give the block");
 }
@@ -416,8 +420,9 @@ fn a_block_is_lent_only_for_lengths_of_its_size_class() {
         let small: Vec<Shadow> = (0..5).map(|_| Shadow::allocate(SMALL).expect("a small block")).collect();
         let addresses: Vec<usize> = small.iter().map(Shadow::address).collect();
         small.into_iter().for_each(Shadow::give_back);
-        let spares: Vec<usize> = super::SPARE.with(|spare| spare.borrow().0.iter().map(|block| block.address).collect());
-        assert_eq!(spares, addresses[..super::SPARE_BLOCKS], "a thread keeps its first four blocks given back");
+        let spares: Vec<(usize, u64)> = super::SPARE.with(|spare| spare.borrow().0.iter().map(|block| (block.address, block.view.len())).collect());
+        let whole: Vec<(usize, u64)> = addresses[..super::SPARE_BLOCKS].iter().map(|address| (*address, SMALL as u64)).collect();
+        assert_eq!(spares, whole, "a thread keeps its first four blocks given back, each whole");
         assert!(pooled(addresses[super::SPARE_BLOCKS]), "the fifth goes to the pool");
         // Neither a spare nor a pooled block of another size class is lent.
         let mut large = Shadow::allocate(LENT).expect("a block");
@@ -431,14 +436,20 @@ fn a_block_is_lent_only_for_lengths_of_its_size_class() {
     .expect("the thread's checks");
 }
 
-/// Whether the block at `address` waits in the pool.
+/// Whether the block at `address` waits in the pool, whole: its view the length of its size class again, every byte cut
+/// off for a lending taken back in.
 fn pooled(address: usize) -> bool {
-    super::POOL.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|block| block.address == address)
+    super::POOL.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|block| block.address == address && whole(block))
 }
 
-/// Whether the block at `address` waits among the abandoned.
+/// Whether the block at `address` waits among the abandoned, whole (as `pooled`).
 fn abandoned(address: usize) -> bool {
-    super::ABANDONED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|block| block.address == address)
+    super::ABANDONED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|block| block.address == address && whole(block))
+}
+
+/// Whether a block's view is its whole size class.
+fn whole(block: &super::PoolBlock) -> bool {
+    usize::try_from(block.view.len()) == Ok(block.class)
 }
 
 #[test]
