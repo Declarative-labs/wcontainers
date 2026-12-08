@@ -5061,6 +5061,77 @@ pub fn special_float_values_keep_their_bits() {
     b.destroy(Object::Texture(out));
 }
 
+/// The blend blocks WebGL 2 cannot draw are refused as absent, and the rest made: targets that
+/// differ where `same_for_all` is not set and OES_draw_buffers_indexed is off
+/// (`INDEPENDENT_BLEND`; with it set, or every target the same, the block is made); a factor of the second source only with WEBGL_blend_func_extended off
+/// (`DUAL_SOURCE_BLEND`); and a colour blend taking the constant colour as one factor and the
+/// constant alpha as the other, in either order (`BLEND_CONSTANT_ALPHA`: WebGL 1.0's section 6.13
+/// makes `blendFunc` an error then), while each constant with its own complement is made.
+pub fn blend_blocks_webgl_cannot_draw_are_refused() {
+    use BlendFactor as F;
+    let mut b = host::make_without(&["OES_draw_buffers_indexed", "WEBGL_blend_func_extended"]);
+    let component = |src, dst| BlendComponent {
+        src,
+        dst,
+        op: BlendOp::Add,
+    };
+    let plain = component(F::One, F::Zero);
+    let desc = |first: Option<(BlendComponent, BlendComponent)>, second, same_for_all| {
+        let mut targets = [RenderTargetBlend {
+            blend: None,
+            writes: ColorWrites::all(),
+        }; MAX_COLOR_TARGETS];
+        targets[0].blend = first;
+        targets[1].blend = second;
+        BlendDesc {
+            targets,
+            same_for_all,
+            alpha_to_coverage: false,
+            logic_op: None,
+        }
+    };
+    let added = Some((component(F::One, F::One), plain));
+    let mut every = desc(added, added, false);
+    for t in &mut every.targets {
+        t.blend = added;
+    }
+    let cases = [
+        (desc(added, None, false), Some(Features::INDEPENDENT_BLEND)),
+        (desc(added, None, true), None),
+        (every, None),
+        (
+            desc(Some((component(F::Src1, F::Zero), plain)), None, true),
+            Some(Features::DUAL_SOURCE_BLEND),
+        ),
+        (
+            desc(Some((plain, component(F::OneMinusSrc1Alpha, F::Zero))), None, true),
+            Some(Features::DUAL_SOURCE_BLEND),
+        ),
+    ];
+    let constants = [F::Constant, F::OneMinusConstant];
+    let alphas = [F::ConstantAlpha, F::OneMinusConstantAlpha];
+    let mut mixed = Vec::new();
+    for c in constants {
+        for a in alphas {
+            for (src, dst) in [(c, a), (a, c)] {
+                let blend = Some((component(src, dst), plain));
+                mixed.push((desc(blend, None, true), Some(Features::BLEND_CONSTANT_ALPHA)));
+            }
+        }
+    }
+    for pair in [constants, alphas] {
+        mixed.push((desc(Some((component(pair[0], pair[1]), plain)), None, true), None));
+    }
+    for (n, (desc, absent)) in cases.into_iter().chain(mixed).enumerate() {
+        match (b.create_blend(&desc), absent) {
+            (Ok(blend), None) => b.destroy(Object::Blend(blend)),
+            (Err(GpuError::Absent(f)), Some(want)) if f == want => {}
+            (got, want) => panic!("case {n}: {got:?}, where {want:?} is absent"),
+        }
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Switches the back end reads at its start: timestamps are declared only with
 /// EXT_disjoint_timer_query_webgl2 (the interface's `TIMESTAMPS` needs the queries it gives), and
 /// copies within one float format blit only where `float_blits` is not switched off, which takes

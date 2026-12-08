@@ -437,6 +437,11 @@ fn timestamps_and_float_blits_follow_their_switches() {
 }
 
 #[test]
+fn blend_blocks_webgl_cannot_draw_are_refused() {
+    reached(checks::blend_blocks_webgl_cannot_draw_are_refused);
+}
+
+#[test]
 fn interpolated_bc4_and_bc5_values() {
     reached(checks::interpolated_bc4_and_bc5_values);
 }
