@@ -1787,7 +1787,9 @@ fn sizes_from_uniforms(source: String, names: &[&str]) -> String {
 pub(crate) type LoadTwins = Vec<(String, String)>;
 
 /// Turns each `texelFetch(t, p, l)` into a nearest read at the centre of texel `p` of level `l` through
-/// `t_load`, a twin of `t` (the same texture, without comparison) whose unit takes the point sampler.
+/// `t_load`, a twin of `t` (the same texture; no comparison sampler is loaded from, as
+/// [`plain_depth_reads`] gives loads of a compared depth texture their own plain copy) whose unit
+/// takes the point sampler.
 /// So every unit binds its view's own levels and no texel fetch runs on a raised base level, which ANGLE
 /// on Vulkan (SwiftShader) answers from another level (MEASURED: base 1, lod 0 reads level 2), while
 /// GLES reads level `base + l` for both (OpenGL ES 3.0, section 3.8.10, "Texel Fetches" and "Mipmapping").
@@ -1830,10 +1832,7 @@ fn loads_through_twins(source: String, names: &[&str]) -> (String, LoadTwins) {
         });
         if let Some(name) = name {
             let declared_as = line.strip_suffix(&format!(" {name};")).unwrap_or(line);
-            out.push_str(&format!(
-                "{} {name}_load;\n",
-                declared_as.replace("Shadow", "")
-            ));
+            out.push_str(&format!("{declared_as} {name}_load;\n"));
             if !declared {
                 out.push_str(&helpers);
                 declared = true;
