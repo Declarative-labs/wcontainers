@@ -8877,6 +8877,182 @@ const LOAD_EACH: &str = "
 }
 ";
 
+/// The extensions whose block-compressed formats WebGL stores natively; without them the back end
+/// decodes on the host (`BlockDecoded`).
+const BC_EXTENSIONS: [&str; 4] = [
+    "WEBGL_compressed_texture_s3tc",
+    "WEBGL_compressed_texture_s3tc_srgb",
+    "EXT_texture_compression_rgtc",
+    "EXT_texture_compression_bptc",
+];
+
+/// Loads every texel of an 8 by 4 texture of `format` holding `blocks` into an `rgba32float` target,
+/// on `b`; None where the format cannot be sampled there.
+fn bc_loads(b: &mut host::Backend, format: Format, blocks: &[u8]) -> Option<Vec<f32>> {
+    use crate::kit::{self, Kit};
+    if !b.caps().formats.uses[format as usize].contains(FormatUse::SAMPLE)
+        || !b.caps().formats.uses[Format::Rgba32Float as usize].contains(FormatUse::RENDER)
+    {
+        return None;
+    }
+    let (bw, bh, bytes) = FORMAT_FACTS[format as usize].block;
+    let k = Kit::new(b);
+    let program = kit::program(b, LOAD_EACH, "vs", "fs");
+    let out = kit::texture(
+        b,
+        TextureDimension::D2,
+        Format::Rgba32Float,
+        [8, 4, 1],
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+        false,
+    );
+    let out_view = kit::target(b, &out, Format::Rgba32Float, 0, 0);
+    let vp = [kit::viewport(0.0, 0.0, 8.0, 4.0)];
+    let t = kit::texture(
+        b,
+        TextureDimension::D2,
+        format,
+        [8, 4, 1],
+        1,
+        TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+        false,
+    );
+    b.write_texture(
+        &TextureRegion {
+            texture: &t,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        Extent {
+            width: 8,
+            height: 4,
+            depth_or_layers: 1,
+        },
+        blocks,
+        8 / bw * bytes,
+        4 / bh,
+        WriteMode::Ordered,
+    );
+    let view = kit::view(b, &t, format, ViewDimension::D2, 0, 1, 0, 1);
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 32,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(&view),
+        }])
+        .expect("create_binding_set");
+    b.begin_pass(&kit::pass(&out_view, [0; 4], None));
+    b.draw(&kit::call(&k, &program, Some(&set), &vp, Topology::TriangleList, 3));
+    b.end_pass();
+    let got = kit::read(b, &out, 0, 0, [8, 4, 1], 16, false)
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| f32::from_le_bytes(*c))
+        .collect();
+    assert_eq!(b.status(), DeviceStatus::Ok, "{format:?}");
+    Some(got)
+}
+
+/// Block-compressed textures decoded on the host (`BlockDecoded`, the four BC extensions off) load
+/// as the GPU's own decoder loads them (a reference sharing no code with the back end's): two blocks
+/// of every BC format, of bytes from a fixed pattern, each texel within what Direct3D lets two
+/// decoders differ by (two 8-bit steps of the stored, sRGB-encoded value for the colour formats,
+/// two 8-bit steps for BC4 and BC5, and one part in a hundred of BC6H's half floats).
+pub fn block_compressed_textures_decoded_load_as_the_gpu_decodes_them() {
+    use Format as F;
+    let mut native = host::make();
+    if !native.caps().features.contains(Features::BLOCK_COMPRESSION) {
+        return not_run(Features::BLOCK_COMPRESSION);
+    }
+    let mut decoded = host::make_without(&BC_EXTENSIONS);
+    let formats = [
+        F::Bc1RgbaUnorm,
+        F::Bc1RgbaUnormSrgb,
+        F::Bc2RgbaUnorm,
+        F::Bc2RgbaUnormSrgb,
+        F::Bc3RgbaUnorm,
+        F::Bc3RgbaUnormSrgb,
+        F::Bc4RUnorm,
+        F::Bc4RSnorm,
+        F::Bc5RgUnorm,
+        F::Bc5RgSnorm,
+        F::Bc6hRgbUfloat,
+        F::Bc6hRgbFloat,
+        F::Bc7RgbaUnorm,
+        F::Bc7RgbaUnormSrgb,
+    ];
+    for (n, format) in formats.into_iter().enumerate() {
+        let bytes = FORMAT_FACTS[format as usize].block.2 as usize;
+        let blocks = pattern(2 * bytes, 0xbc00 + n as u32);
+        let (Some(want), Some(got)) = (
+            bc_loads(&mut native, format, &blocks),
+            bc_loads(&mut decoded, format, &blocks),
+        ) else {
+            not_run_because(format!("{format:?} is not sampled on both routes"));
+            continue;
+        };
+        let bc6 = matches!(format, F::Bc6hRgbUfloat | F::Bc6hRgbFloat);
+        let srgb = FORMAT_FACTS[format as usize].linear != format;
+        // IEC 61966-2-1's encoding, which an sRGB format stores.
+        let encoded = |v: f32| {
+            if v <= 0.003_130_8 {
+                v * 12.92
+            } else {
+                1.055 * v.powf(1.0 / 2.4) - 0.055
+            }
+        };
+        for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+            let close = if bc6 {
+                (g - w).abs() <= w.abs() / 100.0 + 1e-3 || g.to_bits() == w.to_bits()
+            } else if srgb && i % 4 < 3 {
+                (encoded(*g) - encoded(*w)).abs() <= 2.0 / 255.0
+            } else {
+                (g - w).abs() <= 2.0 / 255.0
+            };
+            assert!(
+                close,
+                "{format:?}: texel {} channel {} decoded {g}, the GPU {w}",
+                i / 4,
+                i % 4
+            );
+        }
+    }
+    assert_eq!(decoded.status(), DeviceStatus::Ok);
+}
+
+/// The two-pixel formats load as Direct3D names their bytes: `R8G8_B8G8` holds red, the first
+/// pixel's green, blue and the second's green, `G8R8_G8B8` the first green, red, the second green
+/// and blue; each pixel takes the pair's red and blue, its own green, and alpha one.
+pub fn two_pixel_formats_load_each_pixels_green() {
+    use Format as F;
+    let mut b = host::make();
+    for (format, bytes) in [
+        (F::Rgbg8Unorm, [10u8, 20, 30, 40]),
+        (F::Grgb8Unorm, [20u8, 10, 40, 30]),
+    ] {
+        // Four pairs a row, four rows; every pair the same.
+        let blocks = bytes.repeat(16);
+        let Some(got) = bc_loads(&mut b, format, &blocks) else {
+            not_run_because(format!("{format:?} is not sampled"));
+            continue;
+        };
+        // Each component as the 8-bit value it loads as (k / 255, to GL's precision).
+        for (i, texel) in got.as_chunks::<4>().0.iter().enumerate() {
+            let green = if i % 2 == 0 { 20 } else { 40 };
+            assert_eq!(
+                texel.map(|v| (v * 255.0).round() as u8),
+                [10, green, 30, 255],
+                "{format:?}: pixel {i}: {texel:?}"
+            );
+        }
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Every interpolated value of BC4 and BC5 blocks (unsigned and signed, both modes: six values
 /// between the endpoints, and four with the two extremes) loaded into a 32-bit float target. Stored
 /// decoded (`BlockDecoded`), each must be the formula's value (bcdec_rs's float decoder) to the

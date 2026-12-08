@@ -422,6 +422,16 @@ fn block_compressed_and_shared_exponent_textures_read_back_as_written() {
 }
 
 #[test]
+fn block_compressed_textures_decoded_load_as_the_gpu_decodes_them() {
+    reached(checks::block_compressed_textures_decoded_load_as_the_gpu_decodes_them);
+}
+
+#[test]
+fn two_pixel_formats_load_each_pixels_green() {
+    reached(checks::two_pixel_formats_load_each_pixels_green);
+}
+
+#[test]
 fn interpolated_bc4_and_bc5_values() {
     reached(checks::interpolated_bc4_and_bc5_values);
 }
