@@ -2771,6 +2771,28 @@ pub fn regions_outside_their_level_lose_the_device() {
                 [0, 2, 0],
                 [4, 2, 1],
             ),
+            // Off the grid and past the level together: a corner half a block in with a whole
+            // level's extent.
+            (
+                "a column off the block grid with columns past the level",
+                Format::Bc1RgbaUnorm,
+                d2,
+                call,
+                0,
+                0,
+                [2, 0, 0],
+                [4, 4, 1],
+            ),
+            (
+                "a row off the block grid with rows past the level",
+                Format::Bc1RgbaUnorm,
+                d2,
+                call,
+                0,
+                0,
+                [0, 2, 0],
+                [4, 4, 1],
+            ),
         ]);
     }
     for (case, format, dimension, call, mip, layer, origin, size) in cases {
