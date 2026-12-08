@@ -567,6 +567,7 @@ mod tests {
             (F::Bgra4Unorm, none, s | f | c),
             (F::R8Uint, none, s | r | c),
             (F::Rgb32Uint, all, s | c),
+            (F::Rgb32Sint, none, s | c),
             (F::Rgb9e5Float, none, s | f | c),
             (F::Rgb9e5Float, all, s | f | c),
             (F::R16Float, none, s | f | c),
