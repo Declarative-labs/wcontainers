@@ -1522,6 +1522,8 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         };
         textures.push(twin);
     }
+    // A load twin stands beside a texture of the shader's own (never a gather's alias, which no
+    // load names), so its level-zero mark is that texture's: none.
     for (unit, of) in load_twins {
         let Some(c) = textures.iter().find(|c| c.name == of) else {
             continue;
@@ -1529,7 +1531,6 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         let twin = Combined {
             name: unit,
             sampler: None,
-            level_zero: false,
             ..c.clone()
         };
         textures.push(twin);
