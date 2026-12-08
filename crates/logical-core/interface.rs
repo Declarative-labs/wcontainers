@@ -74,6 +74,32 @@ pub trait LogicalCore<
     #[allow(reviewable::method_without_clause, reason = "a kind is a label that promises nothing")]
     fn kind(&self) -> Self::Kind;
 
+    type RunError: Send;
+
+    /// Moves the calling thread onto this core for as long as the work runs on the input, and returns what the work returned or else the input.
+    fn run<Input, Output>(
+        &mut self,
+        input: Input,
+        work: impl FnOnce(&mut Self, Input) -> Output,
+    ) -> (ran: Result<Output, (Self::RunError, Input)>)
+        requires
+            forall|core: &mut Self| *core == *old(self) ==> #[trigger] work.requires((core, input)),
+            forall|core: &mut Self, output: Output| #[trigger]
+                work.ensures((core, input), output) ==> final(core).index() == core.index()
+                    && final(core).machine() == core.machine(),
+        ensures
+            final(self).index() == old(self).index(),
+            final(self).machine() == old(self).machine(),
+            match ran {
+                Ok(output) => exists|core: &mut Self|
+                    *core == *old(self) && *final(core) == *final(self) && #[trigger] work.ensures(
+                        (core, input),
+                        output,
+                    ),
+                Err((_, returned)) => returned == input && *final(self) == *old(self),
+            },
+    ;
+
     /// The allocations this core made and ended, in chronological order.
     spec fn allocation_log_sequence(&self) -> Seq<
         wcontainers_memory::allocation_log::MemoryAllocationChange,

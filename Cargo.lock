@@ -5343,9 +5343,15 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-guest-executor",
+ "wcontainers-logical-core",
  "wcontainers-machine",
+ "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
