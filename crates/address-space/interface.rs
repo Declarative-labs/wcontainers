@@ -44,7 +44,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
     Config = Memory,
 > {
     /// A type that refers to this address space, as a capability that can be placed in some separate capability table.
-    type AddressSpaceCapability: self::AddressSpaceCapability;
+    type AddressSpaceCapability: AddressSpaceCapability;
 
     spec fn capability(&self) -> Self::AddressSpaceCapability;
 
@@ -156,10 +156,8 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
         config: Self::AddressSpaceCapability,
         capability: Self::AddressSpaceCapability,
     )
-        requires
-            config.describes(capability),
         ensures
-            config == capability,
+            config.describes(capability) == (config == capability),
     ;
 
     fn as_capability(&self) -> (capability: &Self::AddressSpaceCapability)
@@ -430,6 +428,22 @@ pub open spec fn placement_failure_is_applicable<MemoryView: VolatileBytes>(
         MemoryError::OutsideAddressSpace => !lies_within,
         MemoryError::Overlap => lies_within && overlaps,
         MemoryError::OutOfMemory => lies_within && !overlaps,
+    }
+}
+
+/// The share of the allocation that the memory shards have together.
+pub open spec fn memory_shards_allocation_share<MemoryView: VolatileBytes>(
+    shards: vstd::multiset::Multiset<(u64, MemoryShard<MemoryView>)>,
+    allocation: wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier,
+) -> real
+    decreases shards.len(),
+{
+    if shards.len() == 0 {
+        0real
+    } else {
+        let shard = shards.choose();
+        wcontainers_volatile_bytes::allocation_share(shard.1.backing, allocation)
+            + memory_shards_allocation_share(shards.remove(shard), allocation)
     }
 }
 

@@ -6,6 +6,8 @@ verus! {
 pub ghost struct MemoryAllocationIdentifier {
     pub location: vstd::resource::Loc,
     pub machine: wcontainers_machine_owned::MachineIdentifier,
+    /// How many bytes the allocation has, which never changes.
+    pub length: u64,
 }
 
 /// Whether the byte at the position in the allocation ever holds the value, which only bytes that read or wrote it there can claim.
@@ -20,6 +22,7 @@ pub closed spec fn allocation_ever_holds(
 
 /// A representation of a single byte that was written at some point in time.
 pub ghost struct MemoryWrite {
+    pub allocation: MemoryAllocationIdentifier,
     pub position: nat,
     pub value: u8,
 }
