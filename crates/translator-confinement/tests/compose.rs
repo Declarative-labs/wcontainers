@@ -4165,4 +4165,5 @@ fn census_confined_with_no_hypothesis() {
     assert_eq!(branch_call, 424_112);
     assert_eq!(copied + branch_call, 433_363);
     assert_eq!(undescribed, 1);
+    assert_eq!(host, [2_225_692, 1_651_341, 1_115_295, 217_695]);
 }
