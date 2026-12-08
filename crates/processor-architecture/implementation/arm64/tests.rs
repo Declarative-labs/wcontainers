@@ -7012,3 +7012,35 @@ fn decode_cases_the_list_leaves_out_end_as_undefined() {
         assert_eq!(processor, before, "{instruction:?} {word:#010x}");
     }
 }
+
+/// The encoding fields the tests here build words with sit where Arm's encodings place them, each written out from the
+/// manual: Rd<4:0> and Rt<4:0>, Rn<9:5>, Rm<20:16>, Rt2<14:10> of LDP and STP, imm16<20:5> of SVC and BRK, the shift
+/// type<23:22> and imm6<15:10> of a shifted register, cond<15:12> of CSEL, imm12<21:10> of LDR (unsigned offset),
+/// imm9<20:12> of LDR (post-index), imm7<21:15> of STP, and imm6<10:5> of RDVL; so a field moved in the model fails here
+/// and not only on the chip:
+/// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions
+#[test]
+fn encoding_fields_sit_where_arm_places_them() {
+    let places = [
+        ("Rd", RD, (0, 5)),
+        ("Rt", RT, (0, 5)),
+        ("Rn", RN, (5, 5)),
+        ("Rm", RM, (16, 5)),
+        ("Rt2", RT2, (10, 5)),
+        ("imm16", IMM16, (5, 16)),
+        ("shift", SHIFT, (22, 2)),
+        ("imm6", SHIFT_IMM6, (10, 6)),
+        ("cond", COND, (12, 4)),
+        ("imm12", IMM12, (10, 12)),
+        ("imm9", IMM9, (12, 9)),
+        ("imm7", IMM7, (15, 7)),
+        ("RDVL imm6", RDVL_IMM6, (5, 6)),
+    ];
+    for (name, field, (lowest_bit, width)) in places {
+        assert_eq!(
+            (field.lowest_bit, field.width),
+            (lowest_bit, width),
+            "{name}"
+        );
+    }
+}
