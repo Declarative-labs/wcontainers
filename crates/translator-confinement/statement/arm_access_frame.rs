@@ -35,6 +35,24 @@ pub open spec fn in_range(first: int, bytes: nat, address: u64) -> bool {
     (address as int - first) % two_to_64() < bytes
 }
 
+/// THE RANGES COUNT AS THE MODEL'S `memory_bytes` AND `apply` COUNT: the 8 bytes from 0x1000 are 0x1000 to 0x1007,
+/// and the 8 bytes from 2^64 - 4 run on from address zero up to 3.
+pub proof fn lemma_in_range_examples()
+    ensures
+        in_range(0x1000, 8, 0x1000u64),
+        in_range(0x1000, 8, 0x1007u64),
+        !in_range(0x1000, 8, 0x1008u64),
+        !in_range(0x1000, 8, 0xfffu64),
+        in_range(0xffff_ffff_ffff_fffc, 8, 0u64),
+        in_range(0xffff_ffff_ffff_fffc, 8, 3u64),
+        !in_range(0xffff_ffff_ffff_fffc, 8, 4u64),
+{
+    assert(in_range(0x1000, 8, 0x1000u64) && in_range(0x1000, 8, 0x1007u64) && !in_range(0x1000, 8, 0x1008u64)
+        && !in_range(0x1000, 8, 0xfffu64)) by (compute_only);
+    assert(in_range(0xffff_ffff_ffff_fffc, 8, 0u64) && in_range(0xffff_ffff_ffff_fffc, 8, 3u64)
+        && !in_range(0xffff_ffff_ffff_fffc, 8, 4u64)) by (compute_only);
+}
+
 /// The address is in one of the ranges (first byte, length).
 pub open spec fn in_ranges(ranges: Seq<(int, nat)>, address: u64) -> bool {
     exists|k: int| 0 <= k < ranges.len() && in_range(ranges[k].0, ranges[k].1, address)
