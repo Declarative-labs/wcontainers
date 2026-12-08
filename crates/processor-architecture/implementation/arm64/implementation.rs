@@ -6,6 +6,9 @@
 #![no_std]
 
 extern crate alloc;
+// The tests take the chip's own fused multiply-add, which only `std` gives, as a reference.
+#[cfg(test)]
+extern crate std;
 
 use alloc::vec::{self, Vec};
 use core::convert::Infallible;

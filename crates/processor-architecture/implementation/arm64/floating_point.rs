@@ -34,6 +34,7 @@ pub mod moves;
 
 pub mod rounded;
 pub mod scalable_elements;
+pub mod sum;
 pub mod sve_remaining_elements;
 pub mod unrounded;
 

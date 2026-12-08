@@ -185,7 +185,7 @@ proof fn lemma_floor_log2_between(n: nat, k: nat)
 }
 
 /// `floor_log2` of a nonzero 128-bit number, which lies between `2^floor_log2` and `2^(floor_log2 + 1)`.
-fn to_floor_log2(n: u128) -> (log: u32)
+pub(crate) fn to_floor_log2(n: u128) -> (log: u32)
     requires
         n > 0,
     ensures
@@ -401,8 +401,8 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64) 
     } else {
         fpcr & FLUSH_TO_ZERO != 0
     };
-    // The planted bug flushes a tiny value without its sign.
-    if flushes && exponent < minimum {
+    // The planted bug flushes a tiny value without its sign; others flush no tiny result.
+    if flushes && exponent < minimum && !crate::planted::is(319) && !crate::planted::is(506) {
         return (
             if crate::planted::is(79) {
                 0
@@ -425,9 +425,10 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64) 
     let (mantissa, half, inexact) = to_scaled_down(m, e + f as i64 - scale, Ghost(f), Ghost(log));
     let rmode = (fpcr >> ROUNDING_MODE_SHIFT) & 3;
     let odd = mantissa % 2 == 1;
-    // The planted bug rounds a tie away from zero.
+    // The planted bugs round a tie away from zero.
     let up = if rmode == 0 {
-        half > 0 || (half == 0 && (odd || crate::planted::is(496)))
+        half > 0 || (half == 0 && (odd || crate::planted::is(496) || crate::planted::is(61) || crate::planted::is(311)
+            || crate::planted::is(481)))
     } else if rmode == 1 {
         inexact && !sign
     } else if rmode == 2 {

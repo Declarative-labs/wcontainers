@@ -156,9 +156,9 @@ const MOVE_CASES: usize = 3 + 8 + 2 + 3;
 const UNROUNDED_CASES: usize = 3 + 3 + 3 + 12 + 6;
 
 /// The deciding state of each scalar floating-point instruction that rounds, in half, single and double precision:
-/// FMUL and FNMUL (6), and SCVTF and UCVTF of a 32-bit and a 64-bit register, as an integer and as a fixed-point value
-/// (24).
-const ROUNDED_CASES: usize = 3 + 3 + 2 * 2 * 2 * 3;
+/// FMUL and FNMUL (6), SCVTF and UCVTF of a 32-bit and a 64-bit register, as an integer and as a fixed-point value
+/// (24), FADD and FSUB (6), and FMADD, FMSUB, FNMADD and FNMSUB (12).
+const ROUNDED_CASES: usize = 3 + 3 + 2 * 2 * 2 * 3 + 3 + 3 + 4 * 3;
 
 /// The deciding state of each Advanced SIMD copy: DUP of an element, of a general-purpose register and to a scalar,
 /// INS of a general-purpose register and of an element, UMOV to W and to X and SMOV to W and to X (9); and of each
