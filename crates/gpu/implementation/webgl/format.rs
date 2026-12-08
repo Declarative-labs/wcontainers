@@ -447,14 +447,14 @@ pub(crate) fn read_as(format: Format, ext: FormatExtensions) -> Option<ReadAs> {
     };
     let (format_read, ty, comp_read) = match gl.class {
         Class::Norm { render: true } if gl.ty == UNSIGNED_BYTE => (RGBA, UNSIGNED_BYTE, 1),
-        Class::Norm { render: true } if gl.ty == UNSIGNED_SHORT && ext.norm16 => {
-            (RGBA, UNSIGNED_SHORT, 2)
-        }
+        // 16-bit normalised textures exist only with EXT_texture_norm16 ([`uses`]).
+        Class::Norm { render: true } if gl.ty == UNSIGNED_SHORT => (RGBA, UNSIGNED_SHORT, 2),
         Class::Int { render: true } if matches!(gl.ty, BYTE | SHORT | INT) => {
             (RGBA_INTEGER, INT, 4)
         }
         Class::Int { render: true } => (RGBA_INTEGER, UNSIGNED_INT, 4),
-        Class::Single if ext.color_buffer_float && gl.format != RGB => (RGBA, FLOAT, 4),
+        // RGB32F, which GL does not read, is read from its host copy (`host::kept`) instead.
+        Class::Single if ext.color_buffer_float => (RGBA, FLOAT, 4),
         _ => return None,
     };
     let (_, _, texel) = FORMAT_FACTS[format as usize].block;
@@ -524,5 +524,74 @@ mod tests {
         assert_eq!(kept, [7, 200]);
         let clear = clear_value(Format::A8Unorm, [1f32.to_bits(); 4]);
         assert_eq!(clear, [0, 0, 0, 1f32.to_bits()]);
+    }
+
+    /// Each format's uses follow its row of GLES 3.0's table (section 3.8.3, table 3.13) and the
+    /// extensions that change it: EXT_color_buffer_float makes 16-bit, small and 32-bit floats
+    /// (all but RGB32F) targets, OES_texture_float_linear makes 32-bit floats filterable,
+    /// EXT_float_blend makes 32-bit float targets blendable, EXT_texture_norm16 gives the 16-bit
+    /// normalised formats at all, and EXT_render_snorm makes the signed normalised ones targets.
+    /// A format is copied out where `readPixels` reads it, through its integer twin (16-bit and
+    /// small floats), by a draw (depth) or from the host copy (formats GL cannot read, while no
+    /// draw writes them); the canvas presents RGBA8 and BGRA8.
+    #[test]
+    fn uses_follow_gles_3_0s_table_and_the_extensions() {
+        use Format as F;
+        let (s, f, r, b, c, p, d) = (
+            FormatUse::SAMPLE,
+            FormatUse::FILTER,
+            FormatUse::RENDER,
+            FormatUse::BLEND,
+            FormatUse::COPY_OUT,
+            FormatUse::PRESENT,
+            FormatUse::DEPTH_STENCIL,
+        );
+        let none = FormatExtensions::default();
+        let with = |set: fn(&mut FormatExtensions)| {
+            let mut e = none;
+            set(&mut e);
+            e
+        };
+        let cbf = with(|e| e.color_buffer_float = true);
+        let all = FormatExtensions {
+            color_buffer_float: true,
+            float_linear: true,
+            float_blend: true,
+            norm16: true,
+            render_snorm: true,
+        };
+        let cases = [
+            (F::Rgba8Unorm, none, s | f | r | b | c | p),
+            (F::Bgra8Unorm, none, s | f | r | b | c | p),
+            (F::Rg8Unorm, none, s | f | r | b | c),
+            (F::Bgra4Unorm, none, s | f | c),
+            (F::R8Uint, none, s | r | c),
+            (F::Rgb32Uint, all, s | c),
+            (F::Rgb9e5Float, none, s | f | c),
+            (F::Rgb9e5Float, all, s | f | c),
+            (F::R16Float, none, s | f | c),
+            (F::R16Float, cbf, s | f | r | b | c),
+            (F::Rg11b10Float, none, s | f | c),
+            (F::Rg11b10Float, cbf, s | f | r | b | c),
+            (F::R32Float, none, s),
+            (F::R32Float, cbf, s | r | c),
+            (F::R32Float, with(|e| e.float_linear = true), s | f),
+            (F::R32Float, with(|e| e.float_blend = true), s),
+            (F::R32Float, all, s | f | r | b | c),
+            (F::Rgb32Float, all, s | f | c),
+            (F::Rgb32Float, none, s | c),
+            (F::R16Unorm, none, FormatUse::empty()),
+            (F::R16Unorm, with(|e| e.norm16 = true), s | f | r | b | c),
+            (F::Rgba16Unorm, all, s | f | r | b | c),
+            (F::R16Snorm, with(|e| e.norm16 = true), s | f | c),
+            (F::R16Snorm, all, s | f | r | b),
+            (F::R8Snorm, none, s | f | c),
+            (F::R8Snorm, with(|e| e.render_snorm = true), s | f | r | b),
+            (F::Depth16Unorm, none, s | d | c),
+            (F::Depth32FloatStencil8, all, s | d | c),
+        ];
+        for (format, ext, want) in cases {
+            assert_eq!(uses(format, ext), want, "{format:?} with {ext:?}");
+        }
     }
 }
