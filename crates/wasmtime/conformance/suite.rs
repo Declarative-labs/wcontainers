@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::path::Path;
 
 use rustix::fs::{MemfdFlags, Mode, OFlags, SealFlags};
 use wasm_encoder::{
@@ -648,8 +649,9 @@ pub fn each_seal_set_gets_its_documented_answer<W: Wasmtime>(wasmtime: W) {
     }
 }
 
-/// The ways of opening a file again that the kernel refuses to map shared and writable: for reading alone, or for
-/// writing alone (<https://man7.org/linux/man-pages/man2/mmap.2.html>, `EACCES`).
+/// Ways of opening a file again that the kernel refuses to map shared and writable.
+///
+/// For reading alone, or for writing alone: `EACCES` (<https://man7.org/linux/man-pages/man2/mmap.2.html>).
 const REOPENINGS: [OFlags; 2] = [OFlags::RDONLY, OFlags::WRONLY];
 
 /// The folder whose entries open this process's descriptors again, each by its number.
@@ -670,7 +672,7 @@ pub fn file_not_open_for_reading_and_writing_is_refused<W: Wasmtime>(wasmtime: W
     let file = sealed_file(length);
     let at = page() as u64;
     for flags in REOPENINGS {
-        let path = format!("{OWN_DESCRIPTORS}/{}", file.as_raw_fd());
+        let path = Path::new(OWN_DESCRIPTORS).join(file.as_raw_fd().to_string());
         let reopened = rustix::fs::open(path, flags | OFlags::CLOEXEC, Mode::empty())
             .expect("the file opened again");
         assert_eq!(

@@ -35,11 +35,15 @@ const START_PAGES: u64 = 1;
 const ROOMY_PAGES: u64 = 4;
 /// The reservation of a memory that moves when it grows: its one page.
 const TIGHT_PAGES: u64 = 1;
-/// The reservation of a memory whose move reserves twice its length: the limit leaves room for the size asked and its
-/// guard but not for twice the length, and a move reserves twice the length or nothing.
+/// The reservation, in pages, of a memory whose move reserves twice its length.
+///
+/// The limit leaves room for the size asked and its guard but not for twice the length, and a move reserves twice the
+/// length or nothing.
 const WIDE_PAGES: u64 = 16;
-/// The reservation and the guard of the memories the address space limit refuses: the limit leaves room for the
-/// reservation and half the guard, so a memory with no guard, or one that reserves only its minimum, would fit.
+/// The reservation and the guard, in pages, of the memories the address space limit refuses.
+///
+/// The limit leaves room for the reservation and half the guard, so a memory with no guard, or one that reserves only
+/// its minimum, would fit.
 const GUARDED_PAGES: u64 = 64;
 /// The byte written at the start of each memory before a refused growth, which must still be there after it.
 const MARK: u8 = 0xa5;
