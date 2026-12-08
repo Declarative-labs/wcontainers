@@ -580,3 +580,34 @@ fn stages_past_the_uniform_buffer_limit_are_refused() {
 fn copies_within_one_float_format_take_the_probed_route() {
     reached(checks::copies_within_one_float_format_take_the_probed_route);
 }
+
+/// The shared rule for state blocks needing a feature, on a device made with every WebGL extension
+/// that gives one of those features left unused, so that each block is judged where its feature is
+/// absent as well as (in the shared suite) where Mesa has it.
+#[test]
+fn states_needing_a_feature_are_judged_with_their_extensions_unused() {
+    use wcontainers_gpu::{Gpu, caps::Features};
+    let off = [
+        "WEBGL_polygon_mode",
+        "WEBGL_provoking_vertex",
+        "EXT_depth_clamp",
+        "EXT_polygon_offset_clamp",
+        "OES_draw_buffers_indexed",
+        "WEBGL_blend_func_extended",
+        "EXT_clip_control",
+    ];
+    let b = host::make_without(&off);
+    let gone = Features::POLYGON_MODE
+        | Features::PROVOKING_VERTEX_FIRST
+        | Features::DEPTH_CLAMP
+        | Features::DEPTH_BIAS_CLAMP
+        | Features::INDEPENDENT_BLEND
+        | Features::DUAL_SOURCE_BLEND
+        | Features::CLIP_DEPTH_ZERO_ONE;
+    assert_eq!(
+        b.caps().features & gone,
+        Features::empty(),
+        "features left with their extensions unused"
+    );
+    wcontainers_gpu_conformance::states_needing_a_feature_are_made_exactly_when_it_is_reported(b);
+}

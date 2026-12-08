@@ -9624,6 +9624,167 @@ pub fn writes_into_a_drawn_16_bit_float_level_keep_their_bits<B: Gpu>(mut b: B) 
     ok(&mut b);
 }
 
+/// Each state block that needs a feature is made exactly when the back end reports that feature, and
+/// otherwise refused as [`GpuError::Absent`] of that feature alone (the interface's error for a
+/// front that did not read the caps); blocks that need none are made. Each block below differs from
+/// one every back end makes in one field: a raster filling lines (`POLYGON_MODE`) or points
+/// (`POLYGON_MODE_POINT`), with the other provoking vertex or clip depth, clamping depth
+/// (`DEPTH_CLAMP`), with a bias clamp (`DEPTH_BIAS_CLAMP`), a bias with a fraction
+/// (`FRACTIONAL_DEPTH_BIAS`), a wide line (`WIDE_LINES`) or a sample mask (`SAMPLE_MASK`); a blend
+/// whose targets differ (`INDEPENDENT_BLEND`), reading the second source (`DUAL_SOURCE_BLEND`),
+/// mixing the constant colour and alpha (`BLEND_CONSTANT_ALPHA`) or with a logic operation
+/// (`LOGIC_OP`); a depth and stencil block whose faces' read or write masks differ
+/// (`STENCIL_PER_FACE`) or with depth bounds (`DEPTH_BOUNDS`). A blend for every target alike is
+/// made whatever its other targets hold, and one whose targets all agree is made too.
+pub fn states_needing_a_feature_are_made_exactly_when_it_is_reported<B: Gpu>(mut b: B) {
+    let has = b.caps().features;
+    let judge = |what: &str, needs: Features, made: Result<(), GpuError>| {
+        let want = if has.contains(needs) {
+            Ok(())
+        } else {
+            Err(GpuError::Absent(needs))
+        };
+        assert_eq!(made, want, "{what}, which needs {needs:?}");
+    };
+    let (last, minus_one) = (
+        has.contains(Features::PROVOKING_VERTEX_LAST),
+        has.contains(Features::CLIP_DEPTH_MINUS_ONE),
+    );
+    let mut base = raster_desc(if last {
+        ProvokingVertex::Last
+    } else {
+        ProvokingVertex::First
+    });
+    base.depth_minus_one = minus_one;
+    let made = b.create_raster(&base).map(|_| ());
+    assert_eq!(made, Ok(()), "a raster needing no feature");
+    let other_provoking = if last {
+        Features::PROVOKING_VERTEX_FIRST
+    } else {
+        Features::PROVOKING_VERTEX_LAST
+    };
+    let other_clip = if minus_one {
+        Features::CLIP_DEPTH_ZERO_ONE
+    } else {
+        Features::CLIP_DEPTH_MINUS_ONE
+    };
+    let rasters: [(&str, Features, fn(&mut RasterDesc)); 9] = [
+        ("lines filled", Features::POLYGON_MODE, |r| r.fill = FillMode::Line),
+        ("points filled", Features::POLYGON_MODE_POINT, |r| {
+            r.fill = FillMode::Point
+        }),
+        ("depth clamped", Features::DEPTH_CLAMP, |r| r.depth_clip = false),
+        ("a bias clamp", Features::DEPTH_BIAS_CLAMP, |r| {
+            r.depth_bias = 2.0f32.to_bits();
+            r.depth_bias_clamp = 0.5f32.to_bits();
+        }),
+        ("a bias with a fraction", Features::FRACTIONAL_DEPTH_BIAS, |r| {
+            r.depth_bias = 1.5f32.to_bits()
+        }),
+        ("a wide line", Features::WIDE_LINES, |r| {
+            r.line_width = 2.0f32.to_bits()
+        }),
+        ("a sample mask", Features::SAMPLE_MASK, |r| r.sample_mask = 1),
+        ("the other provoking vertex", other_provoking, |r| {
+            r.provoking = match r.provoking {
+                ProvokingVertex::Last => ProvokingVertex::First,
+                ProvokingVertex::First => ProvokingVertex::Last,
+            }
+        }),
+        ("the other clip depth", other_clip, |r| {
+            r.depth_minus_one = !r.depth_minus_one
+        }),
+    ];
+    for (what, needs, change) in rasters {
+        let mut desc = base;
+        change(&mut desc);
+        let made = b.create_raster(&desc).map(|_| ());
+        judge(&format!("a raster with {what}"), needs, made);
+    }
+    let add = |src, dst| BlendComponent {
+        src,
+        dst,
+        op: BlendOp::Add,
+    };
+    let blending = |src, dst| RenderTargetBlend {
+        blend: Some((
+            add(src, dst),
+            add(BlendFactor::One, BlendFactor::Zero),
+        )),
+        writes: ColorWrites::all(),
+    };
+    let alike = BlendDesc {
+        targets: [opaque(); MAX_COLOR_TARGETS],
+        same_for_all: true,
+        alpha_to_coverage: false,
+        logic_op: None,
+    };
+    let mut others_differ = alike;
+    others_differ.targets[1] = blending(BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha);
+    let mut all_agree = alike;
+    all_agree.same_for_all = false;
+    for (what, desc) in [
+        ("a blend for every target alike", alike),
+        ("a blend for every target alike whose other targets differ", others_differ),
+        ("a blend per target whose targets all agree", all_agree),
+    ] {
+        let made = b.create_blend(&desc).map(|_| ());
+        assert_eq!(made, Ok(()), "{what}, which needs no feature");
+    }
+    let mut per_target = others_differ;
+    per_target.same_for_all = false;
+    let mut second = alike;
+    second.targets = [blending(BlendFactor::Src1, BlendFactor::OneMinusSrc1); MAX_COLOR_TARGETS];
+    let mut mixed = alike;
+    mixed.targets = [blending(BlendFactor::Constant, BlendFactor::ConstantAlpha); MAX_COLOR_TARGETS];
+    let mut logic = alike;
+    logic.logic_op = Some(LogicOp::Xor);
+    for (what, needs, desc) in [
+        ("targets that differ", Features::INDEPENDENT_BLEND, per_target),
+        ("the second source", Features::DUAL_SOURCE_BLEND, second),
+        (
+            "the constant colour and alpha",
+            Features::BLEND_CONSTANT_ALPHA,
+            mixed,
+        ),
+        ("a logic operation", Features::LOGIC_OP, logic),
+    ] {
+        let made = b.create_blend(&desc).map(|_| ());
+        judge(&format!("a blend with {what}"), needs, made);
+    }
+    let keep = StencilFace {
+        compare: CompareFn::Always,
+        fail: StencilOp::Keep,
+        depth_fail: StencilOp::Keep,
+        pass: StencilOp::Keep,
+    };
+    let plain = DepthStencilDesc {
+        depth_compare: Some(CompareFn::Less),
+        depth_write: true,
+        stencil: Some((keep, keep)),
+        stencil_read_mask: [0xff; 2],
+        stencil_write_mask: [0xff; 2],
+        depth_bounds: None,
+    };
+    let made = b.create_depth_stencil(&plain).map(|_| ());
+    assert_eq!(made, Ok(()), "a depth and stencil block needing no feature");
+    let mut reads = plain;
+    reads.stencil_read_mask = [0xff, 0x0f];
+    let mut writes = plain;
+    writes.stencil_write_mask = [0x0f, 0xff];
+    let mut bounds = plain;
+    bounds.depth_bounds = Some([0, 1.0f32.to_bits()]);
+    for (what, needs, desc) in [
+        ("faces' read masks that differ", Features::STENCIL_PER_FACE, reads),
+        ("faces' write masks that differ", Features::STENCIL_PER_FACE, writes),
+        ("depth bounds", Features::DEPTH_BOUNDS, bounds),
+    ] {
+        let made = b.create_depth_stencil(&desc).map(|_| ());
+        judge(&format!("a depth and stencil block with {what}"), needs, made);
+    }
+    ok(&mut b);
+}
+
 /// Every byte value in every channel of an sRGB texture (`rgba8unorm_srgb` and `bgra8unorm_srgb`)
 /// copied into its linear twin, and the linear texture's bytes copied into the sRGB format, arrive
 /// as stored: a copy moves bits, so no channel is encoded, decoded or rounded on the way.
@@ -16208,6 +16369,11 @@ macro_rules! tests {
         #[test]
         fn typeless_group_copies_keep_every_bit() {
             $crate::typeless_group_copies_keep_every_bit($value);
+        }
+
+        #[test]
+        fn states_needing_a_feature_are_made_exactly_when_it_is_reported() {
+            $crate::states_needing_a_feature_are_made_exactly_when_it_is_reported($value);
         }
 
         #[test]
