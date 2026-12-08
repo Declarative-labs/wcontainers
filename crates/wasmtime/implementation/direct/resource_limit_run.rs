@@ -7,8 +7,10 @@ use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use wasmtime::{Instance, Memory, Module, Store, TypedFunc};
 use wcontainers_wasmtime_direct::DirectWasmtime;
 
+mod memory_grow;
 mod own_memory;
 
+use memory_grow::GROW_FAILED;
 use own_memory::{WEBASSEMBLY_PAGE_BYTES, instantiate, own_memory_module, reserving_engine};
 
 /// The process's status, which holds the bytes its private writable mappings and its whole address space take.
@@ -21,10 +23,6 @@ const DATA_KEY: &str = "VmData:";
 const ADDRESS_SPACE_KEY: &str = "VmSize:";
 /// The bytes of the unit that [`STATUS`] gives its sizes in, a kibibyte.
 const STATUS_UNIT_BYTES: u64 = 1 << 10;
-/// What `memory.grow` gives when the memory cannot grow: -1.
-///
-/// <https://webassembly.github.io/spec/core/exec/instructions.html#xref-syntax-instructions-syntax-instr-memory-mathsf-memory-grow>
-const GROW_FAILED: u64 = u64::MAX;
 /// The pages each test memory starts with.
 const START_PAGES: u64 = 1;
 /// The reservation of a memory that grows in place: four pages, past every growth here.

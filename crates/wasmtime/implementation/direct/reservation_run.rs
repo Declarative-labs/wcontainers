@@ -10,9 +10,11 @@ use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_wasmtime::{Errno, Wasmtime};
 use wcontainers_wasmtime_direct::DirectWasmtime;
 
+mod memory_grow;
 mod own_memory;
 mod process_map;
 
+use memory_grow::GROW_FAILED;
 use own_memory::{
     GROW_EXPORT, OWN_MEMORY_EXPORT, WEBASSEMBLY_PAGE_BYTES, bounded_memory_module, instantiate,
     own_memory_module, reserving_engine,
@@ -39,10 +41,6 @@ const PERMISSIONS_FILE_NAME: &str = "a host memory whose permissions are read";
 const OVERFLOW_FILE_NAME: &str = "a host memory whose guard passes the address space";
 /// The flag of a mapping that reserves no swap space, which `MAP_NORESERVE` gives.
 const NO_SWAP_RESERVED: &str = "nr";
-/// What `memory.grow` gives when the memory cannot grow: -1.
-///
-/// <https://webassembly.github.io/spec/core/exec/instructions.html#xref-syntax-instructions-syntax-instr-memory-mathsf-memory-grow>
-const GROW_FAILED: u64 = u64::MAX;
 /// The pages the moving test grows its memory to, one at a time from one.
 const MOVING_PAGES: u64 = 9;
 /// The moves growing one page at a time from one reserved to [`MOVING_PAGES`]: doubling, at 2, 3, 5 and 9 pages.
