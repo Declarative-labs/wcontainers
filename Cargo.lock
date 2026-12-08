@@ -5341,6 +5341,7 @@ dependencies = [
 name = "wcontainers-kernel-core"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
  "vstd",
  "wcontainers-address-space",
  "wcontainers-capability-table",
@@ -6023,6 +6024,17 @@ dependencies = [
  "windows",
  "zerocopy",
 ]
+
+[[package]]
+name = "wcontainers-standard-library-assumptions"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
+name = "wcontainers-standard-library-assumptions-conformance"
+version = "0.1.0"
 
 [[package]]
 name = "wcontainers-system"

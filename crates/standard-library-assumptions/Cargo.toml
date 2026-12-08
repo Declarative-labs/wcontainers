@@ -1,0 +1,18 @@
+[package]
+name = "wcontainers-standard-library-assumptions"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "assumptions.rs"
+
+[dependencies]
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+
+[package.metadata.verus]
+verify = true
+
+# An assumed statement is written by Verus as an unsafe function, so each one is marked where it stands.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
