@@ -8,7 +8,9 @@ use wasm_encoder::{
     CodeSection, ExportKind, ExportSection, Function, FunctionSection, MemorySection, TypeSection,
     ValType,
 };
-use wasmtime::{Config, Engine, Instance, Store, TypedFunc};
+use std::time::{Duration, Instant};
+
+use wasmtime::{Config, Engine, Instance, Memory, Store, TypedFunc};
 use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_wasmtime::{Errno, Wasmtime};
 use wcontainers_wasmtime_direct::DirectWasmtime;
@@ -53,6 +55,15 @@ const PAGES_PARAMETER: u32 = u32::MIN;
 ///
 /// <https://webassembly.github.io/spec/core/exec/instructions.html#xref-syntax-instructions-syntax-instr-memory-mathsf-memory-grow>
 const GROW_FAILED: u64 = u64::MAX;
+/// The pages the moving test grows its memory to, one at a time from one.
+const MOVING_PAGES: u64 = 9;
+/// The moves a memory reserving one page makes growing one page at a time to [`MOVING_PAGES`]: each move doubles the
+/// capacity, so it moves on the growths to 2, 3, 5 and 9 pages.
+const MOVES_TO_NINE_PAGES: usize = 4;
+/// The pages the cost test grows its memories to, one at a time from one: a GiB.
+const COST_PAGES: u64 = 1 << 14;
+/// The timed runs of the cost test; the fastest is reported, as the one least disturbed by other work on the machine.
+const COST_RUNS: usize = 5;
 
 /// Returns a memory file of the length that cannot shrink.
 fn sealed_file(name: &str, length: usize) -> OwnedFd {
@@ -189,20 +200,31 @@ fn guard_past_the_address_space_is_refused() {
     );
 }
 
-/// Returns an engine that takes its memories from the value, reserving one WebAssembly page and a guard of one.
-fn own_memory_engine(wasmtime: &DirectWasmtime) -> Engine {
+/// Returns an engine that takes its memories from the value, reserving the bytes and a guard of one page, its memories
+/// allowed to move or not.
+fn reserving_engine(wasmtime: &DirectWasmtime, reservation: u64, may_move: bool) -> Engine {
     let mut config = Config::new();
     config
         .wasm_memory64(true)
-        .memory_may_move(true)
-        .memory_reservation(WEBASSEMBLY_PAGE_BYTES)
+        .memory_may_move(may_move)
+        .memory_reservation(reservation)
         .memory_guard_size(WEBASSEMBLY_PAGE_BYTES);
     wasmtime.with_host_memory(&mut config);
     Engine::new(&config).expect("an engine")
 }
 
+/// Returns an engine that takes its memories from the value, reserving one WebAssembly page and a guard of one.
+fn own_memory_engine(wasmtime: &DirectWasmtime) -> Engine {
+    reserving_engine(wasmtime, WEBASSEMBLY_PAGE_BYTES, true)
+}
+
 /// Returns a module that defines a 64-bit memory of the pages with no maximum and exports it and its `memory.grow`.
 fn own_memory_module(pages: u64) -> Vec<u8> {
+    bounded_memory_module(pages, None)
+}
+
+/// Returns a module that defines a 64-bit memory of the pages and maximum and exports it and its `memory.grow`.
+fn bounded_memory_module(pages: u64, maximum: Option<u64>) -> Vec<u8> {
     let mut types = TypeSection::new();
     types.ty().function([ValType::I64], [ValType::I64]);
     let mut functions = FunctionSection::new();
@@ -210,7 +232,7 @@ fn own_memory_module(pages: u64) -> Vec<u8> {
     let mut memories = MemorySection::new();
     memories.memory(wasm_encoder::MemoryType {
         minimum: pages,
-        maximum: None,
+        maximum,
         memory64: true,
         shared: false,
         page_size_log2: None,
@@ -235,11 +257,158 @@ fn own_memory_module(pages: u64) -> Vec<u8> {
     module.finish()
 }
 
-/// A memory the engine makes for itself grows only inside the reservation it was made with.
+/// Returns the memory and `memory.grow` of an instance of the module.
+fn instantiate(
+    engine: &Engine,
+    store: &mut Store<()>,
+    module: &[u8],
+) -> (Memory, TypedFunc<u64, u64>) {
+    let module = wasmtime::Module::new(engine, module).expect("a module");
+    let instance = Instance::new(&mut *store, &module, &[]).expect("an instance");
+    let grow = instance
+        .get_typed_func(&mut *store, GROW_EXPORT)
+        .expect("grow");
+    let memory = instance
+        .get_memory(&mut *store, OWN_MEMORY_EXPORT)
+        .expect("the memory");
+    (memory, grow)
+}
+
+/// The offset of the last byte of the page.
+fn last_byte_of(page: u64) -> usize {
+    usize::try_from((page + 1) * WEBASSEMBLY_PAGE_BYTES - 1).expect("an offset fits")
+}
+
+/// The byte the moving test writes at the end of the page, a different one for each page.
+fn mark_of(page: u64) -> u8 {
+    u8::try_from(page + 1).expect("a mark fits")
+}
+
+/// A memory the engine makes for itself and lets move grows past its reservation as `memory.grow` says: each growth
+/// gives the size before, new pages hold zeros, and every byte written before a move is still there after it.
+///
+/// <https://webassembly.github.io/spec/core/exec/instructions.html#xref-syntax-instructions-syntax-instr-memory-mathsf-memory-grow>
 #[test]
-fn own_memory_grows_only_inside_its_reservation() {
+fn own_memory_that_may_move_grows_past_its_reservation_keeping_its_bytes() {
     let wasmtime = DirectWasmtime::default();
     let engine = own_memory_engine(&wasmtime);
+    let mut store = Store::new(&engine, ());
+    let (memory, grow) = instantiate(&engine, &mut store, &own_memory_module(1));
+    let mut bases = vec![memory.data_ptr(&store).addr()];
+    memory
+        .write(&mut store, last_byte_of(u64::MIN), &[mark_of(u64::MIN)])
+        .expect("a write of the first page");
+    for pages in 1..MOVING_PAGES {
+        assert_eq!(
+            grow.call(&mut store, 1).expect("a growth"),
+            pages,
+            "memory.grow gives the size before"
+        );
+        assert_eq!(
+            memory.data_size(&store) as u64,
+            (pages + 1) * WEBASSEMBLY_PAGE_BYTES,
+            "the size after a growth to {} pages",
+            pages + 1
+        );
+        let mut byte = [u8::MAX];
+        memory
+            .read(&store, last_byte_of(pages), &mut byte)
+            .expect("a read of the new page");
+        assert_eq!(byte, [u8::MIN], "the new page {pages} holds zeros");
+        memory
+            .write(&mut store, last_byte_of(pages), &[mark_of(pages)])
+            .expect("a write of the new page");
+        let base = memory.data_ptr(&store).addr();
+        if bases.last() != Some(&base) {
+            bases.push(base);
+        }
+    }
+    for page in u64::MIN..MOVING_PAGES {
+        let mut byte = [u8::MIN];
+        memory
+            .read(&store, last_byte_of(page), &mut byte)
+            .expect("a read of a page");
+        assert_eq!(byte, [mark_of(page)], "the byte written to page {page}");
+    }
+    assert_eq!(
+        bases.len() - 1,
+        MOVES_TO_NINE_PAGES,
+        "the moves, at bases {bases:x?}"
+    );
+}
+
+/// A memory the engine makes for itself and lets move refuses a growth past its type's maximum, and takes one to it.
+#[test]
+fn own_memory_that_may_move_grows_up_to_its_maximum() {
+    let wasmtime = DirectWasmtime::default();
+    let engine = own_memory_engine(&wasmtime);
+    let mut store = Store::new(&engine, ());
+    let maximum = 3;
+    let (memory, grow) = instantiate(
+        &engine,
+        &mut store,
+        &bounded_memory_module(1, Some(maximum)),
+    );
+    assert_eq!(
+        grow.call(&mut store, maximum).expect("a growth"),
+        GROW_FAILED,
+        "memory.grow past the maximum gives -1"
+    );
+    assert_eq!(
+        grow.call(&mut store, maximum - 1).expect("a growth"),
+        1,
+        "memory.grow to the maximum gives the size before"
+    );
+    assert_eq!(
+        memory.data_size(&store) as u64,
+        maximum * WEBASSEMBLY_PAGE_BYTES,
+        "the size at the maximum"
+    );
+}
+
+/// What a growth costs: a memory grown one page at a time to a GiB, reserving it all or one page and moving.
+///
+/// Every page is written once after its growth, so each move copies bytes the host backs.
+#[test]
+#[ignore = "a measurement, run alone"]
+fn growth_cost() {
+    let wasmtime = DirectWasmtime::default();
+    let total = COST_PAGES * WEBASSEMBLY_PAGE_BYTES;
+    for (name, reservation) in [("in place", total), ("moving", WEBASSEMBLY_PAGE_BYTES)] {
+        let engine = reserving_engine(&wasmtime, reservation, true);
+        let mut fastest = Duration::MAX;
+        let mut slowest_growth = Duration::ZERO;
+        for _ in 0..COST_RUNS {
+            let mut store = Store::new(&engine, ());
+            let (memory, grow) = instantiate(&engine, &mut store, &own_memory_module(1));
+            let start = Instant::now();
+            let mut slowest = Duration::ZERO;
+            for pages in 1..COST_PAGES {
+                let before = Instant::now();
+                assert_eq!(grow.call(&mut store, 1).expect("a growth"), pages);
+                slowest = slowest.max(before.elapsed());
+                memory
+                    .write(&mut store, last_byte_of(pages), &[u8::MAX])
+                    .expect("a write of the new page");
+            }
+            let took = start.elapsed();
+            if took < fastest {
+                (fastest, slowest_growth) = (took, slowest);
+            }
+        }
+        println!(
+            "GROWTH {name}: {} growths to {total:#x} bytes in {fastest:?}, {:?} each, the slowest {slowest_growth:?}",
+            COST_PAGES - 1,
+            fastest / u32::try_from(COST_PAGES - 1).expect("a count fits")
+        );
+    }
+}
+
+/// A memory the engine makes for itself but may not move grows only inside the reservation it was made with.
+#[test]
+fn own_memory_that_may_not_move_grows_only_inside_its_reservation() {
+    let wasmtime = DirectWasmtime::default();
+    let engine = reserving_engine(&wasmtime, WEBASSEMBLY_PAGE_BYTES, false);
     let mut store = Store::new(&engine, ());
     let module = wasmtime::Module::new(&engine, own_memory_module(1)).expect("a module");
     let instance = Instance::new(&mut store, &module, &[]).expect("an instance");
