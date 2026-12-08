@@ -2686,3 +2686,66 @@ Measured on ARM64 from fresh clones of pushed commits (logs and lists in wcontai
 - Left: the Gallium fuzzer, G4 and G9 (each needs a whole context served, which the mapping group completes); AC4 (the
   orchestrator's join of this branch with graphics-api-crates-direct3d-layout); AC9 (the Windows desktop); shipping a
   DLL (his question 1). The fuzz here ran one million calls a mode, not AC2's ten million in three seeds.
+
+## Run 45 (2026-12-08): his main of 2026-12-07 followed, check 44's items, the Gallium fuzzer, G4 and G9 (logs in wcontainers-scratch/graphics-api-crates/r45/)
+
+- His main fec7cde45 merged first (57f5f4dfb). Of what it changed this track used one thing: `narrow` (now `slice`), at
+  one place, the COM template's lent.rs (a shadow's view of its pool block). No reservation, no extendable bytes, no
+  `combine`, `split_off` or `unsplit`, no allocation, core or kernel interface is used by this track (READ, `git grep`
+  over the generator, its templates and harness and the Gallium, Mesa compiler, EGL and OpenGL ES crates). After the
+  merge no owner file differs from his main but Cargo.lock, by this track's packages only: the `vstd` line of the
+  kernel's entry, which cargo dropped at run 44 (check 44's item 3), is back.
+- Check 44's item 4 (a mapping is a copy, so persistent and coherent mappings cannot be served): the generated
+  `buffer_map` and the transfer helper's `transfer_map` refuse a map asking PIPE_MAP_PERSISTENT or PIPE_MAP_COHERENT,
+  reaching nothing; and `pipe_caps.buffer_map_persistent_coherent` and `pipe_caps.user_vertex_buffers` are left out of
+  the trait (FIELDS_LEFT_OUT, each with its reason), so Mesa's screen holds false for both whatever an implementation
+  does. caps_are_mesas_defaults now holds the screen to Mesa's own function with those two false; a new test holds the
+  same where the implementation panics as it fills the caps.
+- Check 44's item 5 (plants caught only by a crash or a time limit): Shadow::clear is one write of the exact length now
+  (no loop to hang); write_bytes has a test of its own (`write_bytes_writes_exactly_its_bytes`: four bytes into five,
+  the fifth untouched; null refused). The three served tests that called C in the test binary's own process
+  (every_copy_is_serve_c_s_own, every_plain_copy_keeps_each_field_s_own_value, sample_positions_are_the_standard_pattern)
+  now run each in a process of its own, so a crash fails them by name: mine44-mappings is caught 120 of 120 by name
+  (11 by status before), mine44-mappings-asan 4 of 4 by name (2 before).
+- The Gallium fuzzer: caller.c's `wc_caller_fuzz`, 64 cases over every served pointer, two contexts and six slots of
+  each object kind, giving keys of the other context, keys given back and keys never handed out, no structure where one
+  is asked, counts and slots past their bounds and any numbers (each plain structure filled by a generated
+  `wc_fuzz_<structure>`); on the recording implementation keeping its answers, panicking in a window of its calls, and
+  panicking there and in every drop. `fuzzing_reaches_every_method_and_leaves_nothing` asserts per seed: C's status 0
+  (each map lends bytes and a transfer together, of the resource and level asked, the buffer's of the usage asked, none
+  for a persistent or coherent map), every case called, every method of the traits reached (the recording crate's new
+  `METHODS`, 96), the window's calls panicking and nothing of the implementation left alive.
+- G4: `a_call_back_into_the_context_during_a_call_finds_its_objects`: the implementation calls back into the context
+  it is serving from inside buffer_subdata (binds the blend state made before, makes, binds and gives back one of its
+  own, sets a blend color, maps and gives back a buffer); the nested calls end, find their objects, and reach the
+  implementation in order before the outer call's own line. Plants: a lock of the glue's held around every call into
+  the implementation, and the object map's lock never let go: both caught by that test by name (each hangs; the test's
+  process is ended at 60 s).
+- G9 measured again on the pinned Mesa 26.3.1 (llvmpipe, GALLIUM_TRACE, the run 15 program): ES 3.2: draw_vbo 6, with
+  user indices 2; set_vertex_buffers 4, with a user buffer 1; set_constant_buffer 3, with user_buffer 0. Desktop 4.6
+  compatibility: draw_vbo 5, user indices 2; set_vertex_buffers 2, user buffer 0; set_constant_buffer 3, user_buffer 0.
+  Every GL step error 0. The same as on 26.2.4 (run 15): the trait's two client-memory rows stand; user vertex buffers
+  stay refused, and now the cap that would ask for them cannot be set.
+
+Measured on ARM64 from fresh clones of pushed commits (logs in wcontainers-scratch/graphics-api-crates/r45/logs/):
+- 01169020e: Gallium 109 passed, 0 failed in debug and in release (lib 47, layouts 5, linked 1, served 56); plain build
+  and both clippy runs 0; regen of Gallium, the Mesa compiler and Khronos as committed; plants mine45-guard 6 of 6,
+  mine44-mappings 120, mine44-mappings-asan 4, gallium-caps 795 of 795 (the list is 4 shorter: two fields left out).
+  The fuzzer under AddressSanitizer with its leak check, 12 seeds x 100,000 calls: status 0, every seed 96 methods of 96.
+  cargo-mutants over the generator's lines changed since the merge: 34 tested, 32 caught, 0 missed, 2 unviable.
+  The Direct3D 11 bar: check-output both sets 0 and IDENTICAL, clippy 0 on every target, generator clippy 0 and tests
+  0, COM lib 0, round trip 0, C caller honest 185 of 192 and 633 of 635, shapes 18 and 426 calls with 0 not as passed,
+  harness 50 of 50 and under AddressSanitizer 25 of 25 with 0 reports, recorder hostile 0, lies 12 and effects 1 alone
+  on each set, every conformance run 0, fuzz 6 modes x 1M with 0 promises broken; cargo-mutants over lent.rs and
+  pointers.rs: 68 tested, 56 caught, 0 missed, 0 timeouts, 12 unviable; siblings 48 of 48 and 228 of 228; the plant
+  lists of run 44 all caught, but for three whose text moved (below).
+- 8cb84787c (only the served tests' processes changed): Gallium 109 passed in debug and in release, clippy 0, mine45-reenter
+  2 of 2, mine45-guard 6 of 6, mine44-mappings 120 of 120 by name, mine44-mappings-asan 4 of 4 by name.
+- The three run 44 lists whose text moved (lent.rs: `slice` for `narrow`, clear as one write), adapted and run at
+  8cb84787c from the written slice: mine38-lent-r44 11 of 11, lent-r44 20 of 20, lent44 13 of 13 (its three plants of
+  clear's loop, gone with the loop, replaced by clear writing nothing, half or one byte short), each by name.
+
+Next: AC4 waits on the orchestrator joining this branch with graphics-api-crates-direct3d-layout; AC9 on the Windows
+desktop; shipping a DLL on his question 1. Of AC8 step 2's list (run 17) two items stay open and wait on nothing: a
+generated conformance suite for Gallium (crates/gallium has no conformance folder) and the hostile C caller generated
+per pointer (today's caller.c is the template's, written by hand, with generated fills).
