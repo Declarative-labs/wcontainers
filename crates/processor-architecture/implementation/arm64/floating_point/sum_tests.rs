@@ -9,7 +9,9 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::convert::Infallible;
 
-use crate::floating_point::documented_bits::{DN, FZ, FZ16, IDC, IOC, IXC, OFC, RMODE_SHIFT, UFC};
+use crate::floating_point::documented_bits::{
+    DN, FZ, FZ16, IDC, IOC, IXC, OFC, READ_CONTROLS, RMODE_SHIFT, UFC, UNSTATED_CONTROLS,
+};
 use crate::step::simulate_stated;
 use crate::{Instruction, ZERO_PROCESSOR};
 
@@ -453,6 +455,12 @@ fn special_operands_of_sums_give_what_arm_gives() {
             0,
         ),
         (I::FsubDouble, one, infinity, 0, negative_infinity, 0),
+        // An infinity in either operand, with a finite value in the other, is the result.
+        (I::FaddDouble, one, infinity, 0, infinity, 0),
+        (I::FaddDouble, infinity, one, 0, infinity, 0),
+        (I::FaddDouble, one, negative_infinity, 0, negative_infinity, 0),
+        (I::FsubDouble, one, negative_infinity, 0, infinity, 0),
+        (I::FsubDouble, infinity, one, 0, infinity, 0),
         // Zeros: -0 + -0 is -0; +0 + -0 is +0 to nearest, -0 toward minus infinity.
         (I::FaddDouble, 1 << 63, 1 << 63, 0, 1 << 63, 0),
         (I::FaddDouble, 0, 1 << 63, 0, 0, 0),
@@ -523,6 +531,10 @@ fn special_operands_of_fused_sums_give_what_arm_gives() {
             infinity | sign,
             0,
         ),
+        // An infinite product or addend, with the other finite, is the result.
+        (I::FmaddDouble, one, two, infinity, infinity, 0),
+        (I::FmaddDouble, infinity, one, two, infinity, 0),
+        (I::FmaddDouble, one, infinity | sign, two, infinity | sign, 0),
         // FMSUB negates Vn, a NaN too; FNMADD negates Vn and Va.
         (I::FmsubDouble, quiet, one, two, quiet | sign, 0),
         (I::FnmaddDouble, one, one, quiet, quiet | sign, 0),
@@ -665,4 +677,87 @@ fn half_precision_sums() {
         );
         assert_eq!(processor, ZERO_PROCESSOR);
     }
+}
+
+/// With any one of FPCR's FEAT_AFP fields FIZ<0>, AH<1>, NEP<2> or trap enables IOE<8>, DZE<9>, OFE<10>, UFE<11>,
+/// IXE<12>, IDE<15> set, named from Arm's register description, FADD, FSUB, FMADD, FMSUB, FNMADD and FNMSUB of each
+/// precision state no step and leave the processor as it was; with any other single bit set that they do not read (all
+/// but FZ16, RMode, FZ and DN), the step is the one with FPCR zero:
+/// https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register
+#[test]
+fn a_feature_field_or_trap_enable_states_no_step() {
+    use Instruction as I;
+    // 1.5, 3.0 and 0.25 in each precision, from IEEE 754's binary16, binary32 and binary64.
+    let half = (0x3E00, 0x4200, 0x3400);
+    let single = (0x3FC0_0000, 0x4040_0000, 0x3E80_0000);
+    let double = (
+        0x3FF8_0000_0000_0000,
+        0x4008_0000_0000_0000,
+        0x3FD0_0000_0000_0000,
+    );
+    let cases = [
+        (I::FaddHalf, half),
+        (I::FsubHalf, half),
+        (I::FmaddHalf, half),
+        (I::FmsubHalf, half),
+        (I::FnmaddHalf, half),
+        (I::FnmsubHalf, half),
+        (I::FaddSingle, single),
+        (I::FsubSingle, single),
+        (I::FmaddSingle, single),
+        (I::FmsubSingle, single),
+        (I::FnmaddSingle, single),
+        (I::FnmsubSingle, single),
+        (I::FaddDouble, double),
+        (I::FsubDouble, double),
+        (I::FmaddDouble, double),
+        (I::FmsubDouble, double),
+        (I::FnmaddDouble, double),
+        (I::FnmsubDouble, double),
+    ];
+    // Rd<4:0> 0, Rn<9:5> 1, Rm<20:16> 2 and, for the three-source forms, Ra<14:10> 3, from Arm's encodings.
+    let stepped = |instruction: Instruction<Infallible>, (n, m, a): (u64, u64, u64), fpcr: u64| {
+        let fixed = instruction.to_fixed_bits();
+        let addend = if fixed.mask & (0x1F << 10) == 0 {
+            3 << 10
+        } else {
+            0
+        };
+        let word = fixed.value | (1 << 5) | (2 << 16) | addend;
+        let mut processor = ZERO_PROCESSOR;
+        processor.vector_registers[0] = u128::MAX;
+        processor.vector_registers[1] = u128::from(n);
+        processor.vector_registers[2] = u128::from(m);
+        processor.vector_registers[3] = u128::from(a);
+        processor.floating_point_control = fpcr;
+        processor.floating_point_status = KEPT;
+        let before = processor.clone();
+        let outcome = simulate_stated(instruction, &mut processor, word);
+        (outcome, before, processor)
+    };
+    let mut unstated = 0;
+    for (instruction, operands) in cases {
+        for (name, bit) in UNSTATED_CONTROLS {
+            let (outcome, before, after) = stepped(instruction, operands, bit);
+            assert_eq!(outcome, None, "{instruction:?} {name}");
+            assert_eq!(after, before, "{instruction:?} {name}");
+            unstated += 1;
+        }
+        let (outcome, _, after) = stepped(instruction, operands, 0);
+        assert_eq!(outcome, Some(Ok(None)), "{instruction:?}");
+        let unread = UNSTATED_CONTROLS
+            .iter()
+            .fold(READ_CONTROLS, |bits, (_, bit)| bits | bit);
+        for bit in (0..u64::BITS).map(|shift| 1_u64 << shift) {
+            if unread & bit != 0 {
+                continue;
+            }
+            let (other_outcome, _, mut other) = stepped(instruction, operands, bit);
+            assert_eq!(other.floating_point_control, bit);
+            other.floating_point_control = 0;
+            assert_eq!(other_outcome, outcome, "{instruction:?} fpcr {bit:#x}");
+            assert_eq!(other, after, "{instruction:?} fpcr {bit:#x}");
+        }
+    }
+    assert_eq!(unstated, 18 * 9);
 }

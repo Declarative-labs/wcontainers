@@ -1238,3 +1238,7 @@ pub fn step_word<L, Architecture: ProcessorArchitecture<PagePermission = PagePer
 }
 
 } // verus!
+
+#[cfg(test)]
+#[path = "step_tests.rs"]
+mod tests;
