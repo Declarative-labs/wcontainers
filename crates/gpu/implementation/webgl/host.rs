@@ -60,7 +60,9 @@ pub(crate) fn write_holds_minimum(
     })
 }
 
-/// Whether a host write of `extent` at `origin` of level `mip` covers every texel of the level.
+/// Whether a host write of `extent` at `origin` of level `mip` covers every texel of the level. The
+/// region lies inside the level (every caller writes only such), so one as wide, high and deep as
+/// the level starts at its first texel.
 pub(crate) fn covers_level(
     desc: &TextureDesc,
     mip: u32,
@@ -69,7 +71,7 @@ pub(crate) fn covers_level(
 ) -> bool {
     let (row, rows, slices) = shape(desc, mip);
     let b = HostCopy::blocks(desc, origin, extent);
-    origin == [0; 3] && (b.row, b.rows, b.slices) == (row, rows, slices)
+    (b.row, b.rows, b.slices) == (row, rows, slices)
 }
 
 /// How many slices (layers, or depth slices in 3D) level `mip` has.
