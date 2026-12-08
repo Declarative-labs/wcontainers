@@ -35,6 +35,9 @@ const START_PAGES: u64 = 1;
 const ROOMY_PAGES: u64 = 4;
 /// The reservation of a memory that moves when it grows: its one page.
 const TIGHT_PAGES: u64 = 1;
+/// The reservation of a memory whose move reserves twice its length: the limit leaves room for the size asked and its
+/// guard but not for twice the length, and a move reserves twice the length or nothing.
+const WIDE_PAGES: u64 = 16;
 /// The reservation and the guard of the memories the address space limit refuses: the limit leaves room for the
 /// reservation and half the guard, so a memory with no guard, or one that reserves only its minimum, would fit.
 const GUARDED_PAGES: u64 = 64;
@@ -203,6 +206,14 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
             reserved_pages: ROOMY_PAGES,
             grown_pages: ROOMY_PAGES,
             room: 2 * WEBASSEMBLY_PAGE_BYTES,
+        },
+        Refused {
+            name: "a move whose doubled reservation is refused, though the size asked fits",
+            resource: Resource::As,
+            may_move: true,
+            reserved_pages: WIDE_PAGES,
+            grown_pages: WIDE_PAGES,
+            room: (WIDE_PAGES + WIDE_PAGES / 2) * WEBASSEMBLY_PAGE_BYTES,
         },
     ];
     // For each row: what the refused growth gives, the size and first byte after it, then the same once lifted.
