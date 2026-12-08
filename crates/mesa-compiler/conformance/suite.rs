@@ -525,7 +525,8 @@ fn tess_evaluation<M: MesaCompiler>() -> Stage<M, M::ReceivedTessEvaluation, M::
     }
 }
 
-/// Every method of the trait, each of which every walk of `every_method_is_called` must see make what it makes.
+/// Every method of the trait, each of which every walk of `every_method_is_called` must see make what it makes (held to
+/// the interface file's own text by `held::the_suites_methods_are_the_traits`).
 const METHODS: [&str; 24] = [
     "spirv_read",
     "spirv_shader_key",
@@ -1351,4 +1352,40 @@ macro_rules! tests {
             $crate::in_own_process(stringify!(fuzz_from_the_environment), || $crate::fuzz_from_the_environment($value));
         }
     };
+}
+
+#[cfg(test)]
+mod held {
+    use super::METHODS;
+
+    /// The names of the methods of `MesaCompiler` that take the compiler (`self` first), read from the interface file's
+    /// own text (each `fn` line inside the `pub trait MesaCompiler` block): the reference METHODS is held to, sharing no
+    /// code with this suite.
+    fn trait_methods() -> Vec<String> {
+        let mut names = Vec::new();
+        let mut inside = false;
+        for line in include_str!("../interface.rs").lines() {
+            if line.starts_with("pub trait MesaCompiler") {
+                inside = true;
+            } else if line == "}" {
+                inside = false;
+            } else if inside && let Some(declared) = line.strip_prefix("    fn ") {
+                let (name, rest) = declared.split_once('(').unwrap_or_default();
+                if rest.starts_with("&self") || rest.starts_with("self") {
+                    names.push(name.split('<').next().unwrap_or_default().to_string());
+                }
+            }
+        }
+        names
+    }
+
+    /// METHODS, which `every_method_is_called` and the fuzzing hold reached, is every method of the trait, each once.
+    #[test]
+    fn the_suites_methods_are_the_traits() {
+        let declared = trait_methods();
+        let names: std::collections::BTreeSet<&str> = declared.iter().map(String::as_str).collect();
+        let listed: std::collections::BTreeSet<&str> = METHODS.iter().copied().collect();
+        assert_eq!(listed, names, "METHODS against the trait's own methods");
+        assert_eq!(METHODS.len(), declared.len(), "a name listed twice in METHODS");
+    }
 }
