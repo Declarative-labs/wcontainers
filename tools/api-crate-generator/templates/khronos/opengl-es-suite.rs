@@ -1402,16 +1402,12 @@ fn never_called(counts: &[u64]) -> Vec<usize> {
     counts.iter().enumerate().filter(|(_, count)| **count == 0).map(|(at, _)| at).collect()
 }
 
+/// Counts worked by hand: places 0 and 2 never called, so two of four called.
 #[cfg(test)]
-mod counting {
-    use super::{methods_called, never_called};
-
-    /// Counts worked by hand: places 0 and 2 never called, so two of four reached.
-    #[test]
-    fn called_and_never_called_as_counted() {
-        assert_eq!(never_called(&[0, 2, 0, 1]), [0, 2]);
-        assert_eq!(methods_called(&[0, 2, 0, 1]), 2);
-    }
+#[test]
+fn called_and_never_called_as_counted() {
+    assert_eq!(never_called(&[0, 2, 0, 1]), [0, 2]);
+    assert_eq!(methods_called(&[0, 2, 0, 1]), 2);
 }
 
 /// The nanoseconds each of `times` calls takes, timed together.
