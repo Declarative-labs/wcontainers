@@ -9704,6 +9704,55 @@ pub fn every_16_bit_depth_word_copies_out_as_written<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A depth texture copied into another of its format holds every value written: every one of the
+/// 2^16 words of a 256 by 256 `Depth16Unorm` texture, and 4096 floats from 0 to 1 (each k / 4095,
+/// none a denormal) of a 64 by 64 `Depth32Float` one, copied whole into a second texture and read
+/// back from it as they were written (a copy moves bits).
+pub fn depth_textures_copied_into_their_own_format_keep_every_value<B: Gpu>(mut b: B) {
+    let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let floats: Vec<u8> = (0..4096u32)
+        .flat_map(|k| (k as f32 / 4095.0).to_le_bytes())
+        .collect();
+    let words: Vec<u8> = (0..=u16::MAX).flat_map(u16::to_le_bytes).collect();
+    for (format, side, bytes) in [
+        (Format::Depth16Unorm, 256u32, words),
+        (Format::Depth32Float, 64, floats),
+    ] {
+        if !b.caps().formats.uses[format as usize].contains(FormatUse::COPY_OUT) {
+            continue;
+        }
+        let texel = bytes.len() as u32 / (side * side);
+        let src = texture(&mut b, format, (side, side), 1, 1, usage);
+        let dst = texture(&mut b, format, (side, side), 1, 1, usage);
+        b.write_texture(
+            &region(&src, 0, 0, 0, 0),
+            extent(side, side, 1),
+            &bytes,
+            side * texel,
+            side,
+            WriteMode::Ordered,
+        );
+        b.copy_texture(
+            &region(&src, 0, 0, 0, 0),
+            &region(&dst, 0, 0, 0, 0),
+            extent(side, side, 1),
+        );
+        let got = read_texture(
+            &mut b,
+            region(&dst, 0, 0, 0, 0),
+            extent(side, side, 1),
+            texel as usize,
+        );
+        let wrong = got
+            .chunks(texel as usize)
+            .zip(bytes.chunks(texel as usize))
+            .filter(|(g, w)| g != w)
+            .count();
+        assert_eq!(wrong, 0, "{format:?}: texels copied otherwise than written");
+    }
+    ok(&mut b);
+}
+
 /// Writes `words` into level `mip` of `t` (`side` texels wide and high at that level) and copies
 /// the rectangle at `at` of `size` out of it: the words it reads, a row after another.
 fn depth_words_out<B: Gpu>(
@@ -16144,6 +16193,11 @@ macro_rules! tests {
         #[test]
         fn loads_read_every_texel_of_every_level_beside_samples() {
             $crate::loads_read_every_texel_of_every_level_beside_samples($value);
+        }
+
+        #[test]
+        fn depth_textures_copied_into_their_own_format_keep_every_value() {
+            $crate::depth_textures_copied_into_their_own_format_keep_every_value($value);
         }
 
         #[test]
