@@ -41,9 +41,10 @@ use crate::listing::{listed_operands, listed_preceding, listed_reserved};
 use crate::load_store::{LoadStoreChoices, simulate_load_store, to_load_store_operation};
 #[cfg(verus_keep_ghost)]
 use crate::load_store::{
-    RegisterView, decoded_load_store, is_accessed_byte, is_one_access, lemma_load_store_changes_only_accessed_bytes,
-    lemma_load_store_fault_keeps_registers, lemma_receives_none, load_store_accessed, load_store_outcome,
-    only_registers_changed, register_view,
+    RegisterView, decoded_load_store, is_accessed_byte, is_one_access,
+    lemma_load_store_changes_only_accessed_bytes, lemma_load_store_fault_keeps_registers,
+    lemma_receives_none, load_store_accessed, load_store_outcome, only_registers_changed,
+    register_view,
 };
 use crate::memory::{read_byte, read_permission};
 use crate::operand::RegisterThirtyOne;

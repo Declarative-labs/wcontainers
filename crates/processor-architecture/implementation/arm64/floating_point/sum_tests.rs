@@ -458,7 +458,14 @@ fn special_operands_of_sums_give_what_arm_gives() {
         // An infinity in either operand, with a finite value in the other, is the result.
         (I::FaddDouble, one, infinity, 0, infinity, 0),
         (I::FaddDouble, infinity, one, 0, infinity, 0),
-        (I::FaddDouble, one, negative_infinity, 0, negative_infinity, 0),
+        (
+            I::FaddDouble,
+            one,
+            negative_infinity,
+            0,
+            negative_infinity,
+            0,
+        ),
         (I::FsubDouble, one, negative_infinity, 0, infinity, 0),
         (I::FsubDouble, infinity, one, 0, infinity, 0),
         // Zeros: -0 + -0 is -0; +0 + -0 is +0 to nearest, -0 toward minus infinity.
@@ -534,7 +541,14 @@ fn special_operands_of_fused_sums_give_what_arm_gives() {
         // An infinite product or addend, with the other finite, is the result.
         (I::FmaddDouble, one, two, infinity, infinity, 0),
         (I::FmaddDouble, infinity, one, two, infinity, 0),
-        (I::FmaddDouble, one, infinity | sign, two, infinity | sign, 0),
+        (
+            I::FmaddDouble,
+            one,
+            infinity | sign,
+            two,
+            infinity | sign,
+            0,
+        ),
         // FMSUB negates Vn, a NaN too; FNMADD negates Vn and Va.
         (I::FmsubDouble, quiet, one, two, quiet | sign, 0),
         (I::FnmaddDouble, one, one, quiet, quiet | sign, 0),
