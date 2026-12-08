@@ -8,7 +8,73 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-07 evening: volatile bytes bounds as `requires`, relations between values, memories of no bytes (newest)
+## X2, 2026-12-08: his main with allocation on the logical core; own memories grow by moving (newest)
+
+His main `fec7cde45` merged (`dfc7cee0a`, no conflict). 117 files of his interface folders, 0 differ, also against his
+main fetched again at the end (MEASURED, `owner_files.sh`). No executor milestone started: X3 and X4 wait on scheduling.
+
+What his change removed, and where this track used it (READ, `git grep` at `6c962651b` and at `dfc7cee0a`): none of
+these crates named `ExtendableVolatileBytesMut`, `writes_only_between`, `ReservedBytes`, the reservation crate, `narrow`
+or `SharedVolatileBytesMut` (0 lines). Nothing called `list_cores`, `cores()`, `run_on_core` or the allocation on the
+memory. So nothing failed to build (MEASURED: check, clippy and every test at the merge, job `xw71-probe`).
+
+Every place that grows a memory, checked against "every allocation has a fixed length for its whole life":
+- `direct/implementation.rs` `Reservation`: one mapping of length and guard. Its length never changes. It is the
+  fixed-length allocation everything else builds on. No change.
+- `StoreMemory::grow_to` (a store's memory over a host memory): grows only inside the host memory's fixed length; a
+  memory type whose maximum passes it is refused when made, so `memory.grow` past the maximum gives -1 as the
+  specification says. No change.
+- `OwnMemory::grow_to` (a memory the engine makes for itself): opened more of its reservation and REFUSED any growth past
+  it, even one its type allowed. Now a growth past the reservation moves the memory: a new fixed-length reservation
+  of twice the length (or the size asked, when more; never past the type's maximum), with the same guard; the opened
+  bytes copied; the old reservation unmapped. wasmtime asks this only of a memory it lets move.
+- The executor's guest memories are host memories of `GUEST_BYTES`, and its engine sets `memory_may_move(false)`
+  (READ engine.rs:92). They never grow past their length and never move.
+
+The mechanism, and what it costs (MEASURED, `growth_cost`, fastest of 5 runs, three jobs): 16,383 growths of one page,
+to 1 GiB, each page written once.
+
+| | total | per growth | slowest growth |
+|---|---|---|---|
+| reserved whole (in place) | 28.0 to 28.3 ms | 1.71 to 1.73 µs | 4.7 µs to 154 µs |
+| one page reserved (moving) | 416 to 433 ms | 25.4 to 26.5 µs | 199 to 201 ms (the last move, 512 MiB copied) |
+
+Doubling keeps the bytes copied below twice the final size. While a move runs, both reservations are mapped.
+
+Tests (from the WebAssembly specification of `memory.grow`): a memory grown one page at a time to 9 pages gives the
+size before each time, holds zeros in each new page and keeps every byte written before; it moves exactly 4 times, at
+2, 3, 5 and 9 pages; after the last move it has 16 pages and the engine's guard. A growth past the type's maximum
+gives -1; one to it is taken. Each reservation it moved from is unmapped. A unit test gives the capacity for rows of
+maximum and size. `open` is tested directly: it refuses one byte or a page past the length.
+
+Plants (MEASURED, fresh clones of pushed commits; lists and reasons in evidence/run71/):
+- 1242 applied over every family, with the generators run again on the new code, and 20 new growth plants (H01 to
+  H21: no copy, a short or reversed copy, no opening first, every wrong move condition and capacity, a wrong guard, the
+  old reservation kept, the maximum unchecked). Every H plant is CAUGHT.
+- Survivors in all: 114. 106 are the same plants as run 70's survivors, with their reasons. 8 are new: 6 equivalent
+  (3 X plants checked over every pair of values; T223, T232; the last check's C07, a second cut). M18 and Q07 are
+  reached only when the kernel refuses mprotect(2), which no test can cause; the check stays.
+- 48 plants were first shown caught only by tests that read the process's map. Those tests ran side by side and could
+  see each other's mappings; `5015d9694` runs them one at a time. Run again: 44 caught, 4 survive (G066, X118 and Y048
+  as in run 70; X248, equivalent).
+- cargo-mutants 27.1.0: the whole of direct/implementation.rs 79 caught, 0 missed, 9 unviable; the changed lines of
+  space.rs 2 caught, 0 missed.
+
+`Space::read` now reads one part only and panics on a read that crosses a window: the loop over several parts was
+reached by nothing (the last check's C14). Every caller reads a word at an aligned address or code below `SLOTS_COVER`.
+
+BS01 and BS07: recorded as equivalent; each call keeps its own check before a callee with a `requires`.
+
+Bar at `d83499585` (job xw71-bar): META 0, FMT 0 for 6 packages, CLIPPY 0, CLIPPY_SHAPE 0, TRANS 0, TT_LIB 0, TT 0,
+RANDOM 0, CHECK 0 for 5 packages, CLIPPY_MEMORY 0, DIRECT 0, SUITE 0. At `5015d9694` (xw71-fin2): FMT, CHECK and
+CLIPPY_MEMORY 0; direct crate 16, 16, 11, 9, 2 and 14 passed (1 ignored, the cost); pointer 19; executor 1, 23, 11, 9,
+1, 26, 5, 4, 14, 22 passed, 0 failed; repeats 20 of 20 for reservation, unmapping and the direct crate. Linter pairs
+in this track's files: 55, the same as run 70's.
+
+Security: one new `unsafe` line, the marked copy between two reservations in the direct crate (14 to 15 there). No new
+dependency.
+
+## X2, 2026-12-07 evening: volatile bytes bounds as `requires`, relations between values, memories of no bytes
 
 His main `18bee0e91` merged (`7663ebe07`, no conflict). 116 files of his interface folders, 0 differ (MEASURED). No
 executor milestone started.
