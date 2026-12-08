@@ -328,7 +328,8 @@ fn copies_between_other_groups_are_refused() {
         (Format::R16Float, Format::Depth32Float),
         (Format::R32Float, Format::Depth16Unorm),
     ];
-    if b.caps().formats.uses[Format::Depth32FloatStencil8 as usize].contains(FormatUse::DEPTH_STENCIL)
+    if b.caps().formats.uses[Format::Depth32FloatStencil8 as usize]
+        .contains(FormatUse::DEPTH_STENCIL)
     {
         pairs.extend([
             (Format::Depth32FloatStencil8, Format::Depth32Float),
