@@ -2034,7 +2034,15 @@ pub fn every_format_kept_on_the_host_reads_back_what_a_pass_drew() {
             .collect::<Vec<u8>>()
             .repeat(16);
         let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
-        let t = kit::texture(&mut b, TextureDimension::D2, format, [4, 4, 1], 1, usage, false);
+        let t = kit::texture(
+            &mut b,
+            TextureDimension::D2,
+            format,
+            [4, 4, 1],
+            1,
+            usage,
+            false,
+        );
         let v = kit::target(&mut b, &t, format, 0, 0);
         b.begin_pass(&kit::pass(&v, clear.map(f32::to_bits), None));
         b.end_pass();
@@ -5252,7 +5260,11 @@ pub fn blend_blocks_webgl_cannot_draw_are_refused() {
             Some(Features::DUAL_SOURCE_BLEND),
         ),
         (
-            desc(Some((plain, component(F::OneMinusSrc1Alpha, F::Zero))), None, true),
+            desc(
+                Some((plain, component(F::OneMinusSrc1Alpha, F::Zero))),
+                None,
+                true,
+            ),
             Some(Features::DUAL_SOURCE_BLEND),
         ),
     ];
@@ -5263,12 +5275,18 @@ pub fn blend_blocks_webgl_cannot_draw_are_refused() {
         for a in alphas {
             for (src, dst) in [(c, a), (a, c)] {
                 let blend = Some((component(src, dst), plain));
-                mixed.push((desc(blend, None, true), Some(Features::BLEND_CONSTANT_ALPHA)));
+                mixed.push((
+                    desc(blend, None, true),
+                    Some(Features::BLEND_CONSTANT_ALPHA),
+                ));
             }
         }
     }
     for pair in [constants, alphas] {
-        mixed.push((desc(Some((component(pair[0], pair[1]), plain)), None, true), None));
+        mixed.push((
+            desc(Some((component(pair[0], pair[1]), plain)), None, true),
+            None,
+        ));
     }
     for (n, (desc, absent)) in cases.into_iter().chain(mixed).enumerate() {
         match (b.create_blend(&desc), absent) {
