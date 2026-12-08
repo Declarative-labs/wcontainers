@@ -94,16 +94,14 @@ pub fn text_name(text: &str) -> String {
     text.split("::").map(upper_part).collect::<Vec<_>>().join("_")
 }
 
-/// One part of a text in capitals, words apart: a leading run of two or more capitals and digits before a word
-/// (`ID3D11` of `ID3D11Device`, `DXGI` of `DXGIGetDebugInterface1`) is one word.
+/// One part of a text in capitals, words apart: a leading run of capitals and digits before a word, less the capital
+/// that starts the word, is one word (`ID3D11` of `ID3D11Device`, `DXGI` of `DXGIGetDebugInterface1`, `I` of `IUnknown`).
 fn upper_part(part: &str) -> String {
     let run = part.chars().take_while(|character| character.is_ascii_uppercase() || character.is_ascii_digit()).count();
     let before_word = part.chars().nth(run).is_some_and(|character| character.is_ascii_lowercase());
-    if run > 2 && before_word {
-        let (whole, rest) = part.split_at(run - 1);
-        return format!("{whole}_{}", snake_case(rest).to_ascii_uppercase());
-    }
-    snake_case(part).to_ascii_uppercase()
+    let (whole, rest) = part.split_at(if before_word { run.saturating_sub(1) } else { 0 });
+    let rest = snake_case(rest).to_ascii_uppercase();
+    if whole.is_empty() { rest } else { format!("{whole}_{rest}") }
 }
 
 /// The constant of an API crate's `names` module that holds a kind's text (`Texture2D` to `TEXTURE_2D_KIND`).
@@ -147,6 +145,8 @@ mod tests {
         assert_eq!(text_name("D3D11CreateDevice"), "D3D11_CREATE_DEVICE");
         assert_eq!(text_name("DXGIGetDebugInterface1"), "DXGI_GET_DEBUG_INTERFACE1");
         assert_eq!(text_name("CreateDXGIFactory2"), "CREATE_DXGI_FACTORY2");
+        // A part with no word after its capitals is written as snake_case writes it.
+        assert_eq!(text_name("D3D11"), "D_3D11");
         assert_eq!(kind_name("Texture2D"), "TEXTURE_2D_KIND");
         assert_eq!(kind_name("VideoProcessorOutputView"), "VIDEO_PROCESSOR_OUTPUT_VIEW_KIND");
     }
