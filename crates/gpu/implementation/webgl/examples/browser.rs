@@ -400,6 +400,7 @@ shared!(
     writes_into_a_drawn_16_bit_float_level_keep_their_bits,
     loads_read_every_texel_of_every_level_beside_samples,
     states_needing_a_feature_are_made_exactly_when_it_is_reported,
+    programs_compute_integer_unary_operations_and_conversions,
     depth_textures_copied_into_their_own_format_keep_every_value,
     float_texels_written_read_back_with_every_bit,
     depth_tests_and_writes_in_every_depth_format,

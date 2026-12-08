@@ -7838,6 +7838,110 @@ pub fn fragments_read_the_index_of_their_primitive<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Each invocation reads one 32-bit integer and writes eleven words: its negation, its bitwise
+/// complement as a signed and as an unsigned integer, its conversions to `u32`, to `bool`, to `f32`, the
+/// `bool`'s conversions to `f32`, `u32` and `i32`; then the integer read again after those writes into
+/// another buffer of its group, and a word of the buffer at its binding in group 1, read after it wrote
+/// its own buffer at that binding in group 0.
+const UNARY: &str = "
+@group(0) @binding(161) var<storage, read_write> ints: array<i32>;
+@group(0) @binding(162) var<storage, read_write> outs: array<u32>;
+@group(1) @binding(161) var<storage, read_write> other: array<u32>;
+@compute @workgroup_size(1) fn cs(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = ints[id.x];
+    let u = bitcast<u32>(i);
+    let at = id.x * 11u;
+    outs[at] = bitcast<u32>(-i);
+    outs[at + 1u] = bitcast<u32>(~i);
+    outs[at + 2u] = ~u;
+    outs[at + 3u] = u32(i);
+    outs[at + 4u] = select(0u, 1u, bool(i));
+    outs[at + 5u] = bitcast<u32>(f32(i));
+    outs[at + 6u] = bitcast<u32>(f32(bool(i)));
+    outs[at + 7u] = u32(bool(i));
+    outs[at + 8u] = bitcast<u32>(i32(bool(i)));
+    outs[at + 9u] = bitcast<u32>(ints[id.x]);
+    ints[id.x] = 99;
+    outs[at + 10u] = other[id.x];
+}
+";
+
+/// Programs negate, complement and convert integers and booleans as WGSL says (negation wraps, a
+/// conversion between `i32` and `u32` keeps the bits, a `bool` is whether the integer is not zero and
+/// converts to one or zero, an integer converts to the nearest `f32`), and an invocation's writes into
+/// one buffer are not read from a buffer at another binding of its group, nor at the same binding of
+/// another group. Where `COMPUTE` is declared.
+pub fn programs_compute_integer_unary_operations_and_conversions<B: Gpu>(mut b: B) {
+    if !b.caps().features.contains(Features::COMPUTE) {
+        ok(&mut b);
+        return;
+    }
+    let ints = [0i32, 1, -1, 5, -7, i32::MIN, i32::MAX, 123_456_789];
+    let n = ints.len() as u64;
+    let usage = BufferUsage::STORAGE | BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let input = buffer(&mut b, n * 4, usage);
+    let bytes: Vec<u8> = ints.iter().flat_map(|i| i.to_le_bytes()).collect();
+    b.write_buffer(&input, 0, &bytes, WriteMode::Ordered);
+    let outs = buffer(&mut b, n * 11 * 4, usage);
+    let other = buffer(&mut b, n * 4, usage);
+    let others: Vec<u32> = (0..n as u32).map(|k| 0xa5a5_0000 + k).collect();
+    let bytes: Vec<u8> = others.iter().flat_map(|w| w.to_le_bytes()).collect();
+    b.write_buffer(&other, 0, &bytes, WriteMode::Ordered);
+    let cs = shader(&mut b, UNARY, "cs", ShaderStage::Compute);
+    let program = b
+        .create_program(&Program::Compute(&cs))
+        .expect("create_program");
+    let storage = |binding, buffer: &B::Buffer, size| BindingEntry {
+        binding,
+        stages: StageSet::COMPUTE,
+        resource: BindingResource::StorageBuffer {
+            range: BufferRange {
+                buffer,
+                offset: 0,
+                size,
+            },
+            writable: true,
+        },
+    };
+    let first = b
+        .create_binding_set(&[storage(161, &input, n * 4), storage(162, &outs, n * 44)])
+        .expect("create_binding_set");
+    let second = b
+        .create_binding_set(&[storage(161, &other, n * 4)])
+        .expect("create_binding_set");
+    b.dispatch(&DispatchCall {
+        program: &program,
+        bindings: [Some(&first), Some(&second), None, None],
+        immediates: &[],
+        groups: DispatchGroups::Direct([n as u32, 1, 1]),
+    })
+    .expect("dispatch");
+    let got: Vec<u32> = read_buffer(&mut b, &outs, 0, n * 44)
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|w| u32::from_le_bytes(*w))
+        .collect();
+    for (k, &i) in ints.iter().enumerate() {
+        let truth = u32::from(i != 0);
+        let want = [
+            i.wrapping_neg() as u32,
+            !i as u32,
+            !(i as u32),
+            i as u32,
+            truth,
+            (i as f32).to_bits(),
+            f32::from(u8::from(i != 0)).to_bits(),
+            truth,
+            truth,
+            i as u32,
+            others[k],
+        ];
+        assert_eq!(&got[k * 11..k * 11 + 11], &want, "the words of {i}");
+    }
+    ok(&mut b);
+}
+
 /// Converts each word's float to a 16-bit float and back, and adds 1 to 2048 in 16-bit floats.
 const HALVES: &str = "
 enable f16;
@@ -16366,6 +16470,11 @@ macro_rules! tests {
         #[test]
         fn typeless_group_copies_keep_every_bit() {
             $crate::typeless_group_copies_keep_every_bit($value);
+        }
+
+        #[test]
+        fn programs_compute_integer_unary_operations_and_conversions() {
+            $crate::programs_compute_integer_unary_operations_and_conversions($value);
         }
 
         #[test]
