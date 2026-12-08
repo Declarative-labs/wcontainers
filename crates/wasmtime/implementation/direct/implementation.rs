@@ -48,11 +48,8 @@ const MEMORY_INDEX: u32 = u32::MIN;
 const NOT_CONFIGURED: &str = "the engine was not configured with this value's host memories";
 /// Why a host memory did not grow: past its length.
 const GROWN_PAST_LENGTH: &str = "a host memory grows only inside its length";
-/// Why a memory of the engine's own did not grow: past its type's maximum.
+/// Why an own memory did not grow: past its maximum.
 const GROWN_PAST_MAXIMUM: &str = "a memory grows only up to its maximum";
-/// How many times its capacity a memory of the engine's own takes when it moves, so the moves of a growing memory copy
-/// fewer bytes in all than twice the size it ends with.
-const MOVED_CAPACITY_FACTOR: usize = 2;
 
 /// A host memory: its reservation, shared by every store's memory over it and every view of its bytes.
 #[derive(Clone)]
@@ -84,12 +81,10 @@ struct StoreMemory {
 }
 
 /// A memory the engine asked for that is no host memory: anonymous pages opened as it grows.
-///
-/// Each reservation keeps its length for its whole life; a growth past it moves the bytes to a new one.
 struct OwnMemory {
     reservation: Reservation,
     size: usize,
-    /// The most bytes its type lets it hold; none for a type with no maximum.
+    /// The most bytes its type allows.
     maximum: Option<usize>,
 }
 
@@ -352,9 +347,7 @@ impl Reservation {
         Ok(())
     }
 
-    /// Returns a new reservation of `capacity` bytes and this one's guard, its first `copied` bytes opened and copied here.
-    ///
-    /// The caller opened this reservation's first `copied` bytes, and asks a capacity that holds them.
+    /// Returns a new reservation of `capacity` bytes and this one's guard, holding this one's first `copied` bytes, opened.
     fn moved(&self, copied: usize, capacity: usize) -> Result<Reservation, Errno> {
         let moved = Reservation::new(capacity, self.guard)?;
         moved.open(copied)?;
@@ -362,8 +355,8 @@ impl Reservation {
             unsafe_code,
             reason = "copies the opened bytes of one reservation into another, which Rust takes as raw pointers"
         )]
-        // SAFETY: two private anonymous reservations, apart, that one memory alone holds; the first `copied` bytes of each are
-        // open to reads and writes, and no other thread touches a memory while it grows, so nothing changes them meanwhile.
+        // SAFETY: two reservations apart, of one memory, the first `copied` bytes of each opened (this one's by the caller);
+        // nothing else touches a growing memory.
         unsafe {
             std::ptr::copy_nonoverlapping(self.base(), moved.base(), copied);
         }
@@ -455,8 +448,8 @@ unsafe impl LinearMemory for StoreMemory {
     reason = "wasmtime's trait for a memory the embedder made is unsafe"
 )]
 // SAFETY: `byte_size` bytes from the base are readable and writable, opened as the memory grows, and the rest of the
-// capacity and the guard after it allow nothing until then. The base moves only on a growth past the capacity, which
-// wasmtime asks only of a memory it lets move.
+// capacity and the guard after it allow nothing until then. It moves only past the capacity, which wasmtime asks only
+// of a memory that may move.
 unsafe impl LinearMemory for OwnMemory {
     fn byte_size(&self) -> usize {
         self.size
@@ -490,12 +483,10 @@ unsafe impl LinearMemory for OwnMemory {
 }
 
 impl OwnMemory {
-    /// The capacity a growth to `new_size` bytes past the reservation moves to: twice the length, inside the maximum.
+    /// Returns twice the length inside the maximum, or `new_size` when more, so all moves copy less than twice the final size.
     fn moved_capacity(&self, new_size: usize) -> usize {
-        let doubled = self
-            .reservation
-            .length
-            .saturating_mul(MOVED_CAPACITY_FACTOR);
+        let length = self.reservation.length;
+        let doubled = length.saturating_add(length);
         new_size.max(doubled.min(self.maximum.unwrap_or(usize::MAX)))
     }
 }
@@ -852,23 +843,25 @@ mod tests {
         );
     }
 
-    /// Checks each row of a maximum, a size grown to from one WebAssembly page reserved and opened, and the capacity
-    /// after, none when the growth is refused; the memory moves exactly when the size passes the page.
+    /// Checks rows of a maximum, a growth from one page reserved, and the capacity after (none: refused); it moves only past the page.
     #[test]
     fn own_memory_moves_past_its_reservation_to_twice_its_length_inside_its_maximum() {
         let page = wasm_page();
         let host_page = rustix::param::page_size();
         for (maximum, grown, capacity) in [
-            // At the reservation it stays.
             (None, page, Some(page)),
-            // Past it, to twice its length, or to the size asked when that is more.
+            // Twice its length, or the size asked when more.
             (None, page + host_page, Some(2 * page)),
             (None, 3 * page, Some(3 * page)),
             (Some(3 * page), page + 1, Some(2 * page)),
-            // Twice its length passes the maximum: to the maximum.
+            // The maximum, when twice passes it.
             (Some(page + host_page), page + 1, Some(page + host_page)),
-            (Some(page + host_page), page + host_page, Some(page + host_page)),
-            // Past the maximum, by one byte or by a page, it is refused.
+            (
+                Some(page + host_page),
+                page + host_page,
+                Some(page + host_page),
+            ),
+            // Past the maximum.
             (Some(page + host_page), page + host_page + 1, None),
             (Some(page), 2 * page, None),
         ] {

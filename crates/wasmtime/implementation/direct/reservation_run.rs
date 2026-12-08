@@ -1,15 +1,14 @@
-//! The reservations under host memories and the engine's own memories, as the process's own map shows them.
+//! The reservations under host memories and the engine's own memories, as the process's own map shows them and as they grow.
 #![cfg(target_os = "linux")]
 
 use std::os::fd::{AsFd, OwnedFd};
+use std::time::{Duration, Instant};
 
 use rustix::fs::{MemfdFlags, SealFlags};
 use wasm_encoder::{
     CodeSection, ExportKind, ExportSection, Function, FunctionSection, MemorySection, TypeSection,
     ValType,
 };
-use std::time::{Duration, Instant};
-
 use wasmtime::{Config, Engine, Instance, Memory, Store, TypedFunc};
 use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_wasmtime::{Errno, Wasmtime};
@@ -57,8 +56,7 @@ const PAGES_PARAMETER: u32 = u32::MIN;
 const GROW_FAILED: u64 = u64::MAX;
 /// The pages the moving test grows its memory to, one at a time from one.
 const MOVING_PAGES: u64 = 9;
-/// The moves a memory reserving one page makes growing one page at a time to [`MOVING_PAGES`]: each move doubles the
-/// capacity, so it moves on the growths to 2, 3, 5 and 9 pages.
+/// The moves growing one page at a time from one reserved to [`MOVING_PAGES`]: doubling, at 2, 3, 5 and 9 pages.
 const MOVES_TO_NINE_PAGES: usize = 4;
 /// The pages the cost test grows its memories to, one at a time from one: a GiB.
 const COST_PAGES: u64 = 1 << 14;
@@ -200,8 +198,7 @@ fn guard_past_the_address_space_is_refused() {
     );
 }
 
-/// Returns an engine that takes its memories from the value, reserving the bytes and a guard of one page, its memories
-/// allowed to move or not.
+/// Returns an engine that takes its memories from the value, reserving the bytes, guarding a page, letting them move or not.
 fn reserving_engine(wasmtime: &DirectWasmtime, reservation: u64, may_move: bool) -> Engine {
     let mut config = Config::new();
     config
@@ -284,8 +281,9 @@ fn mark_of(page: u64) -> u8 {
     u8::try_from(page + 1).expect("a mark fits")
 }
 
-/// A memory the engine makes for itself and lets move grows past its reservation as `memory.grow` says: each growth
-/// gives the size before, new pages hold zeros, and every byte written before a move is still there after it.
+/// A memory the engine makes for itself and lets move grows past its reservation as `memory.grow` says, keeping its bytes.
+///
+/// Each growth gives the size before, new pages hold zeros, and every byte written before a move is still there after it.
 ///
 /// <https://webassembly.github.io/spec/core/exec/instructions.html#xref-syntax-instructions-syntax-instr-memory-mathsf-memory-grow>
 #[test]
