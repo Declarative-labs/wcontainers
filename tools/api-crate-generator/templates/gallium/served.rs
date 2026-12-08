@@ -83,6 +83,11 @@ unsafe extern "C" {
     fn wc_caller_targets(context: usize, count: u32, targets: *const usize, targets_given: i32, offsets: *const u32, offsets_given: i32, output_prim: u32);
     fn wc_caller_copied(which: i32, seen: *mut i64, room: usize, seen_count: *mut usize) -> i32;
     fn wc_caller_flat_filled(which: u32, seed: u32, flat: *mut u8, room: usize) -> i32;
+    fn wc_caller_fuzz(address: usize, seed: u64, calls: u64, made: *mut u64, room: usize) -> i32;
+    fn wc_caller_reenter(context: usize, kept: usize, buffer: usize) -> i32;
+    fn wc_caller_blend(context: usize) -> usize;
+    fn wc_caller_blend_delete(context: usize, state: usize);
+    fn wc_caller_subdata_once(context: usize, buffer: usize);
 }
 
 /// The most values caller.c's stub notes in one case (its WC_SEEN_ROOM).
@@ -334,6 +339,11 @@ const PROCESS_POLL: Duration = Duration::from_millis(10);
 /// Whether it ended with success, and what it printed; a process still running at PROCESS_LIMIT is ended and told
 /// as a hang.
 fn again(arguments: &[&str], variable: &str, value: &str) -> Result<(bool, String), String> {
+    again_within(arguments, variable, value, PROCESS_LIMIT)
+}
+
+/// As `again`, with a time limit of its own.
+fn again_within(arguments: &[&str], variable: &str, value: &str, limit: Duration) -> Result<(bool, String), String> {
     let binary = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut child = Command::new(&binary).args(arguments).env(variable, value).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| error.to_string())?;
     let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
@@ -352,7 +362,7 @@ fn again(arguments: &[&str], variable: &str, value: &str) -> Result<(bool, Strin
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
             break Some(status);
         }
-        if start.elapsed() > PROCESS_LIMIT {
+        if start.elapsed() > limit {
             let _ = child.kill();
             let _ = child.wait();
             break None;
@@ -362,7 +372,7 @@ fn again(arguments: &[&str], variable: &str, value: &str) -> Result<(bool, Strin
     let text = out.join().unwrap_or_default() + &err.join().unwrap_or_default();
     match status {
         Some(status) => Ok((status.success(), format!("{status:?} {text}"))),
-        None => Ok((false, format!("no end within {PROCESS_LIMIT:?}, ended: {text}"))),
+        None => Ok((false, format!("no end within {limit:?}, ended: {text}"))),
     }
 }
 
@@ -373,12 +383,17 @@ const ALONE_VARIABLE: &str = "WCONTAINERS_GALLIUM_ALONE";
 ///
 /// This test binary is run again for that test alone, and in that process runs `body`.
 fn alone(name: &str, body: impl FnOnce()) {
+    alone_within(name, PROCESS_LIMIT, body);
+}
+
+/// As `alone`, with a time limit of its own.
+fn alone_within(name: &str, limit: Duration, body: impl FnOnce()) {
     if std::env::var(ALONE_VARIABLE).as_deref() == Ok(name) {
         body();
         println!("ALONE {name} HELD");
         return;
     }
-    let (ended_well, text) = again(&["--exact", name, "--nocapture", "--test-threads=1"], ALONE_VARIABLE, name).expect("the test's process runs");
+    let (ended_well, text) = again_within(&["--exact", name, "--nocapture", "--test-threads=1"], ALONE_VARIABLE, name, limit).expect("the test's process runs");
     assert!(ended_well && text.contains(&format!("ALONE {name} HELD")), "{name}, alone: {text}");
 }
 
@@ -394,6 +409,24 @@ fn caps_are_mesas_defaults() {
         let status = unsafe { wc_caller_caps(address) };
         println!("CAPS status {status}");
         assert_eq!(status, 0, "the screen's caps differ from Mesa's u_init_pipe_screen_caps first at byte {}", status - 2);
+    });
+}
+
+/// Where the implementation panics as it fills the caps, serve.c writes Mesa's defaults, with what the glue cannot serve
+/// false all the same: the screen holds, byte for byte, the `caps` wc_caller_caps makes of Mesa's own function.
+#[test]
+fn caps_are_mesas_defaults_where_the_implementation_panics() {
+    alone("caps_are_mesas_defaults_where_the_implementation_panics", || {
+        // The caps are the screen's ninth call (SCREEN_MADE): the eight stages' first.
+        let caps_call = SCREEN_MADE.iter().position(|name| *name == "caps").expect("the caps are asked");
+        let recording = Recording::panicking(caps_call, caps_call + 1, Drops::Quiet);
+        let log = Arc::clone(&recording.log);
+        let address = wcontainers_gallium_direct::serve::serve(recording).expect("the screen is served");
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_caps takes the address serve returned (serve.c's live struct pipe_screen), reads its capabilities and destroys it")]
+        // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+        let status = unsafe { wc_caller_caps(address) };
+        assert_eq!(log.panicked_calls(), 1, "the caps' call panicked, and only it");
+        assert_eq!(status, 0, "the screen's caps differ from Mesa's defaults with the glue's turned off, first at byte {}", status - 2);
     });
 }
 
@@ -3497,4 +3530,140 @@ fn sample_positions_are_the_standard_pattern() {
     assert_eq!(status, 0, "C's status");
     let standard: Vec<f32> = STANDARD_SAMPLE_OFFSETS.iter().flat_map(|offsets| offsets.iter()).flat_map(|(x, y)| [0.5 + f32::from(*x) / 16.0, 0.5 + f32::from(*y) / 16.0]).collect();
     assert_eq!(positions.to_vec(), standard);
+}
+
+/// The cases of caller.c's fuzzer (its WC_FUZZ_CALLS): each a call, or a few, of the served pointers.
+const FUZZ_CASES: usize = 64;
+
+/// The variable naming the fuzzing test's seeds and calls, as `seeds:calls`; without it 3 seeds of 20,000 calls.
+const FUZZ_VARIABLE: &str = "WCONTAINERS_GALLIUM_FUZZ";
+
+/// How long the fuzzing test's process may run: every seed's calls, under AddressSanitizer too.
+const FUZZ_LIMIT: Duration = Duration::from_secs(3600);
+
+/// The seeds and the calls of each the fuzzing test runs (FUZZ_VARIABLE).
+fn fuzz_runs() -> (u64, u64) {
+    let asked = std::env::var(FUZZ_VARIABLE).unwrap_or_default();
+    let mut parts = asked.split(':').map(str::parse::<u64>);
+    match (parts.next(), parts.next()) {
+        (Some(Ok(seeds)), Some(Ok(calls))) => (seeds, calls),
+        _ => (3, 20_000),
+    }
+}
+
+/// Every served pointer called at random through caller.c's fuzzer, as Mesa calls them and as it never would (keys of
+/// another context, given back or never handed out; none where a structure is asked; counts and slots past their
+/// bounds; any numbers), on a screen of the recording implementation that keeps its answers (seed 1, 4, ...), panics in
+/// a window of its calls (2, 5, ...), or panics in that window and in every drop as well (3, 6, ...). Each seed, in this
+/// test's own process: C's status 0 (each map lent bytes and a transfer together, of the resource, level and usage
+/// asked, and none for a persistent or coherent map), every case of the fuzzer called, every method of the traits
+/// reached (the recording's METHODS), the window's calls panicking, and nothing of the implementation's left alive once
+/// the screen is destroyed. Under AddressSanitizer the run also shows no memory error and no leak.
+#[test]
+fn fuzzing_reaches_every_method_and_leaves_nothing() {
+    alone_within("fuzzing_reaches_every_method_and_leaves_nothing", FUZZ_LIMIT, || {
+        let (seeds, calls) = fuzz_runs();
+        let window = usize::try_from(calls / 10).unwrap_or(usize::MAX);
+        for seed in 1..=seeds {
+            let recording = match seed % 3 {
+                1 => Recording::new(),
+                2 => Recording::panicking(window, 2 * window, Drops::Quiet),
+                _ => Recording::panicking(window, 2 * window, Drops::PanicAlone),
+            };
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).expect("the screen is served");
+            let mut made = [0_u64; FUZZ_CASES];
+            // (The window's panics, each caught by the glue, are not printed: the hook is Rust's own again before any check.)
+            let shown = std::panic::take_hook();
+            std::panic::set_hook(Box::new(|_| {}));
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_fuzz takes the address serve returned (serve.c's live struct pipe_screen), calls only that screen's pointers and destroys it, and writes at most `room` counts to `made`, ours and live for the call")]
+            // SAFETY: the address is the screen serve made just now, not yet destroyed; `made` holds FUZZ_CASES counts.
+            let status = unsafe { wc_caller_fuzz(address, seed, calls, made.as_mut_ptr(), FUZZ_CASES) };
+            std::panic::set_hook(shown);
+            assert_eq!(status, 0, "seed {seed}: caller.c's status");
+            let never: Vec<usize> = made.iter().enumerate().filter(|(_, count)| **count == 0).map(|(case, _)| case).collect();
+            assert!(never.is_empty(), "seed {seed}: the fuzzer's cases never called: {never:?}");
+            let reached: std::collections::BTreeSet<String> = log.calls().iter().map(|call| call.split(' ').next().unwrap_or_default().to_string()).collect();
+            let unreached: Vec<&str> = wcontainers_gallium_recording::METHODS.iter().copied().filter(|method| !reached.contains(*method)).collect();
+            assert!(unreached.is_empty(), "seed {seed}: methods never reached in {calls} calls: {unreached:?}");
+            if seed % 3 != 1 {
+                assert_eq!(log.panicked_calls(), window, "seed {seed}: every call of the window panicked");
+            }
+            assert_eq!(log.alive(), 0, "seed {seed}: the implementation's values left alive once the screen is destroyed");
+            println!("FUZZ seed {seed}: {calls} calls, {} reached the implementation, {} methods of {}", log.calls().len(), reached.len(), wcontainers_gallium_recording::METHODS.len());
+        }
+    });
+}
+
+/// The context, the blend state made before and the buffer the call back into the context uses (G4's test), and its
+/// status plus one (0 while it has not run).
+static REENTERED: [AtomicUsize; 4] = [AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)];
+
+/// Whether the call back is running: the calls it makes that lend memory begin `during` again, which then does nothing.
+static REENTERING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The recording's `during` for G4's test: calls back into the context it is serving (caller.c's wc_caller_reenter),
+/// once, and keeps its status.
+fn reenter(_recorded: usize) {
+    if REENTERING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let [context, kept, buffer, status] = &REENTERED;
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_reenter calls the pointers of the live context at the address the test kept, with its live blend state and resource")]
+    // SAFETY: the test kept the context, the state and the resource it made just before the call this runs inside.
+    let answered = unsafe { wc_caller_reenter(context.load(Ordering::SeqCst), kept.load(Ordering::SeqCst), buffer.load(Ordering::SeqCst)) };
+    status.store(usize::try_from(answered).unwrap_or(usize::MAX).saturating_add(1), Ordering::SeqCst);
+    REENTERING.store(false, Ordering::SeqCst);
+}
+
+/// G4: an implementation that calls back into the context it is serving while one of its calls runs (as Mesa's blitter
+/// does, a helper a driver calls) is served: no lock of the glue's is held while the implementation runs, so the nested
+/// calls end (this test's process would hang otherwise), find the objects made before (the blend state bound is that
+/// object), make, bind and give back their own, map and give back a buffer, and reach the implementation in their order
+/// inside the outer call, whose own line comes last.
+#[test]
+fn a_call_back_into_the_context_during_a_call_finds_its_objects() {
+    alone("a_call_back_into_the_context_during_a_call_finds_its_objects", || {
+        let recording = Recording::answering(Answers { during: Some(reenter), ..Answers::default() });
+        let log = Arc::clone(&recording.log);
+        let address = wcontainers_gallium_direct::serve::serve(recording).expect("the screen is served");
+        #[expect(unsafe_code, reason = "caller.c: each takes the address serve returned (serve.c's live struct pipe_screen) or the context made from it, and calls only their pointers")]
+        // SAFETY: the screen serve made just now, and the context and objects made from it here, each live until let go of below.
+        let (context, buffer, kept) = unsafe {
+            let context = wc_caller_context(address);
+            (context, wc_caller_resource(address), wc_caller_blend(context))
+        };
+        assert!(context != 0 && buffer != 0 && kept != 0, "the context, the buffer and the blend state are made");
+        let [kept_context, kept_state, kept_buffer, status] = &REENTERED;
+        kept_context.store(context, Ordering::SeqCst);
+        kept_state.store(kept, Ordering::SeqCst);
+        kept_buffer.store(buffer, Ordering::SeqCst);
+        let before = log.calls().len();
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_subdata_once writes four bytes of its own into the live resource through the live context")]
+        // SAFETY: the context and the buffer made above, both live.
+        unsafe { wc_caller_subdata_once(context, buffer) };
+        assert_eq!(status.load(Ordering::SeqCst), 1, "the call back made its state and its map (wc_caller_reenter's status 0)");
+        let calls = log.calls();
+        let inside: Vec<&str> = calls.get(before..).unwrap_or_default().iter().map(String::as_str).collect();
+        // The resource is the recording's object 0 and the blend state made before its object 1; the call back's state is
+        // 2 and its mapping 3 (objects are numbered in the order made).
+        let blend = |number: u32| format!("Object {{ kind: \"Blend\", number: {number} }}");
+        let names: Vec<&str> = inside.iter().map(|call| call.split(' ').next().unwrap_or_default()).collect();
+        assert_eq!(names, ["bind_blend_state", "create_blend_state", "bind_blend_state", "delete_blend_state", "set_blend_color", "buffer_map", "buffer_unmap", "buffer_subdata"], "the calls inside the outer call, then its own: {inside:#?}");
+        assert_eq!(inside.first().copied(), Some(format!("bind_blend_state arg1 Some({})", blend(1)).as_str()), "the state made before the call is found inside it");
+        assert_eq!(inside.get(2).copied(), Some(format!("bind_blend_state arg1 Some({})", blend(2)).as_str()), "the state made inside the call is bound as that object");
+        assert_eq!(inside.get(3).copied(), Some(format!("delete_blend_state arg1 {}", blend(2)).as_str()), "and given back");
+        let unmapped = inside.get(6).copied().unwrap_or_default();
+        assert!(unmapped.contains("written [90, "), "the byte written through the nested map reaches the implementation first: {unmapped}");
+        assert!(inside.get(7).is_some_and(|call| call.ends_with("data [1, 2, 3, 4]")), "the outer call's own bytes, last: {inside:#?}");
+        #[expect(unsafe_code, reason = "caller.c: each lets go of what the test made through the live context and screen, the screen last")]
+        // SAFETY: each is made above and let go of once, before what made it.
+        unsafe {
+            wc_caller_blend_delete(context, kept);
+            wc_caller_resource_let_go(address, buffer);
+            wc_caller_context_destroy(context);
+            wc_caller_screen_destroy(address);
+        }
+        assert_eq!(log.alive(), 0, "nothing of the implementation's left alive");
+    });
 }

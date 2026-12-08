@@ -38,6 +38,8 @@ const SHADERS: &[(&str, &str)] = &[
 /// Fields of the plain structures the trait does not carry, each with its reason (READ in p_state.h and at the
 /// callers the plan names).
 const FIELDS_LEFT_OUT: &[(&str, &str, &str)] = &[
+    ("pipe_caps", "buffer_map_persistent_coherent", "never reported, Mesa's screen holds false: a mapping lends Mesa a copy of the implementation's bytes, which reach it only at a flush or an unmap (serve.c's wc_lend), so no mapping is persistent or coherent"),
+    ("pipe_caps", "user_vertex_buffers", "never reported, Mesa's screen holds false: client memory as a vertex buffer is not carried (`pipe_vertex_buffer.buffer`'s `user`), so st/mesa uploads it into a buffer first"),
     ("pipe_resource", "screen", "the screen that made it: the glue's own, the implementation is the screen"),
     ("pipe_resource", "reference", "Mesa's count: the glue's, as every count (Role::Counts)"),
     ("pipe_resource", "__cl_space", "the padding of the EXCLUSIVE_CACHELINE macro around the count (util/u_memory.h:103): no value"),
@@ -243,6 +245,8 @@ struct Structures<'h> {
     seed: u32,
     /// How many narrow fields the filling has given a value (`filled_seeded`).
     narrow: u64,
+    /// Whether the filling is the fuzzer's (`fuzz_filled`): each field a value caller.c's fuzzer draws.
+    fuzz: bool,
 }
 
 impl Structures<'_> {
@@ -363,7 +367,8 @@ impl Structures<'_> {
         } else {
             BTreeMap::new()
         };
-        for field in table.keys() {
+        // (A field left out, FIELDS_LEFT_OUT, has its own reason: Mesa's default of it is not carried.)
+        for field in table.keys().filter(|field| left_out(structure, field).is_none()) {
             if !carried.iter().any(|(name, _)| name == field) {
                 self.unmapped.push(format!("{structure}: the default of {field}, which the structure does not carry"));
             }
@@ -396,10 +401,21 @@ pub const NARROW_SEEDS: u32 = 9;
 /// a bit-field of 8 bits or fewer, a byte) bit `seed - 1` of its number, every other field `filled`'s value. A copy that
 /// takes one field's value from another of the same structure shows in some seed.
 pub fn filled_seeded(header: &Header, name: &str, path: &str, counter: &mut u64, seed: u32) -> Result<(String, String, String), String> {
-    let mut structures = Structures { header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone(), seed, narrow: 0 };
+    let mut structures = Structures { header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone(), seed, narrow: 0, fuzz: false };
     let mut assignments = String::new();
     let (debug, rust) = structures.filled(name, path, counter, &mut assignments)?;
     Ok((assignments, debug, rust))
+}
+
+/// The C assignments that fill every field of the structure `name` at `path` with a value caller.c's fuzzer draws from
+/// its state `f` (`struct wc_fuzz`): each number and declared value any bits of its width, each flag either, each float
+/// any of `wc_fuzz_float`'s, and each count of the structure's own array from none to one past the array.
+pub fn fuzz_filled(header: &Header, name: &str, path: &str) -> Result<String, String> {
+    let mut structures = Structures { header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone(), seed: 0, narrow: 0, fuzz: true };
+    let mut assignments = String::new();
+    let mut counter = 0;
+    structures.filled(name, path, &mut counter, &mut assignments)?;
+    Ok(assignments)
 }
 
 impl Structures<'_> {
@@ -431,6 +447,27 @@ impl Structures<'_> {
         Ok((format!("{} {{ {} }}", type_name(name), parts.join(", ")), format!("{} {{ {} }}", type_name(name), rust_parts.join(", "))))
     }
 
+    /// One field (not a structure held by value) filled as the fuzzer draws it (`fuzz_filled`).
+    #[expect(clippy::too_many_arguments, reason = "the field, where it is and its shape, as `filled_value` has them")]
+    fn fuzzed(&self, structure: &str, field: &str, place: &str, element: &str, nested: Option<&str>, width: Option<u32>, assignments: &mut String) {
+        if nested.is_some() {
+            // (The color union, by its four words.)
+            for at in 0..4 {
+                let _ = writeln!(assignments, "    {place}.ui[{at}] = (uint32_t)wc_fuzz_next(f);");
+            }
+            return;
+        }
+        let length = crate::gallium_glue::COUNTS.iter().find(|(counting, count, _)| *counting == structure && *count == field).and_then(|(_, _, array)| self.header.structures.get(structure)?.iter().find(|candidate| candidate.name == *array)?.array.as_deref().and_then(|length| self.length(length)));
+        let numeric = element.trim();
+        let value = match (length, numeric) {
+            (Some(length), _) => format!("wc_fuzz_below(f, {})", length + 2),
+            (None, "f32" | "f64") => "wc_fuzz_float(f)".to_string(),
+            (None, "bool") => "wc_fuzz_bits(f, 1)".to_string(),
+            (None, _) => format!("wc_fuzz_bits(f, {})", width.or_else(|| number_bits(numeric)).unwrap_or(u8::BITS)),
+        };
+        let _ = writeln!(assignments, "    {place} = {value};");
+    }
+
     /// The Rust type carrying the declared value a field of a structure holds (`u32` or `i32`), as the header says.
     fn carrier(&self, structure: &str, field: &str) -> Option<&'static str> {
         let declared = self.header.structures.get(structure)?.iter().find(|candidate| candidate.name == field)?;
@@ -449,6 +486,10 @@ impl Structures<'_> {
                 rust_items.push(rust);
             }
             return Ok((format!("[{}]", items.join(", ")), format!("[{}]", rust_items.join(", "))));
+        }
+        if self.fuzz && nested.is_none_or(|inner| inner == "pipe_color_union") {
+            self.fuzzed(structure, field, place, element, nested, width, assignments);
+            return Ok((String::new(), String::new()));
         }
         if nested == Some("pipe_color_union") {
             // A union of four words (pipe_color_union): its words, each past every narrower type.
@@ -844,7 +885,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     header.known_numbers = values.known.clone();
     header.field_value_types = values.field_types(&header.field_families);
     let header = header;
-    let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone(), seed: 0, narrow: 0 };
+    let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone(), seed: 0, narrow: 0, fuzz: false };
     let mut screen_methods = String::new();
     let mut context_methods = String::new();
     let mut failures = Vec::new();
@@ -957,7 +998,7 @@ mod tests {
     use crate::gallium::{Entry, Role};
 
     fn structures(header: &Header) -> Structures<'_> {
-        Structures { header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone(), seed: 0, narrow: 0 }
+        Structures { header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone(), seed: 0, narrow: 0, fuzz: false }
     }
 
     /// The method of pipe_context's pointer `pointer`, declared `declaration` (a member of the structure), with `roles`.

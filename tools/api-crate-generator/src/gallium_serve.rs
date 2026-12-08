@@ -119,7 +119,8 @@ enum Served {
     /// Rust holds the implementation's mapping by a key and answers its length and strides; C allocates its transfer
     /// with the bytes lent to Mesa and as many again of its own in one allocation, and Rust copies the implementation's
     /// bytes into the lent ones before they are lent (where C could not allocate, Rust gives the mapping back at once,
-    /// unchanged). C's transfer holds a reference of the resource until the unmap.
+    /// unchanged). C's transfer holds a reference of the resource until the unmap. A persistent or coherent map
+    /// (PIPE_MAP_PERSISTENT, PIPE_MAP_COHERENT) is refused in C, reaching nothing: Mesa's bytes are a copy.
     Map,
     /// A mapping given back (`buffer_unmap`, the transfer helper's `transfer_unmap`): C copies the lent bytes into its
     /// own once (Mesa may still write the lent ones) and Rust gives the mapping back to the implementation with that copy,
@@ -1582,7 +1583,7 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
         // Rust holds none of. The transfer helper reads the resource and the box before it calls its table's map,
         // u_transfer_helper.c:370 to 372, so that map has no guard of them.)
         Served::Map => format!(
-            "static void *wc_{name}(struct pipe_context *pipe, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *box, struct pipe_transfer **out_transfer)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (!out_transfer)\n        return NULL;\n    *out_transfer = NULL;\n{}    struct {flat} flat_box;\n    {flat}_from(box, &flat_box);\n    const struct wc_lent lent = c->screen->table->{name}(c->screen->key, c->key, wc_key_of_resource(resource), level, usage, flat_box);\n    return wc_lend(c, lent, resource, level, usage, box, out_transfer);\n}}\n",
+            "static void *wc_{name}(struct pipe_context *pipe, struct pipe_resource *resource, unsigned level, unsigned usage, const struct pipe_box *box, struct pipe_transfer **out_transfer)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (!out_transfer)\n        return NULL;\n    *out_transfer = NULL;\n    /* Mesa is lent a copy of the implementation's bytes, which reach it only at a flush or an unmap: a persistent or a\n     * coherent mapping, whose bytes both sides read and write while it is mapped, is refused. */\n    if (usage & (PIPE_MAP_PERSISTENT | PIPE_MAP_COHERENT))\n        return NULL;\n{}    struct {flat} flat_box;\n    {flat}_from(box, &flat_box);\n    const struct wc_lent lent = c->screen->table->{name}(c->screen->key, c->key, wc_key_of_resource(resource), level, usage, flat_box);\n    return wc_lend(c, lent, resource, level, usage, box, out_transfer);\n}}\n",
             if structure == "u_transfer_vtbl" { "" } else { "    if (!box)\n        return NULL;\n" },
             flat = c_flat(MAPPED_STRUCTURES[0])
         ),

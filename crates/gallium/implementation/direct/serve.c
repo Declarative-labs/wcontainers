@@ -1317,6 +1317,10 @@ static void *wc_buffer_map(struct pipe_context *pipe, struct pipe_resource *reso
     if (!out_transfer)
         return NULL;
     *out_transfer = NULL;
+    /* Mesa is lent a copy of the implementation's bytes, which reach it only at a flush or an unmap: a persistent or a
+     * coherent mapping, whose bytes both sides read and write while it is mapped, is refused. */
+    if (usage & (PIPE_MAP_PERSISTENT | PIPE_MAP_COHERENT))
+        return NULL;
     if (!box)
         return NULL;
     struct wc_flat_pipe_box flat_box;
@@ -1346,6 +1350,10 @@ static void *wc_transfer_map(struct pipe_context *pipe, struct pipe_resource *re
     if (!out_transfer)
         return NULL;
     *out_transfer = NULL;
+    /* Mesa is lent a copy of the implementation's bytes, which reach it only at a flush or an unmap: a persistent or a
+     * coherent mapping, whose bytes both sides read and write while it is mapped, is refused. */
+    if (usage & (PIPE_MAP_PERSISTENT | PIPE_MAP_COHERENT))
+        return NULL;
     struct wc_flat_pipe_box flat_box;
     wc_flat_pipe_box_from(box, &flat_box);
     const struct wc_lent lent = c->screen->table->transfer_map(c->screen->key, c->key, wc_key_of_resource(resource), level, usage, flat_box);

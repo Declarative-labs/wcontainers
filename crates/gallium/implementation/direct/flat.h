@@ -161,7 +161,6 @@ struct wc_flat_pipe_caps {
     uint8_t vertex_color_unclamped;
     uint8_t vertex_color_clamped;
     uint8_t quads_follow_provoking_vertex_convention;
-    uint8_t user_vertex_buffers;
     uint8_t compute;
     uint8_t start_instance;
     uint8_t query_timestamp;
@@ -174,7 +173,6 @@ struct wc_flat_pipe_caps {
     uint8_t mixed_framebuffer_sizes;
     uint8_t vs_layer_viewport;
     uint8_t texture_gather_sm5;
-    uint8_t buffer_map_persistent_coherent;
     uint8_t fake_sw_msaa;
     uint8_t texture_query_lod;
     uint8_t sample_shading;

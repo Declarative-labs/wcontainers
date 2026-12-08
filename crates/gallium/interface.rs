@@ -1001,8 +1001,7 @@ pub struct Caps {
     pub vertex_color_clamped: bool,
     /// The `quads_follow_provoking_vertex_convention` of `pipe_caps`.
     pub quads_follow_provoking_vertex_convention: bool,
-    /// The `user_vertex_buffers` of `pipe_caps`.
-    pub user_vertex_buffers: bool,
+    // `user_vertex_buffers` is not carried: never reported, Mesa's screen holds false: client memory as a vertex buffer is not carried (`pipe_vertex_buffer.buffer`'s `user`), so st/mesa uploads it into a buffer first.
     /// The `compute` of `pipe_caps`.
     pub compute: bool,
     /// The `start_instance` of `pipe_caps`.
@@ -1027,8 +1026,7 @@ pub struct Caps {
     pub vs_layer_viewport: bool,
     /// The `texture_gather_sm5` of `pipe_caps`.
     pub texture_gather_sm5: bool,
-    /// The `buffer_map_persistent_coherent` of `pipe_caps`.
-    pub buffer_map_persistent_coherent: bool,
+    // `buffer_map_persistent_coherent` is not carried: never reported, Mesa's screen holds false: a mapping lends Mesa a copy of the implementation's bytes, which reach it only at a flush or an unmap (serve.c's wc_lend), so no mapping is persistent or coherent.
     /// The `fake_sw_msaa` of `pipe_caps`.
     pub fake_sw_msaa: bool,
     /// The `texture_query_lod` of `pipe_caps`.
@@ -1605,7 +1603,6 @@ impl Default for Caps {
             vertex_color_unclamped: false,
             vertex_color_clamped: false,
             quads_follow_provoking_vertex_convention: false,
-            user_vertex_buffers: false,
             compute: false,
             start_instance: false,
             query_timestamp: false,
@@ -1618,7 +1615,6 @@ impl Default for Caps {
             mixed_framebuffer_sizes: false,
             vs_layer_viewport: false,
             texture_gather_sm5: false,
-            buffer_map_persistent_coherent: true,
             fake_sw_msaa: false,
             texture_query_lod: false,
             sample_shading: false,

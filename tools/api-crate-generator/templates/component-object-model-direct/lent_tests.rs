@@ -57,6 +57,23 @@ mod checked_conformance {
     wcontainers_volatile_bytes_conformance::tests!(super::checked_at(super::block()));
 }
 
+/// write_bytes writes exactly the bytes given at the pointer, nothing before or past them, and refuses null.
+#[test]
+fn write_bytes_writes_exactly_its_bytes() {
+    const UNTOUCHED: u8 = 0xee;
+    let mut buffer = [UNTOUCHED; 5];
+    let given = [1_u8, 2, 3, 4];
+    #[expect(unsafe_code, reason = "the test's own buffer, standing for the C side's output bytes")]
+    // SAFETY: `buffer` holds five bytes, live and ours for the call, of which four are asked.
+    let written = unsafe { crate::pointers::write_bytes(buffer.as_mut_ptr(), &given) };
+    assert!(written, "a pointer that is not null is written");
+    assert_eq!(buffer, [1, 2, 3, 4, UNTOUCHED], "the four bytes given at the start, the byte past them untouched");
+    #[expect(unsafe_code, reason = "a null pointer standing for the C side's missing output, which write_bytes refuses before it makes a view")]
+    // SAFETY: write_bytes refuses null before any write.
+    let refused = unsafe { crate::pointers::write_bytes(core::ptr::null_mut(), &given) };
+    assert!(!refused, "a null pointer is refused");
+}
+
 /// An implementation lent the C side's bytes may ask past their end, which the trait forbids: only the bytes inside
 /// are read or written. The block is one byte longer than the view, so a write one past the end shows in it.
 #[test]
@@ -369,7 +386,7 @@ fn a_short_read_at_map_shows_zeros_past_it_never_an_earlier_lending() {
 
 #[test]
 fn a_clear_zeroes_every_byte_lent_and_no_byte_past_them() {
-    // Three whole writes of the clear's zeros and part of a fourth, in a block of 16 KiB.
+    // A length past one page and not a whole number of them, in a block of 16 KiB.
     const LENT: usize = 3 * 4096 + 100;
     const CLASS: usize = 16 << 10;
     let whole = on_an_earlier_lending(CLASS);

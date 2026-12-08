@@ -278,14 +278,12 @@ impl Shadow {
 
     /// Writes zeros over the bytes lent, so that memory whose contents the API leaves undefined (a discarding Map)
     /// shows nothing of an earlier lending, with no read of the implementation's bytes.
+    ///
+    /// One write of zeros of exactly the length lent, which `write` requires: a buffer from Rust's allocator, no longer
+    /// than the block this shadow holds, as `fill_from`'s.
     pub fn clear(&mut self) {
-        const ZEROS: [u8; 4096] = [0; 4096];
-        // Each write is cut to what is left of the bytes lent, which `write_at` requires.
-        let mut at = 0_u64;
-        while let Some(count) = fitting(self.1.len(), at, ZEROS.len()).filter(|count| *count > 0) {
-            self.1.write_at(at, &ZEROS[..count]);
-            at += count as u64;
-        }
+        let zeros = vec![0_u8; self.length()];
+        self.1.write(&zeros);
     }
 }
 

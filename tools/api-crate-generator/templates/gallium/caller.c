@@ -3,6 +3,7 @@
  * their bound). Each case returns 0 when what C sees holds; the Rust test (tests/served.rs) checks what reached the
  * implementation. Built with the direct crate's `hostile` feature only. */
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -122,6 +123,73 @@ int drmGetCap(int fd, uint64_t capability, uint64_t *value);
 
 /* FILLED */
 /* RESOURCE FILLED */
+/* The fuzzer's state (wc_caller_fuzz): its generator (splitmix64), the screen and its two contexts, and the objects it
+ * holds, each slot one of Mesa's references or none. */
+#define WC_FUZZ_SLOTS 6
+#define WC_FUZZ_STATE_KINDS 11
+struct wc_fuzz {
+    uint64_t state;
+    struct pipe_screen *screen;
+    struct pipe_context *ctx[2];
+    struct pipe_resource *resources[WC_FUZZ_SLOTS];
+    struct pipe_sampler_view *views[WC_FUZZ_SLOTS];
+    struct pipe_stream_output_target *targets[WC_FUZZ_SLOTS];
+    struct pipe_query *queries[WC_FUZZ_SLOTS];
+    struct pipe_fence_handle *fences[WC_FUZZ_SLOTS];
+    struct pipe_transfer *transfers[WC_FUZZ_SLOTS];
+    /* Whether each transfer is the transfer helper's (texture_map) or the buffer's (buffer_map). */
+    int helper[WC_FUZZ_SLOTS];
+    /* The states each context made (blend, depth stencil alpha, rasterizer, sampler, vertex elements, then the six
+     * stages' programs): keys of the glue, which a call may give again after their end, or to the other context. */
+    void *states[2][WC_FUZZ_STATE_KINDS][WC_FUZZ_SLOTS];
+    /* Keys given back, which a call gives again as Mesa never would. */
+    void *stale[WC_FUZZ_SLOTS];
+    /* Set when a map answered other than it was asked (wc_caller_fuzz's status 3). */
+    int wrong;
+};
+
+/* The next 64 bits of the fuzzer's generator. */
+static uint64_t wc_fuzz_next(struct wc_fuzz *f)
+{
+    uint64_t z = (f->state += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+}
+
+/* A number below `bound` (none for 0). */
+static unsigned wc_fuzz_below(struct wc_fuzz *f, uint64_t bound)
+{
+    return bound ? (unsigned)(wc_fuzz_next(f) % bound) : 0;
+}
+
+/* `bits` random bits (at most 64), as the widest number; small numbers, the edges and any bits, each as often. */
+static uint64_t wc_fuzz_bits(struct wc_fuzz *f, unsigned bits)
+{
+    const uint64_t mask = bits >= 64 ? ~0ull : ((1ull << bits) - 1);
+    switch (wc_fuzz_below(f, 4)) {
+    case 0:
+        return wc_fuzz_below(f, 8) & mask;
+    case 1:
+        return (wc_fuzz_below(f, 2) ? mask : mask >> 1) & mask;
+    default:
+        return wc_fuzz_next(f) & mask;
+    }
+}
+
+/* A float: zero, one, a negative, a huge one, infinity, NaN, or any bits. */
+static float wc_fuzz_float(struct wc_fuzz *f)
+{
+    union { uint32_t bits; float value; } any;
+    static const float kept[] = {0.0f, 1.0f, -2.5f, 1e30f, -1e-30f};
+    const unsigned pick = wc_fuzz_below(f, 8);
+    if (pick < 5)
+        return kept[pick];
+    any.bits = pick == 5 ? 0x7f800000u : pick == 6 ? 0x7fc00001u : (uint32_t)wc_fuzz_next(f);
+    return any.value;
+}
+
+/* FUZZ FILLED */
 /* A key no call ever handed out. */
 #define WC_NEVER_HANDED_OUT ((void *)(uintptr_t)0x7f00ff)
 
@@ -1556,7 +1624,8 @@ int wc_caller_images(uintptr_t first, uintptr_t second)
  * transfer_map), read into `seen` after the first and `numbers` after the first two, written and given back through
  * Mesa's own texture_unmap. Each transfer holds a reference of its resource until its unmap, and is in the screen's list
  * until then. Then as Mesa never would, each reaching nothing: a map with no transfer asked (by buffer_map and by
- * texture_map), no box or no resource (each asking no allocation), the second screen's buffer and texture; an unmap of no
+ * texture_map), no box or no resource, a persistent or coherent one (each asking no allocation), the second screen's
+ * buffer and texture; an unmap of no
  * transfer; a flush with no box, and one whose copy C could not allocate; a transfer of the second screen's context
  * given back through the first's (then through its own), by buffer_unmap and by texture_unmap. Then C's transfer refused (the mapping made and given back at once,
  * unchanged), and the buffer left mapped at the screen's end. 0 when every object was made and every check held, else the
@@ -1636,6 +1705,20 @@ int wc_caller_mappings(uintptr_t first, uintptr_t second, uint8_t *seen, uint64_
         transfer = (struct pipe_transfer *)&box;
         if (status == 0 && (ctx->buffer_map(ctx, NULL, 0, PIPE_MAP_READ, &box, &transfer) || transfer))
             status = 11;
+        /* A persistent or coherent map, by buffer_map and through the transfer helper by texture_map: refused, asking
+         * nothing of the implementation (Mesa is lent a copy). */
+        transfer = (struct pipe_transfer *)&box;
+        if (status == 0 && (ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_READ | PIPE_MAP_PERSISTENT, &box, &transfer) || transfer))
+            status = 24;
+        transfer = (struct pipe_transfer *)&box;
+        if (status == 0 && (ctx->buffer_map(ctx, buffer, 0, PIPE_MAP_WRITE | PIPE_MAP_COHERENT, &box, &transfer) || transfer))
+            status = 25;
+        transfer = (struct pipe_transfer *)&box;
+        if (status == 0 && (ctx->texture_map(ctx, texture, 0, PIPE_MAP_READ | PIPE_MAP_PERSISTENT, &box, &transfer) || transfer))
+            status = 26;
+        transfer = (struct pipe_transfer *)&box;
+        if (status == 0 && (ctx->texture_map(ctx, texture, 0, PIPE_MAP_WRITE | PIPE_MAP_COHERENT, &box, &transfer) || transfer))
+            status = 27;
         if (status == 0 && wc_gallium_refused_count() != 0)
             status = 12;
         wc_gallium_refuse_allocation(-1);
@@ -2305,8 +2388,10 @@ int drmGetCap(int fd, uint64_t capability, uint64_t *value)
 }
 
 /* The served screen's capabilities against Mesa's own: a reference screen given the served stages' capabilities and
- * filled by u_init_pipe_screen_caps as a driver accelerated by hardware fills it (accel 1). 0 when every byte of the
- * two `caps` is equal, else 2 plus the offset of the first that differs; the served screen is destroyed. */
+ * filled by u_init_pipe_screen_caps as a driver accelerated by hardware fills it (accel 1), with the two flags the glue
+ * cannot serve false: Mesa is lent a copy of a mapping's bytes, so no mapping is persistent or coherent, and client
+ * memory as a vertex buffer is not carried. 0 when every byte of the two `caps` is equal, else 2 plus the offset of the first
+ * that differs; the served screen is destroyed. */
 int wc_caller_caps(uintptr_t address)
 {
     struct pipe_screen *screen = (struct pipe_screen *)address;
@@ -2315,6 +2400,9 @@ int wc_caller_caps(uintptr_t address)
         return 1;
     memcpy((void *)reference->shader_caps, screen->shader_caps, sizeof screen->shader_caps);
     u_init_pipe_screen_caps(reference, 1);
+    /* (Mesa declares the screen's caps const: a driver writes them while it makes its screen, as here.) */
+    ((struct pipe_caps *)&reference->caps)->buffer_map_persistent_coherent = false;
+    ((struct pipe_caps *)&reference->caps)->user_vertex_buffers = false;
     int status = 0;
     const unsigned char *ours = (const unsigned char *)&screen->caps, *mesas = (const unsigned char *)&reference->caps;
     for (size_t at = 0; at < sizeof screen->caps; at++) {
@@ -3267,3 +3355,810 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
 }
 
 /* FLAT FILLED */
+
+/* ---- The fuzzer: every served pointer called at random, as Mesa calls it and as it never would. ---- */
+
+/* A slot of the fuzzer's, at random. */
+#define WC_FUZZ_SLOT(f) wc_fuzz_below((f), WC_FUZZ_SLOTS)
+
+/* One of the two contexts; the second only where `either`. */
+static struct pipe_context *wc_fuzz_ctx(struct wc_fuzz *f, int either)
+{
+    return f->ctx[either ? wc_fuzz_below(f, 2) : 0];
+}
+
+/* A resource the fuzzer holds, or none (a slot left empty). */
+static struct pipe_resource *wc_fuzz_resource(struct wc_fuzz *f)
+{
+    return f->resources[WC_FUZZ_SLOT(f)];
+}
+
+/* One of Mesa's references of a resource let go of, as pipe_resource_reference does. */
+static void wc_fuzz_resource_let_go(struct wc_fuzz *f, struct pipe_resource **slot)
+{
+    if (*slot)
+        resource_let_go(f->screen, *slot);
+    *slot = NULL;
+}
+
+/* A state key to give a binder or a deleter: mostly one the context made, else none, another context's, one given back
+ * already, or one never handed out (each refused by the glue as Mesa never gives them). */
+static void *wc_fuzz_key(struct wc_fuzz *f, int which, int context)
+{
+    switch (wc_fuzz_below(f, 10)) {
+    case 0:
+        return NULL;
+    case 1:
+        return f->states[!context][which][WC_FUZZ_SLOT(f)];
+    case 2:
+        return f->stale[WC_FUZZ_SLOT(f)];
+    case 3:
+        return WC_NEVER_HANDED_OUT;
+    default:
+        return f->states[context][which][WC_FUZZ_SLOT(f)];
+    }
+}
+
+/* A state made into a slot of the context's: the slot's earlier state given back first. */
+static void wc_fuzz_keep_state(struct wc_fuzz *f, int which, int context, void *made, void (*delete)(struct pipe_context *, void *))
+{
+    const unsigned slot = WC_FUZZ_SLOT(f);
+    void *earlier = f->states[context][which][slot];
+    if (earlier) {
+        delete(f->ctx[context], earlier);
+        f->stale[WC_FUZZ_SLOT(f)] = earlier;
+    }
+    f->states[context][which][slot] = made;
+}
+
+static void wc_fuzz_delete_program(struct pipe_context *ctx, void *state, int which)
+{
+    wc_caller_program_delete((uintptr_t)ctx, which, (uintptr_t)state);
+}
+
+/* The deleter of each state kind (programs by wc_caller_program_delete). */
+static void wc_fuzz_delete(struct wc_fuzz *f, int which, int context, void *state)
+{
+    struct pipe_context *ctx = f->ctx[context];
+    switch (which) {
+    case 0:
+        ctx->delete_blend_state(ctx, state);
+        break;
+    case 1:
+        ctx->delete_depth_stencil_alpha_state(ctx, state);
+        break;
+    case 2:
+        ctx->delete_rasterizer_state(ctx, state);
+        break;
+    case 3:
+        ctx->delete_sampler_state(ctx, state);
+        break;
+    case 4:
+        ctx->delete_vertex_elements_state(ctx, state);
+        break;
+    default:
+        wc_fuzz_delete_program(ctx, state, which - 5);
+        break;
+    }
+}
+
+/* Every state of a context given back, its slots emptied (before the context's end, as st/mesa does). */
+static void wc_fuzz_states_given_back(struct wc_fuzz *f, int context)
+{
+    for (int which = 0; which < WC_FUZZ_STATE_KINDS; which++) {
+        for (unsigned slot = 0; slot < WC_FUZZ_SLOTS; slot++) {
+            void *state = f->states[context][which][slot];
+            f->states[context][which][slot] = NULL;
+            if (state)
+                wc_fuzz_delete(f, which, context, state);
+        }
+    }
+}
+
+/* A box: mostly small and inside a resource, sometimes any numbers. */
+static void wc_fuzz_box(struct wc_fuzz *f, struct pipe_box *box)
+{
+    if (wc_fuzz_below(f, 4) == 0) {
+        wc_fuzz_pipe_box(f, box);
+        return;
+    }
+    memset(box, 0, sizeof *box);
+    box->x = (int32_t)wc_fuzz_below(f, 8);
+    box->y = (int32_t)wc_fuzz_below(f, 8);
+    box->width = (int32_t)wc_fuzz_below(f, 64);
+    box->height = (int32_t)wc_fuzz_below(f, 4) + 1;
+    box->depth = 1;
+}
+
+/* A slot's transfer given back through the pointer that made it (or none). */
+static void wc_fuzz_unmap(struct wc_fuzz *f, unsigned slot)
+{
+    struct pipe_transfer *transfer = f->transfers[slot];
+    f->transfers[slot] = NULL;
+    if (!transfer)
+        return;
+    if (f->helper[slot])
+        f->ctx[0]->texture_unmap(f->ctx[0], transfer);
+    else
+        f->ctx[0]->buffer_unmap(f->ctx[0], transfer);
+}
+
+/* A program of a stage made by its maker `which` (0 to 5) through a context: NIR mostly, sometimes another form or no
+ * structure, whose program the fuzzer gives back itself (the glue takes only NIR). */
+static void wc_fuzz_program(struct wc_fuzz *f, int which)
+{
+    static const int32_t stages[] = {MESA_SHADER_VERTEX, MESA_SHADER_FRAGMENT, MESA_SHADER_GEOMETRY, MESA_SHADER_TESS_CTRL, MESA_SHADER_TESS_EVAL, MESA_SHADER_COMPUTE};
+    const int context = (int)wc_fuzz_below(f, 2);
+    const int given = wc_fuzz_below(f, 8) != 0;
+    const uint32_t form = wc_fuzz_below(f, 8) ? PIPE_SHADER_IR_NIR : (uint32_t)wc_fuzz_bits(f, 32);
+    const uintptr_t program = wc_caller_program(stages[which]);
+    const uintptr_t made = wc_caller_program_create((uintptr_t)f->ctx[context], which, given, form, program, (int)wc_fuzz_below(f, 3), wc_fuzz_below(f, PIPE_MAX_SO_OUTPUTS + 2));
+    if (!given || form != PIPE_SHADER_IR_NIR)
+        wc_caller_program_free(program);
+    if (made) {
+        const unsigned slot = WC_FUZZ_SLOT(f);
+        void *earlier = f->states[context][5 + which][slot];
+        if (earlier) {
+            wc_fuzz_delete(f, 5 + which, context, earlier);
+            f->stale[WC_FUZZ_SLOT(f)] = earlier;
+        }
+        f->states[context][5 + which][slot] = (void *)made;
+    }
+}
+
+/* The number of calls the fuzzer has: each case of wc_fuzz_call. */
+#define WC_FUZZ_CALLS 64
+
+/* One call of the fuzzer's, the case `which`. */
+static void wc_fuzz_call(struct wc_fuzz *f, unsigned which)
+{
+    const int context = (int)wc_fuzz_below(f, 2);
+    struct pipe_context *ctx = f->ctx[context];
+    struct pipe_screen *screen = f->screen;
+    switch (which) {
+    case 0: {
+        /* A resource made into a slot (a buffer or a texture, small), the slot's earlier one let go of. */
+        struct pipe_resource templat;
+        filled_resource(&templat);
+        templat.target = wc_fuzz_below(f, 4) ? (wc_fuzz_below(f, 2) ? PIPE_BUFFER : PIPE_TEXTURE_2D) : (enum pipe_texture_target)wc_fuzz_below(f, PIPE_MAX_TEXTURE_TYPES + 2);
+        templat.width0 = wc_fuzz_below(f, 4) ? wc_fuzz_below(f, 256) + 1 : (uint32_t)wc_fuzz_bits(f, 32);
+        templat.height0 = (uint16_t)(wc_fuzz_below(f, 8) + 1);
+        templat.depth0 = 1;
+        templat.array_size = 1;
+        templat.last_level = (uint8_t)wc_fuzz_below(f, 3);
+        templat.bind = (unsigned)wc_fuzz_bits(f, 32);
+        /* A format of Mesa's mostly, else filled_resource's own, past them. */
+        if (wc_fuzz_below(f, 4))
+            templat.format = (enum pipe_format)wc_fuzz_below(f, PIPE_FORMAT_COUNT);
+        const unsigned slot = WC_FUZZ_SLOT(f);
+        struct pipe_resource *made = screen->resource_create(screen, wc_fuzz_below(f, 16) ? &templat : NULL);
+        wc_fuzz_resource_let_go(f, &f->resources[slot]);
+        f->resources[slot] = made;
+        break;
+    }
+    case 1: {
+        /* A slot's resource let go of through a context (resource_release) or as pipe_resource_reference does. */
+        const unsigned slot = WC_FUZZ_SLOT(f);
+        struct pipe_resource *resource = f->resources[slot];
+        f->resources[slot] = NULL;
+        if (resource && wc_fuzz_below(f, 2))
+            f->ctx[0]->resource_release(f->ctx[0], resource);
+        else if (resource)
+            resource_let_go(screen, resource);
+        else
+            f->ctx[0]->resource_release(f->ctx[0], NULL);
+        break;
+    }
+    case 2: {
+        struct pipe_blend_state state;
+        wc_fuzz_pipe_blend_state(f, &state);
+        void *made = ctx->create_blend_state(ctx, wc_fuzz_below(f, 16) ? &state : NULL);
+        if (made)
+            wc_fuzz_keep_state(f, 0, context, made, ctx->delete_blend_state);
+        break;
+    }
+    case 3:
+        ctx->bind_blend_state(ctx, wc_fuzz_key(f, 0, context));
+        break;
+    case 4: {
+        struct pipe_depth_stencil_alpha_state state;
+        wc_fuzz_pipe_depth_stencil_alpha_state(f, &state);
+        void *made = ctx->create_depth_stencil_alpha_state(ctx, wc_fuzz_below(f, 16) ? &state : NULL);
+        if (made)
+            wc_fuzz_keep_state(f, 1, context, made, ctx->delete_depth_stencil_alpha_state);
+        break;
+    }
+    case 5:
+        ctx->bind_depth_stencil_alpha_state(ctx, wc_fuzz_key(f, 1, context));
+        break;
+    case 6: {
+        struct pipe_rasterizer_state state;
+        wc_fuzz_pipe_rasterizer_state(f, &state);
+        void *made = ctx->create_rasterizer_state(ctx, wc_fuzz_below(f, 16) ? &state : NULL);
+        if (made)
+            wc_fuzz_keep_state(f, 2, context, made, ctx->delete_rasterizer_state);
+        break;
+    }
+    case 7:
+        ctx->bind_rasterizer_state(ctx, wc_fuzz_key(f, 2, context));
+        break;
+    case 8: {
+        struct pipe_sampler_state state;
+        wc_fuzz_pipe_sampler_state(f, &state);
+        void *made = ctx->create_sampler_state(ctx, wc_fuzz_below(f, 16) ? &state : NULL);
+        if (made)
+            wc_fuzz_keep_state(f, 3, context, made, ctx->delete_sampler_state);
+        break;
+    }
+    case 9: {
+        /* Samplers bound: a list of keys up to one past the bound, at a slot up to past it. */
+        void *states[PIPE_MAX_SAMPLERS + 2];
+        const unsigned count = wc_fuzz_below(f, PIPE_MAX_SAMPLERS + 2);
+        for (unsigned i = 0; i < count; i++)
+            states[i] = wc_fuzz_key(f, 3, context);
+        ctx->bind_sampler_states(ctx, (mesa_shader_stage)wc_fuzz_below(f, MESA_SHADER_STAGES + 1), wc_fuzz_below(f, PIPE_MAX_SAMPLERS + 2), count, wc_fuzz_below(f, 16) ? states : NULL);
+        break;
+    }
+    case 10: {
+        struct pipe_vertex_element elements[PIPE_MAX_ATTRIBS + 1];
+        const unsigned count = wc_fuzz_below(f, PIPE_MAX_ATTRIBS + 2);
+        for (unsigned i = 0; i < count; i++)
+            wc_fuzz_pipe_vertex_element(f, &elements[i]);
+        void *made = ctx->create_vertex_elements_state(ctx, count, wc_fuzz_below(f, 16) ? elements : NULL);
+        if (made)
+            wc_fuzz_keep_state(f, 4, context, made, ctx->delete_vertex_elements_state);
+        break;
+    }
+    case 11:
+        ctx->bind_vertex_elements_state(ctx, wc_fuzz_key(f, 4, context));
+        break;
+    case 12: {
+        /* A state of any kind given back from a slot (refused and kept by the glue when it is not the context's). */
+        const int kind = (int)wc_fuzz_below(f, WC_FUZZ_STATE_KINDS);
+        const unsigned slot = WC_FUZZ_SLOT(f);
+        void *state = f->states[context][kind][slot];
+        f->states[context][kind][slot] = NULL;
+        if (state) {
+            wc_fuzz_delete(f, kind, context, state);
+            f->stale[WC_FUZZ_SLOT(f)] = state;
+        } else {
+            wc_fuzz_delete(f, kind, context, wc_fuzz_key(f, kind, context));
+        }
+        break;
+    }
+    case 13: {
+        struct pipe_blend_color color;
+        wc_fuzz_pipe_blend_color(f, &color);
+        ctx->set_blend_color(ctx, wc_fuzz_below(f, 16) ? &color : NULL);
+        break;
+    }
+    case 14: {
+        struct pipe_stencil_ref ref;
+        wc_fuzz_pipe_stencil_ref(f, &ref);
+        ctx->set_stencil_ref(ctx, ref);
+        break;
+    }
+    case 15: {
+        struct pipe_clip_state clip;
+        wc_fuzz_pipe_clip_state(f, &clip);
+        ctx->set_clip_state(ctx, wc_fuzz_below(f, 16) ? &clip : NULL);
+        break;
+    }
+    case 16: {
+        struct pipe_poly_stipple stipple;
+        wc_fuzz_pipe_poly_stipple(f, &stipple);
+        ctx->set_polygon_stipple(ctx, wc_fuzz_below(f, 16) ? &stipple : NULL);
+        break;
+    }
+    case 17: {
+        struct pipe_scissor_state scissors[PIPE_MAX_VIEWPORTS + 2];
+        const unsigned count = wc_fuzz_below(f, PIPE_MAX_VIEWPORTS + 2);
+        for (unsigned i = 0; i < count; i++)
+            wc_fuzz_pipe_scissor_state(f, &scissors[i]);
+        ctx->set_scissor_states(ctx, wc_fuzz_below(f, PIPE_MAX_VIEWPORTS + 2), count, wc_fuzz_below(f, 16) ? scissors : NULL);
+        break;
+    }
+    case 18: {
+        struct pipe_viewport_state viewports[PIPE_MAX_VIEWPORTS + 2];
+        const unsigned count = wc_fuzz_below(f, PIPE_MAX_VIEWPORTS + 2);
+        for (unsigned i = 0; i < count; i++)
+            wc_fuzz_pipe_viewport_state(f, &viewports[i]);
+        ctx->set_viewport_states(ctx, wc_fuzz_below(f, PIPE_MAX_VIEWPORTS + 2), count, wc_fuzz_below(f, 16) ? viewports : NULL);
+        break;
+    }
+    case 19:
+        ctx->set_sample_mask(ctx, (unsigned)wc_fuzz_bits(f, 32));
+        break;
+    case 20:
+        ctx->set_patch_vertices(ctx, (uint8_t)wc_fuzz_bits(f, 8));
+        break;
+    case 21:
+        ctx->set_active_query_state(ctx, wc_fuzz_below(f, 2));
+        break;
+    case 22:
+        ctx->texture_barrier(ctx, (unsigned)wc_fuzz_bits(f, 32));
+        break;
+    case 23:
+        ctx->memory_barrier(ctx, (unsigned)wc_fuzz_bits(f, 32));
+        break;
+    case 24:
+        (void)ctx->get_device_reset_status(ctx);
+        (void)ctx->get_timestamp(ctx);
+        break;
+    case 25:
+        (void)screen->is_format_supported(screen, (enum pipe_format)wc_fuzz_bits(f, 32), (enum pipe_texture_target)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32));
+        (void)screen->get_name(screen);
+        (void)screen->get_vendor(screen);
+        (void)screen->get_device_vendor(screen);
+        break;
+    case 26: {
+        /* A view made into a slot of a resource held (or none), the slot's earlier view let go of. */
+        struct pipe_sampler_view templat;
+        filled_view(&templat, (int)wc_fuzz_below(f, 3));
+        templat.format = (enum pipe_format)wc_fuzz_bits(f, 16);
+        struct pipe_resource *resource = wc_fuzz_resource(f);
+        struct pipe_sampler_view *made = f->ctx[0]->create_sampler_view(f->ctx[0], resource, wc_fuzz_below(f, 16) ? &templat : NULL);
+        const unsigned slot = WC_FUZZ_SLOT(f);
+        if (f->views[slot])
+            view_let_go(f->ctx[0], f->views[slot]);
+        f->views[slot] = made;
+        break;
+    }
+    case 27: {
+        /* A view let go of through the context (sampler_view_release) or as pipe_sampler_view_reference does. */
+        const unsigned slot = WC_FUZZ_SLOT(f);
+        struct pipe_sampler_view *view = f->views[slot];
+        f->views[slot] = NULL;
+        if (view && wc_fuzz_below(f, 2))
+            f->ctx[0]->sampler_view_release(f->ctx[0], view);
+        else if (view)
+            view_let_go(f->ctx[0], view);
+        else
+            f->ctx[0]->sampler_view_release(f->ctx[0], NULL);
+        break;
+    }
+    case 28: {
+        struct pipe_sampler_view *views[PIPE_MAX_SHADER_SAMPLER_VIEWS + 2];
+        const unsigned count = wc_fuzz_below(f, 8) ? wc_fuzz_below(f, 8) : wc_fuzz_below(f, PIPE_MAX_SHADER_SAMPLER_VIEWS + 2);
+        for (unsigned i = 0; i < count; i++)
+            views[i] = f->views[WC_FUZZ_SLOT(f)];
+        f->ctx[0]->set_sampler_views(f->ctx[0], (mesa_shader_stage)wc_fuzz_below(f, MESA_SHADER_STAGES + 1), wc_fuzz_below(f, 4) ? wc_fuzz_below(f, 8) : (unsigned)wc_fuzz_bits(f, 32), count, wc_fuzz_below(f, 4) ? wc_fuzz_below(f, 4) : (unsigned)wc_fuzz_bits(f, 32), wc_fuzz_below(f, 16) ? views : NULL);
+        break;
+    }
+    case 29: {
+        struct pipe_framebuffer_state framebuffer;
+        filled_framebuffer(&framebuffer, wc_fuzz_resource(f), wc_fuzz_resource(f), wc_fuzz_below(f, 2), wc_fuzz_below(f, 2));
+        if (wc_fuzz_below(f, 4) == 0)
+            framebuffer.nr_cbufs = (uint8_t)wc_fuzz_below(f, PIPE_MAX_COLOR_BUFS + 1);
+        f->ctx[0]->set_framebuffer_state(f->ctx[0], wc_fuzz_below(f, 16) ? &framebuffer : NULL);
+        break;
+    }
+    case 30:
+    case 31:
+    case 32:
+    case 33:
+    case 34:
+    case 35:
+        wc_fuzz_program(f, (int)which - 30);
+        break;
+    case 36: {
+        /* A program bound by its binder (any of the six). */
+        const int stage = (int)wc_fuzz_below(f, 6);
+        wc_caller_program_bind((uintptr_t)ctx, stage, (uintptr_t)wc_fuzz_key(f, 5 + stage, context));
+        break;
+    }
+    case 37: {
+        /* A stream output target made into a slot on a resource held (or none), the slot's earlier one let go of. */
+        struct pipe_stream_output_target *made = f->ctx[0]->create_stream_output_target(f->ctx[0], wc_fuzz_resource(f), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32));
+        const unsigned slot = WC_FUZZ_SLOT(f);
+        if (f->targets[slot])
+            wc_caller_target_let_go((uintptr_t)f->ctx[0], (uintptr_t)f->targets[slot]);
+        f->targets[slot] = made;
+        break;
+    }
+    case 38: {
+        uintptr_t targets[PIPE_MAX_SO_BUFFERS + 2];
+        uint32_t offsets[PIPE_MAX_SO_BUFFERS + 2];
+        const unsigned count = wc_fuzz_below(f, PIPE_MAX_SO_BUFFERS + 2);
+        for (unsigned i = 0; i < count; i++) {
+            targets[i] = (uintptr_t)f->targets[WC_FUZZ_SLOT(f)];
+            offsets[i] = (uint32_t)wc_fuzz_bits(f, 32);
+        }
+        wc_caller_targets((uintptr_t)f->ctx[0], count, targets, wc_fuzz_below(f, 16) != 0, offsets, wc_fuzz_below(f, 2), (uint32_t)wc_fuzz_bits(f, 32));
+        break;
+    }
+    case 39: {
+        /* A draw: a list of draws, the indices a buffer held, client memory or none, and an indirect draw or not. */
+        struct pipe_draw_start_count_bias draws[4];
+        uint8_t user[64];
+        const unsigned count = wc_fuzz_below(f, 5);
+        for (unsigned i = 0; i < count; i++) {
+            draws[i].start = wc_fuzz_below(f, 4) ? wc_fuzz_below(f, 8) : (unsigned)wc_fuzz_bits(f, 32);
+            draws[i].count = wc_fuzz_below(f, 4) ? wc_fuzz_below(f, 8) : (unsigned)wc_fuzz_bits(f, 32);
+            draws[i].index_bias = (int)wc_fuzz_bits(f, 32);
+        }
+        for (unsigned i = 0; i < sizeof user; i++)
+            user[i] = (uint8_t)wc_fuzz_next(f);
+        struct wc_caller_draw draw;
+        memset(&draw, 0, sizeof draw);
+        draw.info_given = wc_fuzz_below(f, 16) != 0;
+        draw.mode = (uint32_t)wc_fuzz_below(f, 20);
+        static const uint32_t index_sizes[] = {0, 1, 2, 4};
+        draw.index_size = wc_fuzz_below(f, 8) ? index_sizes[wc_fuzz_below(f, 4)] : (uint32_t)wc_fuzz_bits(f, 16);
+        draw.primitive_restart = wc_fuzz_below(f, 2);
+        /* Client indices only within the bytes given: each draw then counts at most 8 from at most 8 (64 bytes of 4). */
+        draw.has_user_indices = draw.index_size && draw.index_size <= 4 && wc_fuzz_below(f, 2);
+        for (unsigned i = 0; draw.has_user_indices && i < count; i++) {
+            draws[i].start = wc_fuzz_below(f, 8);
+            draws[i].count = wc_fuzz_below(f, 8);
+        }
+        draw.index_bounds_valid = wc_fuzz_below(f, 2);
+        draw.increment_draw_id = wc_fuzz_below(f, 2);
+        draw.index_bias_varies = wc_fuzz_below(f, 2);
+        draw.was_line_loop = wc_fuzz_below(f, 2);
+        draw.start_instance = (uint32_t)wc_fuzz_bits(f, 32);
+        draw.instance_count = (uint32_t)wc_fuzz_bits(f, 32);
+        draw.restart_index = (uint32_t)wc_fuzz_bits(f, 32);
+        draw.min_index = (uint32_t)wc_fuzz_bits(f, 32);
+        draw.max_index = (uint32_t)wc_fuzz_bits(f, 32);
+        draw.drawid_offset = (uint32_t)wc_fuzz_bits(f, 32);
+        draw.num_draws = count;
+        draw.index = draw.has_user_indices ? (uintptr_t)user : (uintptr_t)wc_fuzz_resource(f);
+        draw.draws = count || wc_fuzz_below(f, 2) ? (uintptr_t)draws : 0;
+        draw.indirect_given = wc_fuzz_below(f, 4) == 0;
+        draw.offset = (uint32_t)wc_fuzz_bits(f, 32);
+        draw.stride = (uint32_t)wc_fuzz_bits(f, 32);
+        draw.draw_count = (uint32_t)wc_fuzz_bits(f, 32);
+        draw.indirect_draw_count_offset = (uint32_t)wc_fuzz_bits(f, 32);
+        draw.buffer = (uintptr_t)wc_fuzz_resource(f);
+        draw.indirect_draw_count = (uintptr_t)wc_fuzz_resource(f);
+        draw.count_from_stream_output = (uintptr_t)f->targets[WC_FUZZ_SLOT(f)];
+        wc_caller_draw((uintptr_t)f->ctx[0], &draw);
+        break;
+    }
+    case 40: {
+        struct pipe_blit_info info;
+        filled_blit(&info, wc_fuzz_resource(f), wc_fuzz_resource(f), (unsigned)wc_fuzz_bits(f, 6), (unsigned)wc_fuzz_bits(f, 4));
+        f->ctx[0]->blit(f->ctx[0], wc_fuzz_below(f, 16) ? &info : NULL);
+        break;
+    }
+    case 41: {
+        struct pipe_box box;
+        wc_fuzz_box(f, &box);
+        f->ctx[0]->resource_copy_region(f->ctx[0], wc_fuzz_resource(f), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), wc_fuzz_resource(f), (unsigned)wc_fuzz_bits(f, 32), wc_fuzz_below(f, 16) ? &box : NULL);
+        f->ctx[0]->flush_resource(f->ctx[0], wc_fuzz_resource(f));
+        break;
+    }
+    case 42: {
+        /* Data written into a buffer: at most the bytes the fuzzer holds, any offset. */
+        uint8_t data[64];
+        for (unsigned i = 0; i < sizeof data; i++)
+            data[i] = (uint8_t)wc_fuzz_next(f);
+        f->ctx[0]->buffer_subdata(f->ctx[0], wc_fuzz_resource(f), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), wc_fuzz_below(f, sizeof data + 1), wc_fuzz_below(f, 16) ? data : NULL);
+        break;
+    }
+    case 43: {
+        /* Data written into a texture: a box of at most 4 by 4 by 1 pixels (or blocks) of at most 32 bytes, the strides to
+         * match, and the bytes the fuzzer holds of that much. */
+        uint8_t data[4 * 4 * 32];
+        for (unsigned i = 0; i < sizeof data; i++)
+            data[i] = (uint8_t)wc_fuzz_next(f);
+        struct pipe_box box;
+        memset(&box, 0, sizeof box);
+        box.width = (int32_t)wc_fuzz_below(f, 5);
+        box.height = (int32_t)wc_fuzz_below(f, 5);
+        box.depth = (int16_t)wc_fuzz_below(f, 2);
+        f->ctx[0]->texture_subdata(f->ctx[0], wc_fuzz_resource(f), wc_fuzz_below(f, 4), (unsigned)wc_fuzz_bits(f, 32), wc_fuzz_below(f, 16) ? &box : NULL, wc_fuzz_below(f, 16) ? data : NULL, 4 * 32, sizeof data);
+        break;
+    }
+    case 44: {
+        /* A query made into a slot: one begun and ended (occlusion), one only ended (timestamp, GPU finished), or any type. */
+        static const unsigned types[] = {PIPE_QUERY_OCCLUSION_COUNTER, PIPE_QUERY_TIMESTAMP, PIPE_QUERY_GPU_FINISHED};
+        const unsigned type = wc_fuzz_below(f, 8) ? types[wc_fuzz_below(f, 3)] : (unsigned)wc_fuzz_bits(f, 32);
+        struct pipe_query *made = f->ctx[0]->create_query(f->ctx[0], type, (unsigned)wc_fuzz_bits(f, 32));
+        const unsigned slot = WC_FUZZ_SLOT(f);
+        if (f->queries[slot])
+            f->ctx[0]->destroy_query(f->ctx[0], f->queries[slot]);
+        f->queries[slot] = made;
+        break;
+    }
+    case 45:
+        (void)f->ctx[0]->begin_query(f->ctx[0], f->queries[WC_FUZZ_SLOT(f)]);
+        break;
+    case 46:
+        (void)f->ctx[0]->end_query(f->ctx[0], f->queries[WC_FUZZ_SLOT(f)]);
+        break;
+    case 47: {
+        union pipe_query_result result;
+        (void)f->ctx[0]->get_query_result(f->ctx[0], f->queries[WC_FUZZ_SLOT(f)], wc_fuzz_below(f, 2), wc_fuzz_below(f, 16) ? &result : NULL);
+        break;
+    }
+    case 48:
+        f->ctx[0]->render_condition(f->ctx[0], f->queries[WC_FUZZ_SLOT(f)], wc_fuzz_below(f, 2), (enum pipe_render_cond_flag)wc_fuzz_bits(f, 32));
+        break;
+    case 49: {
+        const unsigned slot = WC_FUZZ_SLOT(f);
+        struct pipe_query *query = f->queries[slot];
+        f->queries[slot] = NULL;
+        if (query)
+            f->ctx[0]->destroy_query(f->ctx[0], query);
+        break;
+    }
+    case 50: {
+        /* A flush, its fence into a slot (the slot's earlier one let go of first), or no fence asked. */
+        const unsigned slot = WC_FUZZ_SLOT(f);
+        screen->fence_reference(screen, &f->fences[slot], NULL);
+        f->ctx[0]->flush(f->ctx[0], wc_fuzz_below(f, 2) ? &f->fences[slot] : NULL, (unsigned)wc_fuzz_bits(f, 32));
+        break;
+    }
+    case 51: {
+        /* A fence waited on, through the context or none; another reference of it kept in another slot. */
+        const unsigned slot = WC_FUZZ_SLOT(f), other = WC_FUZZ_SLOT(f);
+        (void)screen->fence_finish(screen, wc_fuzz_below(f, 2) ? f->ctx[0] : NULL, f->fences[slot], wc_fuzz_below(f, 2) ? 0 : (uint64_t)wc_fuzz_bits(f, 64));
+        if (other != slot)
+            screen->fence_reference(screen, &f->fences[other], f->fences[slot]);
+        break;
+    }
+    case 52: {
+        struct pipe_box boxes[2];
+        wc_fuzz_box(f, &boxes[0]);
+        wc_fuzz_box(f, &boxes[1]);
+        const unsigned count = wc_fuzz_below(f, 3);
+        screen->flush_frontbuffer(screen, wc_fuzz_below(f, 2) ? f->ctx[0] : NULL, wc_fuzz_resource(f), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (void *)(uintptr_t)wc_fuzz_next(f), count, count ? boxes : NULL);
+        break;
+    }
+    case 53:
+        (void)f->ctx[0]->generate_mipmap(f->ctx[0], wc_fuzz_resource(f), (enum pipe_format)wc_fuzz_bits(f, 16), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32));
+        break;
+    case 54: {
+        struct pipe_scissor_state scissor;
+        wc_fuzz_pipe_scissor_state(f, &scissor);
+        union pipe_color_union color;
+        for (unsigned i = 0; i < 4; i++)
+            color.ui[i] = (uint32_t)wc_fuzz_next(f);
+        ctx->clear(ctx, (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (uint8_t)wc_fuzz_bits(f, 8), wc_fuzz_below(f, 2) ? &scissor : NULL, wc_fuzz_below(f, 16) ? &color : NULL, (double)wc_fuzz_float(f), (unsigned)wc_fuzz_bits(f, 32));
+        break;
+    }
+    case 55: {
+        struct pipe_surface surface;
+        filled_surface(&surface, wc_fuzz_resource(f));
+        union pipe_color_union color;
+        for (unsigned i = 0; i < 4; i++)
+            color.ui[i] = (uint32_t)wc_fuzz_next(f);
+        f->ctx[0]->clear_render_target(f->ctx[0], wc_fuzz_below(f, 16) ? &surface : NULL, wc_fuzz_below(f, 16) ? &color : NULL, (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), wc_fuzz_below(f, 2));
+        f->ctx[0]->clear_depth_stencil(f->ctx[0], wc_fuzz_below(f, 16) ? &surface : NULL, (unsigned)wc_fuzz_bits(f, 32), (double)wc_fuzz_float(f), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), (unsigned)wc_fuzz_bits(f, 32), wc_fuzz_below(f, 2));
+        break;
+    }
+    case 56: {
+        struct pipe_grid_info grid;
+        filled_grid(&grid, wc_fuzz_resource(f), wc_fuzz_resource(f));
+        grid.work_dim = (unsigned)wc_fuzz_bits(f, 32);
+        f->ctx[0]->launch_grid(f->ctx[0], wc_fuzz_below(f, 16) ? &grid : NULL);
+        break;
+    }
+    case 57: {
+        struct pipe_vertex_buffer buffers[PIPE_MAX_ATTRIBS + 2];
+        const unsigned count = wc_fuzz_below(f, 8) ? wc_fuzz_below(f, 4) : wc_fuzz_below(f, PIPE_MAX_ATTRIBS + 2);
+        for (unsigned i = 0; i < count; i++) {
+            memset(&buffers[i], 0, sizeof buffers[i]);
+            buffers[i].is_user_buffer = wc_fuzz_below(f, 8) == 0;
+            buffers[i].buffer_offset = (unsigned)wc_fuzz_bits(f, 32);
+            if (buffers[i].is_user_buffer)
+                buffers[i].buffer.user = &buffers[i];
+            else
+                buffers[i].buffer.resource = wc_fuzz_resource(f);
+        }
+        f->ctx[0]->set_vertex_buffers(f->ctx[0], count, wc_fuzz_below(f, 16) ? buffers : NULL);
+        break;
+    }
+    case 58: {
+        struct pipe_shader_buffer buffers[PIPE_MAX_SHADER_BUFFERS + 2];
+        const unsigned count = wc_fuzz_below(f, 8) ? wc_fuzz_below(f, 4) : wc_fuzz_below(f, PIPE_MAX_SHADER_BUFFERS + 2);
+        for (unsigned i = 0; i < count; i++) {
+            memset(&buffers[i], 0, sizeof buffers[i]);
+            buffers[i].buffer = wc_fuzz_resource(f);
+            buffers[i].buffer_offset = (unsigned)wc_fuzz_bits(f, 32);
+            buffers[i].buffer_size = (unsigned)wc_fuzz_bits(f, 32);
+        }
+        f->ctx[0]->set_shader_buffers(f->ctx[0], (mesa_shader_stage)wc_fuzz_below(f, MESA_SHADER_STAGES + 1), wc_fuzz_below(f, 4) ? wc_fuzz_below(f, 8) : (unsigned)wc_fuzz_bits(f, 32), count, wc_fuzz_below(f, 16) ? buffers : NULL, (unsigned)wc_fuzz_bits(f, 32));
+        break;
+    }
+    case 59: {
+        struct pipe_image_view images[PIPE_MAX_SHADER_IMAGES + 2];
+        const unsigned count = wc_fuzz_below(f, 8) ? wc_fuzz_below(f, 4) : wc_fuzz_below(f, PIPE_MAX_SHADER_IMAGES + 2);
+        for (unsigned i = 0; i < count; i++) {
+            memset(&images[i], 0, sizeof images[i]);
+            images[i].resource = wc_fuzz_resource(f);
+            images[i].format = (enum pipe_format)wc_fuzz_bits(f, 16);
+            images[i].access = (uint16_t)wc_fuzz_bits(f, 16);
+            images[i].shader_access = (uint16_t)wc_fuzz_bits(f, 16);
+            images[i].u.buf.offset = (unsigned)wc_fuzz_bits(f, 32);
+            images[i].u.buf.size = (unsigned)wc_fuzz_bits(f, 32);
+        }
+        f->ctx[0]->set_shader_images(f->ctx[0], (mesa_shader_stage)wc_fuzz_below(f, MESA_SHADER_STAGES + 1), wc_fuzz_below(f, 4) ? wc_fuzz_below(f, 8) : (unsigned)wc_fuzz_bits(f, 32), count, wc_fuzz_below(f, 4) ? wc_fuzz_below(f, 4) : (unsigned)wc_fuzz_bits(f, 32), wc_fuzz_below(f, 16) ? images : NULL);
+        break;
+    }
+    case 60: {
+        /* A constant buffer: a resource held, client memory of at most the bytes held, or none. */
+        uint8_t client[64];
+        for (unsigned i = 0; i < sizeof client; i++)
+            client[i] = (uint8_t)wc_fuzz_next(f);
+        struct pipe_constant_buffer buffer;
+        memset(&buffer, 0, sizeof buffer);
+        buffer.buffer_offset = (unsigned)wc_fuzz_bits(f, 32);
+        if (wc_fuzz_below(f, 2)) {
+            buffer.user_buffer = client;
+            buffer.buffer_size = wc_fuzz_below(f, sizeof client + 1);
+        } else {
+            buffer.buffer = wc_fuzz_resource(f);
+            buffer.buffer_size = (unsigned)wc_fuzz_bits(f, 32);
+        }
+        f->ctx[0]->set_constant_buffer(f->ctx[0], (mesa_shader_stage)wc_fuzz_below(f, MESA_SHADER_STAGES + 1), wc_fuzz_below(f, PIPE_MAX_CONSTANT_BUFFERS + 2), wc_fuzz_below(f, 16) ? &buffer : NULL);
+        break;
+    }
+    case 61: {
+        /* A map into a slot (a buffer's, or a texture's through the transfer helper), the slot's earlier one given back
+         * first; the bytes lent read and written whole. */
+        const unsigned slot = WC_FUZZ_SLOT(f);
+        wc_fuzz_unmap(f, slot);
+        struct pipe_box box;
+        wc_fuzz_box(f, &box);
+        static const unsigned usages[] = {PIPE_MAP_READ, PIPE_MAP_WRITE, PIPE_MAP_READ_WRITE, PIPE_MAP_WRITE | PIPE_MAP_DISCARD_RANGE, PIPE_MAP_READ | PIPE_MAP_PERSISTENT, PIPE_MAP_WRITE | PIPE_MAP_COHERENT};
+        const unsigned usage = wc_fuzz_below(f, 8) ? usages[wc_fuzz_below(f, 6)] : (unsigned)wc_fuzz_bits(f, 32);
+        struct pipe_resource *resource = wc_fuzz_resource(f);
+        struct pipe_transfer *transfer = NULL;
+        /* (The transfer helper reads the resource before it calls the glue, u_transfer_helper.c:370: it is given one.) */
+        const int helper = resource && wc_fuzz_below(f, 2);
+        const unsigned level = helper ? wc_fuzz_below(f, 3) : 0;
+        uint8_t *bytes = helper ? f->ctx[0]->texture_map(f->ctx[0], resource, level, usage, &box, &transfer) : f->ctx[0]->buffer_map(f->ctx[0], resource, level, usage, &box, &transfer);
+        /* Bytes and a transfer together or neither; the transfer of the resource, level and usage asked (the transfer helper
+         * clears flags of its own before it calls the glue, u_transfer_helper.c: its usage is not stated); nothing lent for
+         * a persistent or coherent map. */
+        /* (A transfer's usage is a bit-field: the usage it can hold is the one asked as the field keeps it.) */
+        struct pipe_transfer kept;
+        kept.usage = (enum pipe_map_flags)usage;
+        if (!bytes != !transfer || (transfer && (transfer->resource != resource || transfer->level != level || (!helper && transfer->usage != kept.usage))) || (bytes && (usage & (PIPE_MAP_PERSISTENT | PIPE_MAP_COHERENT)))) {
+            fprintf(stderr, "FUZZ MAP WRONG: helper %d bytes %d transfer %d resource %d level %u/%u usage %#x/%#x\n", helper, bytes != NULL, transfer != NULL, transfer ? transfer->resource == resource : -1, transfer ? transfer->level : 0, level, transfer ? transfer->usage : 0, usage);
+            f->wrong = 1;
+        }
+        if (bytes && transfer) {
+            /* The recording implementation lends its MAPPED_BYTES whatever the box. */
+            for (unsigned i = 0; i < WC_MAPPED_BYTES; i++)
+                bytes[i] = (uint8_t)(bytes[i] + 1);
+            f->transfers[slot] = transfer;
+            f->helper[slot] = helper;
+        }
+        break;
+    }
+    case 62: {
+        /* A slot's transfer flushed (through Mesa's own transfer_flush_region) and given back, or one only flushed. */
+        const unsigned slot = WC_FUZZ_SLOT(f);
+        struct pipe_box box;
+        wc_fuzz_box(f, &box);
+        if (f->transfers[slot])
+            f->ctx[0]->transfer_flush_region(f->ctx[0], f->transfers[slot], wc_fuzz_below(f, 16) ? &box : NULL);
+        if (wc_fuzz_below(f, 2))
+            wc_fuzz_unmap(f, slot);
+        break;
+    }
+    case 63: {
+        /* A new second context, and the old one's end, its states given back first, as st/mesa does; where none is made
+         * (a context the implementation refuses or panics making) the old one stays. */
+        struct pipe_context *made = screen->context_create(screen, (void *)(uintptr_t)wc_fuzz_next(f), (unsigned)wc_fuzz_bits(f, 32));
+        if (made) {
+            wc_fuzz_states_given_back(f, 1);
+            f->ctx[1]->destroy(f->ctx[1]);
+            f->ctx[1] = made;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+/* Fuzzes the screen at `address` with `calls` calls of the generator seeded by `seed`, then lets go of everything and
+ * destroys the screen. `made[i]` counts the calls of case i (up to `room` cases). 0 when both contexts were made and
+ * every map lent bytes with a transfer as asked; 2 when a context was not made; 3 when a map answered bytes without a
+ * transfer or a transfer without bytes, a transfer of another resource, level or usage, or bytes of a persistent or
+ * coherent one. */
+int wc_caller_fuzz(uintptr_t address, uint64_t seed, uint64_t calls, uint64_t *made, size_t room);
+int wc_caller_fuzz(uintptr_t address, uint64_t seed, uint64_t calls, uint64_t *made, size_t room)
+{
+    struct wc_fuzz *f = calloc(1, sizeof *f);
+    if (!f)
+        return 1;
+    f->state = seed;
+    f->screen = (struct pipe_screen *)address;
+    f->ctx[0] = f->screen->context_create(f->screen, NULL, 0);
+    f->ctx[1] = f->screen->context_create(f->screen, NULL, 0);
+    int status = f->ctx[0] && f->ctx[1] ? 0 : 2;
+    for (uint64_t call = 0; status == 0 && call < calls; call++) {
+        const unsigned which = wc_fuzz_below(f, WC_FUZZ_CALLS);
+        if (which < room)
+            made[which]++;
+        wc_fuzz_call(f, which);
+        if (f->wrong)
+            status = 3;
+    }
+    /* Everything let go of as st/mesa does at its end: transfers, the bindings' objects, states, then the contexts. */
+    for (unsigned slot = 0; f->ctx[0] && slot < WC_FUZZ_SLOTS; slot++) {
+        wc_fuzz_unmap(f, slot);
+        if (f->views[slot])
+            view_let_go(f->ctx[0], f->views[slot]);
+        if (f->targets[slot])
+            wc_caller_target_let_go((uintptr_t)f->ctx[0], (uintptr_t)f->targets[slot]);
+        if (f->queries[slot])
+            f->ctx[0]->destroy_query(f->ctx[0], f->queries[slot]);
+        f->screen->fence_reference(f->screen, &f->fences[slot], NULL);
+    }
+    for (int context = 0; context < 2; context++) {
+        if (f->ctx[context]) {
+            wc_fuzz_states_given_back(f, context);
+            f->ctx[context]->destroy(f->ctx[context]);
+        }
+    }
+    for (unsigned slot = 0; slot < WC_FUZZ_SLOTS; slot++)
+        wc_fuzz_resource_let_go(f, &f->resources[slot]);
+    f->screen->destroy(f->screen);
+    free(f);
+    return status;
+}
+
+/* G4: the implementation calling back into the context it is serving, from inside a call (as Mesa's blitter, a helper a
+ * driver calls, binds states and draws through the very context it serves): through the context at `context`, the blend
+ * state `kept` made before bound; a blend state made, bound and given back; a blend color set; and the buffer `buffer`
+ * mapped for writing, its first byte written 0x5a, and given back. 0 when the state and the map were made, else 2 for the
+ * state and 3 for the map. */
+int wc_caller_reenter(uintptr_t context, uintptr_t kept, uintptr_t buffer);
+int wc_caller_reenter(uintptr_t context, uintptr_t kept, uintptr_t buffer)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    ctx->bind_blend_state(ctx, (void *)kept);
+    void *made = made_blend(ctx);
+    if (!made)
+        return 2;
+    ctx->bind_blend_state(ctx, made);
+    ctx->delete_blend_state(ctx, made);
+    struct pipe_blend_color color;
+    memset(&color, 0, sizeof color);
+    color.color[0] = 0.5f;
+    ctx->set_blend_color(ctx, &color);
+    struct pipe_box box;
+    memset(&box, 0, sizeof box);
+    box.width = 4;
+    box.height = 1;
+    box.depth = 1;
+    struct pipe_transfer *transfer = NULL;
+    uint8_t *bytes = ctx->buffer_map(ctx, (struct pipe_resource *)buffer, 0, PIPE_MAP_WRITE, &box, &transfer);
+    if (!bytes || !transfer)
+        return 3;
+    bytes[0] = 0x5a;
+    ctx->buffer_unmap(ctx, transfer);
+    return 0;
+}
+
+/* A blend state made through the context at `context` (made_blend's), as an address; 0 for none. */
+uintptr_t wc_caller_blend(uintptr_t context);
+uintptr_t wc_caller_blend(uintptr_t context)
+{
+    return (uintptr_t)made_blend((struct pipe_context *)context);
+}
+
+/* The blend state `state` given back through the context at `context`. */
+void wc_caller_blend_delete(uintptr_t context, uintptr_t state);
+void wc_caller_blend_delete(uintptr_t context, uintptr_t state)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    ctx->delete_blend_state(ctx, (void *)state);
+}
+
+/* The bytes 1, 2, 3, 4 written at the start of the resource `buffer` through the context at `context` (buffer_subdata):
+ * a call whose client memory the recording implementation is lent, so that its `during` runs inside it. */
+void wc_caller_subdata_once(uintptr_t context, uintptr_t buffer);
+void wc_caller_subdata_once(uintptr_t context, uintptr_t buffer)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    static const uint8_t data[4] = {1, 2, 3, 4};
+    ctx->buffer_subdata(ctx, (struct pipe_resource *)buffer, PIPE_MAP_WRITE, 0, sizeof data, data);
+}

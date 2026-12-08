@@ -679,7 +679,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     let served_structures: BTreeSet<&str> = crate::gallium_serve::served_structures().into_iter().collect();
     let copied: Vec<&String> = writer.done.iter().filter(|name| !name.contains('.') && !filled_or_held(name) && served_structures.contains(name.as_str())).collect();
     let (flat_c_filled, flat_rust_filled, flat_report) = flat_filled(header, &copied)?;
-    write(direct.join("caller.c"), &format!("{HEADER_C}{}", include_str!("../templates/gallium/caller.c").replace("/* FILLED */\n", &fills_c).replace("/* CAPS FILLED */\n", &caps_c).replace("/* RESOURCE FILLED */\n", &resource_c).replace("/* PROGRAMS FILLED */\n", &programs_c).replace("/* FLAT FILLED */\n", &flat_c_filled)))?;
+    write(direct.join("caller.c"), &format!("{HEADER_C}{}", include_str!("../templates/gallium/caller.c").replace("/* FUZZ FILLED */\n", &fuzz_fills(header, &copied)?).replace("/* FILLED */\n", &fills_c).replace("/* CAPS FILLED */\n", &caps_c).replace("/* RESOURCE FILLED */\n", &resource_c).replace("/* PROGRAMS FILLED */\n", &programs_c).replace("/* FLAT FILLED */\n", &flat_c_filled)))?;
     write(direct.join("tests").join("served.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/served.rs").replace("// FILLED\n", &fills_rust).replace("// CAPS CHECKS\n", &caps_checks).replace("// RESOURCE FILLED\n", &resource_rust).replace("// PROGRAMS FILLED\n", &programs_rust).replace("// FLAT FILLED\n", &flat_rust_filled)))?;
     // The plant list goes beside the crates written, never into a crate: only source is kept in the repository.
     let plants = crate_folder.ancestors().nth(2).ok_or("the crate's folder is under <out>/crates")?.join("plants");
@@ -710,6 +710,18 @@ fn plain(name: &str, header: &Header) -> bool {
             Kind::Object(_) | Kind::Memory(_) => false,
         })
     })
+}
+
+/// For the fuzzing test: caller.c's `wc_fuzz_<structure>` for each plain structure Mesa passes (numbers and flags
+/// alone), each field a value the fuzzer draws (`gallium_interface::fuzz_filled`). Unused ones are kept: which the
+/// fuzzer's hand-written calls use is theirs.
+fn fuzz_fills(header: &Header, copied: &[&String]) -> Result<String, String> {
+    let mut c = String::from("/* Each plain structure Mesa passes filled as the fuzzer draws it (written by the generator). */\n");
+    for name in copied.iter().filter(|name| plain(name, header)) {
+        let assignments = crate::gallium_interface::fuzz_filled(header, name, "in->")?;
+        let _ = writeln!(c, "static __attribute__((unused)) void wc_fuzz_{name}(struct wc_fuzz *f, struct {name} *in)\n{{\n    memset(in, 0, sizeof *in);\n{assignments}}}\n");
+    }
+    Ok(c)
 }
 
 /// For the plain copies' test: caller.c's `wc_caller_flat_filled`, which fills each plain structure Mesa passes for a
