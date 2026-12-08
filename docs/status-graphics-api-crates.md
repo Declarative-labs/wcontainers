@@ -2784,5 +2784,10 @@ Measured on ARM64 from fresh clones (logs in wcontainers-scratch/graphics-api-cr
   mine46-lent 4, lent44-r46 13, lent-r46 20, mine38-lent-r46 11 (the run 45 lists with the plants whose text moved
   rewritten), and every run 44 and run 40 list caught.
 
-Not held to an outside reference yet: the Direct3D 11 C caller's CASES and EXPORT_NAMES (the reach test holds that
-each is reached and that only UNREACHABLE's are not, but the list is the generator's own).
+- The Direct3D 11 C caller's CASES: `direct3d_11_c_caller_cases_are_the_metadata_methods` (tests/windows.rs) reads the
+  metadata with windows-metadata's reader alone: every case is a method the metadata declares on its interface, every
+  interface with a case has each of its own methods a case once, and every interface a written trait names that declares
+  methods has cases; 192 cases for the slice and 635 for the whole glue, asserted. At bfeca9697 (fresh clone): generator
+  clippy 0, unit tests 95, Windows tests 4 of 4, plants mine46-cases 4 of 4 by name. EXPORT_NAMES is not held this way
+  yet (its 2 and 8 exports are the brief's census of d3d11.dll and dxgi.dll exports, but no test reads them from the
+  metadata).
