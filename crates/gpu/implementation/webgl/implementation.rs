@@ -1787,7 +1787,9 @@ fn copy_through_pbo<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, ex
 /// Copies a region between colour formats of one typeless group by a draw per layer that fetches
 /// each source texel and writes its bits as the destination's value ([`SlowPath::CopyThroughBuffer`],
 /// convert.rs). False when no such draw carries the two formats or the destination cannot be
-/// drawn into.
+/// drawn into. The destination is never kept on the host: copies into such a texture go through
+/// its host copy (`copy_texture_held`), and the other callers draw into textures of their own or
+/// multisampled ones.
 fn copy_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent: Extent) -> bool {
     let (from, to) = (src.texture.desc.format, dst.texture.desc.format);
     let sampler = match src.texture.target {
@@ -1859,7 +1861,6 @@ fn copy_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent
             own_draw_into(gpu, fb, rect);
         }
     }
-    changed_on_gpu(&dst.texture, 1 << dst.mip, 0);
     true
 }
 
@@ -1961,6 +1962,7 @@ fn copy_within<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent:
 
 /// Copies a region of a texture into one of the same format by `blitFramebuffer`, layer by layer:
 /// a depth or depth-stencil one, or a float one where blits keep every bit.
+/// Neither is kept on the host (`copy_texture_held` copies those through the host copy first).
 fn blit_same<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent: Extent) {
     let mask = match FORMAT_FACTS[src.texture.desc.format as usize].kind {
         FormatKind::DepthStencil => gles::DEPTH_BUFFER_BIT | gles::STENCIL_BUFFER_BIT,
@@ -1995,7 +1997,6 @@ fn blit_same<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent: E
         );
         gpu.applied.draw_framebuffer = Some(fb);
     }
-    changed_on_gpu(&dst.texture, 1 << dst.mip, 0);
 }
 
 /// Opens the write masks and the scissor for a clear or a copy, which obey them, and makes the next
