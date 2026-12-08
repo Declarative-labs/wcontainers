@@ -664,13 +664,7 @@ pub(crate) fn write_buffer_from_impl(
 ) {
     let length = data.len();
     let read = |from: u64, into: &mut [u8]| held_read(data, length, from, into);
-    write_buffer_by(
-        gpu,
-        buffer,
-        offset,
-        &WriteSource::Held(length, &read),
-        mode,
-    );
+    write_buffer_by(gpu, buffer, offset, &WriteSource::Held(length, &read), mode);
 }
 
 /// Reads into the start of `into` the bytes of `data`, `length` long by its one answer, that lie from `from` on, by one
@@ -2347,7 +2341,10 @@ mod held_tests {
 
     impl Strict {
         fn holding(bytes: &[u8]) -> Strict {
-            Strict { bytes: RefCell::new(bytes.to_vec()), asked: RefCell::new(Vec::new()) }
+            Strict {
+                bytes: RefCell::new(bytes.to_vec()),
+                asked: RefCell::new(Vec::new()),
+            }
         }
 
         /// The place of a request's first byte, failing the test where any byte lies past the end.
@@ -2355,7 +2352,10 @@ mod held_tests {
             self.asked.borrow_mut().push((offset, length));
             let held = self.bytes.borrow().len();
             let start = usize::try_from(offset).unwrap_or(usize::MAX);
-            assert!(start.checked_add(length).is_some_and(|end| end <= held), "a request of {length} at {offset} past {held}");
+            assert!(
+                start.checked_add(length).is_some_and(|end| end <= held),
+                "a request of {length} at {offset} past {held}"
+            );
             start
         }
     }
@@ -2422,16 +2422,45 @@ mod held_tests {
     #[test]
     fn a_held_write_asks_for_and_writes_only_the_bytes_that_land_inside() {
         for (at, count, after, asked) in [
-            (2, 4, vec![0xee, 0xee, 1, 2, 3, 4, 0xee, 0xee, 0xee, 0xee], vec![(2, 4)]),
-            (6, 4, vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2, 3, 4], vec![(6, 4)]),
-            (7, 3, vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2, 3], vec![(7, 3)]),
-            (8, 2, vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2], vec![(8, 2)]),
-            (9, 1, vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1], vec![(9, 1)]),
+            (
+                2,
+                4,
+                vec![0xee, 0xee, 1, 2, 3, 4, 0xee, 0xee, 0xee, 0xee],
+                vec![(2, 4)],
+            ),
+            (
+                6,
+                4,
+                vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2, 3, 4],
+                vec![(6, 4)],
+            ),
+            (
+                7,
+                3,
+                vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2, 3],
+                vec![(7, 3)],
+            ),
+            (
+                8,
+                2,
+                vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2],
+                vec![(8, 2)],
+            ),
+            (
+                9,
+                1,
+                vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1],
+                vec![(9, 1)],
+            ),
             (10, 0, vec![0xee; 10], vec![]),
             (u64::MAX, 0, vec![0xee; 10], vec![]),
         ] {
             let mut dst = Strict::holding(&[0xee; 10]);
-            assert_eq!(held_write(&mut dst, 10, at, &[1, 2, 3, 4]), count, "at {at}");
+            assert_eq!(
+                held_write(&mut dst, 10, at, &[1, 2, 3, 4]),
+                count,
+                "at {at}"
+            );
             assert_eq!(*dst.bytes.borrow(), after, "at {at}");
             assert_eq!(*dst.asked.borrow(), asked, "at {at}");
         }
