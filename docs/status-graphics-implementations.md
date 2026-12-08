@@ -3796,7 +3796,13 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - cargo-mutants 27.1.0 over the run's webgl diff at 9523c4d5e: 83 mutants, 63 caught, 14 missed, 3 unviable, 3
   timeouts. 12 of the 14 are on code removed or tested since; `probe_float_blits` replaced by true or by false survives
   on Mesa and in Chrome (FB1, FB2: every host here blits floats exactly), open.
-- Open, in order: webgl's 113 Mesa survivors on current code (83 implementation.rs, mostly state caches whose skip only
-  saves a GL call, and the k06 family seen only in Chrome; 21 shader.rs; 5 convert.rs route choices; 4 platform.rs),
-  Chrome for them; the 29 plants that did not build; the float blit probe on a host whose blits lose bits; k20; x86.
+- Chrome 155 for the first 33 survivors (all extensions): 6 CAUGHT, 27 SURVIVED. The final plants at 7b99d8764: T2,
+  T5, T6, T8 to T12, S1 to S3, H1, H3 and B1 CAUGHT on Mesa; T1, T3 and T4 survive on Mesa and are CAUGHT in Chrome;
+  H2 (drawn `rgba16snorm` read through `rgba16uint`) SURVIVED, as both twins take the same bits, so the arm is gone.
+- Suite at 658d9e82c, fresh clone (MEASURED, ARM64, gi-r46fe): webgl on Mesa 276, OpenGL ES direct 18, recording,
+  gpu and trace 715, webgpu on lavapipe 456 passed with the known 3 failed and 4 ignored, shaders 158 and 5 ignored,
+  shader converters 14; clippy, fmt and the wasm32 check exit 0; Chrome 229 passed, 0 failed, both ways (7b99d8764).
+- Open, in order: webgl's 107 survivors on current code (Mesa, less those Chrome caught; most of implementation.rs's
+  are state caches whose skip only saves a GL call), Chrome for the 74 not yet run there; the 29 plants that did not
+  build; the float blit probe on a host whose blits lose bits; k20; x86.
 
