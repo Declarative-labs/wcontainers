@@ -1747,9 +1747,9 @@ fn sizes_from_uniforms(source: String, names: &[&str]) -> String {
     for line in source.lines() {
         out.push_str(line);
         out.push('\n');
+        // `names` are the program's samplers, each declared once as a uniform.
         let declared = names.iter().find(|n| {
             line.starts_with("uniform ")
-                && line.contains("sampler")
                 && line
                     .strip_suffix(';')
                     .is_some_and(|l| l.ends_with(&format!(" {n}")))
@@ -2584,6 +2584,47 @@ mod tests {
         }
     }
 
+    /// The size and the load twin of a sampler are declared beside its uniform declaration alone,
+    /// and its sizes and loads follow the dimension declared there: a struct member of the same name
+    /// and another sampler's declaration are left as they are.
+    #[test]
+    fn sizes_and_loads_follow_the_uniform_declaration() {
+        let source = "struct S {\n    highp vec4 t;\n};\nuniform highp sampler3D other;\n\
+                      uniform highp sampler2DArray t;\n\
+                      void main() { ivec3 s = textureSize(t, 1); vec4 v = texelFetch(t, ivec3(0), 1); }\n";
+        let (out, twins) = loads_through_twins(sizes_from_uniforms(source.into(), &["t"]), &["t"]);
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[..5], source.lines().take(5).collect::<Vec<_>>()[..], "{out}");
+        assert_eq!(lines[5], "uniform highp sampler2DArray t_load;", "{out}");
+        assert!(lines.contains(&"uniform highp ivec3 t_size;"), "{out}");
+        assert_eq!(out.matches("t_size;").count(), 1, "{out}");
+        assert_eq!(out.matches(" t_load;").count(), 1, "{out}");
+        assert!(lines.contains(&"uniform highp sampler2DArray t_load;"), "{out}");
+        assert!(out.contains("_wc_size_array(t_size, 1)"), "{out}");
+        assert!(out.contains("_wc_load(t_load, ivec3(0), 1)"), "{out}");
+        assert_eq!(twins, [("t_load".to_string(), "t".to_string())]);
+    }
+
+    /// A fragment program reads a linear value only by its whole name (GLSL ES 3.00, section 3.7):
+    /// a name holding it after or before an underscore is another name, left as it is.
+    #[test]
+    fn linear_values_are_read_only_by_their_whole_name() {
+        let source = format!(
+            "smooth in vec2 {VARYING}1;\n{MAIN}\n    a = {VARYING}1 + q_{VARYING}1 + {VARYING}1_q;\n}}\n"
+        );
+        let linear = [Qualified {
+            location: 1,
+            linear: true,
+            sampling: None,
+        }];
+        let out = linear_by_w(source, naga::ShaderStage::Fragment, &linear);
+        let body = out.lines().find(|l| l.starts_with("    a = ")).expect("the read");
+        assert_eq!(
+            body,
+            format!("    a = ({CARRIED}1 * gl_FragCoord.w) + q_{VARYING}1 + {VARYING}1_q;")
+        );
+    }
+
     /// With NV_shader_noperspective_interpolation linear values are declared `noperspective` and
     /// read as they are; values sampled per sample are declared `sample` on both sides, under
     /// their directives, carried times w beside a per-sample w where they are linear too.
@@ -2671,6 +2712,18 @@ mod tests {
         );
         let plain = "#version 300 es\nvoid main() { a = 1.0 - 0.0; }\n";
         assert_eq!(opaque_float_bits(plain.into()), plain);
+        // Only whole tokens (GLSL ES 3.00, section 3.6): `-0.0` with an exponent after it is
+        // another literal, `2.-0.0` is 2.0 minus 0.0, and a name may hold `uintBitsToFloat`
+        // after an underscore.
+        for kept in [
+            "void main() { a = -0.0e1; }\n",
+            "void main() { a = -0.0E1; }\n",
+            "void main() { a = 2.-0.0; }\n",
+            "void main() { a = my_uintBitsToFloat(x); }\n",
+            "void main() { a = my_intBitsToFloat(x); }\n",
+        ] {
+            assert_eq!(opaque_float_bits(kept.into()), kept);
+        }
     }
 
     #[test]
