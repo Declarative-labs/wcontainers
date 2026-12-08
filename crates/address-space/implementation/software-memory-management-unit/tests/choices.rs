@@ -317,7 +317,7 @@ fn each_address_space_of_a_machine_has_a_capability_of_its_own() {
 
 #[test]
 fn an_address_space_made_by_new_covers_every_address() {
-    let (memory, mut core) = last_core(1);
+    let (memory, _) = last_core(1);
     let space = SoftwareAddressSpace::<View>::new(&memory).expect("an empty address space");
     assert_eq!(space.as_capability().len(), u64::MAX);
     assert_eq!(

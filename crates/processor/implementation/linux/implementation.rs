@@ -2,6 +2,8 @@
 //! the calling thread held on that CPU alone.
 // VERUS: plain builds erase the code only proofs read, so imports and arguments used by proofs alone are allowed to look unused.
 #![allow(unused_imports, unused_variables)]
+// VERUS: in plain builds verus! writes some shorthand field patterns out in full, so plain builds allow the long form.
+#![allow(non_shorthand_field_patterns)]
 use std::sync::Arc;
 use vstd::prelude::*;
 use wcontainers_address_space::AddressSpace as _;
