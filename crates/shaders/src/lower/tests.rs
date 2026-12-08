@@ -121,15 +121,25 @@ fn each_stage_takes_exactly_its_built_in_values() {
         (ir::stage::COMPUTE, SourceStage::Compute),
     ];
     let plain = VariantKey::default();
-    let mut linked = VariantKey::default();
-    linked.samples = 4;
-    linked.flags = VariantFlags::CLIP_DISTANCE | VariantFlags::CULL_DISTANCE_LINKED;
-    linked.linked.clip_distances = 2;
+    let distances = wcontainers_gpu::reflect::LinkedValues {
+        clip_distances: 2,
+        ..Default::default()
+    };
+    let linked = VariantKey {
+        samples: 4,
+        flags: VariantFlags::CLIP_DISTANCE | VariantFlags::CULL_DISTANCE_LINKED,
+        linked: distances,
+        ..Default::default()
+    };
     // The flag without distances, and distances without the flag.
-    let mut flag_only = VariantKey::default();
-    flag_only.flags = VariantFlags::CLIP_DISTANCE;
-    let mut distances_only = VariantKey::default();
-    distances_only.linked.clip_distances = 2;
+    let flag_only = VariantKey {
+        flags: VariantFlags::CLIP_DISTANCE,
+        ..Default::default()
+    };
+    let distances_only = VariantKey {
+        linked: distances,
+        ..Default::default()
+    };
     let mut taken = 0;
     for variant in [&plain, &linked, &flag_only, &distances_only] {
         for (code, stage) in stages {
@@ -181,7 +191,12 @@ fn stage_values_take_their_interpolation_kind_and_place() {
     // dxbc-spirv's mode bits (`ir/ir.h`, `InterpolationMode`): flat 1, centroid 2, sample 4,
     // no perspective 8.
     assert_eq!(
-        [interp::FLAT, interp::CENTROID, interp::SAMPLE, interp::NO_PERSPECTIVE],
+        [
+            interp::FLAT,
+            interp::CENTROID,
+            interp::SAMPLE,
+            interp::NO_PERSPECTIVE
+        ],
         [1, 2, 4, 8]
     );
     for (code, kind) in [
@@ -193,7 +208,10 @@ fn stage_values_take_their_interpolation_kind_and_place() {
             let p = Placed {
                 location: Some(3),
                 component: 1,
-                member: Basic { scalar: code, size: 2 },
+                member: Basic {
+                    scalar: code,
+                    size: 2,
+                },
                 modes,
                 system: None,
                 stream: 1,
@@ -205,8 +223,14 @@ fn stage_values_take_their_interpolation_kind_and_place() {
                 "modes {modes} scalar {code}"
             );
             assert_eq!(v.scalar, kind);
-            assert_eq!((v.register, v.location, v.component, v.mask), (3, 3, 1, 0b110));
-            assert_eq!((v.semantic.as_str(), v.semantic_index, v.stream), ("TEXCOORD", 2, 1));
+            assert_eq!(
+                (v.register, v.location, v.component, v.mask),
+                (3, 3, 1, 0b110)
+            );
+            assert_eq!(
+                (v.semantic.as_str(), v.semantic_index, v.stream),
+                ("TEXCOORD", 2, 1)
+            );
             assert_eq!(v.system, None);
             let target = stage_value("SV_Target".into(), 3, &p, true);
             assert_eq!(target.system, Some(SystemValue::Target(3)));

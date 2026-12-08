@@ -12724,8 +12724,22 @@ pub fn each_sampler_takes_its_own_minifying_and_level_filters<B: Gpu>(mut b: B) 
             reinterpret: false,
         })
         .expect("create_texture");
-    b.write_texture(&region(&t, 0, 0, 0, 0), extent(2, 1, 1), &[0, 0, 0, 255, 255, 0, 0, 255], 8, 1, WriteMode::Ordered);
-    b.write_texture(&region(&t, 1, 0, 0, 0), extent(1, 1, 1), &[200, 0, 0, 255], 4, 1, WriteMode::Ordered);
+    b.write_texture(
+        &region(&t, 0, 0, 0, 0),
+        extent(2, 1, 1),
+        &[0, 0, 0, 255, 255, 0, 0, 255],
+        8,
+        1,
+        WriteMode::Ordered,
+    );
+    b.write_texture(
+        &region(&t, 1, 0, 0, 0),
+        extent(1, 1, 1),
+        &[200, 0, 0, 255],
+        4,
+        1,
+        WriteMode::Ordered,
+    );
     let v = b
         .create_view(
             &t,
@@ -12756,7 +12770,14 @@ pub fn each_sampler_takes_its_own_minifying_and_level_filters<B: Gpu>(mut b: B) 
     });
     let set = b.create_binding_set(&entries).expect("create_binding_set");
     let n = cases.len() as u32;
-    let target = texture(&mut b, f, (n, 1), 1, 1, TextureUsage::RENDER | TextureUsage::COPY_SRC);
+    let target = texture(
+        &mut b,
+        f,
+        (n, 1),
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
     let tv = view(&mut b, &target, f);
     let p = program(
         &mut b,
@@ -12771,14 +12792,12 @@ pub fn each_sampler_takes_its_own_minifying_and_level_filters<B: Gpu>(mut b: B) 
 }
 @fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let uv = vec2<f32>(0.375, 0.5);
-    var v = textureSampleLevel(t, s3, uv, 0.25);
-    switch u32(at.x) {
-        case 0u: { v = textureSampleLevel(t, s0, uv, 0.25); }
-        case 1u: { v = textureSampleLevel(t, s1, uv, 0.25); }
-        case 2u: { v = textureSampleLevel(t, s2, uv, 0.25); }
-        default: {}
-    }
-    return v;
+    let c = u32(at.x);
+    let v0 = textureSampleLevel(t, s0, uv, 0.25);
+    let v1 = textureSampleLevel(t, s1, uv, 0.25);
+    let v2 = textureSampleLevel(t, s2, uv, 0.25);
+    let v3 = textureSampleLevel(t, s3, uv, 0.25);
+    return select(select(select(v3, v2, c == 2u), v1, c == 1u), v0, c == 0u);
 }
 ",
         "vs",
@@ -12797,7 +12816,17 @@ pub fn each_sampler_takes_its_own_minifying_and_level_filters<B: Gpu>(mut b: B) 
     b.begin_pass(&color_pass::<B>(&tv, LoadOp::Clear([0; 4])));
     b.draw(&DrawCall {
         bindings: [Some(&set), None, None, None],
-        ..call(&p, &bl, &ds, &rs, &vl, &streams, &vp, Topology::TriangleStrip, vertices(0, 4))
+        ..call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            vertices(0, 4),
+        )
     });
     b.end_pass();
     let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(n, 1, 1), 4);

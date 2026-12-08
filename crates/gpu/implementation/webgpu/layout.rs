@@ -233,7 +233,11 @@ mod tests {
             (ImageDimension::Cube, true, V::CubeArray),
         ];
         for (dim, arrayed, want) in all {
-            assert_eq!(image_dimension(dim, arrayed), want, "{dim:?} arrayed {arrayed}");
+            assert_eq!(
+                image_dimension(dim, arrayed),
+                want,
+                "{dim:?} arrayed {arrayed}"
+            );
         }
     }
 }
