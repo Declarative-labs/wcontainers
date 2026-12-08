@@ -1379,6 +1379,29 @@ mod held {
         names
     }
 
+    /// The values of the flat form's `enum wc_storage_format` but WC_FORMAT_OTHER (the default rule's value for a format
+    /// the flat form has none for, which no GLSL name gives), read from the constants file's own text (each constant
+    /// whose doc line names that enumeration): the reference IMAGE_FORMATS is held to.
+    fn storage_formats() -> std::collections::BTreeSet<u32> {
+        let lines: Vec<&str> = include_str!("../constants.rs").lines().collect();
+        lines
+            .windows(2)
+            .filter(|pair| pair[0].ends_with(" of `enum wc_storage_format`.") && !pair[0].contains("`WC_FORMAT_OTHER`"))
+            .filter_map(|pair| pair[1].split(" = ").nth(1)?.strip_suffix(';')?.parse().ok())
+            .collect()
+    }
+
+    /// IMAGE_FORMATS, which `declared_kinds_right` declares an image of each of, is every storage format of the flat form,
+    /// each once, under GLSL names each once.
+    #[test]
+    fn the_image_formats_are_the_flat_forms() {
+        let formats: std::collections::BTreeSet<u32> = crate::right::IMAGE_FORMATS.iter().map(|(_, _, format)| *format).collect();
+        let names: std::collections::BTreeSet<&str> = crate::right::IMAGE_FORMATS.iter().map(|(name, _, _)| *name).collect();
+        assert_eq!(formats, storage_formats(), "IMAGE_FORMATS against the flat form's storage formats");
+        assert_eq!(formats.len(), crate::right::IMAGE_FORMATS.len(), "a format listed twice");
+        assert_eq!(names.len(), crate::right::IMAGE_FORMATS.len(), "a GLSL name listed twice");
+    }
+
     /// METHODS, which `every_method_is_called` and the fuzzing hold reached, is every method of the trait, each once.
     #[test]
     fn the_suites_methods_are_the_traits() {

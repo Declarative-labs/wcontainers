@@ -183,7 +183,6 @@ pub fn stage_values_right<M: MesaCompiler>(compiler: M) {
     let evaluation = flat_of!(compiler, program, tess_evaluation, received_tess_evaluation_prepare, prepared_tess_evaluation_variant, CONTROL_POINTS);
     assert_eq!(generic(&evaluation, constants::VAR_INPUT, |var| var.patch), [((float, 2, false), 1), ((float, 4, true), 0)], "the evaluation inputs' (shape, patch): {}", declared(&evaluation));
     assert_eq!(position_invariant(&evaluation), Some(0), "a position not declared invariant: {}", declared(&evaluation));
-    println!("STAGE VALUES 7 checked");
 }
 
 /// A vertex program of outputs declared invariant or not (GLSL 4.50 §4.8.1), each made with no arithmetic the compiler
@@ -239,7 +238,6 @@ pub fn invariance_right<M: MesaCompiler>(compiler: M) {
     outputs.sort_unstable();
     assert_eq!(outputs, [(0, 0), (1, 0), (2, 0), (3, 1), (4, 1)], "the vertex outputs' (location, invariant): {}", declared(&vertex));
     assert_eq!(position_invariant(&vertex), Some(0), "a position not declared invariant: {}", declared(&vertex));
-    println!("INVARIANCE 6 checked");
 }
 
 /// A vertex program streaming to two buffers (GLSL 4.50 §4.4.2.1): a float at component 1 of location 2 at byte 4 of
@@ -314,7 +312,6 @@ pub fn stream_and_blend_limits_right<M: MesaCompiler>(compiler: M) {
     assert_eq!(sources, [(0, 0), (0, 1)], "the outputs' (location, blend source): {}", declared(&fragment));
     let past = BLENDING_FRAGMENT_SOURCE.replace("SECOND", "layout(location = 1, index = 1) out vec4 third;").replace("THIRD", "third = vec4(0.75);");
     assert!(refused([Some(PASSING_VERTEX_SOURCE), Some(&past), None, None, None, None]), "a second source of draw buffer 1 is refused");
-    println!("STREAM AND BLEND LIMITS 6 checked");
 }
 
 /// A fragment program writing gl_SampleMask (GLSL 4.50 §7.1.5).
@@ -385,7 +382,6 @@ void main() {
 /// passed through by no program using none; and the generic slots a fragment program reads ending after its two.
 pub fn prepared_facts_right<M: MesaCompiler>(compiler: M) {
     let compiler = &compiler;
-    let mut checked = 0;
     let fragment_facts = |source: &str| {
         let program = compiled(compiler, [Some(PASSING_VERTEX_SOURCE), Some(source), None, None, None, None]);
         let form = compiler.received_fragment_prepare(program.fragment.expect("a fragment stage"));
@@ -394,37 +390,30 @@ pub fn prepared_facts_right<M: MesaCompiler>(compiler: M) {
     assert_eq!(fragment_facts(POSITIONED_FRAGMENT_SOURCE), (true, false, false), "a fragment program reading gl_SamplePosition");
     assert_eq!(fragment_facts(MASKING_FRAGMENT_SOURCE), (false, true, false), "a fragment program writing gl_SampleMask");
     assert_eq!(fragment_facts(FETCHING_FRAGMENT_SOURCE), (false, false, true), "a fragment program fetching its target");
-    checked += 3;
     let program = compiled(compiler, [None, None, Some(UNITS_COMPUTE_SOURCE), None, None, None]);
     let form = compiler.received_compute_prepare(program.compute.expect("a compute stage"));
     assert_eq!((form.formatless_images, form.integer_sampled_units), (1 << 1, (1 << 1) | (1 << 2)), "the formatless image units and the integer sampled units");
     assert_eq!((form.named_layer, form.generic_end, form.geometry_vertices_out, form.control_points_out, form.makes_points, form.passes_through), (u32::MAX, 0, 0, 0, false, false), "a compute program");
-    checked += 1;
     for (output, layer, named, points) in [("points", "gl_Layer = 2;", 1, true), ("line_strip", "", u32::MAX, false)] {
         let source = LAYERED_GEOMETRY_SOURCE.replace("OUTPUT", output).replace("LAYER", layer);
         let program = compiled(compiler, [Some(PASSING_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, Some(&source), None, None]);
         let form = compiler.received_geometry_prepare(program.geometry.expect("a geometry stage"));
         assert_eq!((form.named_layer, form.geometry_vertices_out, form.control_points_out, form.makes_points), (named, 5, 0, points), "a geometry program of {output} out, {layer:?}");
-        checked += 1;
     }
     let sources: Sources<'_> = [Some(PASSING_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, None, Some(PATCH_CONTROL_SOURCE), Some(PATCH_EVALUATION_SOURCE)];
     let program = compiled(compiler, sources);
     let form = compiler.received_tess_control_prepare(program.tess_control.expect("a control stage"));
     assert_eq!((form.geometry_vertices_out, form.control_points_out, form.makes_points), (0, CONTROL_POINTS, false), "the control program");
-    checked += 1;
     for (layout, points) in [("triangles", false), ("triangles, point_mode", true)] {
         let evaluation = PATCH_EVALUATION_SOURCE.replace("layout(triangles) in;", &format!("layout({layout}) in;"));
         let program = compiled(compiler, [Some(PASSING_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, None, Some(PATCH_CONTROL_SOURCE), Some(&evaluation)]);
         let form = compiler.received_tess_evaluation_prepare(program.tess_evaluation.expect("an evaluation stage"));
         assert_eq!((form.makes_points, form.passes_through, form.control_points_out), (points, false, 0), "an evaluation program of {layout}");
         assert!(form.pass_through.iter().all(Option::is_none), "no pass-through program for one using no storage");
-        checked += 1;
     }
     let program = compiled(compiler, [Some(QUALIFIED_VERTEX_SOURCE), Some(QUALIFIED_FRAGMENT_SOURCE), None, None, None, None]);
     let form = compiler.received_fragment_prepare(program.fragment.expect("a fragment stage"));
     assert_eq!((form.generic_end, form.makes_points, form.passes_through), (6, false, false), "the fragment program reading locations 0 to 5");
-    checked += 1;
-    println!("PREPARED FACTS {checked} checked");
 }
 
 /// A vertex program with a name of each kind: attributes (one read in full, a matrix of which only the second column is
@@ -510,7 +499,6 @@ pub fn names_right<M: MesaCompiler>(compiler: M) {
     ];
     expected.sort();
     assert_eq!(names, expected, "the vertex stage's names: (kind, name, type, interpolation, at, count, element)");
-    println!("NAMES {} checked", expected.len());
 }
 
 /// A compute program with a uniform block and a storage block.
@@ -568,7 +556,6 @@ pub fn binding_strides_right<M: MesaCompiler>(compiler: M) {
     // (The image is of the storage kind too, at binding 1; the block at 2.)
     let storage: Vec<(u32, u32)> = common.bindings.iter().filter(|binding| binding.kind == constants::SLOT_STORAGE).map(|binding| (binding.binding, binding.stride)).collect();
     assert_eq!(storage, [(1, 0), (2, 16)], "spirv/kinds.spv's image (no stride) and storage block (its size): {:?}", common.bindings);
-    println!("BINDING STRIDES 4 checked");
 }
 
 /// A vertex program writing no point size.
@@ -616,7 +603,6 @@ pub fn squares_sized_right<M: MesaCompiler>(compiler: M) {
         let squares = compiler.prepared_vertex_points_as_squares(&prepared, 1, 8.0);
         assert_eq!(squares.sized, sized, "squares of a vertex program {}", if sized { "writing a point size" } else { "writing none, before a geometry program" });
     }
-    println!("SQUARES SIZED 2 checked");
 }
 
 /// spirv/streams.geom, compiled: two outputs, location 0 on stream 0 and location 1 on stream 1.
@@ -711,5 +697,4 @@ pub fn flat_layout_right<M: MesaCompiler>(compiler: M) {
     let mut streams: Vec<(u32, u32)> = geometry.vars.iter().filter(|var| var.mode == constants::VAR_OUTPUT && var.builtin == constants::BUILTIN_NONE).map(|var| (var.location, var.stream)).collect();
     streams.sort_unstable();
     assert_eq!(streams, [(0, 0), (1, 1)], "spirv/streams.spv's outputs' (location, stream): {}", declared(&geometry));
-    println!("FLAT LAYOUT 9 checked");
 }

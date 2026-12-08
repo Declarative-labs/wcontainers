@@ -82,9 +82,19 @@ const POSITION: [f32; 4] = [0.25, 0.5, 0.75, 2.0];
 /// Its point size.
 const POINT_SIZE: f32 = 6.0;
 
-/// The float texture's one colour and the integer texture's levels (8x8 down to 1x1).
+/// The float texture's one colour.
 const COLOUR: [f32; 4] = [0.125, 0.25, 0.375, 0.5];
-const LEVELS: [[u32; 3]; 4] = [[8, 8, 1], [4, 4, 1], [2, 2, 1], [1, 1, 1]];
+/// The textures' first level: 8x8.
+const FIRST_LEVEL: [u32; 3] = [8, 8, 1];
+
+/// The textures' levels: the first, then each half the one before on every side (at least 1), down to 1x1.
+fn levels() -> Vec<[u32; 3]> {
+    let mut levels = vec![FIRST_LEVEL];
+    while let Some(last) = levels.last().copied().filter(|last| *last != [1, 1, 1]) {
+        levels.push(last.map(|side| (side / 2).max(1)));
+    }
+    levels
+}
 /// What an integer texture a nearest sampler does not reach answers (a sample left as the program wrote it).
 const SAMPLED_AS_WRITTEN: Words = [9999, 9998, 9997, 9996];
 
@@ -140,8 +150,8 @@ const BLOCK_BUFFER: u32 = 1;
 fn sampling_given(made: &Made, set: u32, at: [f32; 2], lod: f32) -> Given {
     let mut given = Given::default();
     given.buffers.insert(placed(made, set, constants::SLOT_UNIFORM, BLOCK_BUFFER), vec![at[0].to_bits(), at[1].to_bits(), lod.to_bits(), 0]);
-    given.textures.insert(placed(made, set, constants::SLOT_TEXTURE, 0), Texture { sizes: LEVELS.to_vec(), integer: false, colour: COLOUR.map(f32::to_bits) });
-    given.textures.insert(placed(made, set, constants::SLOT_TEXTURE, 1), Texture { sizes: LEVELS.to_vec(), integer: true, colour: SAMPLED_AS_WRITTEN });
+    given.textures.insert(placed(made, set, constants::SLOT_TEXTURE, 0), Texture { sizes: levels(), integer: false, colour: COLOUR.map(f32::to_bits) });
+    given.textures.insert(placed(made, set, constants::SLOT_TEXTURE, 1), Texture { sizes: levels(), integer: true, colour: SAMPLED_AS_WRITTEN });
     given
 }
 
@@ -224,7 +234,6 @@ pub fn transforms_right<M: MesaCompiler>(compiler: M) {
     let prepared = compiler.received_vertex_prepare(program.vertex.expect("a vertex stage")).shader.expect("prepared");
     let squares = compiler.prepared_vertex_points_as_squares(&prepared, 1, 64.0);
     let before = squares.before.expect("the program writes a point size: a copy drawn before the squares");
-    let mut checked = 0;
     for transform in transforms() {
         let mut changed = settings();
         changed.transform = transform.clone();
@@ -234,7 +243,6 @@ pub fn transforms_right<M: MesaCompiler>(compiler: M) {
             let flat = variant.flat.as_ref().expect("a flat form");
             let (outputs, _) = run(flat, &sampling_given(&variant, 0, [0.5, 0.5], 0.0));
             assert_transformed(method, &outputs, &transform);
-            checked += 1;
         }
         // The key's transform alone: the program made is the plain one, its key that of the transformed program.
         let mut keyed = settings();
@@ -249,7 +257,6 @@ pub fn transforms_right<M: MesaCompiler>(compiler: M) {
         assert_transformed("made_variant (key transform alone)", &outputs, &no_transform());
         let made_whole = made(compiler, compiler.made_variant(&before, changed, &[], &[]));
         assert!(made_alone.key == made_whole.key, "made_variant: the key under key_transform {transform:?} is the key of the program made with it");
-        checked += 2;
     }
     // A geometry program's variant: each vertex it emits transformed.
     let geometry_program = compiled(compiler, [Some(POINTS_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, Some(TWO_POINTS_GEOMETRY_SOURCE), None, None]);
@@ -264,9 +271,7 @@ pub fn transforms_right<M: MesaCompiler>(compiler: M) {
         assert_eq!(emitted.len(), 2, "prepared_geometry_variant: two points emitted");
         // The second copy is at the input moved by (1, 1): the sampling program's position; its size the input's w.
         assert_transformed_sized("prepared_geometry_variant", &emitted[1], &transform, POSITION[3]);
-        checked += 1;
     }
-    println!("TRANSFORMS {checked} checked");
 }
 
 /// A geometry program's inputs for one point the points vertex program drew from its input `at`: the position `at`,
@@ -293,12 +298,12 @@ fn nearest(sampler: Option<&NearestSampler>, at: [f32; 2], lod: f32) -> Words {
     let level = if sampler.mipmapped {
         let clamped = lod.max(sampler.min_lod).min(sampler.max_lod);
         let nearest = if clamped > 0.5 { (clamped + 0.5).ceil() as i32 - 1 } else { 0 };
-        nearest.min(i32::try_from(LEVELS.len()).unwrap_or(1) - 1)
+        nearest.min(i32::try_from(levels().len()).unwrap_or(1) - 1)
     } else {
         0
     };
     let level = u32::try_from(level.max(0)).unwrap_or(0);
-    let size = LEVELS[usize::try_from(level).unwrap_or(0)];
+    let size = levels()[usize::try_from(level).unwrap_or(0)];
     let mut texel = [0_u32; 2];
     for axis in 0..2 {
         let side = i32::try_from(size[axis]).unwrap_or(1);
@@ -370,7 +375,6 @@ pub fn samplers_right<M: MesaCompiler>(compiler: M) {
     let program = compiled(compiler, [Some(SAMPLING_VERTEX_SOURCE), Some(PASSING_FRAGMENT_SOURCE), None, None, None, None]);
     let prepared = compiler.received_vertex_prepare(program.vertex.expect("a vertex stage")).shader.expect("prepared");
     let before = compiler.prepared_vertex_points_as_squares(&prepared, 1, 64.0).before.expect("the copy before the squares");
-    let mut checked = 0;
     type Variant<'a, M> = Box<dyn Fn(&[TextureSwizzle], &[NearestSampler]) -> VariantForm<<M as MesaCompiler>::Variant> + 'a>;
     let methods: [(&str, Variant<'_, M>); 2] = [
         ("prepared_vertex_variant", Box::new(|swizzles, samplers| compiler.prepared_vertex_variant(&prepared, settings(), swizzles, samplers))),
@@ -384,17 +388,14 @@ pub fn samplers_right<M: MesaCompiler>(compiler: M) {
             let listed = (sampler.unit == 1).then_some(&sampler);
             let counted = generic_output(made.flat.as_ref().expect("a flat form"), 3);
             assert_eq!(three(outputs.values.get(&(constants::BUILTIN_NONE, counted)).copied()), three(Some(nearest(listed, at, lod))), "{method}: the integer texture with {sampler:?} at {at:?}, lod {lod}");
-            checked += 1;
         }
         for (swizzle, expected) in swizzle_cases() {
             let made = made(compiler, variant(std::slice::from_ref(&swizzle), &[]));
             let (outputs, _) = run(made.flat.as_ref().expect("a flat form"), &sampling_given(&made, 0, [0.5, 0.5], 0.0));
             let swizzled = generic_output(made.flat.as_ref().expect("a flat form"), 4);
             assert_eq!(outputs.floats(constants::BUILTIN_NONE, swizzled), Some(expected), "{method}: the float texture swizzled by {swizzle:?}");
-            checked += 1;
         }
     }
-    println!("SAMPLERS {checked} checked");
 }
 
 /// The common form's bindings by its rule (bridge.h, wc_nir_to_common_form): the program's resources ordered by set,
@@ -422,7 +423,6 @@ pub fn bindings_right<M: MesaCompiler>(compiler: M) {
         ]
     };
     let rows = |made: &Made| -> Vec<(u32, u32, u32, u32, u32, u32)> { made.bindings.iter().map(|b| (b.kind, b.set, b.binding, b.count, b.new_binding, b.stride)).collect() };
-    let mut checked = 0;
     type Variant<'a, M> = Box<dyn Fn(VariantSettings) -> VariantForm<<M as MesaCompiler>::Variant> + 'a>;
     let methods: [(&str, Variant<'_, M>); 2] = [
         ("prepared_vertex_variant", Box::new(|settings| compiler.prepared_vertex_variant(&prepared, settings, &[], &[]))),
@@ -440,7 +440,6 @@ pub fn bindings_right<M: MesaCompiler>(compiler: M) {
         let (outputs, _) = run(made_exact.flat.as_ref().expect("a flat form"), &sampling_given(&made_exact, set, [0.5, 0.5], 0.0));
         let swizzled = generic_output(made_exact.flat.as_ref().expect("a flat form"), 4);
         assert_eq!(outputs.floats(constants::BUILTIN_NONE, swizzled), Some(COLOUR), "{method}: the float texture read at its new place");
-        checked += 1;
         // One slot fewer of each kind it uses: refused.
         for kind in 0..3 {
             let mut short = exact.clone();
@@ -448,10 +447,8 @@ pub fn bindings_right<M: MesaCompiler>(compiler: M) {
             let refused = made(compiler, variant(short));
             assert_eq!(refused.result, constants::VARIANT_BEYOND_LIMIT, "{method}: one slot too few of kind {kind}");
             assert!(refused.flat.is_none(), "{method}: no program when refused");
-            checked += 1;
         }
     }
-    println!("BINDINGS {checked} checked");
 }
 
 /// A point's square by bridge.h's documented corners: a strip of four corners (-1, -1), (1, -1), (-1, 1), (1, 1), each
@@ -484,7 +481,6 @@ fn assert_corners(method: &str, emitted: &[Outputs], expected: &[([f32; 4], [f32
 /// slot (`at`), the largest size and the block the size and steps are read from.
 pub fn squares_right<M: MesaCompiler>(compiler: M) {
     let compiler = &compiler;
-    let mut checked = 0;
     let block_words = BLOCK.map(f32::to_bits).to_vec();
     // The vertex program's squares: the copy before them writes its point size also at `at`, which the squares read.
     let program = compiled(compiler, [Some(POINTS_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, None, None, None]);
@@ -501,7 +497,6 @@ pub fn squares_right<M: MesaCompiler>(compiler: M) {
         given.buffers.insert(placed(&variant, 0, constants::SLOT_UNIFORM, 0), block_words.clone());
         let (_, emitted) = run(variant.flat.as_ref().expect("a flat form"), &given);
         assert_corners("prepared_vertex_points_as_squares", &emitted, &corners(position, size, largest, BLOCK), at);
-        checked += 1;
     }
     // The geometry program's squares: each point it emits a square, the block at `block`.
     let geometry_program = compiled(compiler, [Some(POINTS_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, Some(TWO_POINTS_GEOMETRY_SOURCE), None, None]);
@@ -522,9 +517,7 @@ pub fn squares_right<M: MesaCompiler>(compiler: M) {
         expected.extend(corners([position[0] + 1.0, position[1] + 1.0, position[2], position[3]], size, largest, BLOCK));
         let described = stage_values(variant.flat.as_ref().expect("a flat form"));
         assert_corners(&format!("prepared_geometry_points_as_squares ({described})"), &emitted, &expected, at);
-        checked += 1;
     }
-    println!("SQUARES {checked} checked");
 }
 
 /// A tessellation control program of three control points, before each evaluation program of `declarations_right`.
@@ -593,7 +586,6 @@ pub fn declarations_right<M: MesaCompiler>(compiler: M) {
         ("triangles", 3, "points", 4, 1, constants::GEOMETRY_IN_TRIANGLES, constants::GEOMETRY_OUT_POINTS),
         ("triangles_adjacency", 6, "line_strip", 5, 2, constants::GEOMETRY_IN_TRIANGLES_ADJACENCY, constants::GEOMETRY_OUT_LINE_STRIP),
     ];
-    let mut checked = 0;
     for (input, vertices_in, output, most, invocations, flat_input, flat_output) in geometries {
         let source = DECLARING_GEOMETRY_SOURCE.replace("INPUT", input).replace("INVOCATIONS", &invocations.to_string()).replace("OUTPUT", output).replace("MOST", &most.to_string());
         let program = compiled(compiler, [Some(POINTS_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, Some(&source), None, None]);
@@ -602,7 +594,6 @@ pub fn declarations_right<M: MesaCompiler>(compiler: M) {
         let flat = variant.flat.unwrap_or_else(|| panic!("{input} to {output}: a flat form (result {})", variant.result));
         let g = &flat.geometry;
         assert_eq!((g.input, g.vertices_in, g.output, g.max_vertices, g.invocations, g.streams), (flat_input, vertices_in, flat_output, most, invocations, 1), "{input} to {output}");
-        checked += 1;
     }
     let words: Vec<u32> = STREAMS_SPIRV.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect();
     let read = compiler.spirv_read(&words, constants::STAGE_GEOMETRY, c"main", false).expect("spirv/streams.spv read");
@@ -611,7 +602,6 @@ pub fn declarations_right<M: MesaCompiler>(compiler: M) {
     let flat = common.shader.and_then(|shader| compiler.spirv_common_flatten(shader)).unwrap_or_else(|| panic!("spirv/streams.spv: a flat form (result {result})"));
     let g = &flat.geometry;
     assert_eq!((g.input, g.vertices_in, g.output, g.max_vertices, g.invocations, g.streams), (constants::GEOMETRY_IN_POINTS, 1, constants::GEOMETRY_OUT_POINTS, 2, 3, 2), "spirv/streams.spv");
-    checked += 1;
     let evaluations = [
         // (layout, domain, spacing, counter-clockwise, point mode: each domain with a spacing of another number, so a domain
         // read as the spacing, or the spacing as the domain, shows)
@@ -629,7 +619,6 @@ pub fn declarations_right<M: MesaCompiler>(compiler: M) {
         let t = &flat.tessellation;
         // An evaluation program's output control points are its control program's (0 here).
         assert_eq!((t.points_in, t.points_out, t.domain, t.spacing, t.counter_clockwise, t.point_mode), (TRIANGLE_CONTROL_POINTS, 0, domain, spacing, counter_clockwise, point_mode), "{layout}");
-        checked += 1;
     }
     // The control program: the draw's patch size in, its declared output control points out.
     let source = DECLARING_EVALUATION_SOURCE.replace("LAYOUT", "triangles");
@@ -639,8 +628,6 @@ pub fn declarations_right<M: MesaCompiler>(compiler: M) {
     let result = form.result;
     let flat = form.shader.and_then(|variant| compiler.variant_flatten(variant, DRAWN_PATCH)).unwrap_or_else(|| panic!("the control program: a flat form (result {result})"));
     assert_eq!((flat.tessellation.points_in, flat.tessellation.points_out), (DRAWN_PATCH, TRIANGLE_CONTROL_POINTS), "the control program");
-    checked += 1;
-    println!("DECLARATIONS {checked} checked");
 }
 
 /// A compute program of a workgroup whose three sizes differ.
@@ -694,14 +681,12 @@ pub fn program_facts_right<M: MesaCompiler>(compiler: M) {
     let variant = made(compiler, compiler.prepared_compute_variant(&prepared, settings(), &[], &[]));
     let flat = variant.flat.unwrap_or_else(|| panic!("the compute program: a flat form (result {})", variant.result));
     assert_eq!((flat.workgroup_size, flat.early_fragment_tests), (SIZED_WORKGROUP, 0), "the compute program");
-    let mut checked = 1;
     for (source, early) in [(EARLY_FRAGMENT_SOURCE, 1), (SHADED_FRAGMENT_SOURCE, 0)] {
         let program = compiled(compiler, [Some(POINTS_VERTEX_SOURCE), Some(source), None, None, None, None]);
         let prepared = compiler.received_fragment_prepare(program.fragment.expect("a fragment stage")).shader.expect("prepared");
         let variant = made(compiler, compiler.prepared_fragment_variant(&prepared, settings(), &[], &[]));
         let flat = variant.flat.unwrap_or_else(|| panic!("the fragment program: a flat form (result {})", variant.result));
         assert_eq!(flat.early_fragment_tests, early, "the fragment program declaring early tests {early}");
-        checked += 1;
     }
     let evaluation = DECLARING_EVALUATION_SOURCE.replace("LAYOUT", "triangles");
     let program = compiled(compiler, [Some(POINTS_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, None, Some(POINT_READING_CONTROL_SOURCE), Some(&evaluation)]);
@@ -719,8 +704,6 @@ pub fn program_facts_right<M: MesaCompiler>(compiler: M) {
     // The program's one read of a control point: kept over 3 and 4 points, a zero over 2.
     let reads = [READ_POINT + 1, READ_POINT + 2, READ_POINT].map(stage_reads);
     assert_eq!(reads, [1, 1, 0], "the control program's reads of control point {READ_POINT} over 3, 4 and 2 points");
-    checked += 1;
-    println!("PROGRAM FACTS {checked} checked");
 }
 
 /// A compute program declaring a workgroup array of each scalar kind (signed, unsigned, float, flag; 16 four-byte values
@@ -769,7 +752,7 @@ void main() {
 
 /// Every storage format GLSL names, with its image type's prefix and the flat form's format (bridge/flat.c's
 /// `format_of`), then an image of none (written only, so it may name none).
-const IMAGE_FORMATS: [(&str, &str, u32); 40] = [
+pub(crate) const IMAGE_FORMATS: [(&str, &str, u32); 40] = [
     ("rgba32f", "", constants::FORMAT_RGBA32_FLOAT),
     ("rgba16f", "", constants::FORMAT_RGBA16_FLOAT),
     ("rg32f", "", constants::FORMAT_RG32_FLOAT),
@@ -814,7 +797,7 @@ const IMAGE_FORMATS: [(&str, &str, u32); 40] = [
 
 /// The images one compute program declares: the bridge's GLSL limit of image units in a stage (glsl.cpp's
 /// WC_GL_IMAGE_UNITS).
-const IMAGES_A_PROGRAM: usize = 8;
+pub(crate) const IMAGES_A_PROGRAM: usize = 8;
 
 /// A compute program declaring `formats`' images, each read and written (one of none only written).
 fn images_source(formats: &[(&str, &str, u32)]) -> String {
@@ -961,7 +944,6 @@ pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
     let mut bindings: Vec<(u32, u32)> = flat.vars.iter().filter(|var| type_of(&flat, var).kind == constants::TYPE_STRUCT).map(|var| (var.mode, var.binding)).collect();
     bindings.sort_unstable();
     assert_eq!(bindings, [(constants::VAR_UNIFORM_BUFFER, 0), (constants::VAR_UNIFORM_BUFFER, BLOCK_BUFFER), (constants::VAR_STORAGE_BUFFER, 0)], "the blocks' bindings: {}", declared(&flat));
-    let mut checked = 2;
     // The arrays a program keeps of its own: a function's variables, of their scalars (the global array made the
     // function's, the program having one function).
     let flat = compute_flat(compiler, LOCALS_COMPUTE_SOURCE);
@@ -975,7 +957,6 @@ pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
     locals.sort_unstable();
     let own = |scalar: u32| (constants::VAR_FUNCTION, constants::TYPE_ARRAY, 4, scalar);
     assert_eq!(locals, [own(constants::SCALAR_FLOAT), own(constants::SCALAR_BOOL)], "the program's own arrays: {}", declared(&flat));
-    checked += 1;
     let mut formats = Vec::new();
     let mut sampled = Vec::new();
     for chunk in IMAGE_FORMATS.chunks(IMAGES_A_PROGRAM) {
@@ -984,8 +965,10 @@ pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
         assert!(images.iter().all(|var| var.mode == constants::VAR_HANDLE), "every image a handle: {}", declared(&flat));
         formats.extend(images.iter().map(|var| var.format));
         sampled.extend(images.iter().map(|var| type_of(&flat, var).sampled));
-        checked += 1;
     }
+    // The limit itself: a program declaring one image more than IMAGES_A_PROGRAM is refused.
+    let over = CString::new(images_source(&IMAGE_FORMATS[..=IMAGES_A_PROGRAM])).expect("no zero byte");
+    assert!(compiler.glsl_to_nir([None, None, Some(over.as_c_str()), None, None, None]).is_err(), "a program of {} images compiled", IMAGES_A_PROGRAM + 1);
     let mut expected: Vec<u32> = IMAGE_FORMATS.iter().map(|(_, _, format)| *format).collect();
     expected.sort_unstable();
     formats.sort_unstable();
@@ -1026,7 +1009,6 @@ pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
     expected_textures.sort_unstable();
     assert_eq!(textures, expected_textures, "the textures' (dimension, multisampled, sampled scalar): {}", declared(&flat));
     assert!(flat.types.iter().filter(|ty| ty.kind == constants::TYPE_TEXTURE).all(|ty| ty.arrayed == 0 && ty.shadow == 0), "no texture of layers or compared: {}", declared(&flat));
-    checked += 1;
     // Layers and comparison (steps.h's common form: each combined image sampler split into a texture and a sampler of
     // the same shape; bridge.c's split_combined_samplers: the texture keeps the dimension and the layers, the bare
     // sampler is a comparison sampler exactly when the combined one compared): each texture's layers as its GLSL type
@@ -1049,7 +1031,6 @@ pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
     expected_layered.sort_unstable();
     assert_eq!(kinds_of(&[texture, image]), expected_layered, "the textures' and the image's (kind, dimension, arrayed, shadow): {}", declared(&flat));
     assert_eq!(kinds_of(&[sampler]), [(sampler, 0, 0, 0), (sampler, 0, 0, 0), (sampler, 0, 0, 1), (sampler, 0, 0, 1)], "the samplers' (kind, arrayed, shadow): {}", declared(&flat));
-    checked += 1;
     // What only SPIR-V brings: a one-dimensional texture and image kept so, push constants, input attachments.
     let resources = |flat: &Flat| {
         let mut found: Vec<(u32, u32, u32, u32, u32, u32)> = flat
@@ -1067,9 +1048,6 @@ pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
     assert_eq!(resources(&flat), [(handle, texture, constants::DIM_1D, 0, float, constants::FORMAT_NONE), (handle, image, constants::DIM_1D, 0, float, constants::FORMAT_R32_FLOAT)], "spirv/kinds.spv's texture and image: {}", declared(&flat));
     let immediate = flat.vars.iter().filter(|var| var.mode == constants::VAR_IMMEDIATE).count();
     assert_eq!(immediate, 1, "spirv/kinds.spv's push constants: {}", declared(&flat));
-    checked += 1;
     let flat = spirv_flat(compiler, SUBPASS_SPIRV, constants::STAGE_FRAGMENT, "spirv/subpass.spv");
     assert_eq!(resources(&flat), [(handle, image, constants::DIM_SUBPASS, 0, float, constants::FORMAT_NONE); 2], "spirv/subpass.spv's input attachments: {}", declared(&flat));
-    checked += 1;
-    println!("DECLARED KINDS {checked} checked");
 }
