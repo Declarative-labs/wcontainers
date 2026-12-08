@@ -9540,11 +9540,15 @@ pub fn typeless_group_copies_keep_every_bit<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
-/// A write into a level drawn since keeps the bits it writes and the texels drawn: a 4 by 4
-/// `rgba16float` target cleared to 0.5 (0x3800) by a pass, then texels (1, 1) to (2, 2) written with
-/// signalling and quiet NaNs of both signs, infinities, denormals and -0, reads back 0x3800 outside
-/// the region and the written bits inside it; cleared again and written whole, it reads back as
-/// written. A write moves bits, so no NaN is made quiet (none of the interface's rules lets one go).
+/// A write into a level drawn since keeps the bits it writes and the texels drawn. A 4 by 4
+/// `rgba16float` target (layer 0 of one or two) is cleared to 0.5 (0x3800) by a pass, then one part is
+/// written with signalling and quiet NaNs of both signs, infinities, denormals and -0; layer 0 reads
+/// back 0x3800 outside the part and the written bits inside it, and a written layer 1 reads back as
+/// written. Each part misses the level in one way alone, so a write is taken for the whole level only
+/// when it is as wide, as high and as deep: texels (1, 1) to (2, 2); rows 1 and 2 whole (as wide, not
+/// as high); columns 1 and 2 whole (as high, not as wide); all of layer 1 of two (as wide and high, not
+/// as deep). Cleared again and written whole, the one-layer target reads back as written. A write
+/// moves bits, so no NaN is made quiet (none of the interface's rules lets one go).
 pub fn writes_into_a_drawn_16_bit_float_level_keep_their_bits<B: Gpu>(mut b: B) {
     let f = Format::Rgba16Float;
     if !b.caps().formats.uses[f as usize].contains(FormatUse::RENDER | FormatUse::COPY_OUT) {
@@ -9552,8 +9556,6 @@ pub fn writes_into_a_drawn_16_bit_float_level_keep_their_bits<B: Gpu>(mut b: B) 
         return;
     }
     let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
-    let t = texture(&mut b, f, (4, 4), 1, 1, usage);
-    let v = view(&mut b, &t, f);
     let specials = [
         0x7c01u16, 0x7dc4, 0xfe01, 0x7e00, 0x0001, 0x83ff, 0x8000, 0xfc00,
     ];
@@ -9562,34 +9564,52 @@ pub fn writes_into_a_drawn_16_bit_float_level_keep_their_bits<B: Gpu>(mut b: B) 
             .flat_map(|i| (specials[i % 8] ^ ((i / 8 % 2) as u16) << 15).to_le_bytes())
             .collect()
     };
-    let clear = |b: &mut B| {
-        b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0.5f32.to_bits(); 4])));
+    let clear = |b: &mut B, v: &B::TextureView| {
+        b.begin_pass(&color_pass::<B>(v, LoadOp::Clear([0.5f32.to_bits(); 4])));
         b.end_pass();
     };
-    clear(&mut b);
-    let part = halves(16);
-    b.write_texture(
-        &region(&t, 0, 0, 1, 1),
-        extent(2, 2, 1),
-        &part,
-        16,
-        2,
-        WriteMode::Ordered,
-    );
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 4, 1), 8);
-    let want: Vec<u8> = (0..16usize)
-        .flat_map(|i| {
-            let (x, y) = (i % 4, i / 4);
-            if (1..3).contains(&x) && (1..3).contains(&y) {
-                let k = (y - 1) * 2 + (x - 1);
-                part[k * 8..k * 8 + 8].to_vec()
-            } else {
-                0x3800u16.to_le_bytes().repeat(4)
-            }
-        })
-        .collect();
-    assert_eq!(got, want, "a part written after a clear");
-    clear(&mut b);
+    let drawn = 0x3800u16.to_le_bytes().repeat(4);
+    // (layers, layer written, x, y, width, height) of each part.
+    for (layers, layer, x0, y0, w, h) in [
+        (1u32, 0u32, 1usize, 1usize, 2usize, 2usize),
+        (1, 0, 0, 1, 4, 2),
+        (1, 0, 1, 0, 2, 4),
+        (2, 1, 0, 0, 4, 4),
+    ] {
+        let what = format!("{w} by {h} texels at ({x0}, {y0}) of layer {layer} of {layers}");
+        let t = texture(&mut b, f, (4, 4), layers, 1, usage);
+        let v = view(&mut b, &t, f);
+        clear(&mut b, &v);
+        let part = halves(w * h);
+        b.write_texture(
+            &region(&t, 0, layer, x0 as u32, y0 as u32),
+            extent(w as u32, h as u32, 1),
+            &part,
+            w as u32 * 8,
+            h as u32,
+            WriteMode::Ordered,
+        );
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 4, 1), 8);
+        let want: Vec<u8> = (0..16usize)
+            .flat_map(|i| {
+                let (x, y) = (i % 4, i / 4);
+                if layer == 0 && (x0..x0 + w).contains(&x) && (y0..y0 + h).contains(&y) {
+                    let k = (y - y0) * w + (x - x0);
+                    part[k * 8..k * 8 + 8].to_vec()
+                } else {
+                    drawn.clone()
+                }
+            })
+            .collect();
+        assert_eq!(got, want, "layer 0 after {what} written after a clear");
+        if layer == 1 {
+            let got = read_texture(&mut b, region(&t, 0, 1, 0, 0), extent(4, 4, 1), 8);
+            assert_eq!(got, part, "layer 1 after {what} written after a clear");
+        }
+    }
+    let t = texture(&mut b, f, (4, 4), 1, 1, usage);
+    let v = view(&mut b, &t, f);
+    clear(&mut b, &v);
     let whole = halves(64);
     b.write_texture(
         &region(&t, 0, 0, 0, 0),

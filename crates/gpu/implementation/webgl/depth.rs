@@ -412,6 +412,52 @@ out highp uvec4 o;
     /// gives back c, but for the one word the product samples as another's float, which reads as that
     /// word (0xffffff).
     fn check(reciprocal: f32) -> Wrong {
+        let mut seen = vec![0u8; WORDS as usize];
+        let mut wrong = Wrong::default();
+        draw(reciprocal, |c, s, r| {
+            let Some(once) = seen.get_mut(c as usize) else {
+                wrong.not_once += 1;
+                return;
+            };
+            *once = once.saturating_add(1);
+            let sampled = if reciprocal == 0.0 {
+                nearest_float(c)
+            } else {
+                (c as f32 * reciprocal).to_bits()
+            };
+            let read = if reciprocal != 0.0 && c == PRODUCT_COLLIDING {
+                WORDS - 1
+            } else {
+                c
+            };
+            if (s, r) != (sampled, read) {
+                wrong.count += 1;
+                if wrong.first.len() < 8 {
+                    wrong.first.push((c, s, r));
+                }
+            }
+        });
+        wrong.not_once += seen.iter().filter(|&&n| n != 1).count() as u32;
+        wrong
+    }
+
+    /// The words [`UNORM24`] run by the device reads back as another word under `reciprocal`, in
+    /// order: the reference [`super::colliding`] is held to, measured on the GPU from the shader text
+    /// alone.
+    fn read_as_another(reciprocal: f32) -> Vec<u32> {
+        let mut words = Vec::new();
+        draw(reciprocal, |c, _, r| {
+            if r != c {
+                words.push(c);
+            }
+        });
+        words.sort_unstable();
+        words
+    }
+
+    /// Draws every word with `reciprocal24` set to `reciprocal` and gives `each` the word, the bits of
+    /// the float it samples to and the word [`UNORM24`] reads back from them, for every texel drawn.
+    fn draw(reciprocal: f32, mut each: impl FnMut(u32, u32, u32)) {
         type Native = crate::Gl<wcontainers_opengl_es_direct::OpenGlEsContext>;
         let gpu = <Native as StandaloneGpu>::new(crate::GlConfig {
             egl: std::env::var_os("WEBGL_ANGLE_DIR").map(std::path::PathBuf::from),
@@ -447,8 +493,6 @@ out highp uvec4 o;
         gl.viewport(0, 0, WIDE as i32, ROWS as i32);
         gl.use_program(program);
         gl.uniform1f(at, reciprocal);
-        let mut seen = vec![0u8; WORDS as usize];
-        let mut wrong = Wrong::default();
         let mut texels = vec![0u8; (WIDE * ROWS * 16) as usize];
         for first in (0..WORDS).step_by((WIDE * ROWS) as usize) {
             gl.uniform1ui(base, first);
@@ -465,37 +509,15 @@ out highp uvec4 o;
             for t in texels.as_chunks::<16>().0 {
                 let [c, s, r] =
                     [0, 4, 8].map(|k| u32::from_le_bytes([t[k], t[k + 1], t[k + 2], t[k + 3]]));
-                let Some(once) = seen.get_mut(c as usize) else {
-                    wrong.not_once += 1;
-                    continue;
-                };
-                *once = once.saturating_add(1);
-                let sampled = if reciprocal == 0.0 {
-                    nearest_float(c)
-                } else {
-                    (c as f32 * reciprocal).to_bits()
-                };
-                let read = if reciprocal != 0.0 && c == PRODUCT_COLLIDING {
-                    WORDS - 1
-                } else {
-                    c
-                };
-                if (s, r) != (sampled, read) {
-                    wrong.count += 1;
-                    if wrong.first.len() < 8 {
-                        wrong.first.push((c, s, r));
-                    }
-                }
+                each(c, s, r);
             }
         }
-        wrong.not_once += seen.iter().filter(|&&n| n != 1).count() as u32;
         gl.use_program(0);
         gl.delete_program(program);
         gl.bind_framebuffer(gles::FRAMEBUFFER, 0);
         gl.delete_framebuffers(&[framebuffer]);
         gl.bind_renderbuffer(gles::RENDERBUFFER, 0);
         gl.delete_renderbuffers(&[renderbuffer]);
-        wrong
     }
 
     #[test]
@@ -515,5 +537,28 @@ out highp uvec4 o;
     fn the_colliding_words_are_those_the_read_gives_as_another() {
         assert_eq!(super::colliding(0.0), Vec::<u32>::new());
         assert_eq!(super::scan(product_reciprocal()), vec![PRODUCT_COLLIDING]);
+    }
+
+    /// Under a reciprocal one float step below and one above llvmpipe's, where a read that rounded the
+    /// product instead of cutting it would list other words, the words listed are those [`UNORM24`]
+    /// reads back as another word on the GPU, and each reciprocal gets its own list whichever was asked
+    /// first.
+    #[test]
+    fn the_colliding_words_of_other_reciprocals_are_those_the_read_gives_as_another() {
+        let product = product_reciprocal().to_bits();
+        let _ = super::colliding(product_reciprocal());
+        for bits in [product - 1, product + 1] {
+            let reciprocal = f32::from_bits(bits);
+            let want = read_as_another(reciprocal);
+            let got = super::colliding(reciprocal);
+            assert!(
+                got == want,
+                "reciprocal {bits:#x}: {} words listed, {} read as another; first listed {:?}, first read {:?}",
+                got.len(),
+                want.len(),
+                &got[..got.len().min(4)],
+                &want[..want.len().min(4)]
+            );
+        }
     }
 }
