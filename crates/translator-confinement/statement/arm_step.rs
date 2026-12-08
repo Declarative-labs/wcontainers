@@ -1324,6 +1324,9 @@ proof fn lemma_arm_add_sum(lacking: Seq<FixedBits>, decided: Decided, m: Machine
             s.after.x[0] == ((5 + 7int) % super::access::two_to_64()) as u64 && s.after.pc == (m.pc + 4) as u64
         }),
 {
+    // The step and the model's ADD are known here only through their lemmas' equations, not their definitions.
+    hide(arm_step);
+    hide(model_add);
     let a = Machine { x: m.x.update(1, 5u64).update(2, 7u64), ..m };
     lemma_arm_add_is_the_bound_add(lacking, decided, a);
     lemma_decode_more_adds();
