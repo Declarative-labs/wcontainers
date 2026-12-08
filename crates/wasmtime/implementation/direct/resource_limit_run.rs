@@ -1,4 +1,4 @@
-//! Growths and memories the kernel refuses for the process's resource limits, as `memory.grow` and instantiation report.
+//! Growths and memories the kernel refuses under the process's resource limits, as `memory.grow` and instances report.
 //!
 //! A limit holds for the whole process, so this binary has one test, which no other test runs beside.
 #![cfg(target_os = "linux")]
@@ -118,8 +118,10 @@ fn seen(store: &Store<()>, memory: &Memory) -> (u64, u8) {
     )
 }
 
-/// A growth the kernel refuses gives -1 and leaves the size and bytes as they were, wherever the refusal falls; a module
-/// whose memory the kernel refuses is not instantiated. Once the limit is lifted, the same growth gives the size before.
+/// A growth the kernel refuses gives -1 and leaves the size and bytes as they were, wherever the refusal falls.
+///
+/// A module whose memory the kernel refuses is not instantiated. Once the limit is lifted, the same growth gives the
+/// size before.
 ///
 /// The data limit counts private writable bytes, which a memory's growth opens; the address space limit counts every
 /// mapping, which a move reserves. <https://man7.org/linux/man-pages/man2/setrlimit.2.html>
@@ -170,46 +172,45 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
             room: 2 * WEBASSEMBLY_PAGE_BYTES,
         },
     ];
-    for row in &rows {
-        let (mut store, memory, grow) = made(&wasmtime, row.reserved_pages, row.may_move);
-        memory
-            .write(&mut store, usize::MIN, &[MARK])
-            .expect("a write");
-        // A first call on a thread maps wasmtime's signal stack, so one runs before the limit: a growth of no pages.
-        assert_eq!(
-            grow.call(&mut store, u64::MIN).expect("a call"),
-            START_PAGES,
-            "memory.grow of no pages gives the size: {}",
-            row.name
-        );
-        let limited = Limited::new(row.resource, row.room);
-        let given = grow.call(&mut store, row.grown_pages);
-        drop(limited);
-        assert_eq!(
-            given.expect("a call"),
-            GROW_FAILED,
-            "memory.grow refused: {}",
-            row.name
-        );
-        assert_eq!(
-            seen(&store, &memory),
-            (START_PAGES, MARK),
-            "the size and first byte after a refused growth: {}",
-            row.name
-        );
-        assert_eq!(
-            grow.call(&mut store, row.grown_pages).expect("a call"),
-            START_PAGES,
-            "memory.grow once the limit is lifted: {}",
-            row.name
-        );
-        assert_eq!(
-            seen(&store, &memory),
-            (START_PAGES + row.grown_pages, MARK),
-            "the size and first byte after the growth: {}",
-            row.name
-        );
-    }
+    // For each row: what the refused growth gives, the size and first byte after it, then the same once lifted.
+    let observed: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            let (mut store, memory, grow) = made(&wasmtime, row.reserved_pages, row.may_move);
+            memory
+                .write(&mut store, usize::MIN, &[MARK])
+                .expect("a write");
+            // A thread's first call maps wasmtime's signal stack, so one runs before the limit: a growth of no pages.
+            assert_eq!(
+                grow.call(&mut store, u64::MIN).expect("a call"),
+                START_PAGES,
+                "memory.grow of no pages gives the size: {}",
+                row.name
+            );
+            let limited = Limited::new(row.resource, row.room);
+            let refused = grow.call(&mut store, row.grown_pages).expect("a call");
+            drop(limited);
+            let after_refused = seen(&store, &memory);
+            let lifted = grow.call(&mut store, row.grown_pages).expect("a call");
+            (row.name, refused, after_refused, lifted, seen(&store, &memory))
+        })
+        .collect();
+    let expected: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.name,
+                GROW_FAILED,
+                (START_PAGES, MARK),
+                START_PAGES,
+                (START_PAGES + row.grown_pages, MARK),
+            )
+        })
+        .collect();
+    assert_eq!(
+        observed, expected,
+        "for each row: the refused growth, the size and first byte, the growth lifted, the size and first byte"
+    );
     // A memory of its own the kernel refuses to open: instantiation fails, and is taken once the limit is lifted.
     let engine = reserving_engine(&wasmtime, ROOMY_PAGES * WEBASSEMBLY_PAGE_BYTES, true);
     let module = Module::new(&engine, own_memory_module(START_PAGES)).expect("a module");
