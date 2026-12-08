@@ -126,20 +126,23 @@ const COPIES: &[(&str, &[i64])] = &[
 /// what the client gave (COPIES), the client's memory must read as changed, and exactly one copy entry must run.
 #[test]
 fn every_copy_is_serve_c_s_own() {
-    let mut wrong = Vec::new();
-    for (which, (name, expected)) in COPIES.iter().enumerate() {
-        let Ok(which) = i32::try_from(which) else { panic!("case {which} past i32") };
-        let mut seen = [0_i64; SEEN_ROOM];
-        let mut count = 0_usize;
-        #[expect(unsafe_code, reason = "caller.c: wc_caller_copied writes at most `room` values to `seen` and their count to `seen_count`, both ours and live for the call, and makes and destroys its own screen")]
-        // SAFETY: `seen` holds SEEN_ROOM values, the room given; `count` is a live usize of ours.
-        let status = unsafe { wc_caller_copied(which, seen.as_mut_ptr(), SEEN_ROOM, &raw mut count) };
-        let noted = seen.get(..count).unwrap_or(&seen[..]);
-        if status != 0 || noted != *expected {
-            wrong.push(format!("{name}: status {status}, noted {noted:?}, expected {expected:?}"));
+    // (In a process of its own: a crash in C fails this test by its name.)
+    alone("every_copy_is_serve_c_s_own", || {
+        let mut wrong = Vec::new();
+        for (which, (name, expected)) in COPIES.iter().enumerate() {
+            let Ok(which) = i32::try_from(which) else { panic!("case {which} past i32") };
+            let mut seen = [0_i64; SEEN_ROOM];
+            let mut count = 0_usize;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_copied writes at most `room` values to `seen` and their count to `seen_count`, both ours and live for the call, and makes and destroys its own screen")]
+            // SAFETY: `seen` holds SEEN_ROOM values, the room given; `count` is a live usize of ours.
+            let status = unsafe { wc_caller_copied(which, seen.as_mut_ptr(), SEEN_ROOM, &raw mut count) };
+            let noted = seen.get(..count).unwrap_or(&seen[..]);
+            if status != 0 || noted != *expected {
+                wrong.push(format!("{name}: status {status}, noted {noted:?}, expected {expected:?}"));
+            }
         }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    });
 }
 
 /// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).
@@ -235,19 +238,22 @@ fn read_flat<T: Copy>(bytes: &[u8]) -> T {
 /// and flat.rs makes its owned structure, which must be FLAT_FILLED's: a copy that takes one field from another shows.
 #[test]
 fn every_plain_copy_keeps_each_field_s_own_value() {
-    let mut wrong = Vec::new();
-    for (name, which, seed, expected) in FLAT_FILLED {
-        let mut flat = vec![0_u8; FLAT_ROOM];
-        #[expect(unsafe_code, reason = "caller.c: wc_caller_flat_filled writes at most `room` bytes to `flat`, ours and live for the call")]
-        // SAFETY: `flat` holds FLAT_ROOM bytes, the room given.
-        let status = unsafe { wc_caller_flat_filled(*which, *seed, flat.as_mut_ptr(), FLAT_ROOM) };
-        let owned = flat_filled_owned(*which, &flat);
-        if status != 0 || owned.as_deref() != Some(*expected) {
-            wrong.push(format!("{name} seed {seed}: status {status}, owned {owned:?}, expected {expected}"));
+    // (In a process of its own: a crash in C fails this test by its name.)
+    alone("every_plain_copy_keeps_each_field_s_own_value", || {
+        let mut wrong = Vec::new();
+        for (name, which, seed, expected) in FLAT_FILLED {
+            let mut flat = vec![0_u8; FLAT_ROOM];
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_flat_filled writes at most `room` bytes to `flat`, ours and live for the call")]
+            // SAFETY: `flat` holds FLAT_ROOM bytes, the room given.
+            let status = unsafe { wc_caller_flat_filled(*which, *seed, flat.as_mut_ptr(), FLAT_ROOM) };
+            let owned = flat_filled_owned(*which, &flat);
+            if status != 0 || owned.as_deref() != Some(*expected) {
+                wrong.push(format!("{name} seed {seed}: status {status}, owned {owned:?}, expected {expected}"));
+            }
         }
-    }
-    assert!(!FLAT_FILLED.is_empty(), "the generator wrote cases");
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert!(!FLAT_FILLED.is_empty(), "the generator wrote cases");
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    });
 }
 /// How every case makes its context: caller.c's private pointer (0x5a5a) and PIPE_CONTEXT_ROBUST_BUFFER_ACCESS (1 << 2).
 const CONTEXT_CREATED: &str = "context_create priv_ 23130 flags 4";
@@ -3522,14 +3528,17 @@ const SAMPLES_ASKED: usize = 31;
 /// its offset, in pixels from the pixel's corner.
 #[test]
 fn sample_positions_are_the_standard_pattern() {
-    let address = wcontainers_gallium_direct::serve::serve(Recording::new()).unwrap_or_else(|| panic!("the screen is not served"));
-    let mut positions = [f32::NAN; SAMPLES_ASKED * 2];
-    #[expect(unsafe_code, reason = "caller.c: wc_caller_sample_positions takes the address serve returned (serve.c's live struct pipe_screen), writes exactly 62 floats to the address it is given and destroys the screen")]
-    // SAFETY: the screen was made just now, not yet destroyed; the address is of 62 floats of ours, borrowed for the call only.
-    let status = unsafe { wc_caller_sample_positions(address, positions.as_mut_ptr()) };
-    assert_eq!(status, 0, "C's status");
-    let standard: Vec<f32> = STANDARD_SAMPLE_OFFSETS.iter().flat_map(|offsets| offsets.iter()).flat_map(|(x, y)| [0.5 + f32::from(*x) / 16.0, 0.5 + f32::from(*y) / 16.0]).collect();
-    assert_eq!(positions.to_vec(), standard);
+    // (In a process of its own: a crash in C fails this test by its name.)
+    alone("sample_positions_are_the_standard_pattern", || {
+        let address = wcontainers_gallium_direct::serve::serve(Recording::new()).unwrap_or_else(|| panic!("the screen is not served"));
+        let mut positions = [f32::NAN; SAMPLES_ASKED * 2];
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_sample_positions takes the address serve returned (serve.c's live struct pipe_screen), writes exactly 62 floats to the address it is given and destroys the screen")]
+        // SAFETY: the screen was made just now, not yet destroyed; the address is of 62 floats of ours, borrowed for the call only.
+        let status = unsafe { wc_caller_sample_positions(address, positions.as_mut_ptr()) };
+        assert_eq!(status, 0, "C's status");
+        let standard: Vec<f32> = STANDARD_SAMPLE_OFFSETS.iter().flat_map(|offsets| offsets.iter()).flat_map(|(x, y)| [0.5 + f32::from(*x) / 16.0, 0.5 + f32::from(*y) / 16.0]).collect();
+        assert_eq!(positions.to_vec(), standard);
+    });
 }
 
 /// The cases of caller.c's fuzzer (its WC_FUZZ_CALLS): each a call, or a few, of the served pointers.
