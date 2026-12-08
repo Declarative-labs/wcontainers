@@ -101,6 +101,13 @@ fn direct3d_11_written_as_held() {
     assert!(printed == expected, "the Direct3D 11 sets differ from reports/direct3d-11-written.txt; they hash to:\n{printed}");
 }
 
+/// The sets reports/direct3d-11-written.txt holds, in its order (each line's name before its colon): the sets the C
+/// caller's tests below must check, each once.
+fn held_sets() -> Vec<String> {
+    let held = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("reports").join("direct3d-11-written.txt")).unwrap_or_default();
+    held.lines().filter_map(|line| line.split(':').next()).map(str::to_string).collect()
+}
+
 /// The namespaces whose interfaces the Direct3D 11 sets serve (Direct3D 11, DXGI, d3dcommon).
 const SERVED_NAMESPACES: [&str; 3] = ["Windows.Win32.Graphics.Direct3D11", "Windows.Win32.Graphics.Dxgi", "Windows.Win32.Graphics.Direct3D"];
 
@@ -122,6 +129,7 @@ fn direct3d_11_c_caller_cases_are_the_metadata_methods() {
             declared.insert(def.name().to_string(), def.methods().map(|method| method.name().to_string()).collect());
         }
     }
+    assert_eq!(CASES_WRITTEN.iter().map(|(set, _)| (*set).to_string()).collect::<Vec<_>>(), held_sets(), "the sets checked are the sets held");
     for (set, count) in CASES_WRITTEN {
         let written = work(&format!("cases-{set}"));
         run(&[std::ffi::OsStr::new("generate"), winmd.as_os_str(), std::ffi::OsStr::new(set), written.as_os_str()]);
@@ -183,6 +191,7 @@ fn direct3d_11_c_caller_exports_are_the_metadata_functions() {
             imported.extend(def.methods().filter_map(|function| Some((function.impl_map()?.import_scope().name().to_lowercase(), folded(function.name())))));
         }
     }
+    assert_eq!(EXPORTS_WRITTEN.iter().map(|(set, _, _)| (*set).to_string()).collect::<Vec<_>>(), held_sets(), "the sets checked are the sets held");
     for (set, libraries, count) in EXPORTS_WRITTEN {
         let written = work(&format!("exports-{set}"));
         run(&[std::ffi::OsStr::new("generate"), winmd.as_os_str(), std::ffi::OsStr::new(set), written.as_os_str()]);
