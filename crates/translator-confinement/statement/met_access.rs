@@ -1648,7 +1648,7 @@ proof fn lemma_decode_str_x30_frame()
 }
 
 /// STR_X30_FRAME: the operands the model reads, one operand at a time.
-proof fn lemma_operands_str_x30_frame(p: Processor<Infallible>)
+pub proof fn lemma_operands_str_x30_frame(p: Processor<Infallible>)
     ensures
         operands_addressed(p, 0xf9002f9eu32, unsigned_offset(RegisterWidth::Bits64, false, 3), 8)
             == Some((seq![(30u32, RegisterWidth::Bits64)], false, Some((28u32, Indexing::Offset)), 88)),

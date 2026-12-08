@@ -470,6 +470,8 @@ mod arm_step;
 #[cfg(verus_keep_ghost)]
 mod arm_rows;
 #[cfg(verus_keep_ghost)]
+mod arm_access_rows;
+#[cfg(verus_keep_ghost)]
 mod arm_complete;
 #[cfg(verus_keep_ghost)]
 mod arm_branch;
