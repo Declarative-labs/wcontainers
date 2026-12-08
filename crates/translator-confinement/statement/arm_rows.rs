@@ -5674,6 +5674,8 @@ pub proof fn lemma_row_decodes(j: int)
     ensures
         forall|v: u32| #[trigger] decodes_as(v, row_instruction(j)) == (v & row_fixed(j).mask == row_fixed(j).value),
 {
+    // The decode's definition is closed here: each row's comes from its own lemma, so a wrong call fails here.
+    hide(decodes_as);
     if j == 0 {
         lemma_row_decodes_0();
     } else if j == 1 {

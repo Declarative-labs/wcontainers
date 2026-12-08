@@ -947,9 +947,9 @@ proof fn arm_add_by_value(lacking: Seq<FixedBits>, m: Machine)
         arm_step(lacking)(Machine { x: m.x.update(1, 5u64).update(2, 7u64), ..m }, ADD_X0_X1_X2).after.x[0] == 12u64,
         arm_step(lacking)(Machine { x: m.x.update(1, 5u64).update(2, 7u64), ..m }, ADD_X0_X1_X2).after.pc == (m.pc + 4) as u64,
 {
-    let a = Machine { x: m.x.update(1, 5u64).update(2, 7u64), ..m };
     // The step is proven apart and its definition closed here, so the values are checked with only its outcome known.
     hide(arm_step);
+    let a = Machine { x: m.x.update(1, 5u64).update(2, 7u64), ..m };
     let s = arm_step(lacking)(a, ADD_X0_X1_X2);
     assert(s.after.x[0] == ((5 + 7int) % super::access::two_to_64()) as u64 && s.after.pc == (m.pc + 4) as u64) by {
         lemma_arm_add_is_the_bound_add(lacking, a);
