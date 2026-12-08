@@ -79,6 +79,24 @@ pub open spec fn kept_outside(ranges: Seq<(int, nat)>, before: FrameMemory, afte
     forall|address: u64| !(#[trigger] in_ranges(ranges, address)) ==> after(address) == before(address)
 }
 
+/// The memory with the byte and permission at one address replaced.
+pub open spec fn changed_at(memory: FrameMemory, address: u64, value: (u8, PagePermission)) -> FrameMemory {
+    |a: u64| if a == address { value } else { memory(a) }
+}
+
+/// [`same_on`] AND [`kept_outside`] COUNT EVERY BYTE AND PERMISSION OF THE RANGES, AND ONLY THOSE: a memory and the same
+/// memory with one byte changed (its byte, its permission or both) hold the same in the ranges exactly where that byte
+/// is outside them, and the change is kept outside them exactly where it is inside.
+pub proof fn lemma_one_byte_changed(ranges: Seq<(int, nat)>, memory: FrameMemory, address: u64, value: (u8, PagePermission))
+    requires
+        memory(address) != value,
+    ensures
+        same_on(ranges, memory, changed_at(memory, address, value)) == !in_ranges(ranges, address),
+        kept_outside(ranges, memory, changed_at(memory, address, value)) == in_ranges(ranges, address),
+{
+    assert(changed_at(memory, address, value)(address) != memory(address));
+}
+
 /// THE BYTES A LOAD OR STORE REACHES, from the model's addressing: from the location its address names (the address
 /// with its top byte left out, as the model's `accessed_outcome` takes it), the operation's bytes times the registers
 /// it moves; none where the model reads no operands from the word.

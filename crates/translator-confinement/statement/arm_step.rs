@@ -13,7 +13,7 @@
 //! ([`stays_in`]); elsewhere it touches all memory ([`model_touched`]). arm_access_frame.rs proves every load, store and
 //! prefetch of the model stays in its footprint ([`lemma_access_stays_in`]). Likewise the machine's unlisted registers
 //! are its own only where the model's step is proven to keep them ([`keeps_unlisted`]); a step that changes one leaves
-//! them changed. An integer or branch row's step leaves memory as it was and reads none ([`lemma_applied_anywhere`]).
+//! them changed. An integer or branch row's step leaves memory as it was and reads none ([`row_meaning`]).
 //!
 //! WHAT IT COVERS: the integer encoding classes of Arm's index (add/subtract, logical, move wide, bitfield, extract,
 //! with carry, RMIF and SETF, conditional compare and select, data processing of one, two and three sources: every
@@ -195,7 +195,7 @@ pub open spec fn all_memory() -> Seq<(int, nat)> {
 
 /// THE BYTES THE MODEL'S STEP OF THE WORD TOUCHES: for a load and store row's word, [`touched`] where the model's step
 /// stays in it ([`stays_in`]), and all memory where it does not; none for any other word (an integer or branch row's
-/// step leaves memory as it was and reads none, [`lemma_applied_anywhere`]; no other word has a step).
+/// step leaves memory as it was and reads none, [`row_meaning`]; no other word has a step).
 pub open spec fn model_touched(lacking: Seq<FixedBits>, decided: Decided, p: Processor<Infallible>, w: u32) -> Seq<(int, nat)> {
     if held_access(w) is None {
         Seq::empty()
@@ -320,14 +320,15 @@ pub open spec fn writes_only_rd(operands: Seq<Operand>) -> bool
     }
 }
 
-/// A ROW IS THE MODEL'S OWN: the model states its instruction's step on every word, and its `is_applied` is the row's,
-/// with the memory left as it was; an integer row writes no register but Rd. (That the model's decode gives the row's
-/// instruction exactly the words holding its fixed bits is arm_rows.rs's [`lemma_row_decodes`].)
+/// A ROW IS THE MODEL'S OWN: in every memory and on every chip's choices for loads and stores, the model's `is_applied`
+/// of its instruction is the row's step ([`row_applied`]) with the memory left as it was (so it reads none); an integer
+/// row writes no register but Rd. (That the model's decode gives the row's instruction exactly the words holding its
+/// fixed bits is arm_rows.rs's [`lemma_row_decodes`].)
 pub open spec fn row_meaning(j: int) -> bool {
     let i = row_instruction(j);
-    &&& forall|lacking: Seq<FixedBits>, before: Processor<Infallible>, w: u32, after: Processor<Infallible>|
-        #[trigger] is_applied(lacking, Seq::empty(), i, before, arbitrary::<GuestMemory>(), w, after, arbitrary::<GuestMemory>())
-            == row_applied(lacking, j, before, w, after)
+    &&& forall|lacking: Seq<FixedBits>, decided: Decided, before: Processor<Infallible>, memory: GuestMemory, w: u32, after: Processor<Infallible>, after_memory: GuestMemory|
+        #[trigger] is_applied(lacking, decided, i, before, memory, w, after, after_memory)
+            == (after_memory == memory && row_applied(lacking, j, before, w, after))
     &&& !row_is_branch(j) ==> writes_only_rd(row_operands(j))
 }
 
@@ -575,39 +576,6 @@ pub open spec fn row_after(lacking: Seq<FixedBits>, j: int, before: Processor<In
     }
 }
 
-/// AN INTEGER OR BRANCH ROW'S STEP IS ITS OWN IN EVERY MEMORY AND ON EVERY CHIP'S CHOICES: the model applies it as
-/// [`row_applied`], with the memory left as it was.
-pub proof fn lemma_applied_anywhere(
-    lacking: Seq<FixedBits>,
-    decided: Decided,
-    j: int,
-    p: Processor<Infallible>,
-    memory: GuestMemory,
-    w: u32,
-    q: Processor<Infallible>,
-    after_memory: GuestMemory,
-)
-    requires
-        0 <= j < row_count(),
-    ensures
-        is_applied(lacking, decided, row_instruction(j), p, memory, w, q, after_memory)
-            == (after_memory == memory && row_applied(lacking, j, p, w, q)),
-{
-    lemma_row(j);
-    let i = row_instruction(j);
-    let r = row_after(lacking, j, p, w);
-    if !lacks(lacking, row_fixed(j)) && !matches_any(row_reserved(j), w) {
-        match row_effect(j, p, w)->Some_0 {
-            Ok(effect) => lemma_effect_after(p, effect),
-            _ => {},
-        }
-    }
-    assert(row_applied(lacking, j, p, w, r));
-    assert(is_applied(lacking, Seq::empty(), i, p, arbitrary::<GuestMemory>(), w, r, arbitrary::<GuestMemory>()));
-    assert(is_applied(lacking, Seq::empty(), i, p, arbitrary::<GuestMemory>(), w, q, arbitrary::<GuestMemory>()) == row_applied(lacking, j, p, w, q));
-    reveal(is_applied);
-}
-
 /// UNDER [`arm_step`] A ROW'S WORD IS THE ROW'S STEP: the step read off [`row_after`], touching no memory, which raises
 /// no SVC and keeps the unlisted registers ([`lemma_row_after_keeps`]), whatever the chip's choices for loads and
 /// stores.
@@ -637,12 +605,11 @@ pub proof fn lemma_arm_step_is_row(lacking: Seq<FixedBits>, decided: Decided, m:
     }
     let memory = arbitrary::<GuestMemory>();
     assert(row_applied(lacking, k, p, w, q));
-    lemma_applied_anywhere(lacking, decided, k, p, memory, w, q, memory);
+    lemma_row(k);
     assert(listed_step(lacking, decided, p, memory, w, q, memory));
     let t = choose|t: (Processor<Infallible>, GuestMemory, GuestMemory)| listed_step(lacking, decided, p, t.1, w, t.0, t.2);
     assert(listed_step(lacking, decided, p, (q, memory, memory).1, w, (q, memory, memory).0, (q, memory, memory).2));
     assert(listed_step(lacking, decided, p, t.1, w, t.0, t.2));
-    lemma_applied_anywhere(lacking, decided, k, p, t.1, w, t.0, t.2);
     assert(row_applied(lacking, k, p, w, t.0));
     lemma_row_applied_unique(lacking, k, p, w, t.0);
     assert(model_touched(lacking, decided, p, w) == Seq::<(int, nat)>::empty());
@@ -975,6 +942,40 @@ pub proof fn lemma_access_same(
             assert(q1.general_purpose_registers =~= q2.general_purpose_registers);
             assert(q1.vector_registers =~= q2.vector_registers);
         }
+    }
+}
+
+/// THE READ FRAME AT WORK: the model's step of a load and store row's word, from a memory and from the same memory with
+/// one byte outside [`touched`] changed (its byte, its permission or both), ends in the same processor. Proven from
+/// [`stays_in`] alone: a model whose load read a byte past the ones it names fails here.
+pub proof fn lemma_access_ignores_outside(
+    lacking: Seq<FixedBits>,
+    decided: Decided,
+    p: Processor<Infallible>,
+    w: u32,
+    a: int,
+    one: GuestMemory,
+    address: u64,
+    value: (u8, PagePermission),
+    q1: Processor<Infallible>,
+    a1: GuestMemory,
+    q2: Processor<Infallible>,
+    a2: GuestMemory,
+)
+    requires
+        0 <= a < access_count(),
+        w & access_fixed(a).mask == access_fixed(a).value,
+        !in_ranges(touched(p, w), address),
+        listed_step(lacking, decided, p, one, w, q1, a1),
+        listed_step(lacking, decided, p, changed_at(one, address, value), w, q2, a2),
+    ensures
+        q1 == q2,
+{
+    lemma_access_stays_in(lacking, decided, p, w, a);
+    if one(address) != value {
+        lemma_one_byte_changed(touched(p, w), one, address, value);
+    } else {
+        assert(changed_at(one, address, value) =~= one);
     }
 }
 
