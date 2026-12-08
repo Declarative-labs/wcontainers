@@ -28,6 +28,20 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
 > + TaskLifecycle<Machine> {
     type CreateTaskError;
 
+    fn new(machine: Machine) -> (made: Self) where Self: Sized
+        ensures
+            made.machine() == machine.machine(),
+            made.address_spaces().is_empty(),
+            forall|core_index: wcontainers_address_space::CoreIndex| #[trigger]
+                made.allocation_log_at_last_stop(core_index).len() == 0,
+            forall|allocation: MemoryAllocationIdentifier| #[trigger]
+                made.allocation_share_at_last_stop(allocation) == address_spaces_allocation_share::<
+                    Machine::Memory,
+                    _,
+                    _,
+                >(made.address_spaces(), allocation),
+    ;
+
     fn create_task<ProcessorState>(&mut self) -> (created: Result<
         Task<Self::MemoryCapabilities, ProcessorState>,
         Self::CreateTaskError,
